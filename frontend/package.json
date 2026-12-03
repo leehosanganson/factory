@@ -9,6 +9,8 @@
   },
   "scripts": {
     "build": "tsc -b && vite build",
+    "dev": "vite",
+    "test:dev": "node --test dev-server.test.mjs",
     "test:e2e": "tsc -p e2e/tsconfig.json --noEmit && playwright test"
   },
   "dependencies": {
