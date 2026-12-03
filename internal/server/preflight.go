@@ -27,6 +27,11 @@ func CheckLocalPrerequisites(config Config) []string {
 			}
 		}
 	}
+	if config.WebUI.PasswordFile != "" {
+		if _, err := LoadPasswordAccounts(config.WebUI.PasswordFile, config.Principals, config.WebUI.OperatorID); err != nil {
+			issues = append(issues, "web_ui.password_file: unavailable or invalid")
+		}
+	}
 	if config.GitHubWebhook.Enabled() {
 		if _, err := LoadWebhookSecret(config.GitHubWebhook.SecretFile); err != nil {
 			issues = append(issues, "github_webhook.secret_file: unavailable or invalid")

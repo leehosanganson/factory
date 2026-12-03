@@ -129,6 +129,7 @@ type WebUIConfig struct {
 	Enabled              bool   `json:"enabled"`
 	OperatorID           string `json:"operator_id,omitempty"`
 	LocalReadOnlyPreview bool   `json:"local_read_only_preview,omitempty"`
+	PasswordFile         string `json:"password_file,omitempty"`
 }
 
 // GitHubWebhookConfig enables one authenticated issues.labeled delivery route.
@@ -541,6 +542,9 @@ func (c Config) Validate() error {
 	if c.Principals != nil && !hasEnabledOperator && c.APIKeyFile != "" {
 		return errors.New("principals must contain at least one enabled operator")
 	}
+	if c.WebUI.PasswordFile != "" && (!c.WebUI.Enabled || !filepath.IsAbs(c.WebUI.PasswordFile) || strings.ContainsRune(c.WebUI.PasswordFile, 0)) {
+		return errors.New("web_ui.password_file requires enabled web UI and an absolute path")
+	}
 	if c.WebUI.LocalReadOnlyPreview {
 		host, _, _ := net.SplitHostPort(c.ListenAddress)
 		if !c.WebUI.Enabled || !net.ParseIP(host).IsLoopback() {
@@ -773,7 +777,7 @@ func configFieldAllowed(parent, key string) bool {
 	case "persistence":
 		fields = map[string]struct{}{"backend": {}, "path": {}, "dsn": {}}
 	case "web_ui":
-		fields = map[string]struct{}{"enabled": {}, "operator_id": {}, "local_read_only_preview": {}}
+		fields = map[string]struct{}{"enabled": {}, "operator_id": {}, "local_read_only_preview": {}, "password_file": {}}
 	case "worker_listener":
 		fields = map[string]struct{}{"listen_address": {}, "max_client_cert_lifetime": {}, "server_cert_file": {}, "server_key_file": {}, "client_ca_file": {}, "mapping_file": {}, "certificates": {}}
 	case "worker_controller":

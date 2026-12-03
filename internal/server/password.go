@@ -1,0 +1,158 @@
+package restserver
+
+import (
+	"bytes"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"regexp"
+	"syscall"
+)
+
+const PasswordIterations = 600000
+
+var webUsernamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+type passwordAccount struct {
+	Username     string `json:"username"`
+	PrincipalID  string `json:"principal_id"`
+	Salt         string `json:"salt"`
+	PasswordHash string `json:"password_hash"`
+}
+
+type PasswordAccounts struct {
+	accounts   map[string]passwordAccount
+	principals map[string]Principal
+}
+
+func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID string) (*PasswordAccounts, error) {
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, errors.New("web password file unavailable")
+	}
+	file := os.NewFile(uintptr(fd), path)
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, errors.New("web password file unavailable")
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !info.Mode().IsRegular() || info.Mode().Perm()&^0600 != 0 || info.Mode().Perm()&0400 == 0 || !ok || stat.Uid != uint32(os.Geteuid()) || info.Size() > 1<<20 {
+		return nil, errors.New("unsafe web password file")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
+	if err != nil || len(data) > 1<<20 {
+		return nil, errors.New("web password file unavailable")
+	}
+	var doc struct {
+		Version  int               `json:"version"`
+		Accounts []passwordAccount `json:"accounts"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if validatePasswordJSON(data) != nil || dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || doc.Version != 1 || len(doc.Accounts) == 0 || len(doc.Accounts) > 100 {
+		return nil, errors.New("invalid web password file")
+	}
+	result := &PasswordAccounts{accounts: map[string]passwordAccount{}, principals: map[string]Principal{}}
+	for _, p := range principals {
+		if p.Enabled && (p.Role == "submitter" || p.Role == "operator" && p.ID == operatorID) {
+			result.principals[p.ID] = Principal{ID: p.ID, Role: p.Role}
+		}
+	}
+	for _, a := range doc.Accounts {
+		salt, e1 := hex.DecodeString(a.Salt)
+		hash, e2 := hex.DecodeString(a.PasswordHash)
+		_, exists := result.accounts[a.Username]
+		_, enabled := result.principals[a.PrincipalID]
+		if !webUsernamePattern.MatchString(a.Username) || exists || !enabled || e1 != nil || e2 != nil || len(salt) != 16 || len(hash) != 32 {
+			return nil, errors.New("invalid web password account")
+		}
+		result.accounts[a.Username] = a
+	}
+	return result, nil
+}
+
+// Version 1 fixes PBKDF2-HMAC-SHA256 at PasswordIterations with a 16-byte salt.
+func validatePasswordJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var object func(bool) error
+	object = func(account bool) error {
+		token, err := dec.Token()
+		if err != nil || token != json.Delim('{') {
+			return errors.New("expected object")
+		}
+		seen := map[string]bool{}
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			name, ok := key.(string)
+			if !ok || seen[name] {
+				return errors.New("duplicate field")
+			}
+			seen[name] = true
+			if account {
+				if name != "username" && name != "principal_id" && name != "salt" && name != "password_hash" {
+					return errors.New("unknown account field")
+				}
+				value, err := dec.Token()
+				if _, ok := value.(string); err != nil || !ok {
+					return errors.New("expected string")
+				}
+			} else if name == "version" {
+				value, err := dec.Token()
+				if err != nil || value != float64(1) {
+					return errors.New("invalid version")
+				}
+			} else if name == "accounts" {
+				value, err := dec.Token()
+				if err != nil || value != json.Delim('[') {
+					return errors.New("expected accounts")
+				}
+				for dec.More() {
+					if err := object(true); err != nil {
+						return err
+					}
+				}
+				if _, err := dec.Token(); err != nil {
+					return err
+				}
+			} else {
+				return errors.New("unknown field")
+			}
+		}
+		_, err = dec.Token()
+		return err
+	}
+	if err := object(false); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return errors.New("trailing JSON")
+	}
+	return nil
+}
+
+func (a *PasswordAccounts) Authenticate(username, password string) (Principal, bool) {
+	if a == nil || len(username) > 64 || len(password) > 1024 || password == "" {
+		return Principal{}, false
+	}
+	record, found := a.accounts[username]
+	salt := make([]byte, 16)
+	want := make([]byte, 32)
+	if found {
+		salt, _ = hex.DecodeString(record.Salt)
+		want, _ = hex.DecodeString(record.PasswordHash)
+	}
+	got, err := pbkdf2.Key(sha256.New, password, salt, PasswordIterations, 32)
+	if err != nil || subtle.ConstantTimeCompare(got, want) != 1 || !found {
+		return Principal{}, false
+	}
+	return a.principals[record.PrincipalID], true
+}
