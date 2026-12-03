@@ -58,6 +58,29 @@ func TestWebUIRequiresAnEnabledNamedOperatorAndCanBeDisabled(t *testing.T) {
 	}
 }
 
+func TestLocalReadOnlyPreviewRequiresExplicitLoopbackAndWebUI(t *testing.T) {
+	base := `"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"api_key_file":"/run/key","principals":[{"id":"admin","role":"operator","token_file":"/run/admin.json","enabled":true}]`
+	for _, tc := range []struct {
+		address string
+		ui      string
+		ok      bool
+	}{
+		{"127.0.0.1:8080", `{"enabled":true,"operator_id":"admin","local_read_only_preview":true}`, true},
+		{"[::1]:8080", `{"enabled":true,"operator_id":"admin","local_read_only_preview":true}`, true},
+		{"0.0.0.0:8080", `{"enabled":true,"operator_id":"admin","local_read_only_preview":true}`, false},
+		{"[::]:8080", `{"enabled":true,"operator_id":"admin","local_read_only_preview":true}`, false},
+		{"localhost:8080", `{"enabled":true,"operator_id":"admin","local_read_only_preview":true}`, false},
+		{"127.0.0.1:8080", `{"enabled":false,"local_read_only_preview":true}`, false},
+		{"127.0.0.1:8080", `{"enabled":true,"operator_id":"admin","local_read_only_preview":null}`, false},
+		{"0.0.0.0:8080", `{"enabled":true,"operator_id":"admin","local_read_only_preview":false}`, true},
+	} {
+		_, err := LoadConfig(writeConfig(t, `{`+base+`,"listen_address":"`+tc.address+`","web_ui":`+tc.ui+`}`))
+		if (err == nil) != tc.ok {
+			t.Errorf("listen_address=%s web_ui=%s: err=%v, want accepted=%t", tc.address, tc.ui, err, tc.ok)
+		}
+	}
+}
+
 func TestLoadConfigAcceptsOptInParallelSubtasks(t *testing.T) {
 	for _, tc := range []struct {
 		name            string
