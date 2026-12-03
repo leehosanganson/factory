@@ -18,6 +18,14 @@ The operator Job inspection shows **Recovery** separately from lifecycle status.
 
 In either browser view, selecting a Thread moves keyboard focus to its detail heading and scrolls it into view. Background refreshes update the details without moving focus or scrolling.
 
+## Local read-only preview
+
+For a trusted local machine, set `web_ui.local_read_only_preview` to `true` in server JSON and restart Factory. It is off by default. Keep `web_ui.enabled` and the named operator configuration in place, and use a literal loopback `listen_address` such as `127.0.0.1:8080` or `[::1]:8080`. The server rejects the opt-in with a wildcard, non-loopback address, or hostname. The default Compose configuration is unchanged and does not support enabling this flag without changing its network layout.
+
+Open `/ui/preview` without a token. It shows IDs and status for up to 25 Threads and 25 Jobs from this server, across all owners. Reload to refresh. It exposes no task text, replies, logs, or controls, and creates no session. Continue to use the normal token sign-in at `/ui` for full dashboard access. Direct REST API authentication is unchanged.
+
+If you use a TLS reverse proxy, bind its browser port to loopback too and have it connect to Factory over loopback. In containers that requires sharing the same network namespace, not forwarding to a Controller bound to all interfaces. Do not expose or tunnel the preview to another machine: anyone who can reach it through a local proxy can read its status summaries. The server checks the actual connection and requires a loopback browser authority; it does not trust forwarded headers.
+
 ## Broader target user workbench (partially implemented)
 
 The Factory Worker MVP requires a browser UI for users to create and follow Threads, submit and append Job requests, read results and outcomes, and receive in-product notifications. Operators also manage recurring schedules and inspect their admitted runs. This is broader than the current dashboard described above.
