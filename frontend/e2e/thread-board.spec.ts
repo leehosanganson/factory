@@ -339,6 +339,34 @@ test('draft field borders contrast with the field and surrounding lane', async (
   }
 });
 
+test('follow-up field borders contrast with the field and surrounding panel', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await addDraft(page, 'Inspect follow-up field boundaries');
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ })).toBeVisible();
+  for (const name of ['Follow-up repository alias', 'Follow-up task']) {
+    const ratio = await page.getByLabel(name, { exact: true }).evaluate((field) => {
+      function luminance(color: string) {
+        const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
+          const value = Number(channel) / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+      }
+      const style = getComputedStyle(field);
+      const border = luminance(style.borderTopColor);
+      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('section')!).backgroundColor];
+      return Math.min(...backgrounds.map((color) => {
+        const background = luminance(color);
+        return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
+      }));
+    });
+    expect(ratio, name).toBeGreaterThanOrEqual(3);
+  }
+});
+
 test('a replaced account session does not retain the old tab draft', async ({ page, context }) => {
   const { url, submitterToken, token } = await fixture();
   await page.goto(url);
