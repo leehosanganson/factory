@@ -1,8 +1,12 @@
-.PHONY: build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage test-compose-local test-task-board-compose fmt vet test-postgres-up test-postgres test-postgres-down clean help
+.PHONY: frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage test-compose-local test-task-board-compose fmt vet test-postgres-up test-postgres test-postgres-down clean help
 
 build:
 	mkdir -p bin
 	go build -o bin/factory ./cmd/factory
+
+frontend-dev:
+	npm ci --prefix frontend
+	npm run dev --prefix frontend
 
 frontend-build:
 	npm ci --prefix frontend
@@ -71,6 +75,7 @@ clean:
 help:
 	@printf '%-8s %s\n' \
 		build 'Compile the Factory CLI' \
+		frontend-dev 'Watch UI source and reload at https://127.0.0.1:5173 (requires local TLS files)' \
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \
 		frontend-check 'Build React dashboard assets and verify the checked-in assets are current' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \

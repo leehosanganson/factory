@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { devOptions } from './dev-server.mjs';
 
-export default defineConfig({
-  base: '/ui/assets/',
+export default defineConfig(({ command }) => ({
+  base: command === 'serve' ? '/' : '/ui/assets/',
+  ...(command === 'serve' ? { server: devOptions() } : {}),
   build: {
     modulePreload: { polyfill: false },
     outDir: process.env.FACTORY_ASSET_OUT_DIR || fileURLToPath(new URL('../internal/web/assets', import.meta.url)),
@@ -20,4 +22,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
