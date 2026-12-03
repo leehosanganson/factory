@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -487,6 +488,92 @@ func TestRunDashboardRoutesAreIntegratedWithoutChangingAPIListener(t *testing.T)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("server did not shut down")
+	}
+}
+
+func TestRunLocalReadOnlyPreviewDoesNotGrantAPIAccess(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run("enabled="+strconv.FormatBool(enabled), func(t *testing.T) {
+			config, key := runtimeFixture(t)
+			config.WebUI = restserver.WebUIConfig{Enabled: true, OperatorID: "runtime-operator", LocalReadOnlyPreview: enabled}
+			config.WorkersEnabled = new(bool)
+			ctx, cancel := context.WithCancel(context.Background())
+			listenerReady := make(chan net.Listener, 1)
+			done := make(chan error, 1)
+			go func() {
+				done <- run(ctx, config, runtimeOptions{Listen: func(network, _ string) (net.Listener, error) {
+					listener, err := net.Listen(network, "127.0.0.1:0")
+					if err == nil {
+						listenerReady <- listener
+					}
+					return listener, err
+				}})
+			}()
+			var listener net.Listener
+			select {
+			case listener = <-listenerReady:
+			case err := <-done:
+				cancel()
+				t.Fatalf("server exited before startup: %v", err)
+			case <-time.After(5 * time.Second):
+				cancel()
+				t.Fatal("server did not start")
+			}
+			defer func() {
+				cancel()
+				select {
+				case err := <-done:
+					if err != nil {
+						t.Error(err)
+					}
+				case <-time.After(5 * time.Second):
+					t.Error("server did not shut down")
+				}
+			}()
+			previewStatus, writeStatus := http.StatusNotFound, http.StatusNotFound
+			var previewText string
+			if enabled {
+				previewStatus, writeStatus = http.StatusOK, http.StatusMethodNotAllowed
+				previewText = "Local read-only preview"
+			}
+			client := &http.Client{Timeout: 3 * time.Second}
+			for _, tc := range []struct {
+				method, path, host, token, bodyText string
+				status                              int
+			}{
+				{"GET", "/ui/preview", "", "", previewText, previewStatus},
+				{"GET", "/ui/preview", "other.example", "", "", http.StatusNotFound},
+				{"POST", "/ui/preview", "", "", "", writeStatus},
+				{"GET", "/ui/session", "", "", `"authenticated":false`, http.StatusOK},
+				{"GET", "/ui/api/v1/jobs", "", "", "", http.StatusUnauthorized},
+				{"POST", "/ui/api/v1/threads", "", "", "", http.StatusUnauthorized},
+				{"GET", "/v1/jobs", "", "", "", http.StatusUnauthorized},
+				{"POST", "/v1/jobs", "", "", "", http.StatusUnauthorized},
+				{"GET", "/v1/jobs", "", key, `"jobs":`, http.StatusOK},
+			} {
+				request, err := http.NewRequest(tc.method, "http://"+listener.Addr().String()+tc.path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if tc.host != "" {
+					request.Host = tc.host
+				}
+				request.Header.Set("X-Forwarded-For", "127.0.0.1")
+				request.Header.Set("X-Forwarded-Host", "localhost")
+				if tc.token != "" {
+					request.Header.Set("Authorization", "Bearer "+tc.token)
+				}
+				response, err := client.Do(request)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := io.ReadAll(response.Body)
+				response.Body.Close()
+				if err != nil || response.StatusCode != tc.status || !strings.Contains(string(body), tc.bodyText) || len(response.Cookies()) != 0 {
+					t.Errorf("%s %s (Host override %q): status=%d, want %d, body=%s, read error=%v", tc.method, tc.path, tc.host, response.StatusCode, tc.status, body, err)
+				}
+			}
+		})
 	}
 }
 

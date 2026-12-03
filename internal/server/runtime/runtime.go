@@ -484,6 +484,10 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		mux.Handle("/readyz", apiHandler)
 		mux.Handle("/v1/", apiHandler)
 		mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID))
+		if config.WebUI.LocalReadOnlyPreview {
+			threadStore, _ := store.(restjobs.ThreadStore)
+			mux.Handle("/ui/preview", restweb.NewLocalPreview(manager, threadStore))
+		}
 		httpHandler = mux
 	}
 	server := &http.Server{
