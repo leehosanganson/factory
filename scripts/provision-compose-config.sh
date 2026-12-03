@@ -8,6 +8,9 @@ remote_worker_config_volume=/target/remote-worker-config
 remote_worker_secrets_volume=/target/remote-worker-secrets
 secrets_volume=/target/postgres-secrets
 config_names='server.json api-key operator-verifier.json'
+if [ -e /source/web-passwords.json ] || [ -L /source/web-passwords.json ]; then
+  config_names="$config_names web-passwords.json"
+fi
 worker_config_names='worker.json'
 remote_worker_config_names='remote-worker.json'
 remote_worker_secret_names='remote-worker-secret'
@@ -22,7 +25,7 @@ mode=${1:-default}
 
 config_source() {
   case "$1" in
-    server.json|worker.json|remote-worker.json|api-key|operator-verifier.json) printf '/source/%s' "$1" ;;
+    server.json|worker.json|remote-worker.json|api-key|operator-verifier.json|web-passwords.json) printf '/source/%s' "$1" ;;
     remote-worker-secret) printf '/source/remote-worker-secret' ;;
     postgres-password) printf '/source/postgres-password' ;;
     *) return 1 ;;
@@ -33,7 +36,7 @@ config_target() {
     worker.json) printf '%s/%s' "$worker_config_volume" "$1" ;;
     remote-worker.json) printf '%s/%s' "$remote_worker_config_volume" "$1" ;;
     remote-worker-secret) printf '%s/remote-worker-secret' "$remote_worker_secrets_volume" ;;
-    server.json|api-key|operator-verifier.json) printf '%s/%s' "$config_volume" "$1" ;;
+    server.json|api-key|operator-verifier.json|web-passwords.json) printf '%s/%s' "$config_volume" "$1" ;;
     postgres-password) printf '%s/postgres-password' "$secrets_volume" ;;
     *) return 1 ;;
   esac
@@ -43,7 +46,7 @@ stage_dir() {
     worker.json) printf '%s' "$worker_config_stage_dir" ;;
     remote-worker.json) printf '%s' "$remote_worker_config_stage_dir" ;;
     remote-worker-secret) printf '%s' "$remote_worker_secrets_stage_dir" ;;
-    server.json|api-key|operator-verifier.json) printf '%s' "$config_stage_dir" ;;
+    server.json|api-key|operator-verifier.json|web-passwords.json) printf '%s' "$config_stage_dir" ;;
     postgres-password) printf '%s' "$secrets_stage_dir" ;;
     *) return 1 ;;
   esac

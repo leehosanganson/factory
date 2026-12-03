@@ -97,6 +97,13 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	if err != nil {
 		return err
 	}
+	var passwords *restserver.PasswordAccounts
+	if config.WebUI.PasswordFile != "" {
+		passwords, err = restserver.LoadPasswordAccounts(config.WebUI.PasswordFile, config.Principals, config.WebUI.OperatorID)
+		if err != nil {
+			return err
+		}
+	}
 	key := principals.APIKey()
 	workersEnabled := config.WorkersEnabledValue()
 	var bootID string
@@ -483,7 +490,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		mux.Handle("/healthz", apiHandler)
 		mux.Handle("/readyz", apiHandler)
 		mux.Handle("/v1/", apiHandler)
-		mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID))
+		mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID, passwords))
 		if config.WebUI.LocalReadOnlyPreview {
 			threadStore, _ := store.(restjobs.ThreadStore)
 			mux.Handle("/ui/preview", restweb.NewLocalPreview(manager, threadStore))
