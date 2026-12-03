@@ -6,7 +6,7 @@ import { ThreadBoard } from './thread-board';
 import type { Thread, ThreadRequest } from './thread-board';
 import './style.css';
 
-type Session = { authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
+type Session = { password_login?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
 type Job = { recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string }[]; limitations?: string[] } };
 type History = { events?: { at: string; type: string; stage?: string; state?: string }[] };
 type Schedule = { id: string; status: string; cron: string; revision: number; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
@@ -66,6 +66,7 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
 function App() {
   const [session, setSession] = useState<Session>({ authenticated: false });
   const [token, setToken] = useState('');
+  const [username, setUsername] = useState('');
   const loginGeneration = useRef(0);
   const [loginPending, setLoginPending] = useState(false);
   const [loginError, setLoginError] = useState('');
@@ -225,7 +226,7 @@ function App() {
   }
 
   useEffect(() => {
-    void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => { if (value.authenticated) setSession(value); }).catch(() => undefined);
+    void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => { setSession(value); }).catch(() => undefined);
   }, []);
   useEffect(() => {
     if (!session.authenticated) return;
@@ -281,10 +282,10 @@ function App() {
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (loginPending) return; const generation = ++loginGeneration.current; mounted.current = true; setLoginPending(true); setLoginError(''); const value = token; setToken('');
     try {
-      const response = await fetch('/ui/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token: value }), cache: 'no-store' });
-      if (!response.ok) throw new Error('This enabled account token was not accepted.');
+      const response = await fetch('/ui/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(session.password_login ? { username, password: value } : { token: value }), cache: 'no-store' });
+      if (!response.ok) throw new Error(session.password_login ? 'Username or password was not accepted.' : 'This enabled account token was not accepted.');
       const newSession = await response.json();
-      if (mounted.current && loginGeneration.current === generation) setSession(newSession);
+      if (mounted.current && loginGeneration.current === generation) setSession({ ...newSession, password_login: session.password_login });
     } catch (error) { if (mounted.current && loginGeneration.current === generation) setLoginError((error as Error).message); }
     finally { if (mounted.current && loginGeneration.current === generation) setLoginPending(false); }
   }
@@ -296,7 +297,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; threadCreationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      setThreadPending(false); setSession({ authenticated: false }); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice('');
+      setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login }); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice('');
       threadSelection.current = null;
       threadAttempt.current = null; appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -429,7 +430,7 @@ function App() {
     finally { if (mounted.current && scheduleKey.current === key) setSchedulePending(false); }
   }
 
-  if (!session.authenticated) return <><header className="topbar"><a className="brand" href="/ui">Factory <span>Control Plane</span></a></header><main><section className="panel narrow" aria-labelledby="login-title"><p className="eyebrow">FACTORY ACCESS</p><h1 id="login-title">Sign in</h1><p className="muted">Use your enabled account token. It is held only in this form and is not saved.</p><form onSubmit={login}><label htmlFor="token">Access token</label><input id="token" name="token" type="password" autoComplete="current-password" required value={token} onChange={(e) => setToken(e.target.value)} /><button type="submit" disabled={loginPending}>Sign in</button></form><p className="error" role="alert">{loginError}</p></section></main></>;
+  if (!session.authenticated) return <><header className="topbar"><a className="brand" href="/ui">Factory <span>Control Plane</span></a></header><main><section className="panel narrow" aria-labelledby="login-title"><p className="eyebrow">FACTORY ACCESS</p><h1 id="login-title">Sign in</h1><p className="muted">{session.password_login ? 'Use your Factory username and password.' : 'Use your enabled account token. It is held only in this form and is not saved.'}</p><form onSubmit={login}>{session.password_login && <><label htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" required maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} /></>}<label htmlFor="token">{session.password_login ? 'Password' : 'Access token'}</label><input id="token" name={session.password_login ? 'password' : 'token'} type="password" autoComplete="current-password" maxLength={1024} required value={token} onChange={(e) => setToken(e.target.value)} /><button type="submit" disabled={loginPending}>Sign in</button></form><p className="error" role="alert">{loginError}</p></section></main></>;
 
   if (session.role === 'submitter') return <div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a><p className="rail-caption">WORKSPACE</p><a className="rail-link is-current" href="#threads-title">Threads <span>01</span></a><a className="rail-link" href="#inbox-title">Inbox <span>02</span></a><div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Work with intent.<br/>Keep the outcome.</p></div></aside><header className="topbar"><a className="brand" href="/ui">Factory <span>Workbench</span></a><button className="quiet" type="button" onClick={() => void logout()}>Sign out</button></header><main>
     <div className="welcome"><div><p className="eyebrow">WORKSPACE / OVERVIEW</p><h1>Threads</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p></div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>

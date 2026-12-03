@@ -180,6 +180,15 @@ def main() -> int:
             "workers_enabled": True,
             "limits": {"workers": 1, "queue_capacity": 4, "max_records": 128},
         }
+        if os.environ.get("FACTORY_E2E_PASSWORD_LOGIN") == "1":
+            accounts = []
+            for username, principal, password in (("operator", "e2e-operator", token), ("owner", "e2e-submitter", submitter_token)):
+                salt = secrets.token_bytes(16)
+                accounts.append({"username": username, "principal_id": principal, "salt": salt.hex(), "password_hash": hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000).hex()})
+            password_file = root / "passwords.json"
+            password_file.write_text(json.dumps({"version": 1, "accounts": accounts}))
+            password_file.chmod(0o600)
+            config["web_ui"]["password_file"] = str(password_file)
         config_path = root / "server.json"
         config_path.write_text(json.dumps(config))
         config_path.chmod(0o600)

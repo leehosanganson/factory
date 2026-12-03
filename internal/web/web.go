@@ -34,15 +34,23 @@ type session struct {
 
 // Handler provides the UI and a narrow authenticated same-origin REST proxy.
 type Handler struct {
-	api        *restapi.Handler
-	operatorID string
-	mu         sync.Mutex
-	sessions   map[string]session
-	now        func() time.Time
+	api           *restapi.Handler
+	operatorID    string
+	mu            sync.Mutex
+	sessions      map[string]session
+	now           func() time.Time
+	passwords     *restserver.PasswordAccounts
+	loginSlots    chan struct{}
+	loginAttempts int
+	loginWindow   time.Time
 }
 
-func New(api *restapi.Handler, operatorID string) http.Handler {
-	return &Handler{api: api, operatorID: operatorID, sessions: make(map[string]session), now: time.Now}
+func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) http.Handler {
+	h := &Handler{api: api, operatorID: operatorID, sessions: make(map[string]session), now: time.Now, loginSlots: make(chan struct{}, 2)}
+	if len(passwords) > 0 {
+		h.passwords = passwords[0]
+	}
+	return h
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -89,9 +97,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if current, ok := h.getSession(r); ok {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role})
+			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwords != nil})
 		} else {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": h.passwords != nil})
 		}
 		return
 	}
@@ -129,11 +137,51 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	if err := r.ParseForm(); err != nil || len(r.Form) != 1 || r.Form.Get("token") == "" {
+	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 		return
 	}
-	principal, ok := h.api.ResolveDashboardSubmitter(r.Form.Get("token"))
+	var principal restserver.Principal
+	var ok bool
+	if h.passwords != nil {
+		if len(r.Form) != 2 || len(r.Form["username"]) != 1 || len(r.Form["password"]) != 1 {
+			http.Error(w, "invalid credentials", http.StatusUnauthorized)
+			return
+		}
+		h.mu.Lock()
+		if h.now().Sub(h.loginWindow) >= time.Minute {
+			h.loginWindow = h.now()
+			h.loginAttempts = 0
+		}
+		allowed := h.loginAttempts < 30
+		if allowed {
+			h.loginAttempts++
+		}
+		h.mu.Unlock()
+		if !allowed {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "try again later", http.StatusTooManyRequests)
+			return
+		}
+		select {
+		case h.loginSlots <- struct{}{}:
+			defer func() { <-h.loginSlots }()
+		default:
+			http.Error(w, "try again later", http.StatusTooManyRequests)
+			return
+		}
+		principal, ok = h.passwords.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
+		if !ok {
+			http.Error(w, "invalid credentials", http.StatusUnauthorized)
+			return
+		}
+	} else {
+		if len(r.Form) != 1 || len(r.Form["token"]) != 1 || r.Form.Get("token") == "" {
+			http.Error(w, "invalid credentials", http.StatusUnauthorized)
+			return
+		}
+		principal, ok = h.api.ResolveDashboardSubmitter(r.Form.Get("token"))
+	}
 	if !ok {
 		if h.api.AuthenticateDashboardOperator(r.Form.Get("token")) && h.operatorID != "" {
 			principal = restserver.Principal{ID: h.operatorID, Role: "operator"}
@@ -162,7 +210,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	h.sessions[id] = session{principal: principal, csrf: csrf, expires: h.now().Add(sessionTTL)}
 	h.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, Expires: h.now().Add(sessionTTL), MaxAge: int(sessionTTL.Seconds())})
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": csrf, "role": principal.Role})
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": csrf, "role": principal.Role, "password_login": h.passwords != nil})
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {

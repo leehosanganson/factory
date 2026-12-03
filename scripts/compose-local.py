@@ -165,7 +165,20 @@ def create(directory: Path) -> None:
         "web_ui": {"enabled": True, "operator_id": "local-operator"},
         "limits": limits(),
     }
+    password_login = os.environ.get("FACTORY_COMPOSE_PASSWORD_LOGIN") == "1"
+    web_accounts = []
+    web_credentials = {}
+    if password_login:
+        config["web_ui"]["password_file"] = "/etc/factory/web-passwords.json"
+        for username, principal in (("owner", "local-owner"), ("operator", "local-operator")):
+            password = secrets.token_urlsafe(18)
+            salt = secrets.token_bytes(16)
+            web_accounts.append({"username": username, "principal_id": principal, "salt": salt.hex(), "password_hash": hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000).hex()})
+            web_credentials[username] = password
     try:
+        if password_login:
+            write_private(directory / "web-passwords.json", (json.dumps({"version": 1, "accounts": web_accounts}, indent=2) + "\n").encode())
+            write_private(directory / "web-credentials.json", (json.dumps(web_credentials, indent=2) + "\n").encode())
         write_private(directory / "server.json", (json.dumps(config, indent=2) + "\n").encode())
         write_private(directory / "worker.json", (json.dumps(worker_config(config), indent=2) + "\n").encode())
         write_private(directory / "remote-worker.json", (json.dumps(remote_worker_config(config), indent=2) + "\n").encode())
@@ -184,7 +197,7 @@ def create(directory: Path) -> None:
         write_private(directory / "postgres-password", (postgres_password + "\n").encode())
     except BaseException:
         # Remove only regular generated files; never follow or remove unexpected entries.
-        for name in ("server.json", "worker.json", "remote-worker.json", "remote-worker-secret", "api-key", "operator-verifier.json", "owner-token", "operator-token", "postgres-password"):
+        for name in ("web-passwords.json", "web-credentials.json", "server.json", "worker.json", "remote-worker.json", "remote-worker-secret", "api-key", "operator-verifier.json", "owner-token", "operator-token", "postgres-password"):
             try:
                 (directory / name).unlink()
             except FileNotFoundError:
