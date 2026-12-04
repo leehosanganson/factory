@@ -24,7 +24,7 @@ function verifyTrackedEdit(threadId) {
   assert.match(threadId, /^[0-9a-f-]+$/);
   const alias = createHash('sha256').update('local').digest('hex');
   const worktree = `/var/lib/factory/state/factory/rest-server/${alias}/threads/${threadId}/worktree`;
-  const git = (dir, ...args) => rawCompose('exec', '-T', 'remote-worker', 'git', '-C', dir, ...args);
+  const git = (dir, ...args) => rawCompose('exec', '-T', process.env.FACTORY_THREE_SERVICES === '1' ? 'worker' : 'remote-worker', 'git', '-C', dir, ...args);
   const seed = git('/var/lib/factory/checkouts/local', 'rev-parse', 'HEAD');
   assert.equal(git(worktree, 'rev-parse', 'HEAD'), seed, 'Alpha must still be based on the seeded commit');
   const diff = git(worktree, 'diff', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD');
@@ -43,13 +43,26 @@ function verifyTrackedEdit(threadId) {
 }
 
 function boardURL() {
-  const port = compose('port', 'task-board', '443').split(':').at(-1);
+  const port = compose('port', process.env.FACTORY_THREE_SERVICES === '1' ? 'web' : 'task-board', '443').split(':').at(-1);
   assert.match(port, /^\d+$/);
   return `https://localhost:${port}/ui`;
 }
 
 const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
 try {
+  if (process.env.FACTORY_THREE_SERVICES === '1') {
+    const probe = await browser.newContext({ ignoreHTTPSErrors: true });
+    const base = new URL('/', boardURL());
+    for (const [path, status] of [['/ui', 200], ['/ui/assets/dashboard.js', 200], ['/ui/assets/dashboard.css', 200], ['/ui/assets/missing.js', 404], ['/ui?unexpected=1', 400]]) {
+      const response = await probe.request.get(new URL(path, base).href);
+      assert.equal(response.status(), status, path);
+      assert.equal(response.headers()['cache-control'], 'no-store', path);
+      assert.equal(response.headers()['x-content-type-options'], 'nosniff', path);
+    }
+    assert.equal((await probe.request.post(new URL('/ui', base).href)).status(), 405);
+    await probe.close();
+    console.log('Three-service web: exact static routes, no-store, nosniff and method/query boundaries passed.');
+  }
   async function login(url, tokenFile) {
     const page = await browser.newPage({ ignoreHTTPSErrors: true });
     await page.goto(url);

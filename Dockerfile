@@ -30,4 +30,8 @@ COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=remote-worker
 USER 65532:65532
 
+FROM caddy:2.10-alpine AS web
+COPY scripts/web-service.Caddyfile /etc/caddy/Caddyfile
+COPY internal/web/assets/ /srv/factory/
+
 FROM controller AS default

@@ -6,6 +6,7 @@ This index links to documentation for behavior in the current Factory CLI and RE
 
 - [REST job server](rest-server.md)
 - [Local Compose task board](compose-local-control-plane.md)
+- [Optional three-service Compose stack](three-service-compose.md)
 - [Embedded REST operator dashboard](rest-web-ui.md)
 
 ## Technical references

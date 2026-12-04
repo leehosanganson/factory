@@ -1,0 +1,42 @@
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+}
+
+https://localhost {
+	tls internal
+	header {
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cache-Control no-store
+	}
+	route {
+		@controller path /ui/login /ui/logout /ui/session /ui/api/* /ui/preview /ui/preview/*
+		handle @controller {
+			reverse_proxy controller:8080
+		}
+		@staticQuery {
+			expression `{http.request.uri.query} != ""`
+		}
+		respond @staticQuery 400
+		@notGet not method GET
+		respond @notGet 405
+		@index path / /ui /ui/
+		handle @index {
+			root * /srv/factory
+			rewrite * /index.html
+			file_server
+		}
+		@asset path /ui/assets/dashboard.js /ui/assets/dashboard.css
+		handle @asset {
+			root * /srv/factory
+			uri strip_prefix /ui/assets
+			file_server
+		}
+		respond 404
+	}
+}
