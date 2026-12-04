@@ -10,7 +10,9 @@ The target execution path is:
 
 **request → durable admission → Controller assignment → bounded Worker execution → inspectable outcome and notification**
 
-A Job succeeds when its selected harness reports a successful result under Factory's bounded execution rules. Provider publication, including branch or pull request publication, is optional and is not a success condition. Factory does not merge, release, or deploy.
+A Job succeeds when its selected harness reports a successful result under Factory's bounded execution rules. Provider publication, including branch or pull request publication, is optional and is not a success condition. Opt-in, policy-gated merging is a target under the [three-service and dogfood decision](dogfood-three-service-decision.md), not shipped behavior; release and deployment remain excluded.
+
+The [three-service and spec-to-change decision](dogfood-three-service-decision.md) is the updated product direction for frontend separation, A2A adaptation, observable harness activity and optional reviewed delivery. It extends the earlier no-merge scope but does not change these lifecycle invariants or implement a merge route. Independent evaluation is a separate policy-controlled execution; it is not the implementer declaring its own Job correct.
 
 ## Components and authority
 
@@ -54,7 +56,7 @@ Persist enough information to distinguish a reported successful harness result f
 
 Factory does not provide a sandbox or security-isolation guarantee. A process, worktree, container, or harness can act with the authority available to its local account. Operators are responsible for trusted repositories and harnesses, credentials, network exposure, host permissions, and deployment-specific controls. Bounds and cooperative cancellation are resource and lifecycle controls, not containment of hostile code.
 
-The target is a practical Controller/Worker deployment, not a fleet manager or high-availability platform. It makes no promise of redundant Controllers, database failover, automated Worker replacement, zero downtime, or safe exactly-once side effects. It does not merge, release, or deploy changes.
+The target is a practical Controller/Worker deployment, not a fleet manager or high-availability platform. It makes no promise of redundant Controllers, database failover, automated Worker replacement, zero downtime, or safe exactly-once side effects. Opt-in merging follows the [three-service and dogfood decision](dogfood-three-service-decision.md); release and deployment remain excluded.
 
 ## Current implementation boundary
 
