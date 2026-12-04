@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 
 export type Thread = { id: string; status: string; created_at: string; updated_at: string; completed_at?: string };
 export type ThreadRequest = { repository: string; task: string };
-type Draft = { key: string; request: ThreadRequest; error?: string };
+type Draft = { key: string; requestKey: string; request: ThreadRequest; error?: string };
 
 const submittedLanes = [
   { id: 'work', title: 'Work', status: 'in_progress', description: 'Jobs queued or running.' },
@@ -18,6 +18,13 @@ export function ThreadBoard({ threads, onSelect, onQueue }: {
   onQueue: (request: ThreadRequest, key: string) => Promise<void>;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [query, setQuery] = useState('');
+  const editReturn = useRef<string | null>(null);
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const editField = useRef<HTMLTextAreaElement | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [editTask, setEditTask] = useState('');
+  const [editRepository, setEditRepository] = useState('');
   const [pending, setPending] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overWork, setOverWork] = useState(false);
@@ -45,13 +52,21 @@ export function ThreadBoard({ threads, onSelect, onQueue }: {
     if (doc.activeElement === doc.body) ticketButtons.current.get(previous.id)?.focus({ preventScroll: true });
   }, [threads]);
 
+  useLayoutEffect(() => {
+    if (editing) editField.current?.focus();
+    else if (editReturn.current) {
+      editButtons.current.get(editReturn.current)?.focus({ preventScroll: true });
+      editReturn.current = null;
+    }
+  }, [editing]);
+
   function addDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const repository = String(form.get('repository') || '').trim();
     const task = String(form.get('task') || '');
     if (!repository || !task.trim()) return;
-    const draft = { key: crypto.randomUUID(), request: { repository, task } };
+    const draft = { key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request: { repository, task } };
     setDrafts((rows) => [...rows, draft]);
     event.currentTarget.reset();
   }
@@ -70,7 +85,7 @@ export function ThreadBoard({ threads, onSelect, onQueue }: {
     setPending(key);
     setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: undefined } : row));
     try {
-      await onQueue(draft.request, key);
+      await onQueue(draft.request, draft.requestKey);
       setDrafts((rows) => rows.filter((row) => row.key !== key));
     } catch (error) {
       setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: (error as Error).message } : row));
@@ -80,7 +95,9 @@ export function ThreadBoard({ threads, onSelect, onQueue }: {
     }
   }
 
-  return <div className="ticket-board">
+  const noMatches = query.trim() !== '' && !threads.some((thread) => thread.id.toLowerCase().includes(query.trim().toLowerCase()));
+
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} Threads</span></div><label className="board-search">Find a Thread<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter by Thread ID"/></label></div>{noMatches && <p role="status">No matching Threads in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Only in this tab. No Job starts until you queue it.</p>
@@ -93,7 +110,7 @@ export function ThreadBoard({ threads, onSelect, onQueue }: {
       </form>
       <div className="ticket-stack">
         {drafts.map((draft) => <article className={`ticket draft-ticket${dragging === draft.key ? ' is-dragging' : ''}`} key={draft.key}
-          draggable={pending === null} onDragStart={(event) => {
+          draggable={pending === null && editing === null} onDragStart={(event) => {
             if (inFlight.current) { event.preventDefault(); return; }
             draggedKey.current = draft.key;
             event.dataTransfer.effectAllowed = 'move';
@@ -101,18 +118,32 @@ export function ThreadBoard({ threads, onSelect, onQueue }: {
             setDragging(draft.key);
           }} onDragEnd={endDrag}>
           <div className="ticket-label"><span>Local draft</span><span className="drag-grip" aria-hidden="true"/></div>
-          <p className="draft-task">{draft.request.task}</p>
+          {editing === draft.key ? <form className="draft-form" onSubmit={(event) => {
+            event.preventDefault();
+            if (!editTask.trim() || !editRepository.trim()) return;
+            const changed = editTask !== draft.request.task || editRepository.trim() !== draft.request.repository;
+            setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request: { repository: editRepository.trim(), task: editTask }, error: changed ? undefined : row.error } : row));
+            setEditing(null);
+          }}>
+            <label htmlFor={`edit-repo-${draft.key}`}>Edit repository alias</label>
+            <input id={`edit-repo-${draft.key}`} value={editRepository} maxLength={64} required onChange={(event) => setEditRepository(event.target.value)}/>
+            <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
+            <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
+            {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
+            <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
+          </form> : <p className="draft-task">{draft.request.task}</p>}
           <span className="ticket-meta">Repo / {draft.request.repository}</span>
           {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Queue.</p>}
-          <div className="ticket-actions">
+          {editing !== draft.key && <div className="ticket-actions">
+            <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); }}>Edit</button>
             <button type="button" aria-disabled={pending !== null} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Queueing…' : 'Queue'}</button>
             <button type="button" className="secondary" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}>Discard</button>
-          </div>
+          </div>}
         </article>)}
       </div>
     </section>
     {submittedLanes.map(({ id, title, status, description }) => {
-      const rows = threads.filter((thread) => status === null ? !submittedLanes.some((lane) => lane.status === thread.status) : thread.status === status);
+      const rows = threads.filter((thread) => thread.id.toLowerCase().includes(query.trim().toLowerCase()) && (status === null ? !submittedLanes.some((lane) => lane.status === thread.status) : thread.status === status));
       if (status === null && !rows.length) return null;
       return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
         <div className="lane-heading">
@@ -142,5 +173,5 @@ export function ThreadBoard({ threads, onSelect, onQueue }: {
         </div>
       </section>;
     })}
-  </div>;
+  </div></>;
 }
