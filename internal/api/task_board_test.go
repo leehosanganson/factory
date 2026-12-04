@@ -55,8 +55,30 @@ func TestTaskBoardReplyIsOwnerOnly(t *testing.T) {
 	}{{"alice", 200}, {"bob", 404}} {
 		res := httptest.NewRecorder()
 		handler.ServeAsDashboardSubmitter(res, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.Thread.ID, nil), restserver.Principal{ID: tc.id, Role: "submitter"})
-		if res.Code != tc.want || strings.Contains(res.Body.String(), "private reply") != (tc.id == "alice") || strings.Contains(res.Body.String(), "private prompt") {
+		if res.Code != tc.want || strings.Contains(res.Body.String(), "private reply") != (tc.id == "alice") || strings.Contains(res.Body.String(), "private prompt") != (tc.id == "alice") {
 			t.Errorf("%s: %d %s", tc.id, res.Code, res.Body.String())
 		}
+	}
+}
+
+func TestOwnerSpecificationDoesNotReachOperatorOrLists(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	thread, _, err := manager.AdmitThreadAs("specification", "alice", restjobs.Request{Repository: "widget", Task: "private specification sentinel"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := newTestHandler(t, manager, nil)
+	operator := httptest.NewRecorder()
+	handler.ServeAsDashboardOperator(operator, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.Thread.ID, nil))
+	if operator.Code != http.StatusOK && operator.Code != http.StatusNotFound {
+		t.Fatalf("operator status: %d", operator.Code)
+	}
+	if strings.Contains(operator.Body.String(), "specification") {
+		t.Fatalf("operator leaked specification: %s", operator.Body.String())
+	}
+	list := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(list, httptest.NewRequest(http.MethodGet, "/v1/threads", nil), restserver.Principal{ID: "alice", Role: "submitter"})
+	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), "specification") {
+		t.Fatalf("list response: %d %s", list.Code, list.Body.String())
 	}
 }

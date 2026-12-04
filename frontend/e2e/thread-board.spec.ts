@@ -37,7 +37,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
     for (const id of ['retained-thread-2', 'retained-thread-54']) {
       await expect(board.getByRole('button', { name: id, exact: true })).toHaveCount(0);
     }
-    await expect(board.getByText('Private fixture task')).toHaveCount(0);
+    await expect(board.locator('.ticket-board').getByText('Private fixture task')).toHaveCount(0);
   };
   await expect(load).toBeEnabled();
   await expect(board.locator('[data-thread-id]')).toHaveCount(50);
@@ -314,7 +314,7 @@ test('Queue keeps keyboard focus through a failed admission and can be retried i
   expect(writes[1]).toBe(writes[0]);
 });
 
-test('draft field borders contrast with the field and surrounding lane', async ({ page }) => {
+test('draft field borders contrast with the field and surrounding form', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
@@ -329,7 +329,7 @@ test('draft field borders contrast with the field and surrounding lane', async (
       }
       const style = getComputedStyle(field);
       const border = luminance(style.borderTopColor);
-      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('section')!).backgroundColor];
+      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('form')!).backgroundColor];
       return Math.min(...backgrounds.map((color) => {
         const background = luminance(color);
         return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
@@ -452,4 +452,121 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await expect(page.getByText('Last recorded stage: implement / started', { exact: true })).toBeVisible();
   await expect(page.getByText('No stage activity recorded.', { exact: true })).toBeVisible();
   await expect(page.getByText('Recorded workflow stages are not live harness presence.', { exact: true })).toBeVisible();
+});
+
+test('owner can read the retained specification after reloading', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await addDraft(page, 'Retained specification <script>not executable</script>');
+  await page.locator('.draft-ticket').getByRole('button', { name: 'Queue', exact: true }).click();
+  const heading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
+  await expect(heading).toBeVisible();
+  const id = (await heading.innerText()).slice('Thread '.length);
+  await page.reload();
+  await page.getByRole('button', { name: id, exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Submitted specification', exact: true })).toBeVisible();
+  await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
+  await expect(page.locator('.submitted-specification')).toContainText('fixture');
+  await expect(page.locator('.submitted-specification script')).toHaveCount(0);
+});
+
+test('draft specifications can be edited and canceled before queueing', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await addDraft(page, 'Original specification');
+  const card = page.locator('.draft-ticket').first();
+  await card.getByRole('button', { name: 'Edit', exact: true }).click();
+  await card.getByLabel('Edit specification').fill('Revised specification');
+  await card.getByRole('button', { name: 'Save changes' }).click();
+  await expect(card.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+  await expect(card).toContainText('Revised specification');
+  const revised = page.locator('.draft-ticket').first();
+  await revised.getByRole('button', { name: 'Edit', exact: true }).click();
+  await revised.getByLabel('Edit specification').fill('Discard this edit');
+  await revised.getByRole('button', { name: 'Cancel edit' }).click();
+  await expect(revised.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+  await expect(revised).toContainText('Revised specification');
+  await expect(page.getByText('Discard this edit')).toHaveCount(0);
+});
+
+for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
+  test(`editing ${change} preserves card and uses the correct admission identity`, async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    const writes: { key: string; body: unknown }[] = [];
+    await page.route('**/ui/api/v1/threads', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      writes.push({ key: route.request().headers()['idempotency-key'], body: route.request().postDataJSON() });
+      await route.fulfill({ status: 503, json: { message: 'Temporary admission failure' } });
+    });
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    await addDraft(page, 'Original task');
+    const card = page.locator('.draft-ticket').first();
+    await card.evaluate((node) => node.setAttribute('data-original-card', 'true'));
+    await card.getByRole('button', { name: 'Queue', exact: true }).click();
+    await expect(card.getByRole('alert')).toBeVisible();
+    await card.getByRole('button', { name: 'Edit', exact: true }).click();
+    if (change === 'task' || change === 'cancel') await card.getByLabel('Edit specification').fill('Changed task');
+    if (change === 'repository') await card.getByLabel('Edit repository alias').fill('other');
+    await card.getByRole('button', { name: change === 'cancel' ? 'Cancel edit' : 'Save changes' }).click();
+    await expect(card).toHaveAttribute('data-original-card', 'true');
+    await card.getByRole('button', { name: 'Queue', exact: true }).click();
+    await expect.poll(() => writes.length).toBe(2);
+    await expect(card.getByRole('alert')).toBeVisible();
+    expect(writes[1].body).toEqual({ repository: change === 'repository' ? 'other' : 'fixture', task: change === 'task' ? 'Changed task' : 'Original task' });
+    if (change === 'task' || change === 'repository') expect(writes[1].key).not.toBe(writes[0].key);
+    else expect(writes[1].key).toBe(writes[0].key);
+    await card.getByRole('button', { name: 'Queue', exact: true }).click();
+    await expect.poll(() => writes.length).toBe(3);
+    expect(writes[2]).toEqual(writes[1]);
+  });
+}
+
+test('a draft can be saved while another draft admission is pending', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/ui/api/v1/threads', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    await held;
+    await route.fulfill({ status: 503, json: { message: 'Temporary admission failure' } });
+  });
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await addDraft(page, 'Editing draft');
+  await addDraft(page, 'Queueing draft');
+  const editing = page.locator('.draft-ticket').first();
+  await editing.getByRole('button', { name: 'Edit', exact: true }).click();
+  await editing.getByLabel('Edit specification').fill('Saved while pending');
+  try {
+    await page.locator('.draft-ticket').nth(1).getByRole('button', { name: 'Queue', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Queueing…' })).toBeVisible();
+    await editing.getByRole('button', { name: 'Save changes' }).click();
+    await expect(editing).toContainText('Saved while pending');
+    await expect(editing.getByLabel('Edit specification')).toHaveCount(0);
+  } finally { release(); }
+});
+
+test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [
+    { id: 'shared-work', status: 'in_progress', created_at: now, updated_at: now },
+    { id: 'shared-done', status: 'done', created_at: now, updated_at: now },
+    { id: 'other-attention', status: 'need_attention', created_at: now, updated_at: now },
+  ] } }));
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  const search = page.getByRole('searchbox', { name: 'Find a Thread' });
+  await search.fill('SHARED');
+  await expect(page.locator('[data-thread-id]')).toHaveCount(2);
+  await expect(lane(page, 'Work')).toContainText('shared-work');
+  await expect(lane(page, 'Finished')).toContainText('shared-done');
+  await search.fill('missing');
+  await expect(page.locator('[data-thread-id]')).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'No matching Threads' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+  await expect(page.locator('[data-thread-id]')).toHaveCount(3);
 });

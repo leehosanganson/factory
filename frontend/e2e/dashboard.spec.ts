@@ -11,7 +11,7 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
-test('operator can manage schedules without exposing definitions in summaries', async ({ page }) => {
+test('operator can manage schedules without exposing definitions in summaries', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const marker = 'schedule task stays inside edit form';
   const requests: { method: string; path: string; ifMatch?: string }[] = [];
@@ -148,7 +148,7 @@ test('operator can inspect worker session summaries through the read-only dashbo
   expect(requests.every((request) => request.method === 'GET')).toBe(true);
 });
 
-test('Thread owner sees a verified source edit and inbox notice after reload without operator controls', async ({ page }) => {
+test('Thread owner sees a verified source edit and inbox notice after reload without operator controls', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);
@@ -176,7 +176,8 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const passedCheck = job.locator('.safe-outcome').getByText('check-01: passed', { exact: true });
   await expect(passedCheck).toBeVisible();
   await expect(page.locator('.notification-list').getByRole('button', { name: `Thread ${threadID}` })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText(sourceEditTask)).toHaveCount(0);
+  await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
+  await expect(page.locator('.ticket-board').getByText(sourceEditTask)).toHaveCount(0);
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
@@ -334,7 +335,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
   });
 }
 
-test('operator can sign in, admit and inspect a job, and sign out', async ({ page, context }) => {
+test('operator can sign in, admit and inspect a job, and sign out', { tag: '@core' }, async ({ page, context }) => {
   const fixture = await runtime();
   const origin = new URL(fixture.url).origin;
   await page.goto(fixture.url);
