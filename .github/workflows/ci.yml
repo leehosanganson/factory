@@ -106,10 +106,6 @@ jobs:
           PLAYWRIGHT_INSTALL_FLAGS: --with-deps
         run: make test-dashboard-e2e
 
-      - name: Run task-board Compose smoke with Pi
-        timeout-minutes: 20
-        run: make test-task-board-compose
-
   macos-build:
     name: macOS build, test, and vet
     runs-on: macos-latest

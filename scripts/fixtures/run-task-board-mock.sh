@@ -15,7 +15,14 @@ scratch=$(mktemp -d)
 export COMPOSE_PROJECT_NAME="factory-task-board-$project_suffix"
 export FACTORY_TASK_BOARD_API_IMAGE="factory-web:$COMPOSE_PROJECT_NAME"
 export FACTORY_TASK_BOARD_PI_IMAGE="factory-pi-worker:$COMPOSE_PROJECT_NAME"
+export FACTORY_TASK_BOARD_WEB_IMAGE="factory-static-web:$COMPOSE_PROJECT_NAME"
 export COMPOSE_FILE=docker-compose.yml:scripts/fixtures/task-board-pi.compose.yml
+worker_service=remote-worker
+if [ "${FACTORY_THREE_SERVICES:-0}" = 1 ]; then
+  [ "$1" = smoke ] || { printf 'Three-service mode supports smoke only\n' >&2; exit 2; }
+  export COMPOSE_FILE=compose.three-services.yml:scripts/fixtures/three-services-pi.compose.yml
+  worker_service=worker
+fi
 if [ "$1" = demo ]; then
   COMPOSE_FILE="$COMPOSE_FILE:scripts/fixtures/task-board-demo.compose.yml"
   if [ "$auto_login" = 1 ]; then
@@ -38,7 +45,7 @@ cleanup() {
   cleanup_status=0
   if [ "$compose_started" = 1 ]; then
     docker compose down --volumes || cleanup_failed 'compose down --volumes'
-    for image in "$FACTORY_TASK_BOARD_API_IMAGE" "$FACTORY_TASK_BOARD_PI_IMAGE"; do
+    for image in "$FACTORY_TASK_BOARD_API_IMAGE" "$FACTORY_TASK_BOARD_PI_IMAGE" "$FACTORY_TASK_BOARD_WEB_IMAGE"; do
       if image_id=$(docker image ls --quiet "$image"); then
         if [ -n "$image_id" ]; then
           docker image rm --no-prune "$image" || cleanup_failed "remove image $image"
@@ -61,10 +68,10 @@ python3 scripts/compose-local.py
 compose_started=1
 docker compose up --build -d --wait --wait-timeout 90 || {
   up_status=$?
-  docker compose logs --tail 50 remote-worker pi-provider >&2 || true
+  docker compose logs --tail 50 "$worker_service" pi-provider >&2 || true
   exit "$up_status"
 }
-docker compose exec -T remote-worker /usr/local/bin/pi --version
+docker compose exec -T "$worker_service" /usr/local/bin/pi --version
 if [ "$1" = smoke ]; then
   node frontend/e2e/task-board-compose.mjs "$FACTORY_COMPOSE_CONFIG_DIR"
 else

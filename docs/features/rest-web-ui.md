@@ -72,3 +72,9 @@ Sessions are held in process memory, capped at 1,000 live sessions, and expire a
 The root `Dockerfile` builds `factory-controller:local` (also tagged `factory-web:local`) and `factory-worker:local` from one shared build-stage executable. The Controller target remains static and non-root, includes the embedded dashboard assets, and defaults to `/factory server --config /etc/factory/server.json`. It requires PostgreSQL persistence with local workers disabled and contains no Git or harness. The Worker target is non-root, includes Git, and defaults to `/factory worker --config /etc/factory/worker.json`. Both role checks are operational guardrails only, not security boundaries. Running the executable without an image role retains normal CLI behavior and the all-in-one server's default local worker setting. The Controller serves the API on the usual listener (port 8080); neither image is a sandbox or fleet manager.
 
 Build both images locally with `make container-build` when Docker is available.
+
+## Browser test tiers
+
+`make test-dashboard-e2e` runs three core Playwright journeys: owner draft admission and retained outcome after reload, operator login/job inspection/logout, and schedule management. This is the default browser suite in pull-request CI. It uses the real local server fixture, not a live model provider.
+
+Run `make test-dashboard-e2e-full` for the retained browser regression suite, including polling races, pagination, keyboard focus, mobile behavior, and development reload. Password-mode coverage still requires its dedicated fixture. Run `make test-task-board-compose` explicitly for the slower Docker/Pi mock-provider integration smoke; it no longer runs on every pull request. Go unit, authorization, and PostgreSQL integration checks are unchanged. For frontend changes, run the relevant focused regression or full suite as needed rather than treating three journeys as proof of every edge case.
