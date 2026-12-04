@@ -14,6 +14,7 @@ This index links to documentation for behavior in the current Factory CLI and RE
 - [REST server configuration](rest-server-config.md)
 - [REST server operations](rest-server-operations.md)
 - [PostgreSQL store](postgres-store.md)
+- [Experimental Worker-local A2A Pi adapter](a2a-pi.md) - opt-in A2A 1.0 protocol bridge with native Pi supervision.
 - [REST worker processes](rest-worker.md) — standalone HTTP Worker API and legacy direct-PostgreSQL Worker modes.
 - [REST job client](rest-client.md)
 - [Supervised systemd deployment](rest-server-systemd.md)

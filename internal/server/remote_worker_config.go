@@ -131,7 +131,7 @@ func (c RemoteWorkerConfig) Validate() error {
 			if err := validateHarnessArgs(profile.Args); err != nil {
 				return fmt.Errorf("harness profile %q: %w", name, err)
 			}
-		case "pi":
+		case "pi", "a2a-pi":
 			if !filepath.IsAbs(profile.Executable) || len(profile.Args) != 0 || len(c.HarnessProfiles) != 1 || len(c.VerificationChecks) != 0 {
 				return errors.New("pi requires an absolute executable, no args or verification checks, and a single harness profile")
 			}

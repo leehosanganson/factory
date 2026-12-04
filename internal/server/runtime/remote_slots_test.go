@@ -22,15 +22,22 @@ import (
 func TestRemoteWorkerPiSlots(t *testing.T) {
 	for _, slots := range []int{1, 2} {
 		t.Run(fmt.Sprintf("%d_slots", slots), func(t *testing.T) {
-			testRemoteWorkerPiSlots(t, slots, false)
+			testRemoteWorkerPiSlots(t, slots, false, "pi")
 		})
 	}
 	t.Run("fatal_slot_drains_sibling", func(t *testing.T) {
-		testRemoteWorkerPiSlots(t, 2, true)
+		testRemoteWorkerPiSlots(t, 2, true, "pi")
 	})
 }
 
-func testRemoteWorkerPiSlots(t *testing.T, slots int, rejectFirstFinish bool) {
+func TestRemoteWorkerA2APiSlots(t *testing.T) {
+	for _, slots := range []int{1, 2} {
+		t.Run(fmt.Sprintf("%d_slots", slots), func(t *testing.T) { testRemoteWorkerPiSlots(t, slots, false, "a2a-pi") })
+	}
+	t.Run("fatal_slot_drains_sibling", func(t *testing.T) { testRemoteWorkerPiSlots(t, 2, true, "a2a-pi") })
+}
+
+func testRemoteWorkerPiSlots(t *testing.T, slots int, rejectFirstFinish bool, adapter string) {
 	t.Helper()
 	const workerID = "pi-slot-worker"
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -168,7 +175,7 @@ printf 'reply for %s\n' "$task"
 	config := restserver.RemoteWorkerConfig{
 		ControllerBaseURL: server.URL, SharedSecretFile: secretFile, WorkerID: workerID,
 		Repositories:    map[string]string{"widget": root},
-		HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"local": {Adapter: "pi", Executable: harness, Repositories: []string{"widget"}}},
+		HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"local": {Adapter: adapter, Executable: harness, Repositories: []string{"widget"}}},
 		Limits:          restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096},
 	}
 	if slots == 2 {
