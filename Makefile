@@ -1,4 +1,4 @@
-.PHONY: frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage test-compose-local test-task-board-compose fmt vet test-postgres-up test-postgres test-postgres-down clean help
+.PHONY: test-dashboard-e2e-full frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage test-compose-local test-task-board-compose fmt vet test-postgres-up test-postgres test-postgres-down clean help
 
 build:
 	mkdir -p bin
@@ -15,10 +15,15 @@ frontend-build:
 frontend-check:
 	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; npm ci --prefix frontend; FACTORY_ASSET_OUT_DIR="$$output" npm run build --prefix frontend; for file in index.html dashboard.css dashboard.js; do cmp "internal/web/assets/$$file" "$$output/$$file"; done; test "$$(find "$$output" -type f | wc -l)" -eq 3
 
+DASHBOARD_E2E_SCRIPT ?= test:e2e
+
 test-dashboard-e2e: build
 	npm ci --prefix frontend
-	npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium
-	npm run test:e2e --prefix frontend
+	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
+	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
+
+test-dashboard-e2e-full:
+	$(MAKE) test-dashboard-e2e DASHBOARD_E2E_SCRIPT=test:e2e:full
 
 container-build:
 	version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev); \
