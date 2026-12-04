@@ -583,8 +583,8 @@ func waitForBackupServerURL(t *testing.T, child *exec.Cmd, childDone <-chan erro
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(readyPath); err == nil {
-			return "http://" + strings.TrimSpace(string(data))
+		if baseURL := readyProcessURL(readyPath); baseURL != "" {
+			return baseURL
 		}
 		select {
 		case err := <-childDone:
@@ -3111,8 +3111,8 @@ func waitForProcessURL(t *testing.T, childDone <-chan error, readyPath, logPath 
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if data, err := os.ReadFile(readyPath); err == nil && strings.TrimSpace(string(data)) != "" {
-			return "http://" + strings.TrimSpace(string(data))
+		if baseURL := readyProcessURL(readyPath); baseURL != "" {
+			return baseURL
 		}
 		select {
 		case err := <-childDone:
