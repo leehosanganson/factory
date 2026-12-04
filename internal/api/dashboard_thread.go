@@ -46,13 +46,14 @@ type dashboardThreadDetailResponse struct {
 }
 
 type submitterDashboardJobResponse struct {
-	ID             string                         `json:"id"`
-	Status         restjobs.Status                `json:"status"`
-	CreatedAt      time.Time                      `json:"created_at"`
-	UpdatedAt      time.Time                      `json:"updated_at"`
-	Verification   *restjobs.VerificationEvidence `json:"verification,omitempty"`
-	Reply          string                         `json:"reply,omitempty"`
-	ReplyTruncated bool                           `json:"reply_truncated,omitempty"`
+	RecordedProgress *restjobs.ProgressSummary      `json:"recorded_progress,omitempty"`
+	ID               string                         `json:"id"`
+	Status           restjobs.Status                `json:"status"`
+	CreatedAt        time.Time                      `json:"created_at"`
+	UpdatedAt        time.Time                      `json:"updated_at"`
+	Verification     *restjobs.VerificationEvidence `json:"verification,omitempty"`
+	Reply            string                         `json:"reply,omitempty"`
+	ReplyTruncated   bool                           `json:"reply_truncated,omitempty"`
 }
 
 type ownerSpecification struct {
@@ -105,6 +106,14 @@ func projectDashboardThreadJobs(jobs []restjobs.Snapshot) []dashboardThreadJobRe
 
 func projectSubmitterDashboardJob(job restjobs.Snapshot) submitterDashboardJobResponse {
 	result := submitterDashboardJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
+	if job.Progress != nil {
+		stage, state := job.Progress.Stage, job.Progress.State
+		validStage := stage == "requirements" || stage == "implement" || stage == "review" || stage == "document"
+		validState := state == "started" || state == "completed" || state == "failed"
+		if validStage && validState {
+			result.RecordedProgress = &restjobs.ProgressSummary{Stage: stage, State: state}
+		}
+	}
 	if job.Status == restjobs.StatusSucceeded && job.Verification != nil {
 		result.Reply, result.ReplyTruncated = job.Verification.Reply, job.Verification.ReplyTruncated
 	}
