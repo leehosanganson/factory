@@ -9,6 +9,10 @@ This index links to documentation for behavior in the current Factory CLI and RE
 - [Optional three-service Compose stack](three-service-compose.md)
 - [Embedded REST operator dashboard](rest-web-ui.md)
 
+## Product evaluation
+
+- [App marketability evaluation](../marketability-evaluation.md) - Playwright journeys, screenshot inspection, usability, and product-readiness scoring.
+
 ## Technical references
 
 - [REST server configuration](rest-server-config.md)

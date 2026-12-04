@@ -247,7 +247,8 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
     await ticket.dragTo(page.getByRole('heading', { name: 'Work', exact: true }));
     await expect(ticket).toBeVisible();
     expect(writes).toHaveLength(0);
-    await ticket.dragTo(lane(page, 'Work drop zone'));
+    // Start on the card header, not an interactive control in the card body.
+    await ticket.dragTo(lane(page, 'Work drop zone'), { sourcePosition: { x: 12, y: 12 } });
     await expect(queue).toBeDisabled();
     await expect(drafts.getByRole('button', { name: 'Queue', exact: true })).toBeDisabled();
     await expect(ticket).not.toHaveAttribute('draggable', 'true');
@@ -570,3 +571,32 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
   await expect(page.locator('[data-thread-id]')).toHaveCount(3);
 });
+
+for (const width of [1440, 390]) {
+  test(`board opens and closes a focused Thread review at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const { url, submitterToken } = await fixture();
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    const ticket = page.getByRole('button', { name: 'retained-thread-53', exact: true });
+    await ticket.press('Enter');
+    const review = page.getByRole('region', { name: 'Thread review', exact: true });
+    await expect(review).toBeVisible();
+    await expect(review.getByRole('heading', { name: 'Thread retained-thread-53', exact: true })).toBeFocused();
+    await expect(ticket).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const reviewBox = await review.boundingBox();
+    const boardBox = await page.locator('.board-surface').boundingBox();
+    expect(reviewBox).not.toBeNull();
+    expect(boardBox).not.toBeNull();
+    if (width >= 1400) {
+      expect(reviewBox!.x).toBeGreaterThanOrEqual(boardBox!.x + boardBox!.width);
+    } else {
+      expect(reviewBox!.y + reviewBox!.height).toBeLessThanOrEqual(boardBox!.y);
+    }
+    await review.getByRole('button', { name: 'Close Thread review', exact: true }).click();
+    await expect(ticket).toBeFocused();
+    await expect(ticket).toHaveAttribute('aria-pressed', 'false');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
