@@ -22,6 +22,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/harness/a2api"
 	"github.com/leehosanganson/factory/internal/harness/pi"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -124,7 +126,7 @@ func newRemoteWorkerClient(config restserver.RemoteWorkerConfig, secret []byte) 
 	allowed := make(map[string]struct{})
 	var threadSessions bool
 	for _, profile := range config.HarnessProfiles {
-		threadSessions = threadSessions || profile.Adapter == "pi"
+		threadSessions = threadSessions || profile.Adapter == "pi" || profile.Adapter == "a2a-pi"
 		for _, alias := range profile.Repositories {
 			allowed[alias] = struct{}{}
 		}
@@ -326,7 +328,7 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 		return fmt.Errorf("invalid remote Worker config: %w", err)
 	}
 	for _, profile := range config.HarnessProfiles {
-		if profile.Adapter == "pi" {
+		if profile.Adapter == "pi" || profile.Adapter == "a2a-pi" {
 			if _, err := exec.LookPath(profile.Executable); err != nil {
 				return errors.New("configured Pi executable is unavailable")
 			}
@@ -557,8 +559,12 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
-	if profile.Adapter == "pi" {
-		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim, pi.Runner{Executable: profile.Executable}, root, resultsBase)
+	if profile.Adapter == "pi" || profile.Adapter == "a2a-pi" {
+		var runner harness.Runner = pi.Runner{Executable: profile.Executable}
+		if profile.Adapter == "a2a-pi" {
+			runner = a2api.Runner{Native: runner}
+		}
+		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim, runner, root, resultsBase)
 	}
 	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(claim.Job.Request.Repository), "results")})
 	if err != nil {
