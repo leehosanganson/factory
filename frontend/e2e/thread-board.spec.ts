@@ -437,6 +437,23 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await expect(task).toBeFocused();
 });
 
+test('owner activity shows recorded stages without claiming live harness visibility', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  const thread = { id: 'recorded-activity', status: 'in_progress', created_at: now, updated_at: now };
+  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route('**/ui/api/v1/threads/recorded-activity', (route) => route.fulfill({ json: { thread, jobs: [
+    { id: 'recorded-job', status: 'running', created_at: now, updated_at: now, recorded_progress: { stage: 'implement', state: 'started' } },
+    { id: 'quiet-job', status: 'queued', created_at: now, updated_at: now },
+  ] } }));
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await page.getByRole('button', { name: 'recorded-activity', exact: true }).click();
+  await expect(page.getByText('Last recorded stage: implement / started', { exact: true })).toBeVisible();
+  await expect(page.getByText('No stage activity recorded.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Recorded workflow stages are not live harness presence.', { exact: true })).toBeVisible();
+});
+
 test('owner can read the retained specification after reloading', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.goto(url);

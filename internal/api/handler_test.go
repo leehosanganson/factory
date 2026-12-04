@@ -866,7 +866,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 		return fields
 	}
 	jobKeys := func(terminal bool) []string {
-		keys := []string{"id", "status", "created_at", "updated_at"}
+		keys := []string{"id", "status", "created_at", "updated_at", "recorded_progress"}
 		if terminal {
 			keys = append(keys, "verification")
 		}
@@ -917,6 +917,10 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if strings.Contains(response.Body.String(), "private request text") {
 				t.Errorf("Job projection exposed task: %s", response.Body.String())
 			}
+		}
+		progress := assertKeys(label+" recorded progress", jobFields["recorded_progress"], "stage", "state")
+		if string(progress["stage"]) != `"implement"` || string(progress["state"]) != `"started"` {
+			t.Errorf("unexpected recorded stage: %s", jobFields["recorded_progress"])
 		}
 		var gotStatus string
 		if err := json.Unmarshal(jobFields["status"], &gotStatus); err != nil || gotStatus != status {
