@@ -12,8 +12,9 @@ const submittedLanes = [
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
 
-export function ThreadBoard({ threads, onSelect, onQueue }: {
+export function ThreadBoard({ threads, selectedID, onSelect, onQueue }: {
   threads: Thread[];
+  selectedID?: string;
   onSelect: (id: string) => void;
   onQueue: (request: ThreadRequest, key: string) => Promise<void>;
 }) {
@@ -165,9 +166,9 @@ export function ThreadBoard({ threads, onSelect, onQueue }: {
           <span aria-hidden="true">+</span> Drop a draft here to queue it
         </div>}
         <div className="ticket-stack">
-          {rows.length ? rows.map((thread) => <article className="ticket" key={thread.id}>
+          {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}`} key={thread.id}>
             <div className="ticket-label"><span>Thread</span><span className="ticket-state">{thread.status}</span></div>
-            <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{thread.id}</button>
+            <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{thread.id}</button>
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated {new Date(thread.updated_at).toLocaleString()}</time>
           </article>) : <p className="lane-empty">No Threads here.</p>}
         </div>
