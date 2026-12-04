@@ -880,7 +880,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			t.Fatalf("%s status=%d body=%s", label, response.Code, response.Body.String())
 		}
 		for _, forbidden := range []string{
-			"private request text", "private/provider-repository", "private/provider-branch", "private-provider-commit",
+			"private/provider-repository", "private/provider-branch", "private-provider-commit",
 			"private-worker", "private-boot", "private raw command output", `"request"`, `"provider"`, `"worker"`, `"progress"`, `"output"`,
 		} {
 			if strings.Contains(response.Body.String(), forbidden) {
@@ -907,9 +907,16 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["jobs"], &jobs); err != nil || len(jobs) != 1 {
 				t.Fatalf("decode %s Jobs: count=%d err=%v", label, len(jobs), err)
 			}
-			jobFields = assertKeys(label+" Job", jobs[0], jobKeys(terminal)...)
+			jobFields = assertKeys(label+" Job", jobs[0], append(jobKeys(terminal), "specification")...)
+			spec := assertKeys(label+" specification", jobFields["specification"], "repository", "task")
+			if !strings.Contains(string(spec["task"]), "private request text") {
+				t.Errorf("owner specification missing: %s", spec["task"])
+			}
 		} else {
 			jobFields = assertKeys(label+" response", response.Body.Bytes(), jobKeys(terminal)...)
+			if strings.Contains(response.Body.String(), "private request text") {
+				t.Errorf("Job projection exposed task: %s", response.Body.String())
+			}
 		}
 		var gotStatus string
 		if err := json.Unmarshal(jobFields["status"], &gotStatus); err != nil || gotStatus != status {
@@ -983,7 +990,7 @@ func TestDashboardSubmitterBridgeRequiresSubmitterAndUsesOwnerSafeRoutes(t *test
 
 	inspect := httptest.NewRecorder()
 	handler.ServeAsDashboardSubmitter(inspect, httptest.NewRequest(http.MethodGet, "/v1/threads/"+response.Thread.ID, nil), restserver.Principal{ID: "alice", Role: "submitter"})
-	if inspect.Code != http.StatusOK || strings.Contains(inspect.Body.String(), "private request") || strings.Contains(inspect.Body.String(), `"request"`) {
+	if inspect.Code != http.StatusOK || !strings.Contains(inspect.Body.String(), "private request") || strings.Contains(inspect.Body.String(), `"request"`) {
 		t.Fatalf("submitter inspect status=%d body=%s", inspect.Code, inspect.Body.String())
 	}
 	if strings.Contains(inspect.Body.String(), `"submitted_by"`) || strings.Contains(inspect.Body.String(), `"job_ids"`) {

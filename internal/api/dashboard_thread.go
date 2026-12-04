@@ -55,9 +55,19 @@ type submitterDashboardJobResponse struct {
 	ReplyTruncated bool                           `json:"reply_truncated,omitempty"`
 }
 
+type ownerSpecification struct {
+	Repository string `json:"repository"`
+	Task       string `json:"task"`
+}
+
+type submitterThreadJobResponse struct {
+	submitterDashboardJobResponse
+	Specification ownerSpecification `json:"specification"`
+}
+
 type submitterDashboardJobPageResponse struct {
-	Thread dashboardThreadResponse         `json:"thread"`
-	Jobs   []submitterDashboardJobResponse `json:"jobs"`
+	Thread dashboardThreadResponse      `json:"thread"`
+	Jobs   []submitterThreadJobResponse `json:"jobs"`
 }
 
 type dashboardThreadAppendResponse struct {

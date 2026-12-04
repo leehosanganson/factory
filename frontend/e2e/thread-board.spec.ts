@@ -37,7 +37,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
     for (const id of ['retained-thread-2', 'retained-thread-54']) {
       await expect(board.getByRole('button', { name: id, exact: true })).toHaveCount(0);
     }
-    await expect(board.getByText('Private fixture task')).toHaveCount(0);
+    await expect(board.locator('.ticket-board').getByText('Private fixture task')).toHaveCount(0);
   };
   await expect(load).toBeEnabled();
   await expect(board.locator('[data-thread-id]')).toHaveCount(50);
@@ -437,6 +437,22 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await expect(task).toBeFocused();
 });
 
+test('owner can read the retained specification after reloading', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await addDraft(page, 'Retained specification <script>not executable</script>');
+  await page.locator('.draft-ticket').getByRole('button', { name: 'Queue', exact: true }).click();
+  const heading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
+  await expect(heading).toBeVisible();
+  const id = (await heading.innerText()).slice('Thread '.length);
+  await page.reload();
+  await page.getByRole('button', { name: id, exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Submitted specification', exact: true })).toBeVisible();
+  await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
+  await expect(page.locator('.submitted-specification')).toContainText('fixture');
+  await expect(page.locator('.submitted-specification script')).toHaveCount(0);
+});
 
 test('draft specifications can be edited and canceled before queueing', async ({ page }) => {
   const { url, submitterToken } = await fixture();
