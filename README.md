@@ -35,6 +35,8 @@ The binary is written to `./bin/factory`. See [Contributing](CONTRIBUTING.md).
 
 ## Documentation
 
+- [Three-service architecture and Factory dogfood decision](docs/roadmap/dogfood-three-service-decision.md) — target Kanban/spec workflow, A2A harness visibility, and opt-in independent-review/CI merge policy; not shipped behavior.
+
 - [Factory Worker MVP](docs/roadmap/factory-unit-mvp.md) — target product, architecture, and scope.
 - [Local Compose setup](docs/features/compose-local-control-plane.md) — current development topology and smoke test.
 - [Operator dashboard](docs/features/rest-web-ui.md) — browser Job inspection and read-only recovery visibility.
