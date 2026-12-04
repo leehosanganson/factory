@@ -1,0 +1,158 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: factory
+      POSTGRES_DB: factory
+      POSTGRES_PASSWORD_FILE: /run/factory-secrets/postgres-password
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - postgres-secrets:/run/factory-secrets:ro
+    depends_on:
+      provision-config:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U factory -d factory"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  provision-config:
+    image: busybox:1.37
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/provision/provision-compose-config.sh"]
+    command: ["default"]
+    volumes:
+      - ${FACTORY_COMPOSE_CONFIG_DIR:-./.local/factory-compose}:/source:ro
+      - ./scripts/provision-compose-config.sh:/provision/provision-compose-config.sh:ro
+      - factory-config:/target/factory-config
+      - postgres-secrets:/target/postgres-secrets
+      - remote-worker-secrets:/target/remote-worker-secrets
+    restart: "no"
+
+  provision-remote-worker-config:
+    image: busybox:1.37
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/provision/provision-compose-config.sh"]
+    command: ["remote-worker"]
+    depends_on:
+      provision-config:
+        condition: service_completed_successfully
+    volumes:
+      - ${FACTORY_COMPOSE_CONFIG_DIR:-./.local/factory-compose}:/source:ro
+      - ./scripts/provision-compose-config.sh:/provision/provision-compose-config.sh:ro
+      - factory-remote-worker-config:/target/remote-worker-config
+      - remote-worker-secrets:/target/remote-worker-secrets
+    restart: "no"
+
+  remote-worker-init:
+    image: factory-pi-worker:local
+    build: &pi-worker-build
+      context: .
+      target: pi-worker
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        chown 65532:65532 /checkout /state
+        git config --global --add safe.directory /checkout
+        if ! git -C /checkout rev-parse --verify HEAD >/dev/null 2>&1; then
+          git -C /checkout init -q -b main
+          git -C /checkout config user.name 'Factory Compose fixture'
+          git -C /checkout config user.email 'factory-compose@example.invalid'
+          printf '%s\n' 'Disposable local Compose worker checkout.' > /checkout/README.md
+          git -C /checkout add README.md
+          git -C /checkout commit -q -m 'Initialize local Compose worker checkout'
+        fi
+        test "$(git -C /checkout rev-parse --show-toplevel)" = /checkout
+        test -z "$(git -C /checkout status --porcelain)"
+        chown -R 65532:65532 /checkout /state
+    volumes:
+      - remote-worker-checkout:/checkout
+      - remote-worker-state:/state
+    restart: "no"
+
+  worker:
+    image: factory-pi-worker:local
+    build: *pi-worker-build
+    entrypoint: ["/factory", "worker", "remote", "--config", "/etc/factory/remote-worker.json"]
+    depends_on:
+      controller:
+        condition: service_healthy
+      provision-remote-worker-config:
+        condition: service_completed_successfully
+      remote-worker-init:
+        condition: service_completed_successfully
+    environment:
+      XDG_STATE_HOME: /var/lib/factory/state
+      HOME: /var/lib/factory/state
+      PI_CODING_AGENT_DIR: /var/lib/factory/pi
+    volumes:
+      - factory-remote-worker-config:/etc/factory:ro
+      - remote-worker-secrets:/run/factory-secrets:ro
+      - remote-worker-checkout:/var/lib/factory/checkouts/local
+      - remote-worker-state:/var/lib/factory/state
+      - type: bind
+        source: ${FACTORY_COMPOSE_PI_DIR:-./.local/factory-compose/pi}
+        target: /var/lib/factory/pi
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_COMPOSE_HARNESS_DIR:-./scripts/fixtures}
+        target: /opt/factory
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+
+  web:
+    image: factory-static-web:local
+    build:
+      context: .
+      target: web
+    depends_on:
+      controller:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1::443"
+    volumes:
+      - task-board-tls:/data
+    restart: unless-stopped
+
+  controller:
+    image: factory-controller:local
+    build:
+      context: .
+      target: controller
+    networks:
+      default:
+        aliases: [api]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      provision-config:
+        condition: service_completed_successfully
+    volumes:
+      - factory-config:/etc/factory:ro
+      - remote-worker-secrets:/run/factory-secrets:ro
+    healthcheck:
+      test: ["CMD", "/factory", "probe", "--url", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  factory-config:
+  factory-worker-config:
+  factory-remote-worker-config:
+  postgres-secrets:
+  remote-worker-secrets:
+  worker-checkout:
+  worker-state:
+  remote-worker-checkout:
+  remote-worker-state:
+  task-board-tls:
