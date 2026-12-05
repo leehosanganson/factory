@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Release notes | Beta notebook</title>
+  <style>
+    :root { --ink: #183e37; --paper: #fffdf6; --accent: #ad3d20; --line: #b9c7b7; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: radial-gradient(ellipse at top right, #dce8cf, transparent 65%), #f2eddd; font-family: Georgia, 'Times New Roman', serif; }
+    main { max-width: 1100px; margin: auto; padding: 48px 24px; }
+    .eyebrow, label, .tag, footer { font-family: 'Courier New', monospace; }
+    .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: .8rem; }
+    h1 { font-size: clamp(2.5rem, 6vw, 4.5rem); font-weight: 400; margin: 16px 0; letter-spacing: -.04em; }
+    .intro { max-width: 55ch; font-size: 1.15rem; line-height: 1.6; }
+    .workspace { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin: 36px 0; align-items: start; }
+    form, article { padding: 28px; border: 1px solid var(--line); background: var(--paper); min-width: 0; }
+    h2 { font-size: 1.5rem; margin: 0 0 24px; font-weight: 400; }
+    label { display: block; font-weight: bold; font-size: .9rem; margin-bottom: 10px; }
+    input, textarea { display: block; width: 100%; border: 1px solid #758c7e; border-radius: 0; padding: 12px; background: #fff; color: var(--ink); font: inherit; font-size: 1rem; }
+    textarea { min-height: 230px; resize: vertical; line-height: 1.6; }
+    input:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .hint { margin: 8px 0 24px; font-size: .9rem; line-height: 1.5; }
+    .tag { display: inline-block; color: var(--accent); border-bottom: 2px solid var(--accent); padding-bottom: 6px; font-size: .8rem; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 28px; }
+    #preview-title { font-size: 2rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+    #preview-notes { line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+    footer { border-top: 1px solid var(--line); padding-top: 20px; font-size: .8rem; line-height: 1.6; }
+    @media (max-width: 700px) { main { padding: 28px 18px; } .workspace { grid-template-columns: 1fr; } form, article { padding: 22px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">Beta notebook / Local draft</p>
+      <h1>Small changes.<br>Worth sharing.</h1>
+      <p class="intro">A quiet place to shape your next release. Write on the left, read the preview on the right. Nothing gets published.</p>
+    </header>
+    <div class="workspace">
+      <form aria-labelledby="editor-heading">
+        <h2 id="editor-heading">01 / The draft</h2>
+        <label for="title">Release title</label>
+        <input id="title" name="title" type="text" value="A little more room to create" aria-describedby="title-hint" autocomplete="off">
+        <p id="title-hint" class="hint">Give this release a short, memorable name.</p>
+        <label for="notes">Release notes</label>
+        <textarea id="notes" name="notes" aria-describedby="notes-hint" autocomplete="off">What's new
+More space for your ideas, and a calmer place to work.
+
+What's improved
+Small refinements that make the everyday feel easier.</textarea>
+        <p id="notes-hint" class="hint">Plain text only. Line breaks stay just as you write them. Preview updates as you type.</p>
+      </form>
+      <article aria-labelledby="preview-heading">
+        <h2 id="preview-heading">02 / The preview</h2>
+        <span class="tag">Release notes / Beta</span>
+        <div aria-live="polite" aria-atomic="true">
+          <h3 id="preview-title">A little more room to create</h3>
+          <p id="preview-notes">What's new
+More space for your ideas, and a calmer place to work.
+
+What's improved
+Small refinements that make the everyday feel easier.</p>
+        </div>
+      </article>
+    </div>
+    <footer>Only in this tab. No saving, tracking, or sending. Reloading starts a fresh draft.</footer>
+  </main>
+  <script>
+    const form = document.querySelector('form');
+    const title = document.getElementById('title');
+    const notes = document.getElementById('notes');
+    function updatePreview() {
+      document.getElementById('preview-title').textContent = title.value.trim() || 'Untitled release';
+      document.getElementById('preview-notes').textContent = notes.value || 'Your release notes will appear here.';
+    }
+    form.addEventListener('submit', (event) => event.preventDefault());
+    form.addEventListener('input', updatePreview);
+    updatePreview();
+  </script>
+</body>
+</html>
