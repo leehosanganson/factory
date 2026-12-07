@@ -1,4 +1,4 @@
-.PHONY: frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage fmt vet test-postgres-up test-postgres test-postgres-down clean help
+.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage fmt vet test-postgres-up test-postgres test-postgres-down clean help
 
 build:
 	mkdir -p bin
@@ -21,6 +21,31 @@ test-dashboard-e2e: build
 	npm ci --prefix frontend
 	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
 	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
+
+# Local three-service stack. `make up PI_DIR=~/.pi/agent` also copies Pi credentials.
+COMPOSE ?= docker compose
+PI_DIR ?=
+PI_SOURCE := $(if $(PI_DIR),$(shell cd "$(patsubst ~%,$(HOME)%,$(PI_DIR))" 2>/dev/null && pwd))
+
+up:
+	@if [ -n "$(PI_DIR)" ] && [ -z "$(PI_SOURCE)" ]; then echo "PI_DIR $(PI_DIR) is not a directory" >&2; exit 2; fi
+	docker build --quiet --target pi-worker --tag factory-pi-worker:local . >/dev/null
+	docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
+		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
+		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
+		--entrypoint /factory factory-pi-worker:local compose init $(if $(PI_SOURCE),--pi-dir /pi-source)
+	$(COMPOSE) up --build --detach --wait
+	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
+	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'First-run setup token: %s\n' "$$(cat .local/factory-runtime/setup/setup-token)"; fi
+
+watch:
+	$(COMPOSE) -f docker-compose.yaml -f docker-compose.dev.yaml up --build --watch
+
+down:
+	$(COMPOSE) down
+
+logs:
+	$(COMPOSE) logs --follow
 
 container-build:
 	version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev); \
@@ -95,6 +120,10 @@ clean:
 
 help:
 	@printf '%-8s %s\n' \
+		up 'Build and start Factory locally; PI_DIR=~/.pi/agent copies Pi credentials' \
+		watch 'Run the stack with rebuild-on-change (after make up)' \
+		down 'Stop the stack and keep its data' \
+		logs 'Follow service logs' \
 		build 'Compile the Factory CLI' \
 		frontend-dev 'Watch UI source and reload at https://127.0.0.1:5173 (requires local TLS files)' \
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \

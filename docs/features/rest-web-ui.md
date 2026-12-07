@@ -35,7 +35,7 @@ The owned regular verifier file must be readable only by its owner (mode `0600` 
 
 Password login allows at most two concurrent derivations and 30 attempts per server per minute. Wrong usernames and passwords receive the same error. This global guard bounds CPU use, but a hostile client can consume the shared allowance; expose the service only through an appropriately controlled HTTPS endpoint and add edge rate limits for public access. Do not treat this small local-server guard as public Internet abuse protection.
 
-For a new Compose installation, use the [local configuration examples](../../examples/compose/README.md) and browser first-account setup. For a fresh loopback-only test, explicit `ADMIN_USERNAME` and `ADMIN_PASSWORD` can create the first account; remove both before subsequent starts. This never replaces an existing account. Existing password-file installations can continue to use their configured verifier; do not overwrite or reprovision their credentials as part of new-installation setup.
+For a new Compose installation, `make up` prints a one-time setup token; enter it at `/ui/setup` to create the first account. Setup never replaces an existing account. Existing password-file installations keep using their configured verifier.
 
 ## Submitter ticket board
 

@@ -20,6 +20,7 @@ services:
       context: .
       target: pi-worker
     entrypoint: ["/factory", "worker", "remote", "--config", "/etc/factory/remote-worker.json"]
+    user: "${FACTORY_UID:-65532}:${FACTORY_GID:-65532}"
     depends_on:
       controller:
         condition: service_healthy
@@ -79,6 +80,7 @@ services:
     build:
       context: .
       target: controller
+    user: "${FACTORY_UID:-65532}:${FACTORY_GID:-65532}"
     networks:
       default:
         aliases: [api]
