@@ -24,7 +24,7 @@ func remoteCheckEvidence(checks [][]string) restjobs.VerificationEvidence {
 func runRemoteChecks(ctx context.Context, workdir string, checks [][]string) (restjobs.VerificationEvidence, error) {
 	evidence := remoteCheckEvidence(checks)
 	runner := restworkflow.ProcessPipelineCheckRunner{}
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + workdir}
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + workdir, "PWD=" + workdir}
 	for i, args := range checks {
 		if len(args) == 0 {
 			return evidence, errors.New("invalid configured check")
