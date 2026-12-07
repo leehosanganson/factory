@@ -484,7 +484,7 @@ func TestLoadConfigReportsSanitizedFieldForWrongTypes(t *testing.T) {
 	}{
 		{"root credential field", `{` + strings.Replace(valid, `"api_key_file":"/run/key"`, `"api_key_file":["api-secret-value"]`, 1) + `}`, "api_key_file", "api-secret-value"},
 		{"provider credential field", `{` + valid + `,"provider":{"backend":"github","token_file":["provider-secret-value"],"base_branch":"main","repositories":{"widget":"acme/widget"}}}`, "provider.token_file", "provider-secret-value"},
-		{"named verifier path", `{"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{task}","{system_prompt}"]},"api_key_file":"/run/key","principals":[{"id":"operator","role":"operator","token_file":["verifier-secret-path"],"enabled":true}]}`, "principals.0.token_file", "verifier-secret-path"},
+		{"named verifier path", `{"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{task}","{system_prompt}"]},"api_key_file":"/run/key","principals":[{"id":"operator","role":"operator","token_file":["verifier-secret-path"],"enabled":true}]}`, "token_file", "verifier-secret-path"},
 		{"SQLite field", `{` + valid + `,"persistence":{"backend":"sqlite","path":["database-path"]}}`, "persistence.path", "database-path"},
 		{"PostgreSQL DSN field", `{` + valid + `,"persistence":{"backend":"postgres","dsn":["postgres://user:password-secret@host/db"]}}`, "persistence.dsn", "password-secret"},
 	}
