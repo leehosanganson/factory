@@ -62,7 +62,10 @@ assert_path() {
 assert_path docs-only docs/guide/topic.md false false
 assert_path readme-only README.md false false
 assert_path dockerfile-only Dockerfile true false
-assert_path compose-only docker-compose.custom.yml true false
+assert_path compose-production docker-compose.yaml true false
+assert_path compose-development docker-compose.dev.yaml true false
+assert_path unknown-compose docker-compose.custom.yaml true true
+assert_path retired-compose docker-compose.custom.yml true true
 assert_path go-source internal/factory/change.go true true
 assert_path go-test internal/factory/change_test.go true true
 assert_path module-change go.mod true true
@@ -141,9 +144,9 @@ git -C "$TEST_REPO" commit -qm 'delete docs file'
 classify false false
 
 new_repo docker-rename
-add_and_commit docker-compose.yml
+add_and_commit docker-compose.yaml
 BASE=$(git -C "$TEST_REPO" rev-parse HEAD)
-git -C "$TEST_REPO" mv docker-compose.yml docker-compose.local.yml
+git -C "$TEST_REPO" mv docker-compose.yaml docker-compose.dev.yaml
 git -C "$TEST_REPO" commit -qm 'rename compose file'
 classify true false
 

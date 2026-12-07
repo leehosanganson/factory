@@ -65,6 +65,16 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			return fmt.Errorf("%s does not accept extra arguments", args[0])
 		}
 		switch args[0] {
+		case "setup-token":
+			if len(args) != 1 || os.Getenv("FACTORY_IMAGE_ROLE") != "controller" {
+				return errors.New("setup-token is available only inside the controller container")
+			}
+			token, err := os.ReadFile("/var/lib/factory/setup/setup-token")
+			if err != nil {
+				return errors.New("setup token unavailable")
+			}
+			_, err = fmt.Fprintln(out, strings.TrimSpace(string(token)))
+			return err
 		case "version":
 			fmt.Fprintln(out, version)
 			return nil
@@ -276,7 +286,7 @@ func validateImageRoleArgs(role string, args []string) error {
 		return nil
 	}
 	if role == "controller" {
-		if len(args) == 1 && args[0] == "version" || len(args) > 0 && args[0] == "probe" {
+		if len(args) == 1 && (args[0] == "version" || args[0] == "setup-token") || len(args) > 0 && args[0] == "probe" {
 			return nil
 		}
 		if len(args) != 3 || args[0] != "server" || args[1] != "--config" {

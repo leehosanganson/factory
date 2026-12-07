@@ -126,6 +126,7 @@ type PrincipalConfig struct {
 }
 
 type WebUIConfig struct {
+	SetupDirectory       string `json:"setup_directory,omitempty"`
 	Enabled              bool   `json:"enabled"`
 	OperatorID           string `json:"operator_id,omitempty"`
 	LocalReadOnlyPreview bool   `json:"local_read_only_preview,omitempty"`
@@ -542,6 +543,9 @@ func (c Config) Validate() error {
 	if c.Principals != nil && !hasEnabledOperator && c.APIKeyFile != "" {
 		return errors.New("principals must contain at least one enabled operator")
 	}
+	if c.WebUI.SetupDirectory != "" && (!c.WebUI.Enabled || !filepath.IsAbs(c.WebUI.SetupDirectory) || c.WebUI.PasswordFile != "") {
+		return errors.New("web_ui.setup_directory requires enabled web UI, an absolute path, and no password_file")
+	}
 	if c.WebUI.PasswordFile != "" && (!c.WebUI.Enabled || !filepath.IsAbs(c.WebUI.PasswordFile) || strings.ContainsRune(c.WebUI.PasswordFile, 0)) {
 		return errors.New("web_ui.password_file requires enabled web UI and an absolute path")
 	}
@@ -777,7 +781,7 @@ func configFieldAllowed(parent, key string) bool {
 	case "persistence":
 		fields = map[string]struct{}{"backend": {}, "path": {}, "dsn": {}}
 	case "web_ui":
-		fields = map[string]struct{}{"enabled": {}, "operator_id": {}, "local_read_only_preview": {}, "password_file": {}}
+		fields = map[string]struct{}{"enabled": {}, "operator_id": {}, "local_read_only_preview": {}, "password_file": {}, "setup_directory": {}}
 	case "worker_listener":
 		fields = map[string]struct{}{"listen_address": {}, "max_client_cert_lifetime": {}, "server_cert_file": {}, "server_key_file": {}, "client_ca_file": {}, "mapping_file": {}, "certificates": {}}
 	case "worker_controller":

@@ -1,0 +1,236 @@
+package restapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sync"
+	"time"
+)
+
+// HarnessSettings contains no secrets, paths, commands, or provider endpoints.
+type HarnessSettings struct {
+	Revision   uint64     `json:"revision"`
+	Provider   string     `json:"provider"`
+	Model      string     `json:"model"`
+	Validation uint64     `json:"validation"`
+	Status     string     `json:"status"`
+	Confirmed  bool       `json:"confirmed"`
+	CheckedAt  *time.Time `json:"checked_at,omitempty"`
+}
+type harnessState struct {
+	mu                sync.Mutex
+	settings          HarnessSettings
+	worker, boot      string
+	seen              time.Time
+	validationStarted time.Time
+}
+type harnessReport struct {
+	WorkerID   string `json:"worker_id"`
+	BootID     string `json:"boot_id"`
+	Revision   uint64 `json:"revision"`
+	Validation uint64 `json:"validation"`
+	Result     string `json:"result"`
+}
+
+var harnessChoice = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
+
+func (h *Handler) loadHarnessSettings() error {
+	if h.config.HarnessSettingsFile == "" {
+		return nil
+	}
+	data, err := os.ReadFile(h.config.HarnessSettingsFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return errors.New("harness settings unavailable")
+	}
+	var s HarnessSettings
+	if len(data) > 4096 || json.Unmarshal(data, &s) != nil || s.Revision == 0 || !harnessChoice.MatchString(s.Provider) || !harnessChoice.MatchString(s.Model) {
+		return errors.New("invalid harness settings")
+	}
+	s.Status = "unvalidated"
+	s.Confirmed = false
+	s.Validation = 0
+	s.CheckedAt = nil
+	h.harness.settings = s
+	return nil
+}
+
+func (h *Handler) harnessReady() bool {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	s := h.harness.settings
+	return h.harnessReadyLocked(s)
+}
+func (h *Handler) harnessReadyLocked(s HarnessSettings) bool {
+	if s.Revision == 0 {
+		return h.config.HarnessSettingsFile == ""
+	}
+	return s.Confirmed && s.Status == "passed" && h.now().Sub(h.harness.seen) < 15*time.Second
+}
+
+func (h *Handler) confirmHarness(revision, validation uint64) bool {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	s := &h.harness.settings
+	if s.Revision != revision || s.Validation != validation || s.Status != "passed" || h.now().Sub(h.harness.seen) >= 15*time.Second {
+		return false
+	}
+	s.Confirmed = true
+	return true
+}
+func (h *Handler) applyHarnessReport(report harnessReport) {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	s := &h.harness.settings
+	if report.Revision != s.Revision || report.Validation != s.Validation {
+		return
+	}
+	if h.harness.boot != "" && (h.harness.boot != report.BootID || h.harness.worker != report.WorkerID) {
+		s.Confirmed = false
+		s.Status = "unvalidated"
+		s.CheckedAt = nil
+	}
+	h.harness.worker, h.harness.boot = report.WorkerID, report.BootID
+	h.harness.seen = h.now()
+	if report.Result == "passed" || report.Result == "failed" || report.Result == "execution_failed" {
+		// A completed result is accepted once per validation request.
+		if s.Status == "pending" {
+			s.Status = report.Result
+			now := h.now()
+			s.CheckedAt = &now
+		}
+		if report.Result == "failed" || report.Result == "execution_failed" {
+			s.Status = "failed"
+			s.Confirmed = false
+		}
+	}
+}
+func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
+	var report harnessReport
+	if !decodeRemoteWorkerJSON(w, r, &report, 4096) {
+		return
+	}
+	if !remoteWorkerIDPattern.MatchString(report.WorkerID) || !remoteWorkerIDPattern.MatchString(report.BootID) || (report.Result != "idle" && report.Result != "passed" && report.Result != "failed" && report.Result != "execution_failed") {
+		writeError(w, 400, "invalid_request", "Invalid Worker report.")
+		return
+	}
+	h.applyHarnessReport(report)
+	h.harness.mu.Lock()
+	s := h.harness.settings
+	h.harness.mu.Unlock()
+	writeJSON(w, 200, s)
+}
+func (h *Handler) saveHarnessSettings(s HarnessSettings) error {
+	if h.config.HarnessSettingsFile == "" {
+		return nil
+	}
+	data, err := json.Marshal(HarnessSettings{Revision: s.Revision, Provider: s.Provider, Model: s.Model})
+	if err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(h.config.HarnessSettingsFile), ".harness-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err = file.Write(data); err == nil {
+		err = file.Sync()
+	}
+	closeErr := file.Close()
+	if err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), h.config.HarnessSettingsFile)
+}
+func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		writeError(w, 400, "invalid_request", "Query parameters are not supported.")
+		return
+	}
+	if r.Method == http.MethodGet {
+		h.harness.mu.Lock()
+		s := h.harness.settings
+		fresh := h.now().Sub(h.harness.seen) < 15*time.Second
+		h.harness.mu.Unlock()
+		writeJSON(w, 200, map[string]any{"settings": s, "worker_online": fresh, "execution_ready": h.CanExecute()})
+		return
+	}
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, "GET, POST")
+		return
+	}
+	var input struct {
+		Action     string `json:"action"`
+		Provider   string `json:"provider,omitempty"`
+		Model      string `json:"model,omitempty"`
+		Revision   uint64 `json:"revision"`
+		Validation uint64 `json:"validation,omitempty"`
+	}
+	if !decodeRemoteWorkerJSON(w, r, &input, 4096) {
+		return
+	}
+	h.harness.mu.Lock()
+	s := h.harness.settings
+	if input.Revision != s.Revision {
+		h.harness.mu.Unlock()
+		writeError(w, 409, "conflict", "Settings changed. Reload before trying again.")
+		return
+	}
+	switch input.Action {
+	case "save":
+		if !harnessChoice.MatchString(input.Provider) || !harnessChoice.MatchString(input.Model) {
+			h.harness.mu.Unlock()
+			writeError(w, 400, "invalid_request", "Provider and model must be bounded IDs, not URLs or commands.")
+			return
+		}
+		s = HarnessSettings{Revision: s.Revision + 1, Provider: input.Provider, Model: input.Model, Status: "unvalidated"}
+		if err := h.saveHarnessSettings(s); err != nil {
+			h.harness.mu.Unlock()
+			writeError(w, 503, "unavailable", "Settings could not be saved.")
+			return
+		}
+	case "validate":
+		if s.Revision == 0 {
+			h.harness.mu.Unlock()
+			writeError(w, 409, "conflict", "Save settings first.")
+			return
+		}
+		if s.Status == "pending" && h.now().Sub(h.harness.validationStarted) < 30*time.Second {
+			h.harness.mu.Unlock()
+			writeJSON(w, 200, s)
+			return
+		}
+		next := uint64(h.now().UnixMilli())
+		if next <= s.Validation {
+			next = s.Validation + 1
+		}
+		s.Validation = next
+		h.harness.validationStarted = h.now()
+		s.Status = "pending"
+		s.Confirmed = false
+		s.CheckedAt = nil
+	case "confirm":
+		if input.Validation != s.Validation || s.Status != "passed" || h.now().Sub(h.harness.seen) >= 15*time.Second {
+			h.harness.mu.Unlock()
+			writeError(w, 409, "not_ready", "Validate this configuration with an online Worker first.")
+			return
+		}
+		s.Confirmed = true
+	default:
+		h.harness.mu.Unlock()
+		writeError(w, 400, "invalid_request", "Unsupported settings action.")
+		return
+	}
+	h.harness.settings = s
+	h.harness.mu.Unlock()
+	writeJSON(w, 200, s)
+}

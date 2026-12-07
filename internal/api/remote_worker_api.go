@@ -41,6 +41,7 @@ type remoteClaimRequest struct {
 	BootID         string   `json:"boot_id"`
 	Repositories   []string `json:"repositories"`
 	ThreadSessions bool     `json:"thread_sessions"`
+	ExecutionReady *bool    `json:"execution_ready,omitempty"`
 }
 
 type remoteAttemptRequest struct {
@@ -51,8 +52,10 @@ type remoteAttemptRequest struct {
 }
 
 type remoteClaimResponse struct {
-	Job     remoteJobDTO     `json:"job"`
-	Attempt remoteAttemptDTO `json:"attempt"`
+	Harness     *HarnessSettings                  `json:"harness,omitempty"`
+	Publication *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
+	Job         remoteJobDTO                      `json:"job"`
+	Attempt     remoteAttemptDTO                  `json:"attempt"`
 }
 
 type remoteJobDTO struct {
@@ -92,8 +95,9 @@ type remoteHeartbeatResponse struct {
 
 type remoteFinishRequest struct {
 	remoteAttemptRequest
-	Status   restjobs.Status    `json:"status"`
-	Evidence *remoteEvidenceDTO `json:"evidence"`
+	Publication *restjobs.RemotePublicationResult `json:"publication,omitempty"`
+	Status      restjobs.Status                   `json:"status"`
+	Evidence    *remoteEvidenceDTO                `json:"evidence"`
 }
 
 type remoteEvidenceDTO struct {
@@ -127,6 +131,12 @@ func (h *Handler) serveRemoteWorkerHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	switch {
+	case r.URL.Path == "/v1/worker/harness":
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		h.harnessControl(w, r)
 	case r.URL.Path == "/v1/worker/claims":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, http.MethodPost)
@@ -147,6 +157,12 @@ func (h *Handler) serveRemoteWorkerHTTP(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 			h.remoteHeartbeat(w, r, config.Store, parts[0])
+		case "provider-intent":
+			if r.Method != http.MethodPost {
+				methodNotAllowed(w, http.MethodPost)
+				return
+			}
+			h.remoteProviderIntent(w, r, config.Store, parts[0])
 		case "finish":
 			if r.Method != http.MethodPost {
 				methodNotAllowed(w, http.MethodPost)
@@ -222,8 +238,42 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
+	if h.config.RequireWorkerReadiness && request.ExecutionReady == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if request.ExecutionReady != nil {
+		h.recordWorkerReadiness(*request.ExecutionReady)
+		if !*request.ExecutionReady {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	if h.config.ExecutionReady != nil && !h.config.ExecutionReady() {
+		w.Header().Set("Factory-Worker-Wait", "account-setup")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	sort.Strings(request.Repositories)
-	claim, err := store.ClaimRemoteAttempt(r.Context(), request.ClaimID, request.WorkerID, request.BootID, request.Repositories, request.ThreadSessions)
+	h.harness.mu.Lock()
+	selected := h.harness.settings
+	ready := h.harnessReadyLocked(selected)
+	var selection *restjobs.HarnessSelection
+	if ready {
+		selection = &restjobs.HarnessSelection{Revision: selected.Revision, Provider: selected.Provider, Model: selected.Model, Validation: selected.Validation}
+	}
+	var claim restjobs.AttemptClaim
+	var err error
+	if bound, ok := store.(interface {
+		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, *restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
+	}); ok {
+		claim, err = bound.ClaimRemoteAttemptWithHarness(r.Context(), request.ClaimID, request.WorkerID, request.BootID, request.Repositories, request.ThreadSessions, selection)
+	} else if selected.Revision == 0 && ready {
+		claim, err = store.ClaimRemoteAttempt(r.Context(), request.ClaimID, request.WorkerID, request.BootID, request.Repositories, request.ThreadSessions)
+	} else {
+		err = restjobs.ErrNoQueuedJobs
+	}
+	h.harness.mu.Unlock()
 	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
 		return
@@ -244,9 +294,29 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if request.ThreadSessions {
 		job.ThreadID, job.ThreadPosition = claim.ThreadID, claim.ThreadPosition
 	}
+	var publication *restjobs.RemotePublicationPolicy
+	if policyStore, ok := store.(interface {
+		BindRemotePublicationPolicy(restjobs.AttemptHandle, restjobs.RemotePublicationPolicy) (restjobs.RemotePublicationPolicy, error)
+	}); ok {
+		policy, err := policyStore.BindRemotePublicationPolicy(claim.Attempt, h.config.RemoteWorkerAPI.PublicationPolicies[claim.Job.Request.Repository])
+		if err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		publication = &policy
+	} else if len(h.config.RemoteWorkerAPI.PublicationPolicies) != 0 {
+		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
+		return
+	}
+	var harnessSettings *HarnessSettings
+	if claim.Harness.Revision != 0 {
+		harnessSettings = &HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}
+	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
-		Job:     job,
-		Attempt: remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
+		Harness:     harnessSettings,
+		Publication: publication,
+		Job:         job,
+		Attempt:     remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
 }
 
@@ -267,12 +337,42 @@ func validRemoteWorkerRepositories(repositories []string) bool {
 	return true
 }
 
-func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, jobID string) {
-	var request remoteAttemptRequest
+func (h *Handler) remoteProviderIntent(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, jobID string) {
+	var request struct {
+		remoteAttemptRequest
+		Commit string `json:"commit"`
+	}
 	if !decodeRemoteWorkerJSON(w, r, &request, min(h.config.MaxRequestBodyBytes, maxRemoteWorkerRequestBytes)) {
 		return
 	}
-	attempt, ok := remoteAttemptHandle(jobID, request)
+	attempt, ok := remoteAttemptHandle(jobID, request.remoteAttemptRequest)
+	if !ok || len(request.Commit) < 7 || len(request.Commit) > 64 || strings.Trim(request.Commit, "0123456789abcdefABCDEF") != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	publisherStore, ok := store.(interface {
+		RecordRemotePublicationCommit(restjobs.AttemptHandle, string) error
+	})
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
+		return
+	}
+	if err := publisherStore.RecordRemotePublicationCommit(attempt, request.Commit); err != nil {
+		writeRemoteWorkerStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "recorded"})
+}
+
+func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, jobID string) {
+	var request struct {
+		remoteAttemptRequest
+		ExecutionReady *bool `json:"execution_ready,omitempty"`
+	}
+	if !decodeRemoteWorkerJSON(w, r, &request, min(h.config.MaxRequestBodyBytes, maxRemoteWorkerRequestBytes)) {
+		return
+	}
+	attempt, ok := remoteAttemptHandle(jobID, request.remoteAttemptRequest)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -281,6 +381,9 @@ func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store 
 	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
 		return
+	}
+	if request.ExecutionReady != nil {
+		h.recordWorkerReadiness(*request.ExecutionReady)
 	}
 	writeJSON(w, http.StatusOK, remoteHeartbeatResponse{CancellationRequested: cancellationRequested})
 }
@@ -307,7 +410,20 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if err := store.FinishRemoteAttempt(attempt, request.Status, evidence); err != nil {
+	var err error
+	if request.Publication != nil {
+		publicationStore, ok := store.(interface {
+			FinishRemotePublicationAttempt(restjobs.AttemptHandle, restjobs.Status, restjobs.VerificationEvidence, restjobs.RemotePublicationResult) error
+		})
+		if !ok {
+			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
+			return
+		}
+		err = publicationStore.FinishRemotePublicationAttempt(attempt, request.Status, evidence, *request.Publication)
+	} else {
+		err = store.FinishRemoteAttempt(attempt, request.Status, evidence)
+	}
+	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
 		return
 	}

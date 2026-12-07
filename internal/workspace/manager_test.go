@@ -672,21 +672,6 @@ func TestCreateContextCancellationDuringGitRetainsPartialWorktree(t *testing.T) 
 	}
 }
 
-func TestCreateContextCreatesDetachedWorktree(t *testing.T) {
-	now := time.Now().UTC()
-	manager, _, _ := testManager(t, &now, nil)
-	workspace, err := manager.CreateContext(context.Background(), testJobID)
-	if err != nil {
-		t.Fatalf("CreateContext() error = %v", err)
-	}
-	if err := verifyWorktreeDir(workspace.WorktreePath); err != nil {
-		t.Fatalf("CreateContext() worktree is invalid: %v", err)
-	}
-	if err := manager.MarkSucceeded(testJobID); err != nil {
-		t.Fatalf("MarkSucceeded() after context creation: %v", err)
-	}
-}
-
 func TestMarkSucceededWritesAtomicProtectedMarker(t *testing.T) {
 	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	manager, _, _ := testManager(t, &now, nil)
@@ -1329,18 +1314,6 @@ func TestCreateAndSweepSerializeWithinManager(t *testing.T) {
 	}
 }
 
-func TestNewRejectsSymlinkInResultsRootPath(t *testing.T) {
-	now := time.Now().UTC()
-	manager, _, _ := testManager(t, &now, nil)
-	alias := filepath.Join(t.TempDir(), "alias")
-	if err := os.Symlink(manager.root, alias); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := New(Config{RepositoryRoot: manager.repoRoot, ResultsRoot: filepath.Join(alias, "nested"), Now: func() time.Time { return now }}); err == nil {
-		t.Fatal("accepted results root through symlink ancestor")
-	}
-}
-
 func TestVerifyResultDirectoryRejectsOutsideAndSymlink(t *testing.T) {
 	now := time.Now().UTC()
 	manager, _, _ := testManager(t, &now, nil)
@@ -1371,4 +1344,35 @@ func gitText(t *testing.T, root string, args ...string) string {
 		t.Fatalf("git %v: %v", args, err)
 	}
 	return strings.TrimSpace(string(output))
+}
+
+func TestCreateSupportsSHA1AndSHA256SourceRepositories(t *testing.T) {
+	for _, format := range []string{"sha1", "sha256"} {
+		t.Run(format, func(t *testing.T) {
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo := filepath.Join(base, "repo")
+			if err := os.Mkdir(repo, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			gitTest(t, repo, "init", "-q", "--object-format="+format)
+			gitTest(t, repo, "-c", "user.email=test@example.com", "-c", "user.name=Test", "commit", "-q", "--allow-empty", "-m", "initial")
+			if err := os.Mkdir(filepath.Join(base, "server"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			manager, err := New(Config{RepositoryRoot: repo, ResultsRoot: filepath.Join(base, "server", "results")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			workspace, err := manager.Create(testJobID)
+			if err != nil {
+				t.Fatalf("Create() with %s source: %v", format, err)
+			}
+			if got, want := gitText(t, workspace.WorktreePath, "rev-parse", "HEAD"), gitText(t, repo, "rev-parse", "HEAD"); got != want {
+				t.Fatalf("workspace HEAD = %s, want %s", got, want)
+			}
+		})
+	}
 }

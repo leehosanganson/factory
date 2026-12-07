@@ -1,0 +1,85 @@
+package restapi
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+type remotePublicationStoreFake struct {
+	remoteWorkerStoreFake
+	intent      restjobs.ProviderAttempt
+	intentCalls int
+	policy      restjobs.RemotePublicationPolicy
+	bindErr     error
+	result      *restjobs.RemotePublicationResult
+}
+
+func (f *remotePublicationStoreFake) RecordRemotePublicationCommit(a restjobs.AttemptHandle, commit string) error {
+	f.intentCalls++
+	f.intent = restjobs.ProviderAttempt{Generation: a.Generation, Branch: "factory/job/" + a.JobID, Commit: commit}
+	return nil
+}
+
+func (f *remotePublicationStoreFake) BindRemotePublicationPolicy(_ restjobs.AttemptHandle, policy restjobs.RemotePublicationPolicy) (restjobs.RemotePublicationPolicy, error) {
+	f.policy = policy
+	return policy, f.bindErr
+}
+
+func (f *remotePublicationStoreFake) FinishRemotePublicationAttempt(_ restjobs.AttemptHandle, _ restjobs.Status, _ restjobs.VerificationEvidence, result restjobs.RemotePublicationResult) error {
+	f.result = &result
+	return nil
+}
+
+func TestRemotePublicationFinishCarriesBoundedOutcome(t *testing.T) {
+	store := &remotePublicationStoreFake{}
+	handler := newRemoteWorkerHandler(t, store)
+	body := `{"generation":1,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","status":"failed","evidence":{"checks":[],"limitations":[]},"publication":{"uncertain":true}}`
+	response := remoteRequest(handler, "/v1/worker/attempts/"+remoteTestJobID+"/finish", body, remoteTestSecret)
+	if response.Code != http.StatusOK || store.result == nil || !store.result.Uncertain {
+		t.Fatalf("publication result lost: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestRemoteClaimPersistsTrustedPublicationPolicyBeforeReturning(t *testing.T) {
+	store := &remotePublicationStoreFake{remoteWorkerStoreFake: remoteWorkerStoreFake{claim: restjobs.AttemptClaim{
+		Job:     restjobs.Snapshot{ID: remoteTestJobID, Request: restjobs.Request{Repository: "widget", Task: "task"}},
+		Attempt: restjobs.AttemptHandle{JobID: remoteTestJobID, Generation: 1, OwnerToken: remoteTestToken, WorkerID: "worker-1", BootID: "boot-1"},
+	}}}
+	handler := newRemoteWorkerHandler(t, store).(*Handler)
+	handler.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": {Provider: "github", Repository: "acme/widget", BaseBranch: "main"}}
+	body := `{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"]}`
+	response := remoteRequest(handler, "/v1/worker/claims", body, remoteTestSecret)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"publication":{"provider":"github","repository":"acme/widget","base_branch":"main"}`) || store.policy.Repository != "acme/widget" {
+		t.Fatalf("missing durable policy: %d %s", response.Code, response.Body.String())
+	}
+	store.bindErr = restjobs.ErrStaleAttempt
+	response = remoteRequest(handler, "/v1/worker/claims", body, remoteTestSecret)
+	if response.Code == http.StatusOK || strings.Contains(response.Body.String(), remoteTestToken) {
+		t.Fatalf("unbound attempt leaked: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestRemotePublicationIntentRequiresAuthenticatedAttempt(t *testing.T) {
+	store := &remotePublicationStoreFake{}
+	handler := newRemoteWorkerHandler(t, store)
+	body := `{"generation":1,"owner_token":"` + strings.Repeat("a", 64) + `","worker_id":"worker-1","boot_id":"boot-1","commit":"` + strings.Repeat("b", 40) + `"}`
+	path := "/v1/worker/attempts/" + remoteTestJobID + "/provider-intent"
+	response := remoteRequest(handler, path, body, "")
+	if response.Code != http.StatusUnauthorized || store.intentCalls != 0 {
+		t.Fatalf("unauthenticated intent: %d", response.Code)
+	}
+	response = remoteRequest(handler, path, body, remoteTestSecret)
+	if response.Code != http.StatusOK || store.intentCalls != 1 {
+		t.Fatalf("intent not persisted: %d %s", response.Code, response.Body.String())
+	}
+	if store.intent.Commit != strings.Repeat("b", 40) || store.intent.Branch != "factory/job/"+remoteTestJobID || store.intent.Generation != 1 {
+		t.Fatalf("wrong intent: %+v", store.intent)
+	}
+	response = remoteRequest(handler, path, strings.Replace(body, strings.Repeat("b", 40), "not-a-commit", 1), remoteTestSecret)
+	if response.Code != http.StatusBadRequest || store.intentCalls != 1 {
+		t.Fatalf("invalid commit accepted: %d", response.Code)
+	}
+}

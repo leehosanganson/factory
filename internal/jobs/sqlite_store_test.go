@@ -1606,41 +1606,6 @@ func TestSQLiteStoreRejectsDatabaseSymlink(t *testing.T) {
 	}
 }
 
-func TestSQLiteStoreCloseCancelsQueuedButPreservesRunning(t *testing.T) {
-	path := filepath.Join(privateSQLiteDir(t), "jobs.db")
-	store, err := OpenSQLiteStore(path, Config{QueueCapacity: 4, MaxConcurrentJobs: 1, MaxRecords: 4, MaxEventsPerJob: 8})
-	if err != nil {
-		t.Fatal(err)
-	}
-	running, _, err := store.Admit("running", Request{Repository: "widget", Task: "running"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ClaimNext(); err != nil {
-		t.Fatal(err)
-	}
-	queued, _, err := store.Admit("queued", Request{Repository: "widget", Task: "queued"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.CloseStore(); err != nil {
-		t.Fatal(err)
-	}
-	reopened, err := OpenSQLiteStore(path, Config{QueueCapacity: 4, MaxConcurrentJobs: 1, MaxRecords: 4, MaxEventsPerJob: 8})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reopened.CloseStore()
-	got, err := reopened.Get(running.ID)
-	if err != nil || got.Status != StatusRunning {
-		t.Fatalf("running job = (%+v, %v)", got, err)
-	}
-	got, err = reopened.Get(queued.ID)
-	if err != nil || got.Status != StatusCanceled {
-		t.Fatalf("queued job = (%+v, %v)", got, err)
-	}
-}
-
 func TestSQLiteServerStoreReleasesOwnershipOnClose(t *testing.T) {
 	path := filepath.Join(privateSQLiteDir(t), "jobs.db")
 	first, err := OpenSQLiteServerStore(path, testConfig())

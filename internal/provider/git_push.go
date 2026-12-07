@@ -18,13 +18,9 @@ func GitPushBranchWithToken(ctx context.Context, token, repository, worktree, br
 	if ctx == nil || ctx.Err() != nil || !ValidRepository(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) {
 		return errors.New("invalid GitHub branch push request")
 	}
-	remote, err := gitOutput(ctx, worktree, "remote", "get-url", "--push", "--all", "origin")
-	if err != nil || strings.Count(remote, "\n") != 1 || !strings.HasSuffix(remote, "\n") {
-		return errors.New("GitHub branch push remote is ambiguous")
-	}
-	remote = strings.TrimSuffix(remote, "\n")
-	if !MatchesGitHubRepository(remote, repository) {
-		return errors.New("GitHub branch push remote does not match the configured repository")
+	remote, err := publicationRemote(ctx, repository, worktree)
+	if err != nil {
+		return err
 	}
 	args := []string{"push", "--porcelain", "--no-follow-tags", remote, "HEAD:refs/heads/" + branch}
 	if token != "" {
@@ -37,17 +33,51 @@ func GitPushBranchWithToken(ctx context.Context, token, repository, worktree, br
 	return nil
 }
 
+func publicationRemote(ctx context.Context, repository, worktree string) (string, error) {
+	if !ValidRepository(repository) {
+		return "", errors.New("invalid publication repository")
+	}
+	config, err := gitOutput(ctx, worktree, "config", "--includes", "--name-only", "--list")
+	if err != nil {
+		return "", errors.New("publication repository configuration unavailable")
+	}
+	for _, key := range strings.Split(strings.ToLower(config), "\n") {
+		if strings.HasPrefix(key, "url.") && (strings.HasSuffix(key, ".insteadof") || strings.HasSuffix(key, ".pushinsteadof")) {
+			return "", errors.New("publication URL rewrites are not allowed")
+		}
+	}
+	names, err := gitOutput(ctx, worktree, "remote")
+	if err != nil {
+		return "", errors.New("publication repository unavailable")
+	}
+	hasOrigin := false
+	for _, name := range strings.Fields(names) {
+		if name == "origin" {
+			hasOrigin = true
+		}
+	}
+	// Private workspaces intentionally do not inherit source repository config.
+	if !hasOrigin {
+		return "https://github.com/" + repository + ".git", nil
+	}
+	remote, err := gitOutput(ctx, worktree, "remote", "get-url", "--push", "--all", "origin")
+	if err != nil || strings.Count(remote, "\n") != 1 || !strings.HasSuffix(remote, "\n") {
+		return "", errors.New("GitHub branch push remote is ambiguous")
+	}
+	remote = strings.TrimSuffix(remote, "\n")
+	if !MatchesGitHubRepository(remote, repository) {
+		return "", errors.New("GitHub branch push remote does not match the configured repository")
+	}
+	return remote, nil
+}
+
 func GitDeleteBranchWithToken(ctx context.Context, token, repository, worktree, branch, expectedSHA string) error {
 	if ctx == nil || ctx.Err() != nil || !ValidRepository(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) || !isGitObjectID(expectedSHA) {
 		return errors.New("invalid GitHub branch deletion request")
 	}
-	remote, err := gitOutput(ctx, worktree, "remote", "get-url", "--push", "--all", "origin")
-	if err != nil || strings.Count(remote, "\n") != 1 || !strings.HasSuffix(remote, "\n") {
-		return errors.New("GitHub branch deletion remote is ambiguous")
-	}
-	remote = strings.TrimSuffix(remote, "\n")
-	if !MatchesGitHubRepository(remote, repository) {
-		return errors.New("GitHub branch deletion remote does not match the configured repository")
+	remote, err := publicationRemote(ctx, repository, worktree)
+	if err != nil {
+		return err
 	}
 	args := []string{"push", "--porcelain", "--no-follow-tags", "--force-with-lease=refs/heads/" + branch + ":" + expectedSHA, remote, ":refs/heads/" + branch}
 	if token != "" {

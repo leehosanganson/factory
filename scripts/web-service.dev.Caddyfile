@@ -1,0 +1,22 @@
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+}
+
+https://localhost {
+	tls internal
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Cache-Control no-store
+	}
+	@controller path /ui/login /ui/logout /ui/session /ui/setup /ui/setup/* /ui/api/* /ui/preview /ui/preview/*
+	handle @controller {
+		reverse_proxy controller:8080
+	}
+	handle {
+		reverse_proxy 127.0.0.1:5173
+	}
+}

@@ -1,0 +1,202 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/leehosanganson/factory/internal/harness"
+	restserver "github.com/leehosanganson/factory/internal/server"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	restapi "github.com/leehosanganson/factory/internal/api"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
+)
+
+type remoteFileRunner struct{}
+
+func (remoteFileRunner) Run(_ context.Context, task harness.Task) (harness.Reply, error) {
+	return harness.Reply{Text: "changed"}, os.WriteFile(filepath.Join(task.WorkDir, "verified-result"), []byte("actual change"), 0600)
+}
+
+func TestRemoteHarnessPublishesOnlyAfterActualChecksAndIntent(t *testing.T) {
+	for _, tc := range []struct{ checksPass, intentAcknowledged bool }{
+		{false, true},
+		{true, false},
+		{true, true},
+	} {
+		t.Run(fmt.Sprintf("checks_pass=%t/intent_acknowledged=%t", tc.checksPass, tc.intentAcknowledged), func(t *testing.T) {
+			testRemoteHarnessPublication(t, tc.checksPass, tc.intentAcknowledged)
+		})
+	}
+}
+
+func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged bool) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	initE2ERepository(t, root)
+	var operations []string
+	var finished remoteWorkerFinish
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		operations = append(operations, r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		if filepath.Base(r.URL.Path) == "provider-intent" {
+			if !intentAcknowledged {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"recorded"}`))
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&finished); err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write([]byte(`{"status":"finished"}`))
+	}))
+	defer server.Close()
+	publisher := &remotePublisherFake{}
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", publisher: publisher}
+	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}, Attempt: remoteWorkerAttempt{JobID: "00000000-0000-4000-8000-000000000002", Generation: 1, OwnerToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", WorkerID: "worker-a", BootID: "boot-a"}}
+	claim.Job.Request.Repository = "widget"
+	heartbeat := make(chan remoteHeartbeatResult, 1)
+	heartbeat <- remoteHeartbeatResult{}
+	config := restserver.RemoteWorkerConfig{CommitName: "Human Operator", CommitEmail: "human@example.test", VerificationChecks: [][]string{{"test", "-f", "verified-result"}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
+	if !checkPasses {
+		config.VerificationChecks = [][]string{{"test", "-f", "missing-result"}}
+	}
+	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, t.TempDir())
+	if !checkPasses {
+		if err != nil || publisher.calls != 0 || finished.Status != restjobs.StatusFailed || finished.Publication != nil || len(operations) != 1 || filepath.Base(operations[0]) != "finish" {
+			t.Fatalf("failed checks permitted publication: %+v %+v %v calls=%d", operations, finished, err, publisher.calls)
+		}
+		return
+	}
+	if !intentAcknowledged {
+		if err != nil || publisher.calls != 0 || finished.Status != restjobs.StatusFailed || len(operations) != 2 {
+			t.Fatalf("publication despite rejected intent: %+v %+v %v", operations, finished, err)
+		}
+		return
+	}
+	if err != nil || publisher.calls != 1 || finished.Status != restjobs.StatusSucceeded || finished.Publication == nil || finished.Publication.Outcome == nil {
+		t.Fatalf("publication integration: %+v %v calls=%d", finished, err, publisher.calls)
+	}
+	if len(operations) != 2 || filepath.Base(operations[0]) != "provider-intent" || filepath.Base(operations[1]) != "finish" || finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
+		t.Fatalf("wrong execution order/evidence: %+v %+v", operations, finished)
+	}
+}
+
+type remoteErrorRunner struct{ err error }
+
+func (r remoteErrorRunner) Run(context.Context, harness.Task) (harness.Reply, error) {
+	return harness.Reply{}, r.err
+}
+
+func TestRemoteHarnessCancellationDoesNotInvalidateReadiness(t *testing.T) {
+	for _, canceled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("canceled=%t", canceled), func(t *testing.T) {
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			initE2ERepository(t, root)
+			var reports int
+			var finished remoteWorkerFinish
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/v1/worker/harness" {
+					reports++
+					_, _ = w.Write([]byte(`{}`))
+					return
+				}
+				if err := json.NewDecoder(r.Body).Decode(&finished); err != nil {
+					t.Error(err)
+				}
+				_, _ = w.Write([]byte(`{"status":"finished"}`))
+			}))
+			defer server.Close()
+			client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret"}
+			claim := remoteWorkerClaim{Harness: &restapi.HarnessSettings{}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+			claim.Job.Request.Repository = "widget"
+			heartbeat := make(chan remoteHeartbeatResult, 1)
+			heartbeat <- remoteHeartbeatResult{cancellationRequested: canceled}
+			runErr := errors.New("provider failed")
+			wantReports, wantStatus := 1, restjobs.StatusFailed
+			if canceled {
+				runErr = context.Canceled
+				wantReports, wantStatus = 0, restjobs.StatusCanceled
+			}
+			config := restserver.RemoteWorkerConfig{Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
+			err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteErrorRunner{err: runErr}, root, t.TempDir())
+			if err != nil || reports != wantReports || finished.Status != wantStatus {
+				t.Fatalf("reports=%d finish=%+v err=%v", reports, finished, err)
+			}
+		})
+	}
+}
+
+type remotePublisherFake struct {
+	calls int
+	err   error
+}
+
+func (p *remotePublisherFake) Ping(context.Context) error { return nil }
+func (p *remotePublisherFake) Publish(_ context.Context, request restprovider.PublishRequest) (restprovider.Outcome, error) {
+	p.calls++
+	if p.err != nil {
+		return restprovider.Outcome{}, p.err
+	}
+	return restprovider.Outcome{Provider: "github", Repository: request.Repository, Branch: request.Branch, Commit: request.Commit, Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open"}, nil
+}
+
+func TestRemotePublicationRequiresIntentAcknowledgement(t *testing.T) {
+	publisher := &remotePublisherFake{}
+	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", func(context.Context, string) error { return errors.New("intent unavailable") })
+	if err == nil || publisher.calls != 0 || result.Uncertain || result.Outcome != nil {
+		t.Fatalf("publication before intent: %+v %v calls=%d", result, err, publisher.calls)
+	}
+}
+
+func TestRemotePublicationReportsMatchingConfirmedOutcome(t *testing.T) {
+	publisher := &remotePublisherFake{}
+	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+	acknowledged := false
+	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", func(context.Context, string) error { acknowledged = true; return nil })
+	if err != nil || !acknowledged || publisher.calls != 1 || result.Uncertain || result.Outcome == nil || result.Outcome.Number != 7 {
+		t.Fatalf("confirmed outcome missing: %+v %v", result, err)
+	}
+}
+
+func TestRemotePublicationCancellationAfterIntentRetainsRecoveryState(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	publisher := &remotePublisherFake{}
+	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+	result, err := publishRemoteChanges(ctx, publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", func(context.Context, string) error {
+		cancel()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) || publisher.calls != 0 || !result.Uncertain || result.Outcome != nil {
+		t.Fatalf("recorded intent lost on cancellation: result=%+v err=%v calls=%d", result, err, publisher.calls)
+	}
+}
+
+func TestRemotePublicationNeverRetriesAmbiguousWrite(t *testing.T) {
+	publisher := &remotePublisherFake{err: errors.New("provider failed after possible push")}
+	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", func(context.Context, string) error { return nil })
+	if err == nil || publisher.calls != 1 || !result.Uncertain || result.Outcome != nil {
+		t.Fatalf("ambiguous write lost: %+v %v calls=%d", result, err, publisher.calls)
+	}
+}

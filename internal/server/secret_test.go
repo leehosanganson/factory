@@ -15,15 +15,18 @@ import (
 func TestPrincipalResolverResolvesNamedRolesAndLegacyOperator(t *testing.T) {
 	const operatorToken = "named-operator-token"
 	const submitterToken = "named-submitter-token"
+	const disabledToken = "named-disabled-token"
 	keyPath := writeSecret(t, "legacy-key", 0o600)
 	operatorPath := writeVerifier(t, "admin", operatorToken, 0o600)
 	submitterPath := writeVerifier(t, "submitter", submitterToken, 0o400)
+	disabledPath := writeVerifier(t, "disabled-with-verifier", disabledToken, 0o600)
 	config := validConfig()
 	config.APIKeyFile = keyPath
 	config.Principals = []PrincipalConfig{
 		{ID: "admin", Role: "operator", TokenFile: operatorPath, Enabled: true},
 		{ID: "submitter", Role: "submitter", TokenFile: submitterPath, Enabled: true},
 		{ID: "disabled", Role: "operator", TokenFile: filepath.Join(t.TempDir(), "missing"), Enabled: false},
+		{ID: "disabled-with-verifier", Role: "operator", TokenFile: disabledPath, Enabled: false},
 	}
 	resolver, err := LoadPrincipalResolver(config)
 	if err != nil {
@@ -45,8 +48,14 @@ func TestPrincipalResolverResolvesNamedRolesAndLegacyOperator(t *testing.T) {
 			t.Errorf("APIKey.Resolve(%q) = %+v, %v; want %+v", tc.token, got, ok, tc.want)
 		}
 	}
-	if _, ok := resolver.Resolve("disabled-token"); ok {
+	if _, ok := resolver.Resolve(disabledToken); ok {
 		t.Fatal("disabled principal authenticated")
+	}
+	if resolver.APIKey().Authenticate(disabledToken) {
+		t.Fatal("disabled principal authenticated through API key")
+	}
+	if _, ok := resolver.APIKey().Resolve(disabledToken); ok {
+		t.Fatal("disabled principal resolved through API key")
 	}
 	if _, ok := resolver.Resolve(""); ok {
 		t.Fatal("empty token authenticated")
