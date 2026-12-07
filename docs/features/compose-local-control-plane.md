@@ -4,7 +4,7 @@ Factory runs as four containers: `controller` (API, accounts, scheduling, Postgr
 
 ## Requirements
 
-- Docker with Compose v2.24 or later, and `make`.
+- Docker with the Compose plugin (`docker compose`), and `make`.
 - A Pi provider account. `make up PI_DIR=~/.pi/agent` copies only `auth.json` and `models.json` from that directory into the Worker's private state.
 - The first build needs network access for Go modules, npm packages, and the Pi CLI.
 
@@ -25,7 +25,7 @@ When the stack is healthy, `make up` prints the address (default `https://localh
 
 ## First task
 
-1. Open **Settings** and choose the provider and model the Worker should use. The Worker checks them with one short request, and work stays blocked until the check passes.
+1. Open **Harness settings** and choose the provider and model the Worker should use. The Worker checks them with one short request, and work stays blocked until the check passes.
 2. Create a ticket for the `local` repository, for example "Add a Hello section to README.md", and queue it.
 3. Follow its progress on the board. When it finishes, open it to read the reply and recorded changes. You can send a follow-up in the same Thread.
 
@@ -40,7 +40,7 @@ The Worker changes the repository in `.local/factory-runtime/checkout`. That sta
 | `make logs` | Follow all service logs. |
 | `make down` | Stop the stack and keep all data. |
 
-Set `FACTORY_UI_PORT` to use another port and `COMPOSE_PROJECT_NAME` to run a second, isolated stack. `docker compose down --volumes` deletes the database. Delete `.env` and `.local/factory-runtime` only when you want a completely fresh installation; they hold your account and credentials.
+Set `FACTORY_UI_PORT` to use another port and `COMPOSE_PROJECT_NAME` to run a second, isolated stack. `docker compose down --volumes` deletes the database. For a completely fresh installation, run `docker compose down --volumes` and then delete `.env` and `.local/factory-runtime`; the database volume keeps the old password, so delete all three together. They hold your account and credentials.
 
 ## Security notes
 

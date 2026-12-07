@@ -25,17 +25,17 @@ test-dashboard-e2e: build
 # Local three-service stack. `make up PI_DIR=~/.pi/agent` also copies Pi credentials.
 COMPOSE ?= docker compose
 PI_DIR ?=
-PI_SOURCE := $(if $(PI_DIR),$(shell cd $(PI_DIR) && pwd))
-UI_URL = https://localhost:$${FACTORY_UI_PORT:-8443}/ui
+PI_SOURCE := $(if $(PI_DIR),$(shell cd "$(patsubst ~%,$(HOME)%,$(PI_DIR))" 2>/dev/null && pwd))
 
 up:
+	@if [ -n "$(PI_DIR)" ] && [ -z "$(PI_SOURCE)" ]; then echo "PI_DIR $(PI_DIR) is not a directory" >&2; exit 2; fi
 	docker build --quiet --target pi-worker --tag factory-pi-worker:local . >/dev/null
 	docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
 		--entrypoint /factory factory-pi-worker:local compose init $(if $(PI_SOURCE),--pi-dir /pi-source)
 	$(COMPOSE) up --build --detach --wait
-	@printf '\nFactory is running at %s\n' "$(UI_URL)"
+	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
 	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'First-run setup token: %s\n' "$$(cat .local/factory-runtime/setup/setup-token)"; fi
 
 watch:

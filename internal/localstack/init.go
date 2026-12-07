@@ -62,6 +62,9 @@ func Init(options Options) (Report, error) {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
 			return Report{}, fmt.Errorf("create runtime directory: %w", err)
 		}
+		if err := os.Chmod(filepath.Join(root, dir), 0o700); err != nil {
+			return Report{}, fmt.Errorf("make runtime directory private: %w", err)
+		}
 	}
 
 	env, err := readEnvFile(options.EnvFile)
@@ -78,6 +81,15 @@ func Init(options Options) (Report, error) {
 			return Report{}, err
 		}
 	} else {
+		var missing []string
+		for _, key := range []string{"FACTORY_RUNTIME_DIR", "FACTORY_UID", "FACTORY_GID"} {
+			if env[key] == "" {
+				missing = append(missing, key)
+			}
+		}
+		if len(missing) > 0 {
+			return Report{}, fmt.Errorf("%s sets POSTGRES_PASSWORD but not %s; add them (FACTORY_RUNTIME_DIR=%s FACTORY_UID=%d FACTORY_GID=%d) so containers can read the runtime files", options.EnvFile, strings.Join(missing, ", "), root, options.UID, options.GID)
+		}
 		report.Kept = append(report.Kept, options.EnvFile)
 	}
 
@@ -131,6 +143,9 @@ func Init(options Options) (Report, error) {
 		return Report{}, err
 	}
 	if options.PiDir != "" {
+		if !exists(filepath.Join(options.PiDir, "auth.json")) && !exists(filepath.Join(options.PiDir, "models.json")) {
+			return Report{}, fmt.Errorf("Pi directory %s has neither auth.json nor models.json", options.PiDir)
+		}
 		for _, name := range []string{"auth.json", "models.json"} {
 			if err := copyPiFile(filepath.Join(options.PiDir, name), filepath.Join(root, "pi", name), &report); err != nil {
 				return Report{}, err
@@ -233,7 +248,7 @@ func readEnvFile(path string) (map[string]string, error) {
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("read env file: %w", err)
 	}
-	if len(values) > 0 && values["POSTGRES_PASSWORD"] == "" {
+	if values["POSTGRES_PASSWORD"] == "" {
 		return nil, fmt.Errorf("%s exists but does not set POSTGRES_PASSWORD; add it or remove the file", path)
 	}
 	return values, nil
@@ -275,7 +290,7 @@ func copyPiFile(source, destination string, report *Report) error {
 		return nil
 	}
 	info, err := os.Stat(source)
-	if errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) && !exists(source) {
 		return nil
 	}
 	if err != nil {
@@ -284,17 +299,25 @@ func copyPiFile(source, destination string, report *Report) error {
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("Pi file %s is not a regular file", source)
 	}
+	if info.Size() > piFileLimit {
+		return fmt.Errorf("Pi file %s is larger than 1 MiB", source)
+	}
 	input, err := os.Open(source)
 	if err != nil {
 		return fmt.Errorf("read Pi file: %w", err)
 	}
 	defer input.Close()
-	contents, err := io.ReadAll(io.LimitReader(input, 1<<20))
+	contents, err := io.ReadAll(io.LimitReader(input, piFileLimit+1))
 	if err != nil {
 		return fmt.Errorf("read Pi file: %w", err)
 	}
+	if len(contents) > piFileLimit {
+		return fmt.Errorf("Pi file %s is larger than 1 MiB", source)
+	}
 	return writeNew(destination, contents, report)
 }
+
+const piFileLimit = 1 << 20
 
 func writeNew(path string, contents []byte, report *Report) error {
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

@@ -10,13 +10,13 @@ Browser → Controller ↔ PostgreSQL
 
 ## Quick start
 
-You need Docker with Compose v2.24+, `make`, and a [Pi](https://github.com/badlogic/pi-mono) provider login in `~/.pi/agent`.
+You need Docker with the Compose plugin, `make`, and a [Pi](https://github.com/badlogic/pi-mono) provider login in `~/.pi/agent`.
 
 ```sh
 make up PI_DIR=~/.pi/agent
 ```
 
-Open the printed address (default `https://localhost:8443/ui`), accept the local certificate, enter the printed setup token, and create your account. Then choose a model in **Settings** and queue your first task on the board. GitHub is not required. `make down` stops the stack and keeps its data.
+Open the printed address (default `https://localhost:8443/ui`), accept the local certificate, enter the printed setup token, and create your account. Then choose a model in **Harness settings** and queue your first task on the board. GitHub is not required. `make down` stops the stack and keeps its data.
 
 The [local Compose guide](docs/features/compose-local-control-plane.md) explains what `make up` creates, how to point the Worker at your own repository, and the everyday commands.
 

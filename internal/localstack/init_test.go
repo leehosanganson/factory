@@ -2,11 +2,14 @@ package localstack
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/server"
 )
 
 func testOptions(t *testing.T) Options {
@@ -77,7 +80,7 @@ func TestInitIsSafeToRepeat(t *testing.T) {
 
 func TestInitReusesTheExistingDatabasePassword(t *testing.T) {
 	options := testOptions(t)
-	if err := os.WriteFile(options.EnvFile, []byte("POSTGRES_PASSWORD=already-chosen\n"), 0o600); err != nil {
+	if err := os.WriteFile(options.EnvFile, []byte("POSTGRES_PASSWORD=already-chosen\nFACTORY_RUNTIME_DIR="+options.RuntimeDir+"\nFACTORY_UID=1000\nFACTORY_GID=1000\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Init(options); err != nil {
@@ -196,5 +199,88 @@ func TestInitWarnsWhenAPIKeyNeedsAHostCommand(t *testing.T) {
 	}
 	if len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], `"proxy"`) {
 		t.Fatalf("warnings = %v, want one for provider proxy", report.Warnings)
+	}
+}
+
+func TestInitConfigsLoadInTheRealServices(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	config, err := restserver.LoadConfig(filepath.Join(options.RuntimeDir, "controller", "server.json"))
+	if err != nil {
+		t.Fatalf("Controller rejects generated server.json: %v", err)
+	}
+	dsn, err := url.Parse(config.Persistence.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, _ := readEnvFile(options.EnvFile)
+	if password, _ := dsn.User.Password(); password != env["POSTGRES_PASSWORD"] {
+		t.Fatal("database URL password differs from POSTGRES_PASSWORD in .env")
+	}
+	if _, err := restserver.LoadRemoteWorkerConfig(filepath.Join(options.RuntimeDir, "worker", "remote-worker.json")); err != nil {
+		t.Fatalf("Worker rejects generated remote-worker.json: %v", err)
+	}
+	for _, secret := range []string{"controller/api-key", "shared/remote-worker-secret"} {
+		if _, err := restserver.LoadWebhookSecret(filepath.Join(options.RuntimeDir, secret)); err != nil {
+			t.Fatalf("Controller rejects %s: %v", secret, err)
+		}
+	}
+}
+
+func TestInitKeepsRuntimeDirectoriesPrivate(t *testing.T) {
+	options := testOptions(t)
+	if err := os.MkdirAll(filepath.Join(options.RuntimeDir, "setup"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"", "controller", "worker", "shared", "setup", "checkout", "state", "pi"} {
+		info, err := os.Stat(filepath.Join(options.RuntimeDir, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o700 {
+			t.Errorf("%q mode = %v, want 0700", dir, info.Mode().Perm())
+		}
+	}
+	if info, _ := os.Stat(options.EnvFile); info.Mode().Perm() != 0o600 {
+		t.Errorf(".env mode = %v, want 0600", info.Mode().Perm())
+	}
+}
+
+func TestInitRejectsAnEnvFileThatContainersCannotUse(t *testing.T) {
+	options := testOptions(t)
+	if err := os.WriteFile(options.EnvFile, []byte("POSTGRES_PASSWORD=chosen\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Init(options)
+	if err == nil || !strings.Contains(err.Error(), "FACTORY_UID") {
+		t.Fatalf("err = %v, want a message naming the missing FACTORY_UID", err)
+	}
+}
+
+func TestInitFailsLoudlyOnUnusablePiInput(t *testing.T) {
+	for name, prepare := range map[string]func(dir string) error{
+		"no Pi files": func(string) error { return nil },
+		"oversized file": func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "models.json"), make([]byte, piFileLimit+1), 0o600)
+		},
+		"broken link": func(dir string) error {
+			return os.Symlink(filepath.Join(dir, "missing"), filepath.Join(dir, "auth.json"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := testOptions(t)
+			options.PiDir = t.TempDir()
+			if err := prepare(options.PiDir); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Init(options); err == nil {
+				t.Fatal("Init accepted Pi input the Worker cannot use")
+			}
+		})
 	}
 }
