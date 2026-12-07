@@ -20,23 +20,59 @@ type HarnessSettings struct {
 	Status     string     `json:"status"`
 	Confirmed  bool       `json:"confirmed"`
 	CheckedAt  *time.Time `json:"checked_at,omitempty"`
+	// FailureReason is a fixed enum from the Worker; it never carries Pi diagnostics.
+	FailureReason string `json:"failure_reason,omitempty"`
 }
+
+// HarnessModel is one provider/model pair from the Worker's local Pi catalog.
+type HarnessModel struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
 type harnessState struct {
 	mu                sync.Mutex
 	settings          HarnessSettings
+	models            []HarnessModel
 	worker, boot      string
 	seen              time.Time
 	validationStarted time.Time
 }
 type harnessReport struct {
-	WorkerID   string `json:"worker_id"`
-	BootID     string `json:"boot_id"`
-	Revision   uint64 `json:"revision"`
-	Validation uint64 `json:"validation"`
-	Result     string `json:"result"`
+	WorkerID   string         `json:"worker_id"`
+	BootID     string         `json:"boot_id"`
+	Revision   uint64         `json:"revision"`
+	Validation uint64         `json:"validation"`
+	Result     string         `json:"result"`
+	Reason     string         `json:"reason,omitempty"`
+	Models     []HarnessModel `json:"models,omitempty"`
 }
 
+const (
+	maxHarnessModels      = 200
+	maxHarnessReportBytes = 64 << 10
+)
+
 var harnessChoice = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
+var harnessFailureReasons = map[string]bool{"unknown_provider": true, "credentials_unavailable": true, "authentication_rejected": true, "model_unavailable": true, "provider_unreachable": true, "timeout": true, "unknown": true}
+
+// ValidHarnessChoice reports whether id is a bounded provider or model ID, not a URL or command.
+func ValidHarnessChoice(id string) bool { return harnessChoice.MatchString(id) }
+
+func validHarnessReport(report harnessReport) bool {
+	if report.Reason != "" && !harnessFailureReasons[report.Reason] {
+		return false
+	}
+	if len(report.Models) > maxHarnessModels {
+		return false
+	}
+	for _, model := range report.Models {
+		if !ValidHarnessChoice(model.Provider) || !ValidHarnessChoice(model.Model) {
+			return false
+		}
+	}
+	return true
+}
 
 func (h *Handler) loadHarnessSettings() error {
 	if h.config.HarnessSettingsFile == "" {
@@ -88,6 +124,7 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	s := &h.harness.settings
+	h.harness.models = report.Models
 	if report.Revision != s.Revision || report.Validation != s.Validation {
 		return
 	}
@@ -95,6 +132,7 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 		s.Confirmed = false
 		s.Status = "unvalidated"
 		s.CheckedAt = nil
+		s.FailureReason = ""
 	}
 	h.harness.worker, h.harness.boot = report.WorkerID, report.BootID
 	h.harness.seen = h.now()
@@ -108,15 +146,19 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 		if report.Result == "failed" || report.Result == "execution_failed" {
 			s.Status = "failed"
 			s.Confirmed = false
+			s.FailureReason = ""
+			if report.Result == "failed" {
+				s.FailureReason = report.Reason
+			}
 		}
 	}
 }
 func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
 	var report harnessReport
-	if !decodeRemoteWorkerJSON(w, r, &report, 4096) {
+	if !decodeRemoteWorkerJSON(w, r, &report, maxHarnessReportBytes) {
 		return
 	}
-	if !remoteWorkerIDPattern.MatchString(report.WorkerID) || !remoteWorkerIDPattern.MatchString(report.BootID) || (report.Result != "idle" && report.Result != "passed" && report.Result != "failed" && report.Result != "execution_failed") {
+	if !remoteWorkerIDPattern.MatchString(report.WorkerID) || !remoteWorkerIDPattern.MatchString(report.BootID) || (report.Result != "idle" && report.Result != "passed" && report.Result != "failed" && report.Result != "execution_failed") || !validHarnessReport(report) {
 		writeError(w, 400, "invalid_request", "Invalid Worker report.")
 		return
 	}
@@ -159,9 +201,10 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		h.harness.mu.Lock()
 		s := h.harness.settings
+		models := append([]HarnessModel{}, h.harness.models...)
 		fresh := h.now().Sub(h.harness.seen) < 15*time.Second
 		h.harness.mu.Unlock()
-		writeJSON(w, 200, map[string]any{"settings": s, "worker_online": fresh, "execution_ready": h.CanExecute()})
+		writeJSON(w, 200, map[string]any{"settings": s, "worker_online": fresh, "execution_ready": h.CanExecute(), "worker_models": models})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -218,6 +261,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		s.Status = "pending"
 		s.Confirmed = false
 		s.CheckedAt = nil
+		s.FailureReason = ""
 	case "confirm":
 		if input.Validation != s.Validation || s.Status != "passed" || h.now().Sub(h.harness.seen) >= 15*time.Second {
 			h.harness.mu.Unlock()
