@@ -307,7 +307,8 @@ for (const role of ['submitter', 'operator'] as const) {
       button.focus({ preventScroll: true });
     });
     await expect(detail).not.toBeInViewport();
-    const scrollY = await page.evaluate(() => window.scrollY);
+    // Content above may grow while polling; scroll anchoring keeps the focused control where the user sees it.
+    const before = await create.boundingBox();
     await page.route(`**/ui/api/v1/threads/${threadID}`, async (route) => {
       const response = await route.fetch();
       const body = await response.json();
@@ -316,7 +317,8 @@ for (const role of ['submitter', 'operator'] as const) {
     }, { times: 1 });
     await expect(threads.locator('.thread-result').getByText(role === 'submitter' ? 'Thread status: need_attention' : 'need_attention', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(create).toBeFocused();
-    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+    await expect(detail).not.toBeInViewport();
+    expect(Math.abs((await create.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
   });
 }
 
