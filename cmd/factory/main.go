@@ -80,6 +80,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			return nil
 		case "probe":
 			return runProbe(args[1:], out)
+		case "compose":
+			return runCompose(args[1:], out)
 		case "rest":
 			return runRESTClient(args[1:], out)
 		case "doctor":
@@ -386,7 +388,7 @@ func commandHelpRequested(args []string) bool {
 		return len(args) == 4 && args[1] == "bundle" && (args[2] == "create" || args[2] == "verify" || args[2] == "inspect" || args[2] == "restore") && (args[3] == "-h" || args[3] == "--help" || args[3] == "help")
 	}
 	switch args[0] {
-	case "implement", "tidy", "job", "run", "monitor", "work", "rest", "doctor", "worker", "issue-poller", "intake-owner", "probe":
+	case "implement", "tidy", "job", "run", "monitor", "work", "rest", "doctor", "worker", "issue-poller", "intake-owner", "probe", "compose":
 		for _, arg := range args[1:] {
 			if arg == "-h" || arg == "--help" || arg == "help" && len(args) == 2 {
 				return true
@@ -413,6 +415,10 @@ func printCommandHelp(out io.Writer, args []string) {
 	case "rest":
 		title = "REST job client"
 		commands = restClientHelp()
+	case "compose":
+		title = "Local Compose stack"
+		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--pi-dir <dir>]", "Create the private files the local Compose stack needs."}}
+		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, the first-run setup token, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs this for you."}
 	case "doctor":
 		title = "Setup diagnostics"
 		commands = []helpCommand{{"factory doctor", "Check config and required executables without starting work."}}
@@ -1017,6 +1023,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory issue-poller list|resolve --config <absolute-path>", "Inspect or resolve bounded issue-poller operator outcomes."},
 		{"factory rest <command>", "Submit and inspect jobs on a configured REST server."},
 		{"factory doctor", "Check local setup without starting work."},
+		{"factory compose init [--pi-dir <dir>]", "Create the private files the local Compose stack needs (used by make up)."},
 		{"factory probe --url <readyz-url>", "Check a readiness endpoint for container health checks."},
 		{"factory version", "Print the build version."},
 		{"factory help, -h, --help", "Show this concise help."},
