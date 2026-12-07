@@ -72,7 +72,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 	if !checkPasses {
 		config.VerificationChecks = [][]string{{"test", "-f", "missing-result"}}
 	}
-	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, t.TempDir())
+	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, resolvedTempDir(t))
 	if !checkPasses {
 		if err != nil || publisher.calls != 0 || finished.Status != restjobs.StatusFailed || finished.Publication != nil || len(operations) != 1 || filepath.Base(operations[0]) != "finish" {
 			t.Fatalf("failed checks permitted publication: %+v %+v %v calls=%d", operations, finished, err, publisher.calls)
@@ -134,7 +134,7 @@ func TestRemoteHarnessCancellationDoesNotInvalidateReadiness(t *testing.T) {
 				wantReports, wantStatus = 0, restjobs.StatusCanceled
 			}
 			config := restserver.RemoteWorkerConfig{Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
-			err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteErrorRunner{err: runErr}, root, t.TempDir())
+			err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteErrorRunner{err: runErr}, root, resolvedTempDir(t))
 			if err != nil || reports != wantReports || finished.Status != wantStatus {
 				t.Fatalf("reports=%d finish=%+v err=%v", reports, finished, err)
 			}
@@ -199,4 +199,15 @@ func TestRemotePublicationNeverRetriesAmbiguousWrite(t *testing.T) {
 	if err == nil || publisher.calls != 1 || !result.Uncertain || result.Outcome != nil {
 		t.Fatalf("ambiguous write lost: %+v %v calls=%d", result, err, publisher.calls)
 	}
+}
+
+// resolvedTempDir avoids symlinked ancestors such as macOS /var -> /private/var,
+// which workspace state directories reject.
+func resolvedTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
