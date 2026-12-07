@@ -1,0 +1,200 @@
+package localstack
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func testOptions(t *testing.T) Options {
+	t.Helper()
+	base := t.TempDir()
+	return Options{RuntimeDir: filepath.Join(base, "runtime"), EnvFile: filepath.Join(base, ".env"), UID: 1000, GID: 1000}
+}
+
+func TestInitCreatesARunnableRuntime(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+
+	env, err := readEnvFile(options.EnvFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(env["POSTGRES_PASSWORD"]) < 32 || env["FACTORY_RUNTIME_DIR"] != options.RuntimeDir || env["FACTORY_UID"] != "1000" {
+		t.Fatalf("env file = %v", env)
+	}
+
+	var server struct {
+		Persistence struct{ DSN string } `json:"persistence"`
+	}
+	readJSON(t, filepath.Join(options.RuntimeDir, "controller", "server.json"), &server)
+	if !strings.Contains(server.Persistence.DSN, env["POSTGRES_PASSWORD"]) {
+		t.Fatal("controller database URL does not use the generated PostgreSQL password")
+	}
+
+	for _, secret := range []string{"controller/api-key", "shared/remote-worker-secret", "setup/setup-token", "controller/operator-verifier.json", "worker/remote-worker.json"} {
+		info, err := os.Stat(filepath.Join(options.RuntimeDir, secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s mode = %v, want 0600", secret, info.Mode().Perm())
+		}
+	}
+	if token, _ := os.ReadFile(filepath.Join(options.RuntimeDir, "setup", "setup-token")); len(strings.TrimSpace(string(token))) < 32 {
+		t.Fatal("setup token is shorter than the 32 characters the setup page requires")
+	}
+
+	head, err := exec.Command("git", "-C", filepath.Join(options.RuntimeDir, "checkout"), "rev-parse", "HEAD").Output()
+	if err != nil || len(strings.TrimSpace(string(head))) == 0 {
+		t.Fatalf("checkout has no initial commit: %v", err)
+	}
+}
+
+func TestInitIsSafeToRepeat(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, options)
+
+	report, err := Init(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Created) != 0 {
+		t.Fatalf("second run created %v", report.Created)
+	}
+	if after := snapshot(t, options); after != before {
+		t.Fatal("second run changed existing files")
+	}
+}
+
+func TestInitReusesTheExistingDatabasePassword(t *testing.T) {
+	options := testOptions(t)
+	if err := os.WriteFile(options.EnvFile, []byte("POSTGRES_PASSWORD=already-chosen\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	server, _ := os.ReadFile(filepath.Join(options.RuntimeDir, "controller", "server.json"))
+	if !strings.Contains(string(server), "already-chosen") {
+		t.Fatal("controller config ignored the password already set in the env file")
+	}
+}
+
+func TestInitRejectsAnEnvFileWithoutADatabasePassword(t *testing.T) {
+	options := testOptions(t)
+	if err := os.WriteFile(options.EnvFile, []byte("OTHER=value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(options); err == nil {
+		t.Fatal("accepted an env file that would leave the database password unset")
+	}
+}
+
+func TestInitCopiesOnlyPiCredentialsAndModels(t *testing.T) {
+	options := testOptions(t)
+	options.PiDir = t.TempDir()
+	for name, contents := range map[string]string{"auth.json": `{"p":{}}`, "models.json": `{"providers":{}}`, "settings.json": `{}`, "history.jsonl": "private"} {
+		if err := os.WriteFile(filepath.Join(options.PiDir, name), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Join(options.RuntimeDir, "pi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	if strings.Join(names, ",") != "auth.json,models.json" {
+		t.Fatalf("pi directory = %v, want only auth.json and models.json", names)
+	}
+}
+
+func TestInitRefusesToAdoptANonRepositoryCheckout(t *testing.T) {
+	options := testOptions(t)
+	checkout := filepath.Join(options.RuntimeDir, "checkout")
+	if err := os.MkdirAll(checkout, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(checkout, "notes.txt"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Init(options); err == nil {
+		t.Fatal("initialized a Git repository over existing non-repository files")
+	}
+}
+
+func readJSON(t *testing.T, path string, target any) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func snapshot(t *testing.T, options Options) string {
+	t.Helper()
+	var builder strings.Builder
+	for _, root := range []string{options.RuntimeDir, options.EnvFile} {
+		err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+			if err != nil || info.IsDir() || strings.Contains(path, string(filepath.Separator)+".git"+string(filepath.Separator)) {
+				return err
+			}
+			data, err := os.ReadFile(path)
+			builder.WriteString(path + "\n" + string(data) + "\n")
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return builder.String()
+}
+
+func TestInitWritesSecretsWithoutLineBreaks(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"controller/api-key", "shared/remote-worker-secret", "setup/setup-token"} {
+		data, err := os.ReadFile(filepath.Join(options.RuntimeDir, secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.ContainsAny(string(data), "\r\n") {
+			t.Errorf("%s contains a line break; the Controller rejects such secret files", secret)
+		}
+	}
+}
+
+func TestInitWarnsWhenAPIKeyNeedsAHostCommand(t *testing.T) {
+	options := testOptions(t)
+	options.PiDir = t.TempDir()
+	models := `{"providers":{"proxy":{"apiKey":"!pass show proxy"},"plain":{"apiKey":"sk-literal"}}}`
+	if err := os.WriteFile(filepath.Join(options.PiDir, "models.json"), []byte(models), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Init(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Warnings) != 1 || !strings.Contains(report.Warnings[0], `"proxy"`) {
+		t.Fatalf("warnings = %v, want one for provider proxy", report.Warnings)
+	}
+}

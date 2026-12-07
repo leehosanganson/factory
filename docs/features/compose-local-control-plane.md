@@ -1,72 +1,47 @@
-# Local Compose task board
+# Run Factory locally with Docker Compose
 
-The local deployment uses `controller`, `worker`, and `ui`, with PostgreSQL and local Compose configuration. It runs tasks against a disposable Git checkout under the `local` repository alias. GitHub and pull request publication are not required for this local checkout. This is a trusted local development setup, not a sandbox or a completed beta acceptance result. See the [service layout](three-service-compose.md) for mounts and service boundaries.
+Factory runs as four containers: `controller` (API, accounts, scheduling, PostgreSQL state), `worker` (runs the Pi coding agent against a Git checkout), `ui` (HTTPS browser interface), and `postgres`. See the [service layout](three-service-compose.md) for how they fit together.
 
-## Start a fresh project
+## Requirements
 
-Use Docker with a Compose version that supports `develop.watch`, with environment variables for PostgreSQL and a private local overlay. Image builds need registry and npm access. The Worker image supplies Pi and Git; Pi is not required on the host. Live tasks need a supported provider, network access, and valid credentials.
+- Docker with Compose v2.24 or later, and `make`.
+- A Pi provider account. `make up PI_DIR=~/.pi/agent` copies only `auth.json` and `models.json` from that directory into the Worker's private state.
+- The first build needs network access for Go modules, npm packages, and the Pi CLI.
 
-```sh
-export COMPOSE_PROJECT_NAME=factory-local
-export COMPOSE_ENV_FILES=.env.local
-export COMPOSE_FILE=docker-compose.yaml:docker-compose.local.yaml
-docker compose config --quiet
-docker compose up --build -d --wait
-docker compose ps controller worker ui
-docker compose port ui 443
-```
-
-The default browser address is `https://localhost:8443/ui`. `FACTORY_UI_PORT` changes the host port; keep `FACTORY_UI_BIND` on loopback. Trust the local development certificate only for this local stack. The Controller has no direct published API port.
-
-Set `POSTGRES_PASSWORD` in private, gitignored `.env.local`. The gitignored `docker-compose.local.yaml` can select the local database volume and environment overrides. The Controller's database connection must match these values. Existing PostgreSQL passwords do not change when environment values change. Never print resolved configuration with real credentials.
-
-Use the [small application configuration examples](../../examples/compose/README.md) to prepare local JSON files and private bind directories under `FACTORY_RUNTIME_DIR`. The local overlay can run Controller and Worker with your host user IDs, without privileged ownership setup. The experimental host setup script is removed; automatic fresh application configuration is not yet verified. The commands here describe Compose invocation, not a complete fresh-start acceptance procedure. Existing deployments and named volumes are not migrated.
-Follow the browser's first-run setup flow. Retrieve the private setup token in your own terminal:
+## Start
 
 ```sh
-docker compose exec controller /factory setup-token
+make up PI_DIR=~/.pi/agent
 ```
 
-Treat this token as a credential. Do not put it in shell arguments, logs, screenshots, or issue reports. The first account receives the configured operator role. Do not copy an entire personal Pi home into the Worker volume.
+The first run creates everything Factory needs and never overwrites it afterwards:
 
-Fresh projects require a private, non-empty Pi `auth.json` before the Worker claims work. This file check is not a provider authentication test. Use a dedicated provider account. With the Worker stopped, import only its dedicated credential file through standard input, then restart it:
+- `.env` holds the generated PostgreSQL password, the runtime directory, and your user and group IDs so containers can read your private files.
+- `.local/factory-runtime/` holds the Controller and Worker configuration, random API and Worker secrets, the first-run setup token, the Worker's Git checkout, and Pi state.
 
-```sh
-docker compose stop worker
-docker compose run --rm --no-deps --entrypoint sh -T worker -c 'umask 077; cat > /var/lib/factory/pi/auth.json' < /private/dedicated-pi/auth.json
-docker compose start worker
-```
+Both are gitignored and private (`0600` files, `0700` directories). `factory compose init` does the generation and can be run on its own.
 
-Custom providers also need dedicated `models.json` and `settings.json` files in `/var/lib/factory/pi`. Their endpoint and credential references must work inside the container; host-only shell commands are not portable. Import these files with the same stopped-Worker procedure, changing the destination filename. Never include shell history, sessions, extensions, or unrelated personal settings. Reload the UI after the Worker polls. The UI and Controller block new work and schedule dispatch until account setup and recent credential-bearing Worker polling are available. A valid-looking credential file does not prove model access, quota, or correctness. Revocation detection and a real provider validation flow remain incomplete.
+When the stack is healthy, `make up` prints the address (default `https://localhost:8443/ui`) and the one-time setup token. Open the address, accept the local development certificate, enter the token, and create your account. Use a password of at least 16 characters.
 
-A healthy Controller confirms readiness, including database access. Running containers do not prove that the Worker can claim a Job or that Pi can use the configured provider. For a live check, submit a small read-only task against `local`, confirm its final status and reply, and check the provider's request records if available. A live task can use quota or incur charges. Treat failed or interrupted work as potentially having changed workspace files or session state.
+## First task
 
-## Develop with watch
+1. Open **Settings** and choose the provider and model the Worker should use. The Worker checks them with one short request, and work stays blocked until the check passes.
+2. Create a ticket for the `local` repository, for example "Add a Hello section to README.md", and queue it.
+3. Follow its progress on the board. When it finishes, open it to read the reply and recorded changes. You can send a follow-up in the same Thread.
 
-```sh
-export COMPOSE_FILE=docker-compose.yaml:docker-compose.dev.yaml:docker-compose.local.yaml
-docker compose config --quiet
-docker compose up --build --watch
-```
+The Worker changes the repository in `.local/factory-runtime/checkout`. That starts as an empty Git repository with one commit. To work on your own project, stop the stack and replace the checkout with a clone, keeping its path. Each task runs in a private copy and is limited to five minutes.
 
-Compose watch rebuilds the Controller and Worker on Go source or dependency changes. The UI uses the development build target with frontend source mounts and watches dependency and proxy configuration changes. The local CLI remains available through `make build` and the [CLI workflow](primary-workflow.md); it is separate from the browser service workflow.
+## Everyday commands
 
-## Retained state and old deployments
+| Command | What it does |
+| --- | --- |
+| `make up` | Build and start, or restart after changes. Safe to repeat. |
+| `make watch` | Rebuild Controller/Worker on Go changes and hot-reload the UI. |
+| `make logs` | Follow all service logs. |
+| `make down` | Stop the stack and keep all data. |
 
-A normal `docker compose down` keeps the named PostgreSQL data volume and the host runtime directory containing Worker checkouts and sessions, private config, setup files, and credentials. It also keeps the named HTTPS certificate volume. Do not add `--volumes` unless you intend to delete that project's state. Use the same project name for normal restarts.
+Set `FACTORY_UI_PORT` to use another port and `COMPOSE_PROJECT_NAME` to run a second, isolated stack. `docker compose down --volumes` deletes the database. Delete `.env` and `.local/factory-runtime` only when you want a completely fresh installation; they hold your account and credentials.
 
-The old host-generated setup, optional three-service entrypoint, direct-database Worker profile, mock demo launcher, and mock Compose smoke tests are retired. They are not compatible alternatives to the new setup. Use a fresh project name for this layout and back up old state before any separate migration. This change does not migrate existing data or rotate credentials.
+## Security notes
 
-## Verification
-
-The remaining checks exercise real application processes without adding a third Compose entrypoint:
-
-```sh
-python3 scripts/test_compose_contract.py
-make test-dashboard-e2e
-make test-postgres
-```
-
-The Compose configuration test checks the two entrypoints without starting containers. Local setup uses explicit configuration files and environment variables; there is no bootstrap generator. The Playwright test covers the existing authenticated dashboard against a local process; it is not a Compose setup test. It needs Node.js, npm, and Chromium. `make test-postgres` starts a disposable PostgreSQL 18 container with a loopback-only random port and temporary storage, runs the existing database and separate-worker tests, and removes the container afterward. Set `POSTGRES_TEST_CONTAINER` to a distinct name for parallel runs. `make test-postgres-up` and `make test-postgres-down` provide manual lifecycle control; the down target refuses containers without the test label.
-
-The deployed bootstrap browser check is `frontend/e2e/compose-bootstrap.mjs`. It requires a fresh isolated project matching `factory-beta-*`, `FACTORY_TEST_COMPOSE_PROJECT`, and optionally `FACTORY_TEST_ORIGIN` and `PLAYWRIGHT_CHROMIUM_EXECUTABLE`. It creates one account and cannot be rerun against an already configured project. Live Worker execution, credential revocation, full service restart behavior, and development watch still need acceptance evidence. The retired mock smoke is not replaced by these narrower tests, and their success does not establish beta completion.
+This is a single-user setup for a trusted machine. The UI listens on loopback only, and the Controller has no published port. Containers are not a sandbox for untrusted tasks: the agent can run commands inside the Worker container. Never paste the setup token or Pi credentials into tasks, logs, or screenshots.

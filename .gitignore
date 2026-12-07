@@ -29,3 +29,4 @@ go.work.sum
 
 # Python bytecode
 __pycache__/
+/.env
