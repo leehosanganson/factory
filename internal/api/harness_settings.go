@@ -37,6 +37,9 @@ type harnessState struct {
 	worker, boot      string
 	seen              time.Time
 	validationStarted time.Time
+	// reconfirm restores an operator's earlier confirmation once a fresh
+	// validation passes, after a Controller restart or a new Worker boot.
+	reconfirm bool
 }
 type harnessReport struct {
 	WorkerID   string         `json:"worker_id"`
@@ -89,11 +92,16 @@ func (h *Handler) loadHarnessSettings() error {
 	if len(data) > 4096 || json.Unmarshal(data, &s) != nil || s.Revision == 0 || !harnessChoice.MatchString(s.Provider) || !harnessChoice.MatchString(s.Model) {
 		return errors.New("invalid harness settings")
 	}
+	confirmed := s.Confirmed
 	s.Status = "unvalidated"
 	s.Confirmed = false
 	s.Validation = 0
 	s.CheckedAt = nil
+	s.FailureReason = ""
 	h.harness.settings = s
+	if confirmed {
+		h.startRevalidationLocked()
+	}
 	return nil
 }
 
@@ -108,6 +116,23 @@ func (h *Handler) harnessReadyLocked(s HarnessSettings) bool {
 		return h.config.HarnessSettingsFile == ""
 	}
 	return s.Confirmed && s.Status == "passed" && h.now().Sub(h.harness.seen) < 15*time.Second
+}
+
+// startRevalidationLocked asks the Worker to check a previously confirmed
+// choice again; new work stays blocked until it passes.
+func (h *Handler) startRevalidationLocked() {
+	s := &h.harness.settings
+	next := uint64(h.now().UnixMilli())
+	if next <= s.Validation {
+		next = s.Validation + 1
+	}
+	s.Validation = next
+	s.Status = "pending"
+	s.Confirmed = false
+	s.CheckedAt = nil
+	s.FailureReason = ""
+	h.harness.validationStarted = h.now()
+	h.harness.reconfirm = true
 }
 
 func (h *Handler) confirmHarness(revision, validation uint64) bool {
@@ -129,10 +154,18 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 		return
 	}
 	if h.harness.boot != "" && (h.harness.boot != report.BootID || h.harness.worker != report.WorkerID) {
+		wasConfirmed := s.Confirmed || h.harness.reconfirm
 		s.Confirmed = false
 		s.Status = "unvalidated"
 		s.CheckedAt = nil
 		s.FailureReason = ""
+		h.harness.reconfirm = false
+		if wasConfirmed {
+			h.startRevalidationLocked()
+		}
+		h.harness.worker, h.harness.boot = report.WorkerID, report.BootID
+		h.harness.seen = h.now()
+		return
 	}
 	h.harness.worker, h.harness.boot = report.WorkerID, report.BootID
 	h.harness.seen = h.now()
@@ -142,10 +175,17 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 			s.Status = report.Result
 			now := h.now()
 			s.CheckedAt = &now
+			if report.Result == "passed" && h.harness.reconfirm {
+				s.Confirmed = true
+			}
+			h.harness.reconfirm = false
 		}
 		if report.Result == "failed" || report.Result == "execution_failed" {
 			s.Status = "failed"
 			s.Confirmed = false
+			// A failed check withdraws the saved confirmation, so a later
+			// restart does not re-confirm a model that stopped working.
+			_ = h.saveHarnessSettings(*s)
 			s.FailureReason = ""
 			if report.Result == "failed" {
 				s.FailureReason = report.Reason
@@ -172,7 +212,7 @@ func (h *Handler) saveHarnessSettings(s HarnessSettings) error {
 	if h.config.HarnessSettingsFile == "" {
 		return nil
 	}
-	data, err := json.Marshal(HarnessSettings{Revision: s.Revision, Provider: s.Provider, Model: s.Model})
+	data, err := json.Marshal(HarnessSettings{Revision: s.Revision, Provider: s.Provider, Model: s.Model, Confirmed: s.Confirmed})
 	if err != nil {
 		return err
 	}
@@ -236,6 +276,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s = HarnessSettings{Revision: s.Revision + 1, Provider: input.Provider, Model: input.Model, Status: "unvalidated"}
+		h.harness.reconfirm = false
 		if err := h.saveHarnessSettings(s); err != nil {
 			h.harness.mu.Unlock()
 			writeError(w, 503, "unavailable", "Settings could not be saved.")
@@ -258,10 +299,16 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Validation = next
 		h.harness.validationStarted = h.now()
+		h.harness.reconfirm = false
 		s.Status = "pending"
 		s.Confirmed = false
 		s.CheckedAt = nil
 		s.FailureReason = ""
+		if err := h.saveHarnessSettings(s); err != nil {
+			h.harness.mu.Unlock()
+			writeError(w, 503, "unavailable", "Settings could not be saved.")
+			return
+		}
 	case "confirm":
 		if input.Validation != s.Validation || s.Status != "passed" || h.now().Sub(h.harness.seen) >= 15*time.Second {
 			h.harness.mu.Unlock()
@@ -269,6 +316,11 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.Confirmed = true
+		if err := h.saveHarnessSettings(s); err != nil {
+			h.harness.mu.Unlock()
+			writeError(w, 503, "unavailable", "Settings could not be saved.")
+			return
+		}
 	default:
 		h.harness.mu.Unlock()
 		writeError(w, 400, "invalid_request", "Unsupported settings action.")
