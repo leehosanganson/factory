@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { chromium } from '@playwright/test';
+import { guardBootstrapOrigin } from './bootstrap-origin-guard.mjs';
+
+const project = process.env.FACTORY_TEST_COMPOSE_PROJECT;
+assert.match(project || '', /^factory-beta-[a-z0-9-]+$/, 'Set a dedicated FACTORY_TEST_COMPOSE_PROJECT.');
+const target = new URL(process.env.FACTORY_TEST_ORIGIN || 'https://localhost:8443');
+assert.ok(['http:', 'https:'].includes(target.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) && target.href === `${target.origin}/`, 'Target must be a plain loopback origin');
+const origin = target.origin;
+const evidence = process.env.FACTORY_TEST_EVIDENCE || '/tmp/factory-beta-bootstrap-evidence';
+await mkdir(evidence, { recursive: true, mode: 0o700 });
+const token = execFileSync('docker', ['compose', '-p', project, '-f', 'docker-compose.yaml', '-f', 'docker-compose.dev.yaml', 'exec', '-T', 'controller', '/factory', 'setup-token'], { encoding: 'utf8' }).trim();
+const password = randomBytes(24).toString('base64url');
+const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined });
+try {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1440, height: 900 } });
+  await guardBootstrapOrigin(context, origin);
+  const page = await context.newPage();
+  await page.goto(`${origin}/ui`);
+  await page.getByRole('heading', { name: 'Set up Factory' }).waitFor();
+  await page.screenshot({ path: `${evidence}/setup-desktop.png`, fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: `${evidence}/setup-mobile.png`, fullPage: true });
+  const query = await context.request.get(`${origin}/ui/setup?token=not-a-secret`);
+  assert.equal(query.status(), 400);
+  await page.getByLabel('Setup token', { exact: true }).fill('incorrect-token');
+  await page.getByLabel('Username', { exact: true }).fill('beta-operator');
+  await page.getByLabel('Password (at least 16 characters)', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('alert').filter({ hasText: 'not valid' }).waitFor();
+  await page.getByLabel('Setup token', { exact: true }).fill(token);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+  await page.getByLabel('Username', { exact: true }).fill('beta-operator');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+  const session = await (await context.request.get(`${origin}/ui/session`)).json();
+  assert.equal(session.execution_ready, false, 'Fresh Worker must not report execution readiness');
+  await page.getByRole('heading', { name: 'Worker setup required' }).waitFor();
+  const blocked = await context.request.post(`${origin}/ui/api/v1/threads`, { headers: { Origin: origin, 'X-CSRF-Token': session.csrf, 'Idempotency-Key': 'bootstrap-blocked-attempt' }, data: { repository: 'local', task: 'must not run without credentials' } });
+  assert.equal(blocked.status(), 503, 'Direct authenticated admission must fail closed');
+  assert.ok((await context.cookies()).some(cookie => cookie.httpOnly && cookie.secure && cookie.sameSite === 'Strict'));
+  await page.screenshot({ path: `${evidence}/operator-mobile.png`, fullPage: true });
+  await page.reload();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
+  await writeFile(`${evidence}/result.json`, JSON.stringify({ status: 'passed', project, origin, scope: 'real Compose bootstrap, invalid token, account creation, login, secure cookie, reload, logout', providerExecution: 'not tested', visualReview: 'pending' }, null, 2), { mode: 0o600 });
+  console.log('PASS: deployed bootstrap/account/session flow. Provider execution and independent visual review remain unverified.');
+} finally {
+  await browser.close();
+}

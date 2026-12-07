@@ -74,6 +74,9 @@ jobs:
       - name: Build
         run: make build
 
+      - name: Check Compose configuration
+        run: python3 scripts/test_compose_contract.py
+
       - name: Test coverage gate
         run: make test-coverage
 
@@ -133,15 +136,22 @@ jobs:
         run: make vet
 
   container-image:
-    name: REST controller and worker images
+    name: Compose service images
     runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-config-validation-only
     needs: [classify]
     if: always() && needs.classify.outputs.run_full != 'false'
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Build image
+      - name: Validate production and watch configuration
+        run: |
+          docker compose -f docker-compose.yaml config --quiet
+          docker compose -f docker-compose.yaml -f docker-compose.dev.yaml config --quiet
+
+      - name: Build images
         run: make container-build
 
   postgres-store-integration:

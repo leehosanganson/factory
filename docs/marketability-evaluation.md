@@ -12,7 +12,7 @@ Use an evaluator independent of the implementation. The evaluator must use Playw
 2. Use a disposable local fixture or isolated Compose stack with non-sensitive tasks. Do not alter existing services, expose credentials, or run paid harness/provider operations without authorization.
 3. Define the target user, core promise, expected journey outcomes, and supported capabilities before testing. Keep owner and operator permissions separate.
 4. Prepare empty and populated workspaces, mixed statuses, long specifications and IDs, multiple Jobs, a failed Job, a successful Job with checks, and follow-ups. A single short happy-path example is insufficient.
-5. Run relevant checks and retain exact commands, exit statuses, skips, and logs. `make test-dashboard-e2e` runs the three core browser journeys; `make test-dashboard-e2e-full` runs wider regressions. `make test-task-board-compose` is a separate Docker/Pi mock-provider smoke. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` when an installed native browser is required.
+5. Run relevant checks and retain exact commands, exit statuses, skips, and logs. `make test-dashboard-e2e` runs the retained browser suite. The former extended tier and mock Compose smoke are removed. Use the separate deployed bootstrap check in the Compose guide for first-run evidence; neither fixture tests nor bootstrap alone prove live execution. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` when an installed native browser is required.
 6. Label synthetic harnesses, intercepted responses, mock providers, and untested integrations. Mock execution does not prove real harness execution, provider publication, or multi-harness operation.
 
 ## Exercise the user journey

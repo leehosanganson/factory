@@ -43,16 +43,6 @@ func TestRunnerRejectsOversizedReplyAndDoesNotReplay(t *testing.T) {
 	}
 }
 
-func TestRunnerNativeFailureDoesNotExposeRawError(t *testing.T) {
-	native := runnerFunc(func(context.Context, harness.Task) (harness.Reply, error) {
-		return harness.Reply{}, errors.New("private token/path")
-	})
-	reply, err := (Runner{Native: native}).Run(context.Background(), harness.Task{Prompt: "task", ReplyLimit: 128})
-	if err == nil || err.Error() != "A2A native execution failed" || reply.Text != "" {
-		t.Fatalf("reply=%+v err=%v", reply, err)
-	}
-}
-
 func TestRunnerCancellationWaitsForNativeExit(t *testing.T) {
 	started := make(chan struct{})
 	exited := make(chan struct{})

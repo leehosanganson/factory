@@ -5,16 +5,25 @@ import argparse
 import getpass
 import hashlib
 import json
+import os
 import re
 import secrets
 import warnings
 from pathlib import Path
 
-from importlib.util import module_from_spec, spec_from_file_location
 
-spec = spec_from_file_location("compose_local", Path(__file__).with_name("compose-local.py"))
-compose_local = module_from_spec(spec)
-spec.loader.exec_module(compose_local)
+def write_private(path, content):
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o600)
+            os.fsync(stream.fileno())
+    except BaseException:
+        path.unlink()
+        raise
 
 
 def account(username, principal_id, password):
@@ -50,7 +59,7 @@ def main():
             if password != hidden_password("Confirm password: "):
                 raise ValueError("passwords differ")
             records.append(account(username, principal, password))
-        compose_local.write_private(args.output, (json.dumps({"version": 1, "accounts": records}, indent=2) + "\n").encode())
+        write_private(args.output, (json.dumps({"version": 1, "accounts": records}, indent=2) + "\n").encode())
     except (OSError, ValueError, EOFError, getpass.GetPassWarning):
         parser.exit(1, "Could not create verifier: check account names, matching passwords, and a new writable output path.\n")
     print("Created private web password verifier. Configure web_ui.password_file and restart the server.")

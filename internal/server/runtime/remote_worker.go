@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -22,10 +23,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/harness/a2api"
 	"github.com/leehosanganson/factory/internal/harness/pi"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkflow "github.com/leehosanganson/factory/internal/workflow"
@@ -38,13 +41,18 @@ const remoteWorkerHTTPTimeout = 15 * time.Second
 const remoteWorkerResponseLimit = 512 << 10
 
 type remoteWorkerClient struct {
-	baseURL        string
-	workerID       string
-	bootID         string
-	repositories   []string
-	threadSessions bool
-	secret         string
-	client         *http.Client
+	harnessMu          sync.Mutex
+	harnessSettings    restapi.HarnessSettings
+	baseURL            string
+	workerID           string
+	bootID             string
+	repositories       []string
+	threadSessions     bool
+	secret             string
+	client             *http.Client
+	requireCredentials bool
+	publisher          restprovider.Publisher
+	publicationConfig  restserver.ProviderConfig
 }
 
 type remoteWorkerJob struct {
@@ -73,8 +81,10 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
-	Job     remoteWorkerJob     `json:"job"`
-	Attempt remoteWorkerAttempt `json:"attempt"`
+	Harness     *restapi.HarnessSettings          `json:"harness,omitempty"`
+	Publication *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
+	Job         remoteWorkerJob                   `json:"job"`
+	Attempt     remoteWorkerAttempt               `json:"attempt"`
 }
 type remoteWorkerAttemptRequest struct {
 	Generation int64  `json:"generation"`
@@ -90,8 +100,9 @@ type remoteWorkerEvidence struct {
 }
 type remoteWorkerFinish struct {
 	remoteWorkerAttemptRequest
-	Status   restjobs.Status      `json:"status"`
-	Evidence remoteWorkerEvidence `json:"evidence"`
+	Publication *restjobs.RemotePublicationResult `json:"publication,omitempty"`
+	Status      restjobs.Status                   `json:"status"`
+	Evidence    remoteWorkerEvidence              `json:"evidence"`
 }
 
 type remoteWorkerRetryableError struct{ err error }
@@ -199,6 +210,21 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	return res.StatusCode, nil
 }
 
+func (c *remoteWorkerClient) credentialReadiness() *bool {
+	if !c.requireCredentials {
+		return nil
+	}
+	ready := false
+	path := filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "auth.json")
+	info, err := os.Lstat(path)
+	if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0 && info.Size() > 2 && info.Size() <= 1<<20 {
+		data, err := os.ReadFile(path)
+		var credentials map[string]json.RawMessage
+		ready = err == nil && json.Unmarshal(data, &credentials) == nil && len(credentials) > 0
+	}
+	return &ready
+}
+
 func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorkerClaim, error) {
 	var claim remoteWorkerClaim
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
@@ -207,7 +233,8 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		BootID         string   `json:"boot_id"`
 		Repositories   []string `json:"repositories"`
 		ThreadSessions bool     `json:"thread_sessions,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions}, &claim)
+		ExecutionReady *bool    `json:"execution_ready,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness()}, &claim)
 	if err != nil {
 		return nil, err
 	}
@@ -220,6 +247,9 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if !remoteWorkerJobIDPattern.MatchString(claim.Job.ID) || claim.Attempt.JobID != claim.Job.ID || claim.Attempt.Generation < 1 || claim.Attempt.WorkerID != c.workerID || claim.Attempt.BootID != c.bootID || !remoteWorkerTokenPattern.MatchString(claim.Attempt.OwnerToken) {
 		return nil, errors.New("remote Worker claim is invalid")
 	}
+	if claim.Publication != nil && claim.Publication.Provider != "" && (c.publisher == nil || c.publicationConfig.Backend != claim.Publication.Provider || c.publicationConfig.BaseBranch != claim.Publication.BaseBranch || c.publicationConfig.Repositories[claim.Job.Request.Repository] != claim.Publication.Repository) {
+		return nil, errors.New("remote Worker publication policy is unavailable or mismatched; attempt requires operator inspection")
+	}
 	return &claim, nil
 }
 
@@ -230,7 +260,10 @@ func (c *remoteWorkerClient) heartbeat(ctx context.Context, attempt remoteWorker
 	var result struct {
 		CancellationRequested *bool `json:"cancellation_requested"`
 	}
-	_, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "heartbeat"), remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, &result)
+	_, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "heartbeat"), struct {
+		remoteWorkerAttemptRequest
+		ExecutionReady *bool `json:"execution_ready,omitempty"`
+	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, c.credentialReadiness()}, &result)
 	if err != nil {
 		return false, err
 	}
@@ -239,6 +272,34 @@ func (c *remoteWorkerClient) heartbeat(ctx context.Context, attempt remoteWorker
 	}
 	return *result.CancellationRequested, nil
 }
+func (c *remoteWorkerClient) recordPublicationIntent(ctx context.Context, attempt remoteWorkerAttempt, commit string) error {
+	payload := struct {
+		remoteWorkerAttemptRequest
+		Commit string `json:"commit"`
+	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, commit}
+	for {
+		requestCtx, cancel := context.WithTimeout(ctx, remoteWorkerHTTPTimeout)
+		var response struct {
+			Status string `json:"status"`
+		}
+		_, err := c.do(requestCtx, http.MethodPost, remoteAttemptPath(attempt.JobID, "provider-intent"), payload, &response)
+		cancel()
+		if err == nil {
+			if response.Status != "recorded" {
+				return errors.New("remote publication intent acknowledgement is invalid")
+			}
+			return nil
+		}
+		var retryable remoteWorkerRetryableError
+		if !errors.As(err, &retryable) {
+			return errors.New("remote publication intent was rejected")
+		}
+		if !waitRemoteWorkerRetry(ctx) {
+			return ctx.Err()
+		}
+	}
+}
+
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome remoteWorkerFinish) error {
 	_, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	return err
@@ -353,6 +414,15 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 			transport.CloseIdleConnections()
 		}
 	}()
+	client.requireCredentials = config.RequirePiCredentials
+	client.publicationConfig = config.Provider
+	if config.Provider.Backend == "github" {
+		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
+		if err != nil {
+			return err
+		}
+		client.publisher = restprovider.NewGitHubPublisherWithTokenPush(token.Value(), &http.Client{Timeout: 20 * time.Second}, restprovider.GitPushBranchWithToken)
+	}
 	return runRemoteWorkerLoop(ctx, config, client)
 }
 
@@ -362,6 +432,11 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 		return err
 	}
 	client.bootID = bootID
+	controlCtx, stopControl := context.WithCancel(ctx)
+	defer stopControl()
+	if config.RequirePiCredentials {
+		go client.runHarnessControl(controlCtx, config)
+	}
 	if config.MaxConcurrentJobs <= 1 {
 		return runRemoteWorkerSlot(ctx, ctx, config, client)
 	}
@@ -560,7 +635,11 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
 	if profile.Adapter == "pi" || profile.Adapter == "a2a-pi" {
-		var runner harness.Runner = pi.Runner{Executable: profile.Executable}
+		settings := restapi.HarnessSettings{}
+		if claim.Harness != nil {
+			settings = *claim.Harness
+		}
+		var runner harness.Runner = pi.Runner{Executable: profile.Executable, Provider: settings.Provider, Model: settings.Model}
 		if profile.Adapter == "a2a-pi" {
 			runner = a2api.Runner{Native: runner}
 		}
@@ -608,6 +687,10 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 }
 
 func finishRemoteExecution(parent context.Context, cancel context.CancelFunc, heartbeatDone <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, evidence restjobs.VerificationEvidence, executionErr error) error {
+	return finishRemoteExecutionWithPublication(parent, cancel, heartbeatDone, config, client, claim, evidence, executionErr, nil)
+}
+
+func finishRemoteExecutionWithPublication(parent context.Context, cancel context.CancelFunc, heartbeatDone <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, evidence restjobs.VerificationEvidence, executionErr error, publication *restjobs.RemotePublicationResult) error {
 	cancel()
 	heartbeatResult := <-heartbeatDone
 	if parent.Err() != nil {
@@ -620,10 +703,10 @@ func finishRemoteExecution(parent context.Context, cancel context.CancelFunc, he
 	if executionErr != nil {
 		status = restjobs.StatusFailed
 	}
-	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) {
+	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) && (publication == nil || !publication.Uncertain) {
 		status = restjobs.StatusCanceled
 	}
-	if heartbeatResult.cancellationRequested && status != restjobs.StatusCanceled {
+	if heartbeatResult.cancellationRequested && status != restjobs.StatusCanceled && (publication == nil || !publication.Uncertain) {
 		return errors.New("remote Worker execution did not confirm cooperative cancellation; assigned job remains inspectable")
 	}
 	if len(evidence.Limitations) == 0 {
@@ -650,7 +733,7 @@ func finishRemoteExecution(parent context.Context, cancel context.CancelFunc, he
 	if status != restjobs.StatusSucceeded {
 		evidence.Reply, evidence.ReplyTruncated = "", false
 	}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}}
 	if err := retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true); err != nil && parent.Err() == nil {
 		return err
 	}

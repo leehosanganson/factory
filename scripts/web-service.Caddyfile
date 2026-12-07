@@ -15,7 +15,7 @@ https://localhost {
 		Cache-Control no-store
 	}
 	route {
-		@controller path /ui/login /ui/logout /ui/session /ui/api/* /ui/preview /ui/preview/*
+		@controller path /ui/login /ui/logout /ui/session /ui/setup /ui/api/* /ui/preview /ui/preview/*
 		handle @controller {
 			reverse_proxy controller:8080
 		}

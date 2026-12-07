@@ -4,6 +4,7 @@
 
 - This is a standard-library Go CLI with a local REST job server. Read `README.md`, the [implemented feature documentation](docs/features/README.md), the [target REST job contract](docs/roadmap/rest-api-contract.md), and nearby code before substantive changes.
 - Preserve user changes. Keep changes focused, avoid speculative abstractions/dependencies, and do not reformat or alter unrelated files.
+- Keep auxiliary scripts few and small. Prefer existing Make targets or short shell commands for orchestration. Do not build a parallel setup or operational framework in Python or Bash; substantial reusable behavior belongs in a deliberately scoped Factory feature with behavioral tests. Keep necessary test fixtures distinct from product functionality.
 - Implement changes directly by default. Use Factory's [`implement` workflow](.agents/skills/factory/SKILL.md) only when requested. If already inside an active Factory workflow, continue there rather than starting a nested Factory workflow. Use a focused direct edit for small isolated fixes, questions, research, and review-only work; consult the skill for `tidy` and `monitor` limits.
 - Clarify user goals, constraints, and acceptance criteria before consequential choices. Keep the user in control; request explicit approval for proposed usability fixes before implementation. Approval gates are opt-in unless requested.
 - Treat successful agent exit as process success, not an independent correctness verdict. Inspect the resulting diff and run relevant checks.
@@ -22,6 +23,7 @@ Actionable code-review findings belong in `docs/to-fix.md` only when a code revi
 
 - Match existing Go style and architecture; avoid unnecessary dependencies and unrelated refactors.
 - Add behavioral tests for changed logic, and integration tests for user-facing behavior when feasible.
+- Standing user authorization: run smoke tests whenever changes are made, including real-model tests using the existing Worker Pi provider/model and credentials; no separate per-run approval is needed. Keep runs bounded (five-minute job limit), use disposable fixtures and native Docker Compose, Bash, curl, and Make targets, verify the result, and clean up owned resources. Keep credentials private and existing stacks unchanged. This does not authorize GitHub writes, publication, production deployment, or unbounded automatic retries.
 - Use the Makefile targets `make test`, `make vet`, and `make build` as relevant. `make fmt` formats Go files; CI also checks formatting and runs build, tests, and vet on Linux and macOS.
 - Do not stage, commit, push, or merge unless the user explicitly authorizes it.
 

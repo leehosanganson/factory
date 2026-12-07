@@ -42,7 +42,7 @@ while IFS= read -r -d '' path; do
   if [[ $path != README.md && $path != docs/* ]]; then
     all_docs_only=false
   fi
-  if [[ $path == *$'\n'* || $path == *$'\t'* || ($path != Dockerfile && $path != docker-compose*.yml) ]]; then
+  if [[ $path == *$'\n'* || $path == *$'\t'* || ($path != Dockerfile && $path != docker-compose.yaml && $path != docker-compose.dev.yaml) ]]; then
     all_docker_only=false
   fi
   case $path in

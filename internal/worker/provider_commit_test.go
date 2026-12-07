@@ -8,6 +8,82 @@ import (
 	"testing"
 )
 
+func TestPrepareRemoteProviderBranchUsesHumanIdentity(t *testing.T) {
+	_, workspace, _ := newExecutorFixture(t, "10s", restJobOutputLimit, &executorTestAgent{})
+	if err := os.WriteFile(filepath.Join(workspace.workspace.WorktreePath, "human-result"), []byte("checked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PrepareRemoteProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID, "Human Operator", "human@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := exec.Command("git", "-C", workspace.workspace.WorktreePath, "show", "-s", "--format=%an <%ae>|%cn <%ce>", "HEAD").Output()
+	if err != nil || string(identity) != "Human Operator <human@example.test>|Human Operator <human@example.test>\n" {
+		t.Fatalf("wrong commit identity: %s %v", identity, err)
+	}
+}
+
+func TestPrepareRemoteProviderBranchRejectsInvalidIdentityWithoutMutation(t *testing.T) {
+	for _, identity := range [][2]string{
+		{"", "human@example.test"},
+		{"Human", " "},
+		{"Human\nOther", "human@example.test"},
+		{"Human", "human@example.test\rOther"},
+		{"Human\x00Other", "human@example.test"},
+	} {
+		t.Run(identity[0]+"/"+identity[1], func(t *testing.T) {
+			_, workspace, _ := newExecutorFixture(t, "10s", restJobOutputLimit, &executorTestAgent{})
+			worktree := workspace.workspace.WorktreePath
+			if err := os.WriteFile(filepath.Join(worktree, "identity-result"), []byte("uncommitted"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			git := func(args ...string) string {
+				t.Helper()
+				output, err := exec.Command("git", append([]string{"-C", worktree}, args...)...).Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(output)
+			}
+			beforeHead, beforeStatus := git("rev-parse", "HEAD"), git("status", "--porcelain")
+			if _, err := PrepareRemoteProviderBranch(context.Background(), worktree, executorJobID, identity[0], identity[1]); err == nil {
+				t.Fatal("invalid identity accepted")
+			}
+			if git("rev-parse", "HEAD") != beforeHead || git("status", "--porcelain") != beforeStatus || git("branch", "--list", "factory/job/"+executorJobID) != "" {
+				t.Fatal("identity rejection changed checkout or created a branch")
+			}
+		})
+	}
+}
+
+func TestPrepareRemoteProviderBranchPreservesEarlierThreadCommit(t *testing.T) {
+	_, workspace, _ := newExecutorFixture(t, "10s", restJobOutputLimit, &executorTestAgent{})
+	worktree := workspace.workspace.WorktreePath
+	file := filepath.Join(worktree, "followup-result")
+	if err := os.WriteFile(file, []byte("first"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first, err := PrepareRemoteProviderBranch(context.Background(), worktree, executorJobID, "Human Operator", "human@example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("second"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const nextJob = "00000000-0000-4000-8000-000000000099"
+	second, err := PrepareRemoteProviderBranch(context.Background(), worktree, nextJob, "Human Operator", "human@example.test")
+	if err != nil || first == second {
+		t.Fatalf("followup commit: %q %v", second, err)
+	}
+	previous, err := exec.Command("git", "-C", worktree, "rev-parse", "factory/job/"+executorJobID).Output()
+	if err != nil || string(previous) != first+"\n" {
+		t.Fatalf("earlier job branch moved: %s %v", previous, err)
+	}
+	parent, err := exec.Command("git", "-C", worktree, "rev-parse", "HEAD^").Output()
+	if err != nil || string(parent) != first+"\n" {
+		t.Fatalf("followup lost history: %s %v", parent, err)
+	}
+}
+
 func TestPrepareProviderBranchRejectsEmptyChanges(t *testing.T) {
 	_, workspace, _ := newExecutorFixture(t, "10s", restJobOutputLimit, &executorTestAgent{})
 	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID); err == nil {

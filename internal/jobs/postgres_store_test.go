@@ -88,7 +88,8 @@ func TestPostgresRemoteClaimFiltersRepositoryCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	claim, err := store.ClaimRemoteAttempt(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"widget", "other"}, false)
+	selection := HarnessSelection{Revision: 1, Provider: "local", Model: "original"}
+	claim, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"widget", "other"}, false, &selection)
 	if err != nil || claim.Job.ID != compatible.ID {
 		t.Fatalf("claim with other-only capability=(%+v,%v), want matching job %s", claim, err, compatible.ID)
 	}
@@ -99,9 +100,113 @@ func TestPostgresRemoteClaimFiltersRepositoryCapabilities(t *testing.T) {
 	if _, err := store.ClaimRemoteAttempt(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "third", "widget"}, false); !errors.Is(err, ErrRemoteClaimConflict) {
 		t.Fatalf("claim retry with changed capability set=%v, want conflict", err)
 	}
-	retry, err := store.ClaimRemoteAttempt(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "widget"}, false)
+	selection.Model = "changed"
+	retry, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "widget"}, false, &selection)
+	if err != nil || retry.Harness.Model != "original" {
+		t.Fatalf("retry changed harness: %+v %v", retry.Harness, err)
+	}
+	restarted, err := NewPostgresStore(postgresDBForSchema(t, dsn, currentTestSchema(t, db)), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restarted.CloseStore()
+	retry, err = restarted.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "widget"}, false, nil)
+	if err != nil || retry.Harness.Model != "original" {
+		t.Fatalf("blocked readiness prevented exact replay: %+v %v", retry, err)
+	}
+	if _, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-new-blocked", "worker-capability", "boot-capability", []string{"widget"}, false, nil); !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatalf("unready allocation: %v", err)
+	}
 	if err != nil || retry.Job.ID != compatible.ID || retry.Attempt != claim.Attempt {
 		t.Fatalf("same-capability claim retry=(%+v,%v), want original claim", retry, err)
+	}
+}
+
+func TestPostgresRemoteFinishCannotDiscardProviderIntent(t *testing.T) {
+	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
+	if dsn == "" {
+		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
+			t.Fatal("PostgreSQL test URL required")
+		}
+		t.Skip("set FACTORY_TEST_POSTGRES_URL")
+	}
+	admin, err := sqlOpenPGX(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	config := testConfig()
+	config.MaxConcurrentJobs = 3
+	store, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	for _, status := range []Status{StatusSucceeded, StatusFailed, StatusCanceled} {
+		t.Run(string(status), func(t *testing.T) {
+			job, _, err := store.Admit("provider-intent-"+string(status), Request{Repository: "widget", Task: "task"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim, err := store.ClaimRemoteAttempt(context.Background(), "provider-claim-"+string(status), "remote-worker", "remote-boot", []string{"widget"}, false)
+			if err != nil || claim.Job.ID != job.ID {
+				t.Fatalf("claim: %+v %v", claim, err)
+			}
+			if _, err := store.BindRemotePublicationPolicy(claim.Attempt, RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}); err != nil {
+				t.Fatal(err)
+			}
+			intent := ProviderAttempt{Provider: "github", Repository: "acme/widget", Branch: "factory/job/" + job.ID, Commit: strings.Repeat("a", 40), Generation: claim.Attempt.Generation}
+			wrong := claim.Attempt
+			wrong.BootID = "wrong-boot"
+			if err := store.RecordRemoteProviderIntent(wrong, intent); !errors.Is(err, ErrStaleAttempt) {
+				t.Fatalf("wrong owner saved intent: %v", err)
+			}
+			for i := 0; i < 2; i++ {
+				if err := store.RecordRemoteProviderIntent(claim.Attempt, intent); err != nil {
+					t.Fatal(err)
+				}
+			}
+			conflict := intent
+			conflict.Commit = strings.Repeat("b", 40)
+			if err := store.RecordRemoteProviderIntent(claim.Attempt, conflict); !errors.Is(err, ErrInvalidTransition) {
+				t.Fatalf("changed intent accepted: %v", err)
+			}
+			if status == StatusCanceled {
+				if _, err := store.Cancel(job.ID); err != nil {
+					t.Fatal(err)
+				}
+				if err := store.RecordRemoteProviderIntent(claim.Attempt, intent); !errors.Is(err, ErrCancellationPending) {
+					t.Fatalf("canceled publication authorized: %v", err)
+				}
+			}
+			if err := store.FinishRemoteAttempt(claim.Attempt, status, VerificationEvidence{}); !errors.Is(err, ErrInvalidTransition) {
+				t.Fatalf("finish discarded provider intent: %v", err)
+			}
+			got, err := store.Get(job.ID)
+			if err != nil || got.Status != StatusRunning {
+				t.Fatalf("uncertain work no longer inspectable: %+v %v", got, err)
+			}
+			if status == StatusCanceled {
+				if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusCanceled, VerificationEvidence{}, RemotePublicationResult{Uncertain: true}); !errors.Is(err, ErrInvalidInput) {
+					t.Fatalf("uncertain write falsely canceled: %v", err)
+				}
+				if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusFailed, VerificationEvidence{}, RemotePublicationResult{Uncertain: true}); err != nil {
+					t.Fatalf("uncertain failure while cancel pending: %v", err)
+				}
+				recovery, err := store.ReadProviderRecovery(job.ID)
+				if err != nil || !recovery.Attempt.Uncertain || recovery.Snapshot.Status != StatusFailed {
+					t.Fatalf("uncertainty not atomic: %+v %v", recovery, err)
+				}
+			}
+			if status == StatusFailed {
+				if _, err := store.db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 minute' WHERE job_id=$1`, job.ID); err != nil {
+					t.Fatal(err)
+				}
+				if err := store.RecordRemoteProviderIntent(claim.Attempt, intent); !errors.Is(err, ErrStaleAttempt) {
+					t.Fatalf("expired lease authorized publication: %v", err)
+				}
+			}
+		})
 	}
 }
 

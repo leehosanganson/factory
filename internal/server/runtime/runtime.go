@@ -97,6 +97,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	if err != nil {
 		return err
 	}
+	if err := restweb.SetupAccountFromEnvironment(config.WebUI.SetupDirectory, config.WebUI.OperatorID); err != nil {
+		return err
+	}
 	var passwords *restserver.PasswordAccounts
 	if config.WebUI.PasswordFile != "" {
 		passwords, err = restserver.LoadPasswordAccounts(config.WebUI.PasswordFile, config.Principals, config.WebUI.OperatorID)
@@ -404,7 +407,13 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			closeStore()
 			return errors.New("configured remote Worker API secret is unavailable")
 		}
-		remoteWorkerAPI = &restapi.RemoteWorkerAPIConfig{Authenticate: secret.Authenticate, Store: remoteStore}
+		policies := make(map[string]restjobs.RemotePublicationPolicy)
+		if config.Provider.Backend == "github" {
+			for alias, repository := range config.Provider.Repositories {
+				policies[alias] = restjobs.RemotePublicationPolicy{Provider: "github", Repository: repository, BaseBranch: config.Provider.BaseBranch}
+			}
+		}
+		remoteWorkerAPI = &restapi.RemoteWorkerAPIConfig{Authenticate: secret.Authenticate, Store: remoteStore, PublicationPolicies: policies}
 	}
 	apiHandler, err := restapi.New(manager, key, restapi.Config{
 		MaxRequestBodyBytes: config.Limits.RequestBodyBytes,
@@ -413,6 +422,20 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		DashboardOperatorID: dashboardOperatorID,
 		GitHubWebhook:       webhook,
 		RemoteWorkerAPI:     remoteWorkerAPI,
+		HarnessSettingsFile: func() string {
+			if config.WebUI.SetupDirectory != "" {
+				return filepath.Join(config.WebUI.SetupDirectory, "harness-settings.json")
+			}
+			return ""
+		}(),
+		RequireWorkerReadiness: config.WebUI.SetupDirectory != "",
+		ExecutionReady: func() bool {
+			if config.WebUI.SetupDirectory == "" {
+				return true
+			}
+			_, err := restserver.LoadPasswordAccounts(filepath.Join(config.WebUI.SetupDirectory, "web-passwords.json"), config.Principals, config.WebUI.OperatorID)
+			return err == nil
+		},
 		CancelJob: func(requestCtx context.Context, id string) (restjobs.Snapshot, error) {
 			if err := requestCtx.Err(); err != nil {
 				return restjobs.Snapshot{}, restjobs.ErrInvalidTransition
@@ -490,7 +513,12 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		mux.Handle("/healthz", apiHandler)
 		mux.Handle("/readyz", apiHandler)
 		mux.Handle("/v1/", apiHandler)
-		mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID, passwords))
+		if config.WebUI.SetupDirectory != "" {
+			mux.Handle("/ui/setup", restweb.NewSetup(config.WebUI.SetupDirectory, config.WebUI.OperatorID))
+			mux.Handle("/", restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, config.WebUI.SetupDirectory, config.Principals))
+		} else {
+			mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID, passwords))
+		}
 		if config.WebUI.LocalReadOnlyPreview {
 			threadStore, _ := store.(restjobs.ThreadStore)
 			mux.Handle("/ui/preview", restweb.NewLocalPreview(manager, threadStore))
@@ -556,7 +584,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	go func() { serveDone <- server.Serve(listener) }()
 	scheduleCtx, cancelSchedules := context.WithCancel(context.Background())
 	scheduleDone := make(chan struct{})
-	go dispatchSchedules(scheduleCtx, scheduleDone, scheduleDispatcher, options.SchedulePoll, logger)
+	go dispatchSchedules(scheduleCtx, scheduleDone, gatedScheduleDispatcher{scheduleDispatcher, apiHandler.CanExecute}, options.SchedulePoll, logger)
 	if workerServer != nil {
 		go func() { serveDone <- workerServer.Serve(workerListener) }()
 	}
@@ -771,6 +799,18 @@ func dispatchSchedules(ctx context.Context, done chan<- struct{}, dispatcher res
 			timer.Reset(backoff)
 		}
 	}
+}
+
+type gatedScheduleDispatcher struct {
+	restjobs.ScheduleBatchDispatcher
+	ready func() bool
+}
+
+func (d gatedScheduleDispatcher) DispatchDueScheduleOccurrences(ctx context.Context, now time.Time, limit int) error {
+	if d.ScheduleBatchDispatcher == nil || !d.ready() {
+		return nil
+	}
+	return d.ScheduleBatchDispatcher.DispatchDueScheduleOccurrences(ctx, now, limit)
 }
 
 const maxScheduleDispatchBatch = 32

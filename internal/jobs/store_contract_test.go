@@ -648,6 +648,9 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		if newAdmissions != 1 {
 			t.Errorf("new admissions = %d, want exactly one", newAdmissions)
 		}
+		if retained, err := store.Get(jobID); err != nil || retained.ID != jobID {
+			t.Fatalf("retained concurrently admitted job = (%+v, %v), want %q", retained, err, jobID)
+		}
 		if _, _, err := store.Admit("shared-key", Request{Repository: "widget", Task: "different"}); !errors.Is(err, ErrIdempotencyConflict) {
 			t.Errorf("changed-payload replay error = %v, want conflict", err)
 		}

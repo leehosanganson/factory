@@ -235,39 +235,6 @@ func TestWorkerRejectsUnexpectedProviderOutcomeBeforePersistence(t *testing.T) {
 	}
 }
 
-func TestWorkerPersistsProviderOutcomeBeforeCompletionAndSuccess(t *testing.T) {
-	manager := newTestManager(t, 1, 1)
-	job := admit(t, manager, "attempt-provider-result")
-	outcome := &restjobs.ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 7, URL: "https://github.com/acme/widget/pull/7", Branch: "factory/job/01234567-89ab-4cde-8fab-0123456789ab", Commit: "abc123", State: "open"}
-	var gotAttempt restjobs.AttemptHandle
-	executor := attemptExecutorFunc(func(_ context.Context, _ restjobs.Snapshot, attempt restjobs.AttemptHandle) ExecutionResult {
-		gotAttempt = attempt
-		return ExecutionResult{ProviderOutcome: outcome, ProviderOutcomeRequired: true}
-	})
-	completed := atomic.Bool{}
-	executorWithCompletion := completionProbeExecutor{Executor: executor, complete: func(_ context.Context, job restjobs.Snapshot, result ExecutionResult) error {
-		stored, err := manager.Get(job.ID)
-		if err != nil || stored.Status != restjobs.StatusRunning || stored.Provider == nil || *stored.Provider != *outcome || result.ProviderOutcome == nil || !result.ProviderOutcomeRequired {
-			return fmt.Errorf("provider result was not persisted before completion: job=%+v err=%v", stored, err)
-		}
-		completed.Store(true)
-		return nil
-	}}
-	coordinator, err := New(manager, executorWithCompletion, CoordinatorConfig{Workers: 1})
-	if err != nil {
-		t.Fatal(err)
-	}
-	result := waitForStatus(t, manager, job.ID, restjobs.StatusSucceeded)
-	if gotAttempt.JobID != job.ID || gotAttempt.Generation <= 0 || result.Provider == nil || *result.Provider != *outcome || !completed.Load() {
-		t.Fatalf("attempt=%+v result=%+v completed=%t", gotAttempt, result, completed.Load())
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if err := coordinator.Shutdown(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func waitForStatus(t *testing.T, manager restjobs.Store, id string, want restjobs.Status) restjobs.Snapshot {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
