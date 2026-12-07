@@ -59,6 +59,10 @@ Open `/ui/preview` without a token. It shows IDs and status for up to 25 Threads
 
 If you use a TLS reverse proxy, bind its browser port to loopback too and have it connect to Factory over loopback. In containers that requires sharing the same network namespace, not forwarding to a Controller bound to all interfaces. Do not expose or tunnel the preview to another machine: anyone who can reach it through a local proxy can read its status summaries. The server checks the actual connection and requires a loopback browser authority; it does not trust forwarded headers.
 
+## Harness settings
+
+The operator's Harness settings page lists the provider and model IDs the Worker's local Pi reports (`pi --list-models`, refreshed at Worker startup and before each check). The operator picks one from the list or chooses "Other…" to type an ID. "Save and check" saves a changed configuration and asks the Worker for one tool-disabled model request. A failed check shows a plain-English reason from a fixed set (unknown provider, credentials unavailable, authentication rejected, model unavailable, provider unreachable, timeout, unknown). Raw Pi output never reaches the browser or the Controller; the Worker logs only `harness readiness check failed: provider=… model=… reason=…`. "Use this model for new work" is enabled only after a passed check and says why when it is not.
+
 ## Broader target user workbench (partially implemented)
 
 The Factory Worker MVP requires a browser UI for users to create and follow Threads, submit and append Job requests, read results and outcomes, and receive in-product notifications. Operators also manage recurring schedules and inspect their admitted runs. This is broader than the current dashboard described above.

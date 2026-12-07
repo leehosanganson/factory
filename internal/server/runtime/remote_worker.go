@@ -43,6 +43,7 @@ const remoteWorkerResponseLimit = 512 << 10
 type remoteWorkerClient struct {
 	harnessMu          sync.Mutex
 	harnessSettings    restapi.HarnessSettings
+	harnessModels      []restapi.HarnessModel
 	baseURL            string
 	workerID           string
 	bootID             string

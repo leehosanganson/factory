@@ -1174,7 +1174,8 @@
           "validation": { "type": "integer", "minimum": 0 },
           "status": { "type": "string" },
           "confirmed": { "type": "boolean" },
-          "checked_at": { "type": "string", "format": "date-time" }
+          "checked_at": { "type": "string", "format": "date-time" },
+          "failure_reason": { "type": "string", "enum": [ "unknown_provider", "credentials_unavailable", "authentication_rejected", "model_unavailable", "provider_unreachable", "timeout", "unknown" ], "description": "Fixed reason for a failed Worker check; never carries Pi diagnostics." }
         }
       },
       "RemoteWorkerClaimRequest": {
