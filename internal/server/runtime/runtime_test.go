@@ -1026,6 +1026,9 @@ func TestRunReadinessRecoversAfterProviderOutageAndBlocksAdmission(t *testing.T)
 	if executions.Load() != 1 {
 		t.Fatalf("job execution count=%d, want one legacy-key admission after recovery", executions.Load())
 	}
+	// A spare keep-alive connection that never sent a request counts as busy
+	// for five seconds during http.Server.Shutdown; close it first.
+	client.CloseIdleConnections()
 	cancel()
 	select {
 	case err := <-done:
