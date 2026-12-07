@@ -1376,3 +1376,15 @@ func TestCreateSupportsSHA1AndSHA256SourceRepositories(t *testing.T) {
 		})
 	}
 }
+
+func TestNewRejectsSymlinkInResultsRootPath(t *testing.T) {
+	now := time.Now().UTC()
+	manager, _, _ := testManager(t, &now, nil)
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(manager.root, alias); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(Config{RepositoryRoot: manager.repoRoot, ResultsRoot: filepath.Join(alias, "nested"), Now: func() time.Time { return now }}); err == nil {
+		t.Fatal("accepted results root through symlink ancestor")
+	}
+}
