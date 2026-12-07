@@ -20,10 +20,17 @@ func TestParseHarnessModelsSkipsHeaderBlankAndInvalidIDs(t *testing.T) {
 
 func TestParseHarnessModelsCapsEntries(t *testing.T) {
 	var output strings.Builder
+	output.WriteString("provider model context max-out thinking images\n")
 	for i := range 250 {
 		fmt.Fprintf(&output, "litellm model-%d 1K 1K no no\n", i)
 	}
 	if models := parseHarnessModels(output.String()); len(models) != maxHarnessModels {
 		t.Fatalf("expected cap at %d, got %d", maxHarnessModels, len(models))
+	}
+}
+
+func TestParseHarnessModelsIgnoresProseOutsideTheTable(t *testing.T) {
+	if models := parseHarnessModels("No models available. Configure a provider first.\n"); len(models) != 0 {
+		t.Fatalf("prose parsed as models: %+v", models)
 	}
 }

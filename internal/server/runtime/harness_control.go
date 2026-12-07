@@ -21,12 +21,17 @@ func (c *remoteWorkerClient) reportHarnessExecutionFailure(ctx context.Context, 
 	_, _ = c.do(requestCtx, http.MethodPost, "/v1/worker/harness", map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "revision": settings.Revision, "validation": settings.Validation, "result": "execution_failed"}, &result)
 }
 
-// parseHarnessModels accepts Pi's model table, skipping its header, blank lines, and any ID the controller would reject.
+// parseHarnessModels reads the rows after Pi's model table header, skipping blank lines and any ID the controller would reject.
 func parseHarnessModels(output string) []restapi.HarnessModel {
 	models := []restapi.HarnessModel{}
+	inTable := false
 	for _, line := range strings.Split(output, "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 2 || (fields[0] == "provider" && fields[1] == "model") || !restapi.ValidHarnessChoice(fields[0]) || !restapi.ValidHarnessChoice(fields[1]) {
+		if len(fields) >= 2 && fields[0] == "provider" && fields[1] == "model" {
+			inTable = true
+			continue
+		}
+		if !inTable || len(fields) < 2 || !restapi.ValidHarnessChoice(fields[0]) || !restapi.ValidHarnessChoice(fields[1]) {
 			continue
 		}
 		models = append(models, restapi.HarnessModel{Provider: fields[0], Model: fields[1]})

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/harness/pi"
 )
 
 func postHarness(t *testing.T, h *Handler, body string) int {
@@ -61,6 +63,10 @@ func TestHarnessReportCarriesFailureReasonAndWorkerModels(t *testing.T) {
 	if code := report(`"result":"idle","models":[{"provider":"bad;id","model":"model"}]`); code != 400 {
 		t.Fatalf("invalid model status %d", code)
 	}
+	tooMany := strings.TrimSuffix(strings.Repeat(`{"provider":"p","model":"m"},`, maxHarnessModels+1), ",")
+	if code := report(`"result":"idle","models":[` + tooMany + `]`); code != 400 {
+		t.Fatalf("oversized model list status %d", code)
+	}
 
 	if code := postHarness(t, h, `{"action":"validate","revision":1}`); code != 200 {
 		t.Fatalf("second validate: %d", code)
@@ -84,5 +90,13 @@ func TestHarnessReportCarriesFailureReasonAndWorkerModels(t *testing.T) {
 	legacy := fmt.Sprintf(`{"worker_id":"worker-1","boot_id":"boot-1","revision":2,"validation":%d,"result":"passed"}`, h.harness.settings.Validation)
 	if code := remoteRequest(h, "/v1/worker/harness", legacy, remoteTestSecret).Code; code != 200 || settings()["status"] != "passed" {
 		t.Fatalf("old-style report rejected or ignored: %d %+v", code, settings())
+	}
+}
+
+func TestHarnessReportAcceptsEveryWorkerFailureReason(t *testing.T) {
+	for _, reason := range []string{pi.ReasonUnknownProvider, pi.ReasonCredentialsUnavailable, pi.ReasonAuthenticationRejected, pi.ReasonModelUnavailable, pi.ReasonProviderUnreachable, pi.ReasonTimeout, pi.ReasonUnknown} {
+		if !validHarnessReport(harnessReport{Result: "failed", Reason: reason}) {
+			t.Errorf("Controller rejects Worker reason %q", reason)
+		}
 	}
 }
