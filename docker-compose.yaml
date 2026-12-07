@@ -1,0 +1,117 @@
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-factory}
+      POSTGRES_DB: ${POSTGRES_DB:-factory}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local environment}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  worker:
+    image: factory-pi-worker:local
+    build:
+      context: .
+      target: pi-worker
+    entrypoint: ["/factory", "worker", "remote", "--config", "/etc/factory/remote-worker.json"]
+    depends_on:
+      controller:
+        condition: service_healthy
+    environment:
+      XDG_STATE_HOME: /var/lib/factory/state
+      HOME: /var/lib/factory/state
+      PI_CODING_AGENT_DIR: /var/lib/factory/pi
+    volumes:
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/worker
+        target: /etc/factory
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/shared
+        target: /run/factory-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/checkout
+        target: /var/lib/factory/checkouts/local
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/state
+        target: /var/lib/factory/state
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/pi
+        target: /var/lib/factory/pi
+        read_only: false
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+
+  ui:
+    image: factory-static-web:local
+    build:
+      context: .
+      target: web
+    depends_on:
+      controller:
+        condition: service_healthy
+    ports:
+      - "${FACTORY_UI_BIND:-127.0.0.1}:${FACTORY_UI_PORT:-8443}:443"
+    volumes:
+      - task-board-tls:/data
+    restart: unless-stopped
+
+  controller:
+    image: factory-controller:local
+    build:
+      context: .
+      target: controller
+    networks:
+      default:
+        aliases: [api]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/controller
+        target: /etc/factory
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/setup
+        target: /var/lib/factory/setup
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/shared
+        target: /run/factory-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "/factory", "probe", "--url", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  task-board-tls:

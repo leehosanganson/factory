@@ -279,7 +279,15 @@ type ProgressSummary struct {
 }
 
 // AttemptClaim pairs a claimed job snapshot with its fencing identity.
+type HarnessSelection struct {
+	Validation uint64 `json:"validation"`
+	Revision   uint64 `json:"revision"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
+}
+
 type AttemptClaim struct {
+	Harness        HarnessSelection
 	Job            Snapshot
 	Attempt        AttemptHandle
 	ThreadID       string

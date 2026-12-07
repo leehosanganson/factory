@@ -279,7 +279,11 @@ func (m *Manager) createRevisionContext(ctx context.Context, jobID string, gener
 	if err := ctx.Err(); err != nil {
 		return Workspace{}, err
 	}
-	if err := m.runGit(ctx, m.repoRoot, "init", "--quiet", "--template="+workspace.StatePath, workspace.WorktreePath); err != nil {
+	objectFormat, err := gitOutputContext(ctx, m.repoRoot, "rev-parse", "--show-object-format")
+	if err != nil {
+		return Workspace{}, fmt.Errorf("read source object format: %w", err)
+	}
+	if err := m.runGit(ctx, m.repoRoot, "init", "--quiet", "--object-format="+objectFormat, "--template="+workspace.StatePath, workspace.WorktreePath); err != nil {
 		return Workspace{}, fmt.Errorf("initialize private job repository: %w", err)
 	}
 	if err := m.runGit(ctx, workspace.WorktreePath, "-c", "protocol.file.allow=always", "fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", m.repoRoot, revision.Commit); err != nil {

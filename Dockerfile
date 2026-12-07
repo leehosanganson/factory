@@ -30,8 +30,22 @@ COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=remote-worker
 USER 65532:65532
 
+FROM node:24-alpine AS frontend-build
+WORKDIR /app
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN FACTORY_ASSET_OUT_DIR=/out npm run build
+
 FROM caddy:2.10-alpine AS web
 COPY scripts/web-service.Caddyfile /etc/caddy/Caddyfile
-COPY internal/web/assets/ /srv/factory/
+COPY --from=frontend-build /out/ /srv/factory/
+
+FROM frontend-build AS ui-dev
+RUN apk add --no-cache caddy
+COPY scripts/web-service.dev.Caddyfile /etc/caddy/Caddyfile
+ENV FACTORY_UI_CONTAINER=1
+EXPOSE 443
+CMD ["sh", "-ec", "npm run dev -- --host 127.0.0.1 & exec caddy run --config /etc/caddy/Caddyfile"]
 
 FROM controller AS default

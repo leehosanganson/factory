@@ -450,7 +450,11 @@ func (s *PostgresStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	return s.claimNextContext(ctx, attemptAware, "", "", "", nil, false)
 }
 
-func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool) (AttemptClaim, error) {
+func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool, selections ...*HarnessSelection) (AttemptClaim, error) {
+	var selection *HarnessSelection
+	if len(selections) > 0 {
+		selection = selections[0]
+	}
 	if ctx == nil {
 		return AttemptClaim{}, ErrInvalidInput
 	}
@@ -492,7 +496,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		}
 		var existingJob, existingWorker, existingBoot, existingToken, existingCapabilityHash string
 		var existingGeneration int64
-		lookupErr := tx.QueryRowContext(ctx, `SELECT job_id,worker_id,boot_id,generation,owner_token,repository_capability_hash FROM factory_rest_remote_claims WHERE claim_id=$1 FOR UPDATE`, claimID).Scan(&existingJob, &existingWorker, &existingBoot, &existingGeneration, &existingToken, &existingCapabilityHash)
+		var savedHarness string
+		lookupErr := tx.QueryRowContext(ctx, `SELECT job_id,worker_id,boot_id,generation,owner_token,repository_capability_hash,harness_json FROM factory_rest_remote_claims WHERE claim_id=$1 FOR UPDATE`, claimID).Scan(&existingJob, &existingWorker, &existingBoot, &existingGeneration, &existingToken, &existingCapabilityHash, &savedHarness)
 		if lookupErr == nil {
 			if existingWorker != workerID || existingBoot != bootID || existingCapabilityHash != repositoryCapabilityHash {
 				return AttemptClaim{}, ErrRemoteClaimConflict
@@ -511,6 +516,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				return AttemptClaim{}, postgresClaimContextError(ctx, "read retried PostgreSQL remote claim")
 			}
 			claim := AttemptClaim{Job: snap, Attempt: AttemptHandle{JobID: existingJob, Generation: existingGeneration, OwnerToken: existingToken, WorkerID: workerID, BootID: bootID}}
+			if json.Unmarshal([]byte(savedHarness), &claim.Harness) != nil {
+				return AttemptClaim{}, ErrInvalidInput
+			}
 			if threadSessions {
 				if err := loadClaimThread(ctx, tx, &claim); err != nil {
 					return AttemptClaim{}, err
@@ -524,6 +532,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if !errors.Is(lookupErr, sql.ErrNoRows) {
 			return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL remote claim")
 		}
+	}
+	if claimID != "" && len(selections) > 0 && selection == nil {
+		return AttemptClaim{}, ErrNoQueuedJobs
 	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+2); err != nil {
 		return AttemptClaim{}, postgresClaimContextError(ctx, "lock PostgreSQL worker capacity")
@@ -597,7 +608,14 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL attempt history")
 		}
 		if claimID != "" {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_claims(claim_id,job_id,generation,worker_id,boot_id,owner_token,repository_capability_hash) VALUES($1,$2,$3,$4,$5,$6,$7)`, claimID, id, generation, workerID, bootID, token, repositoryCapabilityHash); err != nil {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_claims(claim_id,job_id,generation,worker_id,boot_id,owner_token,repository_capability_hash,harness_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, claimID, id, generation, workerID, bootID, token, repositoryCapabilityHash, func() string {
+				v := HarnessSelection{}
+				if selection != nil {
+					v = *selection
+				}
+				data, _ := json.Marshal(v)
+				return string(data)
+			}()); err != nil {
 				return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL remote claim")
 			}
 		}
@@ -617,6 +635,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		return AttemptClaim{}, postgresClaimContextError(ctx, "read claimed PostgreSQL job")
 	}
 	claim := AttemptClaim{Job: snap}
+	if selection != nil {
+		claim.Harness = *selection
+	}
 	if threadSessions {
 		if err := loadClaimThread(ctx, tx, &claim); err != nil {
 			return AttemptClaim{}, err
@@ -690,6 +711,12 @@ func (s *PostgresStore) ClaimRemoteAttempt(ctx context.Context, claimID, workerI
 	}
 	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions)
 }
+
+// A nil selection permits exact replay only, never new allocation.
+func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claimID, workerID, bootID string, repositories []string, threadSessions bool, selection *HarnessSelection) (AttemptClaim, error) {
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, selection)
+}
+
 func (s *PostgresStore) WaitClaim(ctx context.Context) (Snapshot, error) {
 	c, e := s.waitClaim(ctx, false)
 	return c.Job, e
@@ -1149,7 +1176,18 @@ func (s *PostgresStore) RecordProviderAttemptForAttempt(a AttemptHandle, p Provi
 	}
 	return s.recordProviderAttempt(a.JobID, &a, p)
 }
+func (s *PostgresStore) RecordRemoteProviderIntent(a AttemptHandle, p ProviderAttempt) error {
+	if !validAttemptHandle(a) || p.Generation != a.Generation || validateProviderAttempt(p) != nil || p.Branch != "factory/job/"+a.JobID || !validCommitID(p.Commit) || p.Uncertain {
+		return ErrInvalidInput
+	}
+	return s.recordProviderIntent(a.JobID, &a, p, true)
+}
+
 func (s *PostgresStore) recordProviderAttempt(id string, a *AttemptHandle, p ProviderAttempt) error {
+	return s.recordProviderIntent(id, a, p, false)
+}
+
+func (s *PostgresStore) recordProviderIntent(id string, a *AttemptHandle, p ProviderAttempt, remote bool) error {
 	encoded, _ := json.Marshal(p)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -1176,6 +1214,37 @@ func (s *PostgresStore) recordProviderAttempt(id string, a *AttemptHandle, p Pro
 	}
 	if status != string(StatusRunning) {
 		return ErrInvalidTransition
+	}
+	if remote {
+		var claimed, canceled bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5),cancellation_requested FROM factory_jobs WHERE id=$1`, id, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&claimed, &canceled); err != nil {
+			return errors.New("validate PostgreSQL remote publication intent")
+		}
+		if !claimed {
+			return ErrStaleAttempt
+		}
+		if canceled {
+			return ErrCancellationPending
+		}
+		var policyJSON string
+		err = tx.QueryRowContext(ctx, `SELECT policy_json FROM factory_rest_remote_publication_policy WHERE job_id=$1 AND generation=$2`, id, a.Generation).Scan(&policyJSON)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrInvalidTransition
+		}
+		if err != nil {
+			return errors.New("read remote publication intent policy")
+		}
+		var policy RemotePublicationPolicy
+		if json.Unmarshal([]byte(policyJSON), &policy) != nil || !policy.valid() || policy.Provider == "" {
+			return ErrInvalidInput
+		}
+		if p.Provider == "" && p.Repository == "" {
+			p.Provider, p.Repository = policy.Provider, policy.Repository
+		}
+		if policy.Provider != p.Provider || policy.Repository != p.Repository {
+			return ErrInvalidInput
+		}
+		encoded, _ = json.Marshal(p)
 	}
 	var prior string
 	err = tx.QueryRowContext(ctx, `SELECT attempt_json FROM factory_job_provider_attempts WHERE job_id=$1`, id).Scan(&prior)
@@ -1376,6 +1445,10 @@ func (s *PostgresStore) recordEvidence(id string, a *AttemptHandle, e Verificati
 // evidence with the terminal job and attempt-history transition. Exact retries
 // succeed after commit; conflicting or stale retries are rejected.
 func (s *PostgresStore) FinishRemoteAttempt(a AttemptHandle, status Status, evidence VerificationEvidence) error {
+	return s.finishRemoteAttempt(a, status, evidence, nil)
+}
+
+func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evidence VerificationEvidence, publication *RemotePublicationResult) error {
 	if !validAttemptHandle(a) || !status.Terminal() || validateVerificationEvidence(evidence) != nil {
 		return ErrInvalidInput
 	}
@@ -1403,7 +1476,7 @@ func (s *PostgresStore) FinishRemoteAttempt(a AttemptHandle, status Status, evid
 	if err != nil {
 		return errors.New("lock PostgreSQL remote result ownership")
 	}
-	if err := s.checkRemoteResultTx(ctx, tx, a, status, string(encoded)); err == nil {
+	if err := s.checkRemoteResultTx(ctx, tx, a, status, string(encoded), publication); err == nil {
 		return tx.Commit()
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
@@ -1415,7 +1488,7 @@ func (s *PostgresStore) FinishRemoteAttempt(a AttemptHandle, status Status, evid
 	if !active {
 		return ErrStaleAttempt
 	}
-	if cancellationRequested && status != StatusCanceled {
+	if cancellationRequested && status != StatusCanceled && (publication == nil || status != StatusFailed || !publication.Uncertain) {
 		return ErrCancellationPending
 	}
 	if status == StatusCanceled && !cancellationRequested {
@@ -1428,6 +1501,36 @@ func (s *PostgresStore) FinishRemoteAttempt(a AttemptHandle, status Status, evid
 	if !claimed {
 		return ErrStaleAttempt
 	}
+	// This protocol cannot carry a provider outcome. Keep possible external
+	// writes inspectable instead of accepting an incomplete terminal result.
+	var providerSideEffects bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_job_provider_attempts WHERE job_id=$1) OR EXISTS(SELECT 1 FROM factory_job_provider_outcomes WHERE job_id=$1)`, a.JobID).Scan(&providerSideEffects); err != nil {
+		return errors.New("check PostgreSQL remote provider state")
+	}
+	if providerSideEffects && publication == nil {
+		return ErrInvalidTransition
+	}
+	if publication != nil {
+		if err := recordRemotePublicationResult(ctx, tx, a, status, *publication); err != nil {
+			return err
+		}
+	}
+	if status == StatusSucceeded && (publication == nil || publication.Outcome == nil) {
+		var policyJSON string
+		err = tx.QueryRowContext(ctx, `SELECT policy_json FROM factory_rest_remote_publication_policy WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation).Scan(&policyJSON)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return errors.New("read required remote publication policy")
+		}
+		if err == nil {
+			var policy RemotePublicationPolicy
+			if json.Unmarshal([]byte(policyJSON), &policy) != nil || !policy.valid() {
+				return ErrInvalidTransition
+			}
+			if policy.Provider != "" {
+				return ErrInvalidTransition
+			}
+		}
+	}
 	threadID, wasDone, err := postgresThreadDoneTransition(ctx, tx, a.JobID)
 	if err != nil {
 		return err
@@ -1437,6 +1540,12 @@ func (s *PostgresStore) FinishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_results(job_id,generation,worker_id,boot_id,owner_token,status,evidence_json) VALUES($1,$2,$3,$4,$5,$6,$7)`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken, status, string(encoded)); err != nil {
 		return errors.New("record PostgreSQL remote result")
+	}
+	if publication != nil {
+		data, _ := json.Marshal(publication)
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_rest_remote_results SET publication_json=$3 WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation, string(data)); err != nil {
+			return errors.New("record remote publication retry identity")
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES($1,$2,clock_timestamp()) ON CONFLICT(job_id) DO UPDATE SET evidence_json=EXCLUDED.evidence_json,updated_at=EXCLUDED.updated_at`, a.JobID, string(encoded)); err != nil {
 		return errors.New("record PostgreSQL remote result evidence")
@@ -1463,7 +1572,7 @@ func (s *PostgresStore) FinishRemoteAttempt(a AttemptHandle, status Status, evid
 	return tx.Commit()
 }
 
-func (s *PostgresStore) checkRemoteResultTx(ctx context.Context, tx *sql.Tx, a AttemptHandle, status Status, evidenceJSON string) error {
+func (s *PostgresStore) checkRemoteResultTx(ctx context.Context, tx *sql.Tx, a AttemptHandle, status Status, evidenceJSON string, publication *RemotePublicationResult) error {
 	var workerID, bootID, ownerToken, storedStatus, storedEvidence string
 	err := tx.QueryRowContext(ctx, `SELECT worker_id,boot_id,owner_token,status,evidence_json FROM factory_rest_remote_results WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation).Scan(&workerID, &bootID, &ownerToken, &storedStatus, &storedEvidence)
 	if err != nil {
@@ -1471,6 +1580,18 @@ func (s *PostgresStore) checkRemoteResultTx(ctx context.Context, tx *sql.Tx, a A
 	}
 	if workerID != a.WorkerID || bootID != a.BootID || ownerToken != a.OwnerToken {
 		return ErrStaleAttempt
+	}
+	var storedPublication string
+	if err := tx.QueryRowContext(ctx, `SELECT publication_json FROM factory_rest_remote_results WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation).Scan(&storedPublication); err != nil {
+		return err
+	}
+	encodedPublication := ""
+	if publication != nil {
+		data, _ := json.Marshal(publication)
+		encodedPublication = string(data)
+	}
+	if storedPublication != encodedPublication {
+		return ErrInvalidTransition
 	}
 	if storedStatus != string(status) || storedEvidence != evidenceJSON {
 		return ErrInvalidTransition

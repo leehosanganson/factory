@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -34,15 +35,17 @@ type session struct {
 
 // Handler provides the UI and a narrow authenticated same-origin REST proxy.
 type Handler struct {
-	api           *restapi.Handler
-	operatorID    string
-	mu            sync.Mutex
-	sessions      map[string]session
-	now           func() time.Time
-	passwords     *restserver.PasswordAccounts
-	loginSlots    chan struct{}
-	loginAttempts int
-	loginWindow   time.Time
+	api             *restapi.Handler
+	operatorID      string
+	mu              sync.Mutex
+	sessions        map[string]session
+	now             func() time.Time
+	passwords       *restserver.PasswordAccounts
+	setupDirectory  string
+	setupPrincipals []restserver.PrincipalConfig
+	loginSlots      chan struct{}
+	loginAttempts   int
+	loginWindow     time.Time
 }
 
 func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) http.Handler {
@@ -53,7 +56,38 @@ func New(api *restapi.Handler, operatorID string, passwords ...*restserver.Passw
 	return h
 }
 
+func NewWithSetup(api *restapi.Handler, operatorID, directory string, principals []restserver.PrincipalConfig) http.Handler {
+	h := New(api, operatorID).(*Handler)
+	h.setupDirectory, h.setupPrincipals = directory, principals
+	return h
+}
+
+func (h *Handler) passwordAccounts() *restserver.PasswordAccounts {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.passwords
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.setupDirectory != "" {
+		h.mu.Lock()
+		if h.passwords == nil {
+			h.passwords, _ = restserver.LoadPasswordAccounts(filepath.Join(h.setupDirectory, "web-passwords.json"), h.setupPrincipals, h.operatorID)
+		}
+		ready := h.passwords != nil
+		h.mu.Unlock()
+		if !ready {
+			secureHeaders(w)
+			if r.URL.Path == "/ui/session" && r.Method == http.MethodGet {
+				writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": true})
+				return
+			}
+			if r.URL.Path == "/ui/login" || strings.HasPrefix(r.URL.Path, "/ui/api/") {
+				http.Error(w, "complete first-run setup before signing in", http.StatusServiceUnavailable)
+				return
+			}
+		}
+	}
 	secureHeaders(w)
 	if r.URL.RawQuery != "" && !(strings.HasPrefix(r.URL.Path, "/ui/api/") && r.Method == http.MethodGet) {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -97,9 +131,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if current, ok := h.getSession(r); ok {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwords != nil})
+			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute()})
 		} else {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": h.passwords != nil})
+			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute()})
 		}
 		return
 	}
@@ -143,7 +177,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var principal restserver.Principal
 	var ok bool
-	if h.passwords != nil {
+	if passwords := h.passwordAccounts(); passwords != nil {
 		if len(r.Form) != 2 || len(r.Form["username"]) != 1 || len(r.Form["password"]) != 1 {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
@@ -170,7 +204,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "try again later", http.StatusTooManyRequests)
 			return
 		}
-		principal, ok = h.passwords.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
+		principal, ok = passwords.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
 		if !ok {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
@@ -210,7 +244,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	h.sessions[id] = session{principal: principal, csrf: csrf, expires: h.now().Add(sessionTTL)}
 	h.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, Expires: h.now().Add(sessionTTL), MaxAge: int(sessionTTL.Seconds())})
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": csrf, "role": principal.Role, "password_login": h.passwords != nil})
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": csrf, "role": principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute()})
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
@@ -291,6 +325,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func dashboardProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/harness" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
 	if path == "/ui/api/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
 	}

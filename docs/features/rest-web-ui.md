@@ -35,7 +35,7 @@ The owned regular verifier file must be readable only by its owner (mode `0600` 
 
 Password login allows at most two concurrent derivations and 30 attempts per server per minute. Wrong usernames and passwords receive the same error. This global guard bounds CPU use, but a hostile client can consume the shared allowance; expose the service only through an appropriately controlled HTTPS endpoint and add edge rate limits for public access. Do not treat this small local-server guard as public Internet abuse protection.
 
-For a new Compose installation, run `FACTORY_COMPOSE_PASSWORD_LOGIN=1 python3 scripts/compose-local.py`. It creates separate random passwords for usernames `owner` and `operator` in private host-only `web-credentials.json`; only `web-passwords.json` is provisioned to the API container. The generator does not display passwords and never overwrites an existing setup. Existing installations can create a verifier with the tool, place it next to `server.json`, set the container path `/etc/factory/web-passwords.json`, then reprovision and restart according to the Compose guide. Keep host `web-credentials.json` private or delete it after storing the passwords securely.
+For a new Compose installation, use the [local configuration examples](../../examples/compose/README.md) and browser first-account setup. For a fresh loopback-only test, explicit `ADMIN_USERNAME` and `ADMIN_PASSWORD` can create the first account; remove both before subsequent starts. This never replaces an existing account. Existing password-file installations can continue to use their configured verifier; do not overwrite or reprovision their credentials as part of new-installation setup.
 
 ## Submitter ticket board
 
@@ -75,6 +75,6 @@ Build both images locally with `make container-build` when Docker is available.
 
 ## Browser test tiers
 
-`make test-dashboard-e2e` runs three core Playwright journeys: owner draft admission and retained outcome after reload, operator login/job inspection/logout, and schedule management. This is the default browser suite in pull-request CI. It uses the real local server fixture, not a live model provider.
+`make test-dashboard-e2e` runs the retained Playwright suite: owner admission and retained outcomes, access/session boundaries, safe retry, operator inspection, and schedules. This is the single default browser suite in pull-request CI. It uses the real local server fixture, not a live model provider.
 
-Run `make test-dashboard-e2e-full` for the retained browser regression suite, including polling races, pagination, keyboard focus, mobile behavior, and development reload. Password-mode coverage still requires its dedicated fixture. Run `make test-task-board-compose` explicitly for the slower Docker/Pi mock-provider integration smoke; it no longer runs on every pull request. Go unit, authorization, and PostgreSQL integration checks are unchanged. For frontend changes, run the relevant focused regression or full suite as needed rather than treating three journeys as proof of every edge case.
+The former extended-suite target and mock Compose smoke are removed, not hidden behind a second test tier. Duplicate appearance, search, and development-reload cases are removed; core ownership, retry, responsive selection, and recovery checks remain. Password-mode coverage still requires its dedicated fixture. The separate deployed setup check is documented in the [Compose guide](compose-local-control-plane.md). Passing fixture journeys does not prove live Pi, provider delivery, or deployment.

@@ -1043,8 +1043,8 @@ func TestPostgresWorkerSessionAndWebhookMigrationsUpgradeFromV10(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.CloseStore() })
 	var version int
-	if err := db.QueryRow(`SELECT MAX(version) FROM factory_rest_schema_migrations`).Scan(&version); err != nil || version != 25 {
-		t.Fatalf("upgraded PostgreSQL schema version=%d err=%v; want 25", version, err)
+	if err := db.QueryRow(`SELECT MAX(version) FROM factory_rest_schema_migrations`).Scan(&version); err != nil || version != 27 {
+		t.Fatalf("upgraded PostgreSQL schema version=%d err=%v; want 27", version, err)
 	}
 	var threadSessions bool
 	if err := db.QueryRow(`SELECT thread_sessions FROM factory_threads WHERE id='legacy-thread'`).Scan(&threadSessions); err != nil || threadSessions {

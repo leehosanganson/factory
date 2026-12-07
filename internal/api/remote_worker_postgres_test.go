@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -133,6 +134,31 @@ func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *tes
 	for _, principal := range []string{"bob", "admin"} {
 		assertPostgresHTTPInbox(t, handler, principal, 0)
 	}
+
+	handler.config.DashboardOperatorID = "operator"
+	handler.config.RequireWorkerReadiness = true
+	handler.workerReadyUntil = time.Now().Add(time.Minute)
+	operatorCreate := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"operator session task"}`))
+	operatorCreate.Header.Set("Content-Type", "application/json")
+	operatorCreate.Header.Set("Idempotency-Key", "operator-session-thread")
+	operatorCreated := httptest.NewRecorder()
+	handler.ServeAsDashboardOperator(operatorCreated, operatorCreate)
+	if operatorCreated.Code != http.StatusAccepted {
+		t.Fatalf("operator session admission: %d %s", operatorCreated.Code, operatorCreated.Body.String())
+	}
+	var operatorBoard dashboardThreadCreateResponse
+	if err := json.Unmarshal(operatorCreated.Body.Bytes(), &operatorBoard); err != nil {
+		t.Fatal(err)
+	}
+	operatorClaim := remoteRequest(handler, "/v1/worker/claims", `{"claim_id":"operator-session-claim","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"thread_sessions":true,"execution_ready":true}`, remoteTestSecret)
+	var operatorAttempt postgresHTTPWorkerClaim
+	if operatorClaim.Code != http.StatusOK || json.Unmarshal(operatorClaim.Body.Bytes(), &operatorAttempt) != nil || operatorAttempt.Job.ID != operatorBoard.Job.ID {
+		t.Fatalf("operator task not claimable by Pi: %d %s", operatorClaim.Code, operatorClaim.Body.String())
+	}
+	if response := finishPostgresHTTPWorkerJob(t, handler, operatorAttempt); response.Code != http.StatusOK {
+		t.Fatalf("operator finish: %d", response.Code)
+	}
+	handler.config.RequireWorkerReadiness = false
 
 	create := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"board task"}`))
 	create.Header.Set("Content-Type", "application/json")

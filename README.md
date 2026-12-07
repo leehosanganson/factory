@@ -8,7 +8,7 @@ Browser → Controller ↔ PostgreSQL
                   Workers → configured harness
 ```
 
-The [local Compose task board](docs/features/compose-local-control-plane.md) runs one Pi Worker and an HTTPS browser UI. The [submitter ticket board](docs/features/rest-web-ui.md#submitter-ticket-board) keeps drafts in the current tab until you queue them as Threads, and lets you browse older Threads you own. See the Compose guide for Pi credentials and setup. GitHub is not required. For a login-free status view on a trusted machine, see the [opt-in local read-only preview](docs/features/rest-web-ui.md#local-read-only-preview). The [Factory Worker MVP](docs/roadmap/factory-unit-mvp.md) describes the broader product direction.
+The [local Compose task board](docs/features/compose-local-control-plane.md) runs one Pi Worker and an HTTPS browser UI. The [submitter ticket board](docs/features/rest-web-ui.md#submitter-ticket-board) keeps drafts in the current tab until you queue them as Threads, and lets you browse older Threads you own. The deployment uses `controller`, `worker`, and `ui`; see the Compose guide for first-run setup and private credential volumes. GitHub is not required. For a login-free status view on a trusted machine, see the [opt-in local read-only preview](docs/features/rest-web-ui.md#local-read-only-preview). The [Factory Worker MVP](docs/roadmap/factory-unit-mvp.md) describes the broader product direction.
 
 ## Run Factory's local CLI
 
@@ -38,7 +38,7 @@ The binary is written to `./bin/factory`. See [Contributing](CONTRIBUTING.md).
 - [Three-service architecture and Factory dogfood decision](docs/roadmap/dogfood-three-service-decision.md) — target Kanban/spec workflow, A2A harness visibility, and opt-in independent-review/CI merge policy; not shipped behavior.
 
 - [Factory Worker MVP](docs/roadmap/factory-unit-mvp.md) — target product, architecture, and scope.
-- [Local Compose setup](docs/features/compose-local-control-plane.md) — current development topology and smoke test.
+- [Local Compose setup](docs/features/compose-local-control-plane.md) — startup, development watch, retained volumes, and verification limits.
 - [Operator dashboard](docs/features/rest-web-ui.md) — browser Job inspection and read-only recovery visibility.
 - [REST server operations](docs/features/rest-server-operations.md) — current API, persistence, and recovery behavior.
 - [Implemented features](docs/features/README.md) — index of current CLI and service capabilities.

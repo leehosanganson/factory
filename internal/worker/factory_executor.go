@@ -409,6 +409,19 @@ func providerGitCommand(ctx context.Context, worktree string, args ...string) *e
 }
 
 func prepareProviderBranch(ctx context.Context, worktree, jobID string) (string, error) {
+	return prepareProviderBranchWithIdentity(ctx, worktree, jobID, "Factory", "factory@localhost")
+}
+
+// PrepareRemoteProviderBranch commits checked changes with an operator-selected
+// human identity; no harness text controls Git identity or command arguments.
+func PrepareRemoteProviderBranch(ctx context.Context, worktree, jobID, name, email string) (string, error) {
+	if strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" || strings.ContainsAny(name+email, "\x00\r\n") {
+		return "", errors.New("provider commit identity is invalid")
+	}
+	return prepareProviderBranchWithIdentity(ctx, worktree, jobID, name, email)
+}
+
+func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, name, email string) (string, error) {
 	if ctx == nil || ctx.Err() != nil || !restprovider.JobIDValid(jobID) || !filepath.IsAbs(worktree) || filepath.Clean(worktree) != worktree {
 		return "", errors.New("invalid provider worktree")
 	}
@@ -443,7 +456,7 @@ func prepareProviderBranch(ctx context.Context, worktree, jobID string) (string,
 	if err := providerGitCommand(ctx, worktree, "diff", "--cached", "--quiet").Run(); err == nil {
 		return "", errors.New("provider worktree contains no changes")
 	}
-	commit := providerGitCommand(ctx, worktree, "-c", "core.hooksPath=/dev/null", "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--no-gpg-sign", "-m", "Factory job "+jobID)
+	commit := providerGitCommand(ctx, worktree, "-c", "core.hooksPath=/dev/null", "-c", "user.name="+name, "-c", "user.email="+email, "commit", "--no-gpg-sign", "-m", "Factory job "+jobID)
 	if err := commit.Run(); err != nil {
 		return "", errors.New("commit verified provider changes")
 	}

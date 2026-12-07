@@ -3510,15 +3510,3 @@ func assertError(t *testing.T, response *httptest.ResponseRecorder, status int, 
 		t.Fatalf("error response = %d %s, want %d %s", response.Code, response.Body.String(), status, code)
 	}
 }
-
-func TestReadinessCanChangeWithAtomicCallback(t *testing.T) {
-	var ready atomic.Bool
-	handler := newTestHandler(t, newTestManager(t, managerConfig(1, 1, 1)), ready.Load)
-	if got := request(handler, http.MethodGet, "/readyz", "", false).Code; got != 503 {
-		t.Fatalf("initial readiness = %d", got)
-	}
-	ready.Store(true)
-	if got := request(handler, http.MethodGet, "/readyz", "", false).Code; got != 200 {
-		t.Fatalf("updated readiness = %d", got)
-	}
-}

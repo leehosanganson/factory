@@ -25,6 +25,51 @@ class PasswordProvisioning(unittest.TestCase):
             with self.assertRaises(passwords.getpass.GetPassWarning):
                 passwords.hidden_password("Password: ")
 
+    def test_private_file_remains_readable_with_restrictive_umask(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "verifier.json"
+            previous = os.umask(0o777)
+            try:
+                passwords.write_private(path, b"private test data")
+            finally:
+                os.umask(previous)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.read_bytes(), b"private test data")
+
+    def test_write_failure_removes_partial_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "verifier.json"
+            with patch.object(passwords.os, "fsync", side_effect=OSError("write failed")):
+                with self.assertRaises(OSError):
+                    passwords.write_private(path, b"partial data")
+            self.assertFalse(path.exists())
+
+    def test_symlink_target_is_not_replaced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "existing.json"
+            target.write_bytes(b"original data")
+            path = Path(tmp) / "verifier.json"
+            path.symlink_to(target)
+            with self.assertRaises(FileExistsError):
+                passwords.write_private(path, b"replacement")
+            self.assertTrue(path.is_symlink())
+            self.assertEqual(target.read_bytes(), b"original data")
+
+    def test_multi_account_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "verifier.json"
+            argv = ["web-passwords.py", str(path), "--account", "owner=local-owner",
+                    "--account", "operator=local-operator"]
+            with patch("sys.argv", argv), patch.object(passwords, "hidden_password", return_value="a test password only"):
+                passwords.main()
+            verifier = json.loads(path.read_text())
+            self.assertEqual(verifier["version"], 1)
+            self.assertEqual([(a["username"], a["principal_id"]) for a in verifier["accounts"]],
+                             [("owner", "local-owner"), ("operator", "local-operator")])
+            for record in verifier["accounts"]:
+                derived = hashlib.pbkdf2_hmac("sha256", b"a test password only", bytes.fromhex(record["salt"]), 600000).hex()
+                self.assertEqual(record["password_hash"], derived)
+
     def test_verifier_and_private_non_overwrite(self):
         password = "a test password only"
         record = passwords.account("owner", "local-owner", password)
@@ -35,35 +80,12 @@ class PasswordProvisioning(unittest.TestCase):
                 passwords.account(username, "local-owner", value)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "verifier.json"
-            passwords.compose_local.write_private(path, b"private test data")
+            passwords.write_private(path, b"private test data")
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             with self.assertRaises(FileExistsError):
-                passwords.compose_local.write_private(path, b"replacement")
+                passwords.write_private(path, b"replacement")
             self.assertEqual(path.read_bytes(), b"private test data")
 
-    def test_compose_password_mode(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "config"
-            previous = os.environ.get("FACTORY_COMPOSE_PASSWORD_LOGIN")
-            try:
-                os.environ["FACTORY_COMPOSE_PASSWORD_LOGIN"] = "1"
-                passwords.compose_local.create(path)
-            finally:
-                if previous is None:
-                    os.environ.pop("FACTORY_COMPOSE_PASSWORD_LOGIN", None)
-                else:
-                    os.environ["FACTORY_COMPOSE_PASSWORD_LOGIN"] = previous
-            config = json.loads((path / "server.json").read_text())
-            self.assertEqual(config["web_ui"]["password_file"], "/etc/factory/web-passwords.json")
-            credentials = json.loads((path / "web-credentials.json").read_text())
-            accounts = json.loads((path / "web-passwords.json").read_text())["accounts"]
-            self.assertEqual({a["username"] for a in accounts}, {"owner", "operator"})
-            for a in accounts:
-                derived = hashlib.pbkdf2_hmac("sha256", credentials[a["username"]].encode(), bytes.fromhex(a["salt"]), 600000).hex()
-                self.assertEqual(derived, a["password_hash"])
-            for file in path.iterdir():
-                self.assertEqual(file.stat().st_mode & 0o777, 0o600)
-            self.assertNotIn("web_ui", json.loads((path / "worker.json").read_text()))
 
 
 if __name__ == "__main__":

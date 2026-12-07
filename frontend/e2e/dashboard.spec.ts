@@ -11,6 +11,64 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
+test('blocked submissions explain setup and preserve input', async ({ page }) => {
+  const fixture = await runtime();
+  await page.route('**/ui/session', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), execution_ready: false } });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Worker setup required' })).toBeVisible();
+  await page.locator('#repository').fill('local');
+  await page.locator('#task').fill('Keep this draft');
+  for (const name of ['Queue job', 'Create Thread']) {
+    const button = page.getByRole('button', { name, exact: true });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveClass('setup-blocked');
+    await expect(button).toHaveAccessibleDescription(/Submission is unavailable/);
+  }
+  await expect(page.locator('#task')).toHaveValue('Keep this draft');
+  await page.getByRole('link', { name: 'Open Harness settings' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Harness settings', exact: true })).toBeVisible();
+});
+
+test('operator configures harness and confirms an explicit readiness check', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  let settings = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
+  const actions: string[] = [];
+  await page.route('**/ui/api/v1/harness', async (route) => {
+    if (route.request().method() === 'POST') {
+      const input = route.request().postDataJSON(); actions.push(input.action);
+      if (input.action === 'save') settings = { ...settings, revision: 1, provider: input.provider, model: input.model, status: 'unvalidated', confirmed: false };
+      if (input.action === 'validate') settings = { ...settings, validation: 1, status: actions.filter((action) => action === 'validate').length === 1 ? 'pending' : 'passed' };
+      if (input.action === 'confirm') settings = { ...settings, confirmed: true };
+      await route.fulfill({ json: settings });
+    } else await route.fulfill({ json: { settings, worker_online: true, execution_ready: settings.confirmed } });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Harness settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Harness settings' })).toBeVisible();
+  await page.getByLabel('Provider ID').fill('local'); await page.getByLabel('Model ID').fill('safe-model');
+  await expect(page.getByRole('button', { name: 'Check readiness', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Save configuration' }).click();
+  await page.getByRole('button', { name: 'Check readiness', exact: true }).click();
+  await expect(page.getByText('Waiting for the Worker to validate the connection...', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check readiness', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Check readiness', exact: true }).click();
+  await expect(page.getByText('Connection validated. Confirm readiness to allow new work.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Confirm readiness', exact: true }).click();
+  await expect(page.getByText('Confirmed for new work', { exact: true })).toBeVisible();
+  await page.getByLabel('Model ID').fill('changed-model');
+  await expect(page.getByRole('button', { name: 'Confirm readiness', exact: true })).toBeDisabled();
+  expect(actions).toEqual(['save', 'validate', 'validate', 'confirm']);
+});
+
 test('operator can manage schedules without exposing definitions in summaries', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const marker = 'schedule task stays inside edit form';
@@ -35,6 +93,19 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await expect(row.getByText(marker)).toHaveCount(0);
   expect(requests.some((request) => request.path.endsWith(`/${scheduleID}`))).toBe(false);
 
+  const runReads = requests.filter((request) => request.path.endsWith('/runs')).length;
+  await page.route('**/ui/api/v1/jobs', async (route) => {
+    if (route.request().method() === 'POST') await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Fixture admission unavailable.' }) });
+    else await route.continue();
+  });
+  await page.getByLabel('Repository alias').first().fill('fixture');
+  await page.getByLabel('Task', { exact: true }).first().fill('No Job is created by this intercepted request.');
+  await page.getByRole('button', { name: 'Queue job' }).click();
+  await expect(page.locator('.notice')).toHaveText('Fixture admission unavailable.');
+  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(166, 47, 50)');
+  await page.waitForTimeout(500);
+  expect(requests.filter((request) => request.path.endsWith('/runs')).length).toBe(runReads);
+  await page.unroute('**/ui/api/v1/jobs');
   await row.getByRole('button', { name: 'Edit' }).click();
   const editForm = row.getByRole('form', { name: `Edit schedule ${scheduleID}` });
   await expect(editForm.getByLabel('Task')).toHaveValue(marker);
@@ -47,6 +118,8 @@ test('operator can manage schedules without exposing definitions in summaries', 
 
   await row.getByRole('button', { name: 'Pause' }).click();
   await expect(row.locator('.status')).toHaveText('paused');
+  await expect(page.locator('.notice')).toHaveText('Schedule paused.');
+  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(23, 107, 75)');
   await row.getByRole('button', { name: 'Resume' }).click();
   await expect(row.locator('.status')).toHaveText('active');
   page.once('dialog', (dialog) => dialog.accept());
@@ -184,6 +257,8 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await page.getByRole('region', { name: 'Your Threads' }).getByRole('button', { name: threadID!, exact: true }).click();
   await expect(page.getByRole('heading', { name: `Thread ${threadID}` })).toBeVisible();
   await expect(job.locator('.status')).toHaveText('succeeded');
+  await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
+  await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
   await expect(page.locator('.notification-list').getByRole('button', { name: `Thread ${threadID}` })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedules' })).toHaveCount(0);
@@ -232,7 +307,8 @@ for (const role of ['submitter', 'operator'] as const) {
       button.focus({ preventScroll: true });
     });
     await expect(detail).not.toBeInViewport();
-    const scrollY = await page.evaluate(() => window.scrollY);
+    // Content above may grow while polling; scroll anchoring keeps the focused control where the user sees it.
+    const before = await create.boundingBox();
     await page.route(`**/ui/api/v1/threads/${threadID}`, async (route) => {
       const response = await route.fetch();
       const body = await response.json();
@@ -241,7 +317,8 @@ for (const role of ['submitter', 'operator'] as const) {
     }, { times: 1 });
     await expect(threads.locator('.thread-result').getByText(role === 'submitter' ? 'Thread status: need_attention' : 'need_attention', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(create).toBeFocused();
-    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+    await expect(detail).not.toBeInViewport();
+    expect(Math.abs((await create.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
   });
 }
 
@@ -362,6 +439,9 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await page.getByLabel('Task').first().fill(sourceEditTask);
   await page.getByRole('button', { name: 'Queue job' }).click();
   await expect(page.locator('.notice')).toContainText(' admitted.');
+  await expect(page.locator('.notice')).toHaveClass(/success/);
+  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(23, 107, 75)');
+  await expect(page.getByRole('link', { name: 'Harness settings' })).toHaveCSS('color', 'rgb(213, 237, 223)');
   const admissionNotice = (await page.locator('.notice').textContent()) || '';
   const jobID = admissionNotice.match(/Job ([0-9a-f-]+) admitted\./)?.[1];
   expect(jobID).toBeTruthy();

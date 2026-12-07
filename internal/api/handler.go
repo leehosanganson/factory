@@ -41,18 +41,21 @@ const (
 
 // Config bounds requests and exposes only operator-approved repository aliases.
 type Config struct {
-	MaxRequestBodyBytes int
-	MaxTaskBytes        int
-	RepositoryAliases   map[string]struct{}
-	Ready               func() bool
-	ReadyError          func(context.Context) error
-	ReconcileProvider   func(context.Context, string) error
-	ResolveInterrupted  func(context.Context, string, restjobs.InterruptedDisposition) error
-	CancelJob           func(context.Context, string) (restjobs.Snapshot, error)
-	DashboardOperatorID string
-	GitHubWebhook       GitHubWebhookConfig
-	RemoteWorkerAPI     *RemoteWorkerAPIConfig
-	WorkerMappingStatus func() restserver.WorkerMappingStatus
+	HarnessSettingsFile    string
+	MaxRequestBodyBytes    int
+	MaxTaskBytes           int
+	RepositoryAliases      map[string]struct{}
+	Ready                  func() bool
+	ExecutionReady         func() bool
+	RequireWorkerReadiness bool
+	ReadyError             func(context.Context) error
+	ReconcileProvider      func(context.Context, string) error
+	ResolveInterrupted     func(context.Context, string, restjobs.InterruptedDisposition) error
+	CancelJob              func(context.Context, string) (restjobs.Snapshot, error)
+	DashboardOperatorID    string
+	GitHubWebhook          GitHubWebhookConfig
+	RemoteWorkerAPI        *RemoteWorkerAPIConfig
+	WorkerMappingStatus    func() restserver.WorkerMappingStatus
 }
 
 // Handler serves the REST API using the supplied manager and immutable API key.
@@ -67,21 +70,25 @@ type GitHubWebhookConfig struct {
 
 // RemoteWorkerAPIConfig enables the separate shared-secret Worker pull API.
 type RemoteWorkerAPIConfig struct {
-	Secret       []byte
-	Authenticate func(string) bool
-	Store        RemoteWorkerStore
+	PublicationPolicies map[string]restjobs.RemotePublicationPolicy
+	Secret              []byte
+	Authenticate        func(string) bool
+	Store               RemoteWorkerStore
 }
 
 type Handler struct {
-	manager         restjobs.Manager
-	key             restserver.APIKey
-	config          Config
-	readinessChecks chan struct{}
-	eventStreams    chan struct{}
-	cursorMu        sync.Mutex
-	cursors         map[string]submitterCursor
-	cursorKeys      map[submitterCursorKey]string
-	now             func() time.Time
+	harness          harnessState
+	manager          restjobs.Manager
+	key              restserver.APIKey
+	config           Config
+	readinessChecks  chan struct{}
+	eventStreams     chan struct{}
+	cursorMu         sync.Mutex
+	cursors          map[string]submitterCursor
+	cursorKeys       map[submitterCursorKey]string
+	now              func() time.Time
+	workerReadyMu    sync.Mutex
+	workerReadyUntil time.Time
 }
 
 type submitterCursorKey struct {
@@ -130,7 +137,11 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		aliases[alias] = struct{}{}
 	}
 	config.RepositoryAliases = aliases
-	return &Handler{manager: manager, key: key, config: config, readinessChecks: make(chan struct{}, readinessConcurrencyLimit), eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now}, nil
+	h := &Handler{manager: manager, key: key, config: config, readinessChecks: make(chan struct{}, readinessConcurrencyLimit), eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now}
+	if err := h.loadHarnessSettings(); err != nil {
+		return nil, err
+	}
+	return h, nil
 }
 
 func (h *Handler) ready() bool {
@@ -223,6 +234,9 @@ func isDashboardOperator(r *http.Request) bool {
 }
 
 func dashboardRoute(path, method string) bool {
+	if path == "/v1/harness" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
 	if path == "/v1/worker-sessions" || path == "/v1/operations" {
 		return method == http.MethodGet
 	}
@@ -293,7 +307,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -318,7 +332,17 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
+	if !h.executionReady() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" || strings.HasSuffix(path, "/jobs") || path == "/v1/schedules") {
+		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "Configure and validate Worker credentials before submitting work.")
+		return
+	}
 	switch {
+	case path == "/v1/harness":
+		if caller.Role != "operator" {
+			writeError(w, 404, "not_found", "Resource not found.")
+			return
+		}
+		h.serveHarnessSettings(w, r)
 	case path == "/v1/worker-sessions":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)
@@ -900,7 +924,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	admit := threadStore.AdmitThreadAs
-	if h.config.RemoteWorkerAPI != nil && isDashboardSubmitter(r) {
+	if h.config.RemoteWorkerAPI != nil && (isDashboardSubmitter(r) || h.config.RequireWorkerReadiness) {
 		sessionStore, ok := threadStore.(interface {
 			AdmitSessionThreadAs(string, string, restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 		})

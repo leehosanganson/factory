@@ -130,6 +130,10 @@ func (h *Handler) receiveGitHubIssueWebhook(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusServiceUnavailable, "webhook_unavailable", "GitHub webhook admission is unavailable.")
 		return
 	}
+	if !h.executionReady() {
+		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "Configure and validate Worker credentials before submitting work.")
+		return
+	}
 	digest := sha256.Sum256(body)
 	snapshot, replay, err := store.AdmitGitHubIssueWebhook(r.Context(), deliveryIDs[0], hex.EncodeToString(digest[:]), owner, restjobs.Request{Repository: alias, Task: task, Issue: &event.Issue.Number}, restjobs.IntakeOwner{SourceRepository: event.Repository.FullName, TriggerLabel: policy.TriggerLabel, Kind: restjobs.IntakeOwnerWebhook, Generation: policy.Generations[event.Repository.FullName]})
 	if err != nil {

@@ -18,6 +18,8 @@ const shutdownGrace = time.Second
 
 type Runner struct {
 	Executable string
+	Provider   string
+	Model      string
 }
 
 // Run captures Pi print-mode stdout only. The task goes through stdin so Pi
@@ -38,6 +40,9 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		args = append(args, "--session", matches[0])
 	} else {
 		args = append(args, "--session-id", "thread")
+	}
+	if r.Provider != "" && r.Model != "" {
+		args = append(args, "--provider", r.Provider, "--model", r.Model)
 	}
 	cmd := exec.CommandContext(ctx, r.Executable, args...)
 	cmd.Dir = task.WorkDir

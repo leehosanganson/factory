@@ -1,0 +1,24 @@
+{
+  "controller_base_url": "http://controller:8080",
+  "allow_insecure_http": true,
+  "shared_secret_file": "/run/factory-secrets/remote-worker-secret",
+  "worker_id": "local-worker",
+  "max_concurrent_jobs": 1,
+  "require_pi_credentials": true,
+  "repositories": {
+    "local": "/var/lib/factory/checkouts/local"
+  },
+  "harness_profiles": {
+    "compose": {
+      "adapter": "a2a-pi",
+      "executable": "/usr/local/bin/pi",
+      "repositories": [
+        "local"
+      ]
+    }
+  },
+  "limits": {
+    "job_timeout": "5m0s",
+    "harness_output_bytes": 1048576
+  }
+}

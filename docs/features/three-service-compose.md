@@ -1,30 +1,26 @@
-# Optional three-service Compose stack
+# Three-service Compose layout
 
-`compose.three-services.yml` is an opt-in local deployment with three long-running product services: `web`, `controller`, and `worker`. PostgreSQL and one-shot configuration/workspace setup containers support them. The existing default Compose stack is unchanged.
+The Compose migration uses exactly two checked-in entrypoints: `docker-compose.yaml` for the production-shaped local stack and `docker-compose.dev.yaml` for development overrides. This layout is not a claim that the beta acceptance checks have passed. See [local setup](compose-local-control-plane.md) for startup and verification limits.
 
-- `web` serves the committed frontend assets through Caddy over loopback HTTPS. It forwards login, logout, session, preview, and the narrow browser API to `controller` on the same origin.
-- `controller` owns authentication, sessions, authorization, orchestration, and PostgreSQL state. It has no published host port in this stack. The internal `api` network alias preserves compatibility with generated Worker configuration.
-- `worker` runs the current remote HTTP Pi Worker and owns its isolated checkout and retained harness state. This split does not add Agent2Agent (A2A), structured Pi tool telemetry, PR publication, or automatic merging.
+- `controller` owns authentication, sessions, authorization, orchestration, and PostgreSQL state. It has no published host port. The internal `api` network alias supports older generated Worker configuration.
+- `worker` runs the remote Pi Worker with its own disposable checkout, retained state, and private Pi credential directory. It does not receive the PostgreSQL password volume.
+- `ui` serves the browser interface over loopback HTTPS and forwards browser requests to `controller` on the same origin.
+- `postgres` stores durable application state. There are no separate bootstrap, provisioning, or workspace-init containers.
 
-Generate the same private configuration and prepare the dedicated Pi directory described in [local Compose setup](compose-local-control-plane.md). Do not copy an entire personal Pi home or use the active development checkout as a task workspace. Use a distinct project name and configuration directory to avoid reusing another stack's volumes.
+PostgreSQL uses standard `POSTGRES_USER`, `POSTGRES_DB`, and required `POSTGRES_PASSWORD` environment variables, plus a named data volume. Local overrides belong in gitignored `docker-compose.local.yaml`; private values can live in gitignored `.env.local`. Do not print resolved Compose configuration containing real credentials. For example, run `docker compose --env-file .env.local -f docker-compose.yaml -f docker-compose.local.yaml up --build -d` after preparing service configuration. Changing the environment does not change the password of an already initialized database.
 
-```sh
-COMPOSE_PROJECT_NAME=factory-three-local \
-  docker compose -f compose.three-services.yml up --build -d --wait
-COMPOSE_PROJECT_NAME=factory-three-local \
-  docker compose -f compose.three-services.yml port web 443
-```
+Controller and Worker configuration still use separate private bind mounts under `FACTORY_RUNTIME_DIR`. Their configuration must already exist and the Controller database connection must match the PostgreSQL environment. Removing the experimental host-setup script does not establish automatic application configuration or permissions; that beta startup gate remains open. No migration of existing credentials or volumes is performed.
 
-Open `https://localhost:<printed-port>/ui`. Trust the local development certificate only for this local stack. Login configuration, password mode, browser role boundaries, and API bearer authentication are unchanged. The web image and controller image must come from the same revision. Assets use fixed filenames and `Cache-Control: no-store`; do not independently roll out mismatched frontend and controller versions.
-
-Static routes permit only GET, reject query strings, and serve only the index and two known asset paths. Security headers preserve the embedded UI policy. Authentication and browser API routes still enforce controller-side method, origin, session, and CSRF checks. TLS termination at `web` does not make the internal HTTP network a hostile-network security boundary; use this configuration only on a trusted local Docker host. A checkout or container is not a sandbox for untrusted agent execution.
-
-Run the isolated mock-provider browser smoke without live model credentials:
+The development override adds Compose watch rebuilds for Go source and dependency files. It selects the UI development target, mounts frontend source, and watches frontend dependency and proxy configuration changes. It is an override, not a separate deployment.
 
 ```sh
-FACTORY_THREE_SERVICES=1 make test-task-board-compose
+export COMPOSE_ENV_FILES=.env.local
+export COMPOSE_FILE=docker-compose.yaml:docker-compose.dev.yaml:docker-compose.local.yaml
+docker compose up --build --watch
 ```
 
-This exercises real Pi against a fixture provider, login, static routing, separate Thread workspaces, replies, restart continuity, and schedule execution. It creates a random project and removes only that test project's containers, volumes, networks, and uniquely tagged images. It does not verify a live model provider, password-mode login, or A2A. The regular `make test-task-board-compose` continues to exercise the unchanged default stack.
+UI and Controller images must come from the same revision. TLS at `ui` does not make the internal HTTP network safe for hostile peers. Use a trusted local Docker host. Separate checkouts and containers are not sandboxes for untrusted tasks.
 
-Rollback means stopping this project's services and returning to the default stack's separate project. Do not delete volumes to switch modes. This change does not migrate or modify an existing stack's data.
+The old `docker-compose.yml`, optional `compose.three-services.yml`, PostgreSQL test Compose file, and mock-provider overlays are retired. Their config paths and old service names do not match this helper-free setup. Earlier beta named volumes also remain separate and are not migrated automatically. There is no in-place data migration: back up an existing deployment and use a distinct project for a fresh setup. Do not delete old volumes to switch layouts.
+
+The existing real-process dashboard Playwright test and PostgreSQL integration tests remain available. They do not prove first-run setup, live Pi credentials, development watch behavior, or end-to-end execution in this Compose layout. Those checks must run against the integrated source before beta acceptance.

@@ -81,20 +81,6 @@ func githubWebhookRequest(handler http.Handler, body, delivery, event string, si
 	return response
 }
 
-func TestGitHubIssueWebhookAdmissionOnSQLiteFailsWithoutPartialRows(t *testing.T) {
-	manager, handler := newSQLiteWebhookHandler(t, 4096, 2048)
-	defer manager.CloseStore()
-	body := `{"action":"labeled","label":{"name":"factory:ready"},"issue":{"number":42,"title":"Fix issue","body":"Do work","state":"open","labels":[{"name":"factory:ready"}]},"repository":{"full_name":"acme/issues"}}`
-	response := githubWebhookRequest(handler, body, "sqlite-delivery", "issues", true)
-	if response.Code != http.StatusServiceUnavailable || !strings.Contains(response.Body.String(), "webhook_unavailable") {
-		t.Fatalf("SQLite webhook response=%d %s, want unavailable", response.Code, response.Body.String())
-	}
-	jobs, err := manager.ListJobs(context.Background(), 0, 0, 20)
-	if err != nil || len(jobs.Jobs) != 0 {
-		t.Fatalf("SQLite API webhook admission left work: jobs=%+v err=%v", jobs, err)
-	}
-}
-
 func TestGitHubIssueWebhookAuthenticatesRawBytesHeadersAndBodyLimit(t *testing.T) {
 	manager, handler := newSQLiteWebhookHandler(t, 200, 128)
 	defer manager.CloseStore()

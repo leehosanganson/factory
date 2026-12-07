@@ -13,6 +13,8 @@ coverage.txt
 
 # Local Compose credentials and generated configuration
 /.local/
+/docker-compose.local.yaml
+/.env.local
 
 # Dependency and workspace artifacts
 /frontend/node_modules/
@@ -24,3 +26,6 @@ coverage.txt
 /vendor/
 go.work
 go.work.sum
+
+# Python bytecode
+__pycache__/

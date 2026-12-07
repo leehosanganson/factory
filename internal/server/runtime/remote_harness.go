@@ -2,12 +2,14 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
@@ -44,12 +46,26 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		WorkDir: ws.WorktreePath, StateDir: ws.StatePath,
 		Prompt: job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	})
-	evidence := restjobs.VerificationEvidence{
-		Checks:      []restjobs.VerificationCheck{},
-		Limitations: []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationNoChecksConfigured},
+	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
+		client.reportHarnessExecutionFailure(parent, *claim.Harness)
+	}
+	evidence := remoteCheckEvidence(config.VerificationChecks)
+	if err == nil {
+		evidence, err = runRemoteChecks(ctx, ws.WorktreePath, config.VerificationChecks)
+	}
+	var publication *restjobs.RemotePublicationResult
+	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {
+		var commit string
+		commit, err = restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail)
+		if err == nil {
+			result, publishErr := publishRemoteChanges(ctx, client.publisher, claim, ws.WorktreePath, commit, func(intentCtx context.Context, commit string) error {
+				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
+			})
+			publication, err = &result, publishErr
+		}
 	}
 	if thread {
 		evidence.Reply, evidence.ReplyTruncated = reply.Text, reply.Truncated
 	}
-	return finishRemoteExecution(parent, cancel, heartbeat, config, client, claim, evidence, err)
+	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication)
 }

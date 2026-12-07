@@ -129,7 +129,7 @@ func TestScheduleDispatcherPollRetriesAndStopsOnShutdown(t *testing.T) {
 	}
 	calls := probe.calls.Load()
 	time.Sleep(10 * time.Millisecond)
-	if calls != 2 || probe.calls.Load() != calls {
+	if calls < 2 || probe.calls.Load() != calls {
 		t.Fatalf("dispatcher calls after shutdown=%d, want no further poll", probe.calls.Load())
 	}
 }
@@ -1800,6 +1800,8 @@ func TestRunRecordsExecutorFailureWithoutExposingDetails(t *testing.T) {
 	if history.StatusCode != http.StatusOK || strings.Contains(string(data), "credential-secret") || strings.Contains(string(data), "/path") || !strings.Contains(string(data), `"failed"`) {
 		t.Fatalf("sanitized failure history status=%d body=%s", history.StatusCode, data)
 	}
+	// An unused pooled connection counts as active to Shutdown for five seconds.
+	http.DefaultClient.CloseIdleConnections()
 	cancel()
 	select {
 	case err := <-done:

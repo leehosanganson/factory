@@ -66,6 +66,7 @@
 .workbench .thread-review .empty { margin: 20px 0 0; padding: 24px 16px; background: #f8f9fb; font-size: .88rem; line-height: 1.7; }
 .workbench .thread-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .workbench .thread-pagination:has(button), .workbench .thread-pagination:has([role="status"]:not(:empty)) { margin-top: 16px; }
+button.setup-blocked:disabled { background: #e4e9e6; color: #536159; opacity: 1; cursor: not-allowed; }
 .workbench .thread-pagination button[aria-disabled="true"] { opacity: .65; cursor: default; }
 .workbench .thread-pagination [role="status"] { font-size: .82rem; }
 .workbench .owner-board .thread-result:empty { display: none; }
@@ -169,3 +170,7 @@
 @keyframes lane-enter {
   from { opacity: .65; transform: translateY(4px); }
 }
+
+.topbar a:not(.brand) { color: #d5eddf; text-underline-offset: .2em; }
+.topbar a:not(.brand):hover { color: #fff; }
+.notice.success { color: #176b4b; }

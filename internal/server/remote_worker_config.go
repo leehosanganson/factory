@@ -18,15 +18,19 @@ import (
 // RemoteWorkerConfig contains only local execution choices and Controller
 // credentials. It deliberately has no persistence or human API fields.
 type RemoteWorkerConfig struct {
-	ControllerBaseURL  string                         `json:"controller_base_url"`
-	AllowInsecureHTTP  bool                           `json:"allow_insecure_http,omitempty"`
-	SharedSecretFile   string                         `json:"shared_secret_file"`
-	WorkerID           string                         `json:"worker_id"`
-	MaxConcurrentJobs  int                            `json:"max_concurrent_jobs,omitempty"`
-	Repositories       map[string]string              `json:"repositories"`
-	HarnessProfiles    map[string]RemoteHarnessConfig `json:"harness_profiles"`
-	VerificationChecks [][]string                     `json:"verification_checks,omitempty"`
-	Limits             RemoteWorkerLimits             `json:"limits"`
+	CommitName           string                         `json:"commit_name,omitempty"`
+	CommitEmail          string                         `json:"commit_email,omitempty"`
+	Provider             ProviderConfig                 `json:"provider,omitempty"`
+	RequirePiCredentials bool                           `json:"require_pi_credentials,omitempty"`
+	ControllerBaseURL    string                         `json:"controller_base_url"`
+	AllowInsecureHTTP    bool                           `json:"allow_insecure_http,omitempty"`
+	SharedSecretFile     string                         `json:"shared_secret_file"`
+	WorkerID             string                         `json:"worker_id"`
+	MaxConcurrentJobs    int                            `json:"max_concurrent_jobs,omitempty"`
+	Repositories         map[string]string              `json:"repositories"`
+	HarnessProfiles      map[string]RemoteHarnessConfig `json:"harness_profiles"`
+	VerificationChecks   [][]string                     `json:"verification_checks,omitempty"`
+	Limits               RemoteWorkerLimits             `json:"limits"`
 }
 
 // RemoteHarnessConfig is a locally trusted harness and its repository scope.
@@ -132,8 +136,8 @@ func (c RemoteWorkerConfig) Validate() error {
 				return fmt.Errorf("harness profile %q: %w", name, err)
 			}
 		case "pi", "a2a-pi":
-			if !filepath.IsAbs(profile.Executable) || len(profile.Args) != 0 || len(c.HarnessProfiles) != 1 || len(c.VerificationChecks) != 0 {
-				return errors.New("pi requires an absolute executable, no args or verification checks, and a single harness profile")
+			if !filepath.IsAbs(profile.Executable) || len(profile.Args) != 0 || len(c.HarnessProfiles) != 1 {
+				return errors.New("pi requires an absolute executable, no args, and a single harness profile")
 			}
 		default:
 			return fmt.Errorf("harness profile %q: unknown adapter", name)
@@ -152,6 +156,26 @@ func (c RemoteWorkerConfig) Validate() error {
 			seen[alias] = struct{}{}
 			supportedRepositories[alias] = struct{}{}
 		}
+	}
+	if c.Provider.Backend != "" {
+		if strings.TrimSpace(c.CommitName) == "" || strings.TrimSpace(c.CommitEmail) == "" || strings.ContainsAny(c.CommitName+c.CommitEmail, "\x00\r\n") {
+			return errors.New("remote publication requires a human commit identity")
+		}
+		if c.Provider.Backend != "github" || !filepath.IsAbs(c.Provider.TokenFile) || !validBranchName(c.Provider.BaseBranch) || len(c.Provider.Repositories) == 0 || len(c.HarnessProfiles) != 1 {
+			return errors.New("invalid remote Worker provider configuration")
+		}
+		for _, profile := range c.HarnessProfiles {
+			if profile.Adapter != "pi" && profile.Adapter != "a2a-pi" {
+				return errors.New("remote Worker publication requires pi or a2a-pi")
+			}
+		}
+		for alias, repository := range c.Provider.Repositories {
+			if _, ok := c.Repositories[alias]; !ok || !validGitHubRepository(repository) {
+				return errors.New("invalid remote Worker provider repository")
+			}
+		}
+	} else if c.Provider.TokenFile != "" || c.Provider.BaseBranch != "" || len(c.Provider.Repositories) != 0 {
+		return errors.New("provider settings require github backend")
 	}
 	if len(supportedRepositories) > 16 {
 		return errors.New("harness_profiles support more than 16 repository aliases")

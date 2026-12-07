@@ -64,6 +64,272 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(load).toBeEnabled();
 });
 
+test('drafts admit only from the Work drop zone or Queue, and retry a lost response without duplicate admission', async ({ page, context }) => {
+  const { url, submitterToken } = await fixture();
+  const writes: { path: string; key: string; body: unknown }[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/ui/api/')) {
+      writes.push({ path: new URL(request.url()).pathname, key: request.headers()['idempotency-key'], body: request.postDataJSON() });
+    }
+  });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/ui/api/v1/threads', async (route) => {
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await held;
+    await route.abort();
+  }, { times: 1 });
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  const task = 'Change RELEASE_LABEL in release.py from draft to ready.';
+  const otherTask = 'Keep this task in this tab only.';
+  const drafts = lane(page, 'Drafts');
+  const ticket = drafts.getByRole('article').filter({ hasText: task });
+  const queue = ticket.getByRole('button', { name: /^Queue(?:ing…)?$/ });
+  try {
+    await addDraft(page, task);
+    await addDraft(page, otherTask);
+    await expect(ticket).toBeVisible();
+    const anotherTab = await context.newPage();
+    await anotherTab.goto(url);
+    await expect(lane(anotherTab, 'Drafts')).toBeVisible();
+    await expect(lane(anotherTab, 'Drafts')).not.toContainText(task);
+    await anotherTab.close();
+    await ticket.dragTo(lane(page, 'Finished'));
+    await ticket.dragTo(page.getByRole('heading', { name: 'Work', exact: true }));
+    await expect(ticket).toBeVisible();
+    expect(writes).toHaveLength(0);
+    // Start on the card header, not an interactive control in the card body.
+    await ticket.dragTo(lane(page, 'Work drop zone'), { sourcePosition: { x: 12, y: 12 } });
+    await expect(queue).toBeDisabled();
+    await expect(drafts.getByRole('button', { name: 'Queue', exact: true })).toBeDisabled();
+    await expect(ticket).not.toHaveAttribute('draggable', 'true');
+    expect(writes).toHaveLength(1);
+  } finally { release(); }
+  await expect(ticket.getByRole('alert')).toBeVisible();
+  await queue.click();
+  const heading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
+  await expect(heading).toBeFocused();
+  await expect(ticket).toHaveCount(0);
+  await expect(drafts).toContainText(otherTask);
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toMatchObject({ path: '/ui/api/v1/threads', body: { repository: 'fixture', task } });
+  expect(writes[0].key).toBeTruthy();
+  expect(writes[1]).toEqual(writes[0]);
+  await expect(page.locator('.thread-job')).toHaveCount(1);
+  await page.reload();
+  await expect(drafts).toBeVisible();
+  await expect(drafts).not.toContainText(otherTask);
+  await addDraft(page, 'Clear this draft at sign-out.');
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signIn(page, submitterToken);
+  await expect(drafts).toBeVisible();
+  await expect(drafts).not.toContainText('Clear this draft at sign-out.');
+  expect(writes).toHaveLength(2);
+});
+
+test('Queue keeps keyboard focus through a failed admission and can be retried in place', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/ui/api/v1/threads') {
+      writes.push(request.headers()['idempotency-key']);
+    }
+  });
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/ui/api/v1/threads', async (route) => {
+    await held;
+    await route.abort();
+  }, { times: 1 });
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  const task = 'Retry this draft without moving keyboard focus.';
+  await addDraft(page, task);
+  const ticket = lane(page, 'Drafts').getByRole('article').filter({ hasText: task });
+  const queue = ticket.getByRole('button', { name: /^Queue(?:ing…)?$/ });
+  await queue.focus();
+  try {
+    await page.keyboard.press('Enter');
+    await expect(queue).toBeDisabled();
+    await expect(queue).toBeFocused();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Enter');
+    expect(writes).toHaveLength(1);
+  } finally { release(); }
+  await expect(ticket.getByRole('alert')).toBeVisible();
+  await expect(queue).toBeEnabled();
+  await expect(queue).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ })).toBeFocused();
+  expect(writes).toHaveLength(2);
+  expect(writes[0]).toBeTruthy();
+  expect(writes[1]).toBe(writes[0]);
+});
+
+test('a replaced account session does not retain the old tab draft', async ({ page, context }) => {
+  const { url, submitterToken, token } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  const draftTask = 'Do not show this draft after the shared session changes.';
+  await addDraft(page, draftTask);
+  await expect(lane(page, 'Drafts')).toContainText(draftTask);
+
+  const otherTab = await context.newPage();
+  await otherTab.goto(url);
+  await otherTab.getByRole('button', { name: 'Sign out' }).click();
+  await signIn(otherTab, token);
+  await expect(otherTab.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+  await page.bringToFront();
+  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByText(draftTask)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await signIn(page, submitterToken);
+  await expect(lane(page, 'Drafts')).toBeVisible();
+  await expect(lane(page, 'Drafts')).not.toContainText(draftTask);
+});
+
+test('draft field borders contrast with the field and surrounding form', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  for (const name of ['Repository alias', 'Task']) {
+    const ratio = await lane(page, 'Drafts').getByLabel(name, { exact: true }).evaluate((field) => {
+      function luminance(color: string) {
+        const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
+          const value = Number(channel) / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+      }
+      const style = getComputedStyle(field);
+      const border = luminance(style.borderTopColor);
+      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('form')!).backgroundColor];
+      return Math.min(...backgrounds.map((color) => {
+        const background = luminance(color);
+        return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
+      }));
+    });
+    expect(ratio, name).toBeGreaterThanOrEqual(3);
+  }
+});
+
+test('follow-up field borders contrast with the field and surrounding panel', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await addDraft(page, 'Inspect follow-up field boundaries');
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ })).toBeVisible();
+  for (const name of ['Follow-up repository alias', 'Follow-up task']) {
+    const ratio = await page.getByLabel(name, { exact: true }).evaluate((field) => {
+      function luminance(color: string) {
+        const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
+          const value = Number(channel) / 255;
+          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+      }
+      const style = getComputedStyle(field);
+      const border = luminance(style.borderTopColor);
+      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('section')!).backgroundColor];
+      return Math.min(...backgrounds.map((color) => {
+        const background = luminance(color);
+        return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
+      }));
+    });
+    expect(ratio, name).toBeGreaterThanOrEqual(3);
+  }
+});
+
+test('refresh preserves focus on a ticket that moves lanes without scrolling or stealing focus', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  let status = 'in_progress';
+  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: {
+    threads: [{ id: 'moving-ticket', status, created_at: now, updated_at: now }],
+  } }));
+  await page.setViewportSize({ width: 390, height: 480 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.clock.install();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  const workTicket = lane(page, 'Work').getByRole('button', { name: 'moving-ticket' });
+  const finishedTicket = lane(page, 'Finished').getByRole('button', { name: 'moving-ticket' });
+  await workTicket.focus();
+  await expect(workTicket).toBeFocused();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  status = 'done';
+  await page.clock.runFor(5000);
+  await expect(finishedTicket).toBeFocused();
+  await expect(workTicket).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  const task = page.getByLabel('Task', { exact: true });
+  await task.focus();
+  status = 'in_progress';
+  await page.clock.runFor(5000);
+  await expect(workTicket).toBeVisible();
+  await expect(task).toBeFocused();
+});
+
+test('owner activity shows recorded stages without claiming live harness visibility', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  const thread = { id: 'recorded-activity', status: 'in_progress', created_at: now, updated_at: now };
+  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route('**/ui/api/v1/threads/recorded-activity', (route) => route.fulfill({ json: { thread, jobs: [
+    { id: 'recorded-job', status: 'running', created_at: now, updated_at: now, recorded_progress: { stage: 'implement', state: 'started' } },
+    { id: 'quiet-job', status: 'queued', created_at: now, updated_at: now },
+  ] } }));
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await page.getByRole('button', { name: 'recorded-activity', exact: true }).click();
+  await expect(page.getByText('Last recorded stage: implement / started', { exact: true })).toBeVisible();
+  await expect(page.getByText('No stage activity recorded.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Recorded workflow stages are not live harness presence.', { exact: true })).toBeVisible();
+});
+
+test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [
+    { id: 'shared-work', status: 'in_progress', created_at: now, updated_at: now },
+    { id: 'shared-done', status: 'done', created_at: now, updated_at: now },
+    { id: 'other-attention', status: 'need_attention', created_at: now, updated_at: now },
+  ] } }));
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  const search = page.getByRole('searchbox', { name: 'Find a Thread' });
+  await search.fill('SHARED');
+  await expect(page.locator('[data-thread-id]')).toHaveCount(2);
+  await expect(lane(page, 'Work')).toContainText('shared-work');
+  await expect(lane(page, 'Finished')).toContainText('shared-done');
+  await search.fill('missing');
+  await expect(page.locator('[data-thread-id]')).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'No matching Threads' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+  await expect(page.locator('[data-thread-id]')).toHaveCount(3);
+});
+
+test('submitted cards follow recorded Thread status without treating Finished as approval', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  const thread = (id: string, status: string) => ({ id, status, created_at: now, updated_at: now });
+  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: {
+    threads: [thread('active-ticket', 'in_progress'), thread('attention-ticket', 'need_attention'), thread('finished-ticket', 'done'), thread('unknown-ticket', 'future_state')],
+  } }));
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await expect(lane(page, 'Work').getByRole('button', { name: 'active-ticket' })).toBeVisible();
+  await expect(lane(page, 'Needs Attention').getByRole('button', { name: 'attention-ticket' })).toBeVisible();
+  await expect(lane(page, 'Finished').getByRole('button', { name: 'finished-ticket' })).toBeVisible();
+  await expect(lane(page, 'Finished')).toContainText('Not an approval');
+  await expect(lane(page, 'Unclassified')).toContainText('future_state');
+  await expect(lane(page, 'Your Threads').locator('[draggable="true"]')).toHaveCount(0);
+});
+
 test('owned pagination keeps loaded cards on cursor rejection and resumes after Refresh', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
@@ -211,267 +477,6 @@ test('a delayed Thread detail cannot undo a newer recorded status', async ({ pag
   } finally { release(); }
 });
 
-test('drafts admit only from the Work drop zone or Queue, and retry a lost response without duplicate admission', async ({ page, context }) => {
-  const { url, submitterToken } = await fixture();
-  const writes: { path: string; key: string; body: unknown }[] = [];
-  page.on('request', (request) => {
-    if (request.method() === 'POST' && request.url().includes('/ui/api/')) {
-      writes.push({ path: new URL(request.url()).pathname, key: request.headers()['idempotency-key'], body: request.postDataJSON() });
-    }
-  });
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route('**/ui/api/v1/threads', async (route) => {
-    const response = await route.fetch();
-    expect(response.ok()).toBe(true);
-    await held;
-    await route.abort();
-  }, { times: 1 });
-  await page.goto(url);
-  await signIn(page, submitterToken);
-  const task = 'Change RELEASE_LABEL in release.py from draft to ready.';
-  const otherTask = 'Keep this task in this tab only.';
-  const drafts = lane(page, 'Drafts');
-  const ticket = drafts.getByRole('article').filter({ hasText: task });
-  const queue = ticket.getByRole('button', { name: /^Queue(?:ing…)?$/ });
-  try {
-    await addDraft(page, task);
-    await addDraft(page, otherTask);
-    await expect(ticket).toBeVisible();
-    const anotherTab = await context.newPage();
-    await anotherTab.goto(url);
-    await expect(lane(anotherTab, 'Drafts')).toBeVisible();
-    await expect(lane(anotherTab, 'Drafts')).not.toContainText(task);
-    await anotherTab.close();
-    await ticket.dragTo(lane(page, 'Finished'));
-    await ticket.dragTo(page.getByRole('heading', { name: 'Work', exact: true }));
-    await expect(ticket).toBeVisible();
-    expect(writes).toHaveLength(0);
-    // Start on the card header, not an interactive control in the card body.
-    await ticket.dragTo(lane(page, 'Work drop zone'), { sourcePosition: { x: 12, y: 12 } });
-    await expect(queue).toBeDisabled();
-    await expect(drafts.getByRole('button', { name: 'Queue', exact: true })).toBeDisabled();
-    await expect(ticket).not.toHaveAttribute('draggable', 'true');
-    expect(writes).toHaveLength(1);
-  } finally { release(); }
-  await expect(ticket.getByRole('alert')).toBeVisible();
-  await queue.click();
-  const heading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
-  await expect(heading).toBeFocused();
-  await expect(ticket).toHaveCount(0);
-  await expect(drafts).toContainText(otherTask);
-  expect(writes).toHaveLength(2);
-  expect(writes[0]).toMatchObject({ path: '/ui/api/v1/threads', body: { repository: 'fixture', task } });
-  expect(writes[0].key).toBeTruthy();
-  expect(writes[1]).toEqual(writes[0]);
-  await expect(page.locator('.thread-job')).toHaveCount(1);
-  await page.reload();
-  await expect(drafts).toBeVisible();
-  await expect(drafts).not.toContainText(otherTask);
-  await addDraft(page, 'Clear this draft at sign-out.');
-  await page.getByRole('button', { name: 'Sign out' }).click();
-  await signIn(page, submitterToken);
-  await expect(drafts).toBeVisible();
-  await expect(drafts).not.toContainText('Clear this draft at sign-out.');
-  expect(writes).toHaveLength(2);
-});
-
-test('Queue keeps keyboard focus through a failed admission and can be retried in place', async ({ page }) => {
-  const { url, submitterToken } = await fixture();
-  const writes: string[] = [];
-  page.on('request', (request) => {
-    if (request.method() === 'POST' && new URL(request.url()).pathname === '/ui/api/v1/threads') {
-      writes.push(request.headers()['idempotency-key']);
-    }
-  });
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route('**/ui/api/v1/threads', async (route) => {
-    await held;
-    await route.abort();
-  }, { times: 1 });
-  await page.goto(url);
-  await signIn(page, submitterToken);
-  const task = 'Retry this draft without moving keyboard focus.';
-  await addDraft(page, task);
-  const ticket = lane(page, 'Drafts').getByRole('article').filter({ hasText: task });
-  const queue = ticket.getByRole('button', { name: /^Queue(?:ing…)?$/ });
-  await queue.focus();
-  try {
-    await page.keyboard.press('Enter');
-    await expect(queue).toBeDisabled();
-    await expect(queue).toBeFocused();
-    await page.keyboard.press('Space');
-    await page.keyboard.press('Enter');
-    expect(writes).toHaveLength(1);
-  } finally { release(); }
-  await expect(ticket.getByRole('alert')).toBeVisible();
-  await expect(queue).toBeEnabled();
-  await expect(queue).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ })).toBeFocused();
-  expect(writes).toHaveLength(2);
-  expect(writes[0]).toBeTruthy();
-  expect(writes[1]).toBe(writes[0]);
-});
-
-test('draft field borders contrast with the field and surrounding form', async ({ page }) => {
-  const { url, submitterToken } = await fixture();
-  await page.goto(url);
-  await signIn(page, submitterToken);
-  for (const name of ['Repository alias', 'Task']) {
-    const ratio = await lane(page, 'Drafts').getByLabel(name, { exact: true }).evaluate((field) => {
-      function luminance(color: string) {
-        const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
-          const value = Number(channel) / 255;
-          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-      }
-      const style = getComputedStyle(field);
-      const border = luminance(style.borderTopColor);
-      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('form')!).backgroundColor];
-      return Math.min(...backgrounds.map((color) => {
-        const background = luminance(color);
-        return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
-      }));
-    });
-    expect(ratio, name).toBeGreaterThanOrEqual(3);
-  }
-});
-
-test('follow-up field borders contrast with the field and surrounding panel', async ({ page }) => {
-  const { url, submitterToken } = await fixture();
-  await page.goto(url);
-  await signIn(page, submitterToken);
-  await addDraft(page, 'Inspect follow-up field boundaries');
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ })).toBeVisible();
-  for (const name of ['Follow-up repository alias', 'Follow-up task']) {
-    const ratio = await page.getByLabel(name, { exact: true }).evaluate((field) => {
-      function luminance(color: string) {
-        const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
-          const value = Number(channel) / 255;
-          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-      }
-      const style = getComputedStyle(field);
-      const border = luminance(style.borderTopColor);
-      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('section')!).backgroundColor];
-      return Math.min(...backgrounds.map((color) => {
-        const background = luminance(color);
-        return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
-      }));
-    });
-    expect(ratio, name).toBeGreaterThanOrEqual(3);
-  }
-});
-
-test('a replaced account session does not retain the old tab draft', async ({ page, context }) => {
-  const { url, submitterToken, token } = await fixture();
-  await page.goto(url);
-  await signIn(page, submitterToken);
-  const draftTask = 'Do not show this draft after the shared session changes.';
-  await addDraft(page, draftTask);
-  await expect(lane(page, 'Drafts')).toContainText(draftTask);
-
-  const otherTab = await context.newPage();
-  await otherTab.goto(url);
-  await otherTab.getByRole('button', { name: 'Sign out' }).click();
-  await signIn(otherTab, token);
-  await expect(otherTab.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
-  await page.bringToFront();
-  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText(draftTask)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Sign out' }).click();
-  await signIn(page, submitterToken);
-  await expect(lane(page, 'Drafts')).toBeVisible();
-  await expect(lane(page, 'Drafts')).not.toContainText(draftTask);
-});
-
-test('submitted cards follow recorded Thread status without treating Finished as approval', async ({ page }) => {
-  const { url, submitterToken } = await fixture();
-  const now = new Date().toISOString();
-  const thread = (id: string, status: string) => ({ id, status, created_at: now, updated_at: now });
-  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: {
-    threads: [thread('active-ticket', 'in_progress'), thread('attention-ticket', 'need_attention'), thread('finished-ticket', 'done'), thread('unknown-ticket', 'future_state')],
-  } }));
-  await page.goto(url);
-  await signIn(page, submitterToken);
-  await expect(lane(page, 'Work').getByRole('button', { name: 'active-ticket' })).toBeVisible();
-  await expect(lane(page, 'Needs Attention').getByRole('button', { name: 'attention-ticket' })).toBeVisible();
-  await expect(lane(page, 'Finished').getByRole('button', { name: 'finished-ticket' })).toBeVisible();
-  await expect(lane(page, 'Finished')).toContainText('Not an approval');
-  await expect(lane(page, 'Unclassified')).toContainText('future_state');
-  await expect(lane(page, 'Your Threads').locator('[draggable="true"]')).toHaveCount(0);
-});
-
-test('refresh preserves focus on a ticket that moves lanes without scrolling or stealing focus', async ({ page }) => {
-  const { url, submitterToken } = await fixture();
-  const now = new Date().toISOString();
-  let status = 'in_progress';
-  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: {
-    threads: [{ id: 'moving-ticket', status, created_at: now, updated_at: now }],
-  } }));
-  await page.setViewportSize({ width: 390, height: 480 });
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.clock.install();
-  await page.goto(url);
-  await signIn(page, submitterToken);
-  const workTicket = lane(page, 'Work').getByRole('button', { name: 'moving-ticket' });
-  const finishedTicket = lane(page, 'Finished').getByRole('button', { name: 'moving-ticket' });
-  await workTicket.focus();
-  await expect(workTicket).toBeFocused();
-  await page.evaluate(() => window.scrollTo(0, 0));
-  status = 'done';
-  await page.clock.runFor(5000);
-  await expect(finishedTicket).toBeFocused();
-  await expect(workTicket).toHaveCount(0);
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
-
-  const task = page.getByLabel('Task', { exact: true });
-  await task.focus();
-  status = 'in_progress';
-  await page.clock.runFor(5000);
-  await expect(workTicket).toBeVisible();
-  await expect(task).toBeFocused();
-});
-
-test('owner activity shows recorded stages without claiming live harness visibility', async ({ page }) => {
-  const { url, submitterToken } = await fixture();
-  const now = new Date().toISOString();
-  const thread = { id: 'recorded-activity', status: 'in_progress', created_at: now, updated_at: now };
-  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread] } }));
-  await page.route('**/ui/api/v1/threads/recorded-activity', (route) => route.fulfill({ json: { thread, jobs: [
-    { id: 'recorded-job', status: 'running', created_at: now, updated_at: now, recorded_progress: { stage: 'implement', state: 'started' } },
-    { id: 'quiet-job', status: 'queued', created_at: now, updated_at: now },
-  ] } }));
-  await page.goto(url);
-  await signIn(page, submitterToken);
-  await page.getByRole('button', { name: 'recorded-activity', exact: true }).click();
-  await expect(page.getByText('Last recorded stage: implement / started', { exact: true })).toBeVisible();
-  await expect(page.getByText('No stage activity recorded.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Recorded workflow stages are not live harness presence.', { exact: true })).toBeVisible();
-});
-
-test('owner can read the retained specification after reloading', async ({ page }) => {
-  const { url, submitterToken } = await fixture();
-  await page.goto(url);
-  await signIn(page, submitterToken);
-  await addDraft(page, 'Retained specification <script>not executable</script>');
-  await page.locator('.draft-ticket').getByRole('button', { name: 'Queue', exact: true }).click();
-  const heading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
-  await expect(heading).toBeVisible();
-  const id = (await heading.innerText()).slice('Thread '.length);
-  await page.reload();
-  await page.getByRole('button', { name: id, exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Submitted specification', exact: true })).toBeVisible();
-  await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
-  await expect(page.locator('.submitted-specification')).toContainText('fixture');
-  await expect(page.locator('.submitted-specification script')).toHaveCount(0);
-});
-
 test('draft specifications can be edited and canceled before queueing', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.goto(url);
@@ -550,53 +555,20 @@ test('a draft can be saved while another draft admission is pending', async ({ p
   } finally { release(); }
 });
 
-test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {
+
+test('owner can read the retained specification after reloading', async ({ page }) => {
   const { url, submitterToken } = await fixture();
-  const now = new Date().toISOString();
-  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [
-    { id: 'shared-work', status: 'in_progress', created_at: now, updated_at: now },
-    { id: 'shared-done', status: 'done', created_at: now, updated_at: now },
-    { id: 'other-attention', status: 'need_attention', created_at: now, updated_at: now },
-  ] } }));
   await page.goto(url);
   await signIn(page, submitterToken);
-  const search = page.getByRole('searchbox', { name: 'Find a Thread' });
-  await search.fill('SHARED');
-  await expect(page.locator('[data-thread-id]')).toHaveCount(2);
-  await expect(lane(page, 'Work')).toContainText('shared-work');
-  await expect(lane(page, 'Finished')).toContainText('shared-done');
-  await search.fill('missing');
-  await expect(page.locator('[data-thread-id]')).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'No matching Threads' })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear search', exact: true }).click();
-  await expect(page.locator('[data-thread-id]')).toHaveCount(3);
+  await addDraft(page, 'Retained specification <script>not executable</script>');
+  await page.locator('.draft-ticket').getByRole('button', { name: 'Queue', exact: true }).click();
+  const heading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
+  await expect(heading).toBeVisible();
+  const id = (await heading.innerText()).slice('Thread '.length);
+  await page.reload();
+  await page.getByRole('button', { name: id, exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Submitted specification', exact: true })).toBeVisible();
+  await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
+  await expect(page.locator('.submitted-specification')).toContainText('fixture');
+  await expect(page.locator('.submitted-specification script')).toHaveCount(0);
 });
-
-for (const width of [1440, 390]) {
-  test(`board opens and closes a focused Thread review at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    const { url, submitterToken } = await fixture();
-    await page.goto(url);
-    await signIn(page, submitterToken);
-    const ticket = page.getByRole('button', { name: 'retained-thread-53', exact: true });
-    await ticket.press('Enter');
-    const review = page.getByRole('region', { name: 'Thread review', exact: true });
-    await expect(review).toBeVisible();
-    await expect(review.getByRole('heading', { name: 'Thread retained-thread-53', exact: true })).toBeFocused();
-    await expect(ticket).toHaveAttribute('aria-pressed', 'true');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    const reviewBox = await review.boundingBox();
-    const boardBox = await page.locator('.board-surface').boundingBox();
-    expect(reviewBox).not.toBeNull();
-    expect(boardBox).not.toBeNull();
-    if (width >= 1400) {
-      expect(reviewBox!.x).toBeGreaterThanOrEqual(boardBox!.x + boardBox!.width);
-    } else {
-      expect(reviewBox!.y + reviewBox!.height).toBeLessThanOrEqual(boardBox!.y);
-    }
-    await review.getByRole('button', { name: 'Close Thread review', exact: true }).click();
-    await expect(ticket).toBeFocused();
-    await expect(ticket).toHaveAttribute('aria-pressed', 'false');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  });
-}

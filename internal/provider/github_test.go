@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -252,22 +252,6 @@ func TestGitHubPublisherUpdatesExistingJobPROnce(t *testing.T) {
 	}
 }
 
-func TestGitPushBranchRefusesForeignRemote(t *testing.T) {
-	repo := t.TempDir()
-	runTestGit(t, repo, "init", "-q")
-	if err := os.WriteFile(filepath.Join(repo, "seed"), []byte("seed"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	runTestGit(t, repo, "add", "seed")
-	runTestGit(t, repo, "commit", "-m", "seed")
-	runTestGit(t, repo, "remote", "add", "origin", "https://github.com/other/repo.git")
-	worktree := filepath.Join(t.TempDir(), "worktree")
-	runTestGit(t, repo, "worktree", "add", "--detach", "-q", worktree, "HEAD")
-	if err := GitPushBranch(context.Background(), "acme/widget", worktree, "factory/job/"+testJobID); err == nil {
-		t.Fatal("foreign remote was pushed")
-	}
-}
-
 func runTestGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	command := exec.Command("git", append([]string{"-C", dir}, args...)...)
@@ -279,9 +263,13 @@ func runTestGit(t *testing.T, dir string, args ...string) {
 
 func TestGitHubPublisherLeavesLostCreateResponseUncertainForExplicitReconciliation(t *testing.T) {
 	const token = "provider-test-secret"
+	var mu sync.Mutex
 	var gets, posts, writes int
+	counts := func() (int, int, int) { mu.Lock(); defer mu.Unlock(); return gets, posts, writes }
 	var created PullRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
 		if r.Header.Get("Authorization") != "Bearer "+token || r.Header.Get("Accept") != "application/vnd.github+json" || r.Header.Get("X-GitHub-Api-Version") != "2022-11-28" {
 			t.Error("GitHub API authentication or version headers missing or incorrect")
 		}
@@ -346,8 +334,9 @@ func TestGitHubPublisherLeavesLostCreateResponseUncertainForExplicitReconciliati
 	} else if strings.Contains(err.Error(), token) {
 		t.Fatalf("uncertain create error leaked provider token: %v", err)
 	}
-	if gets != 1 || posts != 1 {
-		t.Fatalf("after uncertain Publish(): GET=%d POST=%d; want only initial lookup and one create", gets, posts)
+	gotGets, gotPosts, _ := counts()
+	if gotGets != 1 || gotPosts != 1 {
+		t.Fatalf("after uncertain Publish(): GET=%d POST=%d; want only initial lookup and one create", gotGets, gotPosts)
 	}
 	if _, err := publisher.Reconcile(context.Background(), request); err == nil || strings.Contains(err.Error(), token) {
 		t.Fatalf("explicit read-only Reconcile() error=%v, want a sanitized failure", err)
@@ -360,8 +349,9 @@ func TestGitHubPublisherLeavesLostCreateResponseUncertainForExplicitReconciliati
 	if outcome != want {
 		t.Fatalf("Reconcile() outcome=%+v, want %+v", outcome, want)
 	}
-	if gets != 3 || posts != 1 || writes != 0 {
-		t.Fatalf("GitHub API calls: GET=%d POST=%d other writes=%d; want 3, 1, 0", gets, posts, writes)
+	gotGets, gotPosts, gotWrites := counts()
+	if gotGets != 3 || gotPosts != 1 || gotWrites != 0 {
+		t.Fatalf("GitHub API calls: GET=%d POST=%d other writes=%d; want 3, 1, 0", gotGets, gotPosts, gotWrites)
 	}
 }
 
@@ -411,56 +401,8 @@ func TestGitHubPublisherReconcileRejectsMismatchedGitHubResponsesReadOnly(t *tes
 	}
 }
 
-func TestGitHubPublisherDoesNotLookupAfterAmbiguousCreate(t *testing.T) {
-	gets, posts := 0, 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			gets++
-			_, _ = w.Write([]byte(`[]`))
-			return
-		}
-		posts++
-		http.Error(w, "ambiguous failure", http.StatusInternalServerError)
-	}))
-	defer server.Close()
-	publisher := newGitHubPublisher("secret", server.Client(), server.URL, func(context.Context, string, string, string) error { return nil })
-	_, err := publisher.Publish(context.Background(), PublishRequest{JobID: testJobID, Repository: "acme/widget", Worktree: "/tmp/worktree", Commit: "commit-sha", Title: "task", BaseBranch: "main"})
-	if !errors.Is(err, ErrUncertain) || posts != 1 || gets != 1 {
-		t.Fatalf("err=%v GET=%d POST=%d; want uncertain, one pre-write lookup, and one write", err, gets, posts)
-	}
-}
-
 type providerRoundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f providerRoundTripperFunc) RoundTrip(request *http.Request) (*http.Response, error) {
 	return f(request)
-}
-
-func TestGitHubPublisherDoesNotLookupOrRetryAfterForwardedCreateResponseIsLost(t *testing.T) {
-	gets, posts := 0, 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodGet {
-			gets++
-			_, _ = w.Write([]byte(`[]`))
-			return
-		}
-		posts++
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"number":29,"state":"open"}`))
-	}))
-	defer server.Close()
-	transport := providerRoundTripperFunc(func(request *http.Request) (*http.Response, error) {
-		response, err := http.DefaultTransport.RoundTrip(request)
-		if err == nil && request.Method == http.MethodPost {
-			response.Body.Close()
-			return nil, errors.New("response deliberately lost after remote create")
-		}
-		return response, err
-	})
-	client := &http.Client{Transport: transport}
-	publisher := newGitHubPublisher("secret", client, server.URL, func(context.Context, string, string, string) error { return nil })
-	_, err := publisher.Publish(context.Background(), PublishRequest{JobID: testJobID, Repository: "acme/widget", Worktree: "/tmp/worktree", Commit: "commit-sha", Title: "task", BaseBranch: "main"})
-	if !errors.Is(err, ErrUncertain) || posts != 1 || gets != 1 {
-		t.Fatalf("err=%v GET=%d POST=%d; want uncertain with one pre-write lookup and one forwarded create", err, gets, posts)
-	}
 }

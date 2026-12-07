@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/leehosanganson/factory/internal/jobs"
@@ -64,12 +65,22 @@ func TestSubmitIssueSendsTaskAndBoundedProvenance(t *testing.T) {
 }
 
 func TestSubmitIssueRejectsNonPositiveIssueNumber(t *testing.T) {
-	client := New(Config{BaseURL: "http://127.0.0.1:0", Token: "unused"})
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"job":{"id":"unexpected","status":"queued"}}`))
+	}))
+	defer server.Close()
+	client := New(Config{BaseURL: server.URL, Token: "unused"})
 	provenance := restjobs.IssueProvenance{Tracker: "github", SourceRepository: "acme/widget", IssueNumber: 1, Version: strings.Repeat("a", 64), URL: "https://github.com/acme/widget/issues/1"}
 	for _, n := range []int{0, -1} {
 		if _, err := client.SubmitIssue(context.Background(), "destination", "task", n, provenance, "key"); err == nil {
 			t.Errorf("issue %d accepted, want rejection", n)
 		}
+	}
+	if got := requests.Load(); got != 0 {
+		t.Fatalf("invalid issue numbers sent %d requests, want none", got)
 	}
 }
 

@@ -190,6 +190,12 @@ func (WebhookSecret) GoString() string     { return "[REDACTED]" }
 type RemoteWorkerSecret struct{ value []byte }
 
 func LoadRemoteWorkerSecret(path string) (RemoteWorkerSecret, error) {
+	if value, exists := os.LookupEnv("FACTORY_WORKER_API_TOKEN"); exists {
+		if len(value) < 32 || len(value) > apiKeyFileLimit || strings.IndexFunc(value, func(r rune) bool { return r < 0x21 || r > 0x7e }) >= 0 {
+			return RemoteWorkerSecret{}, errors.New("remote Worker API token must contain 32 or more non-whitespace characters")
+		}
+		return RemoteWorkerSecret{value: []byte(value)}, nil
+	}
 	secret, err := LoadWebhookSecret(path)
 	if err != nil {
 		return RemoteWorkerSecret{}, errors.New("remote Worker API secret is unavailable")

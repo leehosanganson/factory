@@ -6,7 +6,7 @@
 
 The all-in-one server starts local workers by default. Factory also supports two standalone modes: `factory worker --config <absolute-path>` connects directly to PostgreSQL, while `factory worker remote --config <absolute-path>` uses the separately enabled shared-secret HTTP Worker API and has no database connection. The remote HTTP API is a shipped Worker pull protocol, not a fleet coordinator or a claim that every part of the target Controller/Worker product is complete. The legacy direct-PostgreSQL mode remains supported. See [REST worker process](rest-worker.md), [server configuration](rest-server-config.md), and the [target Factory Worker MVP](../roadmap/factory-unit-mvp.md).
 
-The [local Compose sample](compose-local-control-plane.md) starts PostgreSQL and the API by default, with no Worker unless its optional profile is selected. It is a development setup, not the target user-facing product deployment.
+The [local Compose stack](compose-local-control-plane.md) starts PostgreSQL, Controller, one remote Pi Worker, and the HTTPS UI. The Worker uses the Controller HTTP API, not a database connection. Local startup and configuration checks do not establish full beta acceptance.
 
 ## Job outcome and recovery
 

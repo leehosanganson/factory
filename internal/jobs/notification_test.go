@@ -379,6 +379,16 @@ func TestSQLiteConcurrentFinalMemberCompletionsEmitOneNotification(t *testing.T)
 			t.Errorf("finish race: %v", err)
 		}
 	}
+	for _, id := range []string{created.Jobs[0].ID, secondJob.ID} {
+		job, err := first.Get(id)
+		if err != nil || job.Status != StatusFailed {
+			t.Fatalf("completed Job %s=(%+v,%v), want failed", id, job, err)
+		}
+	}
+	finished, err := first.GetThread(created.Thread.ID)
+	if err != nil || finished.Thread.Status != ThreadStatusDone {
+		t.Fatalf("Thread after concurrent completion=(%+v,%v), want done", finished.Thread, err)
+	}
 	page, err := first.ListNotificationsForPrincipal(context.Background(), "alice", 0, 10)
 	if err != nil || len(page.Notifications) != 1 {
 		t.Fatalf("concurrent completion inbox=(%+v,%v), want one", page, err)

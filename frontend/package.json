@@ -11,8 +11,7 @@
     "build": "tsc -b && vite build",
     "dev": "vite",
     "test:dev": "node --test dev-server.test.mjs",
-    "test:e2e": "tsc -p e2e/tsconfig.json --noEmit && playwright test --grep @core",
-    "test:e2e:full": "tsc -p e2e/tsconfig.json --noEmit && playwright test"
+    "test:e2e": "tsc -p e2e/tsconfig.json --noEmit && playwright test"
   },
   "dependencies": {
     "react": "^19.1.0",

@@ -600,7 +600,7 @@
         "description": "Worker-only heartbeat for the attempt identified by the path job ID and fenced body identity. cancellation_requested is a state signal, not an error. A cancellation request does not prove that local execution stopped. Stale ownership is rejected; heartbeat loss or lease expiry does not trigger automatic replay or reassignment.",
         "security": [ { "remoteWorkerBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerAttemptRequest" } } } },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerHeartbeatRequest" } } } },
         "responses": {
           "200": { "description": "The attempt was renewed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RemoteWorkerHeartbeatResponse" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
@@ -610,6 +610,92 @@
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": { "$ref": "#/components/responses/NotReady" },
           "405": { "description": "Only POST is supported." }
+        }
+      }
+    },
+    "/v1/worker/attempts/{id}/provider-intent": {
+      "post": {
+        "operationId": "recordRemoteProviderIntent",
+        "summary": "Persist provider intent before an external write",
+        "description": "Worker-only heartbeat for the attempt identified by the path job ID and fenced body identity. cancellation_requested is a state signal, not an error. A cancellation request does not prove that local execution stopped. Stale ownership is rejected; heartbeat loss or lease expiry does not trigger automatic replay or reassignment.",
+        "security": [
+          {
+            "remoteWorkerBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/JobId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteProviderIntentRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Intent persisted. Exact retries are accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "recorded"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "409": {
+            "description": "The attempt is stale or no longer owns the job.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request exceeds the Worker API body limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
+          },
+          "405": {
+            "description": "Only POST is supported."
+          }
         }
       }
     },
@@ -1078,9 +1164,24 @@
       }
     },
     "schemas": {
+      "HarnessSettings": {
+        "type": "object", "additionalProperties": false,
+        "required": [ "revision", "provider", "model", "validation", "status", "confirmed" ],
+        "properties": {
+          "revision": { "type": "integer", "minimum": 0 },
+          "provider": { "type": "string" },
+          "model": { "type": "string" },
+          "validation": { "type": "integer", "minimum": 0 },
+          "status": { "type": "string" },
+          "confirmed": { "type": "boolean" },
+          "checked_at": { "type": "string", "format": "date-time" }
+        }
+      },
       "RemoteWorkerClaimRequest": {
         "type": "object", "additionalProperties": false, "required": [ "claim_id", "worker_id", "boot_id", "repositories" ],
         "properties": {
+          "thread_sessions": { "type": "boolean", "description": "Worker supports retained Thread sessions." },
+          "execution_ready": { "type": "boolean", "description": "Worker execution readiness; false prevents claiming work." },
           "claim_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Worker-generated idempotency identity for this claim request. Retry an ambiguous request with the same ID and exact repository alias set." },
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Fresh Worker process identity." },
@@ -1090,6 +1191,8 @@
       "RemoteWorkerClaimResponse": {
         "type": "object", "additionalProperties": false, "required": [ "job", "attempt" ],
         "properties": {
+          "harness": { "$ref": "#/components/schemas/HarnessSettings" },
+          "publication": { "$ref": "#/components/schemas/RemotePublicationPolicy" },
           "job": { "$ref": "#/components/schemas/RemoteWorkerJob" },
           "attempt": { "$ref": "#/components/schemas/RemoteWorkerAttempt" }
         }
@@ -1132,6 +1235,45 @@
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" }
         }
       },
+      "RemoteWorkerHeartbeatRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "generation",
+          "owner_token",
+          "worker_id",
+          "boot_id"
+        ],
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "owner_token": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "worker_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "boot_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "execution_ready": {
+            "type": "boolean",
+            "description": "Optional credential readiness report applied only after validating the live heartbeat attempt. Not independent authentication proof."
+          }
+        }
+      },
       "RemoteWorkerHeartbeatResponse": {
         "type": "object", "additionalProperties": false, "required": [ "cancellation_requested" ],
         "properties": { "cancellation_requested": { "type": "boolean", "description": "A cancellation signal is not proof that Worker execution stopped." } }
@@ -1144,7 +1286,67 @@
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "status": { "type": "string", "enum": [ "succeeded", "failed", "canceled" ] },
+          "publication": { "$ref": "#/components/schemas/RemotePublicationResult" },
           "evidence": { "$ref": "#/components/schemas/RemoteWorkerEvidence" }
+        }
+      },
+      "RemoteProviderIntentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "generation",
+          "owner_token",
+          "worker_id",
+          "boot_id",
+          "commit"
+        ],
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "owner_token": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "worker_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "boot_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "commit": {
+            "type": "string",
+            "minLength": 7,
+            "maxLength": 64,
+            "pattern": "^[0-9a-fA-F]+$"
+          }
+        }
+      },
+      "RemotePublicationPolicy": {
+        "type": "object", "additionalProperties": false,
+        "description": "Controller-saved attempt policy. Empty means publication disabled. Nonempty policies require all three fields.",
+        "properties": {
+          "provider": { "type": "string", "enum": [ "github" ] },
+          "repository": { "type": "string", "maxLength": 256 },
+          "base_branch": { "type": "string", "maxLength": 128 }
+        }
+      },
+      "RemotePublicationResult": {
+        "type": "object", "additionalProperties": false,
+        "description": "Outcome must match saved intent and is allowed only with succeeded. Uncertain is allowed only with failed, including pending cancellation. Both cannot be supplied together.",
+        "properties": {
+          "outcome": { "$ref": "#/components/schemas/ProviderOutcome" },
+          "uncertain": { "type": "boolean" }
         }
       },
       "RemoteWorkerEvidence": {

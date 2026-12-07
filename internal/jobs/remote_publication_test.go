@@ -1,0 +1,112 @@
+package restjobs
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestPostgresRemotePublicationPolicyIsStable(t *testing.T) {
+	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
+	if dsn == "" {
+		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
+			t.Fatal("PostgreSQL test URL required")
+		}
+		t.Skip("set FACTORY_TEST_POSTGRES_URL")
+	}
+	admin, err := sqlOpenPGX(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	store, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	if _, _, err := store.Admit("publication-policy", Request{Repository: "widget", Task: "task"}); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := store.ClaimRemoteAttempt(context.Background(), "policy-claim", "remote-worker", "remote-boot", []string{"widget"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+	wrong := claim.Attempt
+	wrong.BootID = "wrong-boot"
+	if _, err := store.BindRemotePublicationPolicy(wrong, policy); !errors.Is(err, ErrStaleAttempt) {
+		t.Fatalf("wrong owner: %v", err)
+	}
+	got, err := store.BindRemotePublicationPolicy(claim.Attempt, policy)
+	if err != nil || got != policy {
+		t.Fatalf("bind: %+v %v", got, err)
+	}
+	intent := ProviderAttempt{Provider: "github", Repository: "wrong/widget", Branch: "factory/job/" + claim.Job.ID, Commit: strings.Repeat("a", 40), Generation: claim.Attempt.Generation}
+	if err := store.RecordRemoteProviderIntent(claim.Attempt, intent); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("wrong publication target accepted: %v", err)
+	}
+	intent.Repository = policy.Repository
+	if err := store.RecordRemotePublicationCommit(claim.Attempt, intent.Commit); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishRemoteAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{}); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("required publication omitted: %v", err)
+	}
+	outcome := ProviderOutcome{Provider: "github", Repository: policy.Repository, Branch: intent.Branch, Commit: intent.Commit, Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open"}
+	wrongOutcome := outcome
+	wrongOutcome.Commit = strings.Repeat("b", 40)
+	if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &wrongOutcome}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("mismatched publication accepted: %v", err)
+	}
+	changed := RemotePublicationPolicy{Provider: "github", Repository: "different/widget", BaseBranch: "other"}
+	got, err = store.BindRemotePublicationPolicy(claim.Attempt, changed)
+	if err != nil || got != policy {
+		t.Fatalf("config change replaced attempt policy: %+v %v", got, err)
+	}
+	if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &outcome}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &outcome}); err != nil {
+		t.Fatalf("exact finish retry: %v", err)
+	}
+	outcome.Number = 8
+	outcome.URL = "https://github.com/acme/widget/pull/8"
+	if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &outcome}); !errors.Is(err, ErrInvalidTransition) {
+		t.Fatalf("conflicting publication retry: %v", err)
+	}
+	gotJob, err := store.Get(claim.Job.ID)
+	if err != nil || gotJob.Status != StatusSucceeded || gotJob.Provider == nil || gotJob.Provider.Number != 7 {
+		t.Fatalf("outcome not atomic: %+v %v", gotJob, err)
+	}
+	t.Run("cancellation after recorded intent", func(t *testing.T) {
+		job, _, err := store.Admit("publication-cancel", Request{Repository: "widget", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := store.ClaimRemoteAttempt(context.Background(), "cancel-claim", "remote-worker", "remote-boot", []string{"widget"}, false)
+		if err != nil || claim.Job.ID != job.ID {
+			t.Fatalf("claim: %+v %v", claim, err)
+		}
+		if _, err := store.BindRemotePublicationPolicy(claim.Attempt, policy); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.RecordRemotePublicationCommit(claim.Attempt, strings.Repeat("c", 40)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Cancel(job.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusCanceled, VerificationEvidence{}, RemotePublicationResult{}); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("recorded intent discarded: %v", err)
+		}
+		if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusFailed, VerificationEvidence{}, RemotePublicationResult{Uncertain: true}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Get(job.ID)
+		if err != nil || got.Status != StatusFailed || got.Provider != nil {
+			t.Fatalf("canceled intent did not finish conservatively: %+v %v", got, err)
+		}
+	})
+}

@@ -1,0 +1,41 @@
+services:
+  controller:
+    develop:
+      watch:
+        - action: rebuild
+          path: ./internal
+        - action: rebuild
+          path: ./cmd
+        - action: rebuild
+          path: ./go.mod
+        - action: rebuild
+          path: ./go.sum
+  worker:
+    develop:
+      watch:
+        - action: rebuild
+          path: ./internal
+        - action: rebuild
+          path: ./cmd
+        - action: rebuild
+          path: ./go.mod
+        - action: rebuild
+          path: ./go.sum
+  ui:
+    environment:
+      FACTORY_UI_PORT: ${FACTORY_UI_PORT:-8443}
+    build:
+      target: ui-dev
+    volumes:
+      - ./frontend/src:/app/src:ro
+      - ./frontend/index.html:/app/index.html:ro
+    develop:
+      watch:
+        - action: rebuild
+          path: ./frontend/package.json
+        - action: rebuild
+          path: ./frontend/package-lock.json
+        - action: rebuild
+          path: ./frontend/vite.config.ts
+        - action: rebuild
+          path: ./scripts/web-service.dev.Caddyfile
