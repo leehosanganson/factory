@@ -36,37 +36,57 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Harness settings', exact: true })).toBeVisible();
 });
 
-test('operator configures harness and confirms an explicit readiness check', { tag: '@core' }, async ({ page }) => {
+test('operator picks a Worker model, saves and checks, then confirms new work', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
-  let settings = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
+  const workerModels = [{ provider: 'local', model: 'safe-model' }, { provider: 'litellm', model: 'chatgpt/gpt-6-astra' }];
+  let settings: { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; checked_at?: string } = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
+  let workerFinished = false;
   const actions: string[] = [];
   await page.route('**/ui/api/v1/harness', async (route) => {
     if (route.request().method() === 'POST') {
       const input = route.request().postDataJSON(); actions.push(input.action);
       if (input.action === 'save') settings = { ...settings, revision: 1, provider: input.provider, model: input.model, status: 'unvalidated', confirmed: false };
-      if (input.action === 'validate') settings = { ...settings, validation: 1, status: actions.filter((action) => action === 'validate').length === 1 ? 'pending' : 'passed' };
+      if (input.action === 'validate') settings = { ...settings, validation: 1, status: 'pending' };
       if (input.action === 'confirm') settings = { ...settings, confirmed: true };
       await route.fulfill({ json: settings });
-    } else await route.fulfill({ json: { settings, worker_online: true, execution_ready: settings.confirmed } });
+    } else {
+      if (workerFinished && settings.status === 'pending') settings = { ...settings, status: 'passed', checked_at: new Date().toISOString() };
+      await route.fulfill({ json: { settings, worker_online: true, execution_ready: settings.confirmed, worker_models: workerModels } });
+    }
   });
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'Harness settings' }).click();
   await expect(page.getByRole('heading', { name: 'Harness settings' })).toBeVisible();
-  await page.getByLabel('Provider ID').fill('local'); await page.getByLabel('Model ID').fill('safe-model');
-  await expect(page.getByRole('button', { name: 'Check readiness', exact: true })).toBeDisabled();
-  await page.getByRole('button', { name: 'Save configuration' }).click();
-  await page.getByRole('button', { name: 'Check readiness', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Save and check', exact: true })).toBeDisabled();
+  await expect(page.getByText('Enter a provider and model to check.', { exact: true })).toBeVisible();
+  await page.getByLabel('Model', { exact: true }).selectOption('local / safe-model');
+  await expect(page.getByText('Saves your changes, then checks the Worker.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save and check', exact: true }).click();
   await expect(page.getByText('Waiting for the Worker to validate the connection...', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Check readiness', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Check readiness', exact: true }).click();
-  await expect(page.getByText('Connection validated. Confirm readiness to allow new work.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Confirm readiness', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toBeDisabled();
+  workerFinished = true;
+  await expect(page.getByText('Connection validated. Use this model for new work to allow jobs.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Use this model for new work', exact: true }).click();
   await expect(page.getByText('Confirmed for new work', { exact: true })).toBeVisible();
-  await page.getByLabel('Model ID').fill('changed-model');
-  await expect(page.getByRole('button', { name: 'Confirm readiness', exact: true })).toBeDisabled();
-  expect(actions).toEqual(['save', 'validate', 'validate', 'confirm']);
+  expect(actions).toEqual(['save', 'validate', 'confirm']);
+});
+
+test('operator sees a specific message for a failed Worker check', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const settings = { revision: 1, validation: 1, provider: 'litellm', model: 'chatgpt/gpt-6-astra', status: 'failed', confirmed: false, failure_reason: 'credentials_unavailable' };
+  await page.route('**/ui/api/v1/harness', async (route) => {
+    await route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'litellm', model: 'chatgpt/gpt-6-astra' }] } });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Harness settings' }).click();
+  await expect(page.getByText(/could not get an API key for litellm/)).toBeVisible();
+  await expect(page.getByText(/run make up again/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toBeDisabled();
+  await expect(page.getByText('Run a passing check first.', { exact: true })).toBeVisible();
 });
 
 test('operator can manage schedules without exposing definitions in summaries', { tag: '@core' }, async ({ page }) => {
