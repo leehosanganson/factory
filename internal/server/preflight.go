@@ -32,6 +32,11 @@ func CheckLocalPrerequisites(config Config) []string {
 			issues = append(issues, "web_ui.password_file: unavailable or invalid")
 		}
 	}
+	if config.WebUI.ModelKeySecretFile != "" {
+		if _, err := LoadModelKeySecret(config.WebUI.ModelKeySecretFile); err != nil {
+			issues = append(issues, "web_ui.model_key_secret_file: unavailable or invalid")
+		}
+	}
 	if config.GitHubWebhook.Enabled() {
 		if _, err := LoadWebhookSecret(config.GitHubWebhook.SecretFile); err != nil {
 			issues = append(issues, "github_webhook.secret_file: unavailable or invalid")

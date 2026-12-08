@@ -166,3 +166,20 @@ func argAfter(args []string, flag string) string {
 	}
 	return ""
 }
+
+func TestSavedAPIKeyReplacesTheWorkersOwnCredentials(t *testing.T) {
+	exe, log := fakeClaude(t, "echo ok\n")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/private/claude")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "worker-token")
+	t.Setenv("ANTHROPIC_API_KEY", "worker-key")
+	if _, err := (Runner{Executable: exe, APIKey: "saved-key"}).Run(context.Background(), harness.Task{WorkDir: t.TempDir(), StateDir: t.TempDir(), Prompt: "x", ReplyLimit: 64}); err != nil {
+		t.Fatal(err)
+	}
+	env := read(t, log+".env")
+	if !strings.Contains(env, "ANTHROPIC_API_KEY=saved-key") || !strings.Contains(env, "CLAUDE_CONFIG_DIR=/private/claude") {
+		t.Fatalf("environment = %s", env)
+	}
+	if strings.Contains(env, "worker-token") || strings.Contains(env, "worker-key") {
+		t.Fatal("the Worker's own credentials reached Claude Code alongside the saved key")
+	}
+}

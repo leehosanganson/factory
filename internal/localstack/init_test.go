@@ -40,7 +40,7 @@ func TestInitCreatesARunnableRuntime(t *testing.T) {
 		t.Fatal("controller database URL does not use the generated PostgreSQL password")
 	}
 
-	for _, secret := range []string{"controller/api-key", "shared/remote-worker-secret", "controller/operator-verifier.json", "worker/remote-worker.json"} {
+	for _, secret := range []string{"controller/api-key", "controller/model-key-secret", "shared/remote-worker-secret", "controller/operator-verifier.json", "worker/remote-worker.json"} {
 		info, err := os.Stat(filepath.Join(options.RuntimeDir, secret))
 		if err != nil {
 			t.Fatal(err)
@@ -233,6 +233,48 @@ func TestInitConfigsLoadInTheRealServices(t *testing.T) {
 		if _, err := restserver.LoadWebhookSecret(filepath.Join(options.RuntimeDir, secret)); err != nil {
 			t.Fatalf("Controller rejects %s: %v", secret, err)
 		}
+	}
+	if config.WebUI.ModelKeySecretFile != modelKeySecretFile {
+		t.Fatalf("model key secret file = %q", config.WebUI.ModelKeySecretFile)
+	}
+	if _, err := restserver.LoadModelKeySecret(filepath.Join(options.RuntimeDir, "controller", "model-key-secret")); err != nil {
+		t.Fatalf("Controller rejects the model key secret: %v", err)
+	}
+}
+
+func TestInitAddsTheModelKeySecretToAnOlderSetup(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(options.RuntimeDir, "controller", "server.json")
+	var config map[string]any
+	readJSON(t, path, &config)
+	webUI := config["web_ui"].(map[string]any)
+	delete(webUI, "model_key_secret_file")
+	webUI["operator_id"] = "kept-operator"
+	data, _ := json.Marshal(config)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(options.RuntimeDir, "controller", "model-key-secret")); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Init(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	readJSON(t, path, &config)
+	webUI = config["web_ui"].(map[string]any)
+	if webUI["model_key_secret_file"] != modelKeySecretFile || webUI["operator_id"] != "kept-operator" {
+		t.Fatalf("web_ui = %v", webUI)
+	}
+	if !strings.Contains(strings.Join(report.Updated, " "), "server.json") || !strings.Contains(strings.Join(report.Created, " "), "model-key-secret") {
+		t.Fatalf("report = %+v", report)
+	}
+	again, err := Init(options)
+	if err != nil || strings.Contains(strings.Join(again.Updated, " "), "server.json") {
+		t.Fatalf("second run changed server.json: %v %+v", err, again)
 	}
 }
 

@@ -52,7 +52,7 @@ type remoteAttemptRequest struct {
 }
 
 type remoteClaimResponse struct {
-	Harness     *HarnessSettings                  `json:"harness,omitempty"`
+	Harness     *WorkerHarnessReply               `json:"harness,omitempty"`
 	Publication *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	Job         remoteJobDTO                      `json:"job"`
 	Attempt     remoteAttemptDTO                  `json:"attempt"`
@@ -310,9 +310,12 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
-	var harnessSettings *HarnessSettings
+	var harnessSettings *WorkerHarnessReply
 	if claim.Harness.Revision != 0 {
-		harnessSettings = &HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}
+		h.harness.mu.Lock()
+		apiKey := h.harness.keys[claim.Harness.Provider].value
+		h.harness.mu.Unlock()
+		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey}
 	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
 		Harness:     harnessSettings,

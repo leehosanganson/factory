@@ -37,8 +37,10 @@ const remoteWorkerHTTPTimeout = 15 * time.Second
 const remoteWorkerResponseLimit = 512 << 10
 
 type remoteWorkerClient struct {
-	harnessMu          sync.Mutex
-	harnessSettings    restapi.HarnessSettings
+	harnessMu       sync.Mutex
+	harnessSettings restapi.HarnessSettings
+	// harnessKey is the saved API key for harnessSettings.Provider, if any.
+	harnessKey         string
 	harnessModels      []restapi.HarnessModel
 	baseURL            string
 	workerID           string
@@ -79,7 +81,7 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
-	Harness     *restapi.HarnessSettings          `json:"harness,omitempty"`
+	Harness     *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	Job         remoteWorkerJob                   `json:"job"`
 	Attempt     remoteWorkerAttempt               `json:"attempt"`
@@ -214,7 +216,10 @@ func (c *remoteWorkerClient) credentialReadiness() *bool {
 	if !c.requireCredentials {
 		return nil
 	}
-	ready := c.native.credentialsReady()
+	c.harnessMu.Lock()
+	saved := c.harnessKey != ""
+	c.harnessMu.Unlock()
+	ready := saved || c.native.credentialsReady()
 	return &ready
 }
 
@@ -627,12 +632,12 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
 	if isNativeAdapter(profile.Adapter) {
-		settings := restapi.HarnessSettings{}
+		settings, apiKey := restapi.HarnessSettings{}, ""
 		if claim.Harness != nil {
-			settings = *claim.Harness
+			settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
 		}
 		native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable}
-		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim, native.runner(settings), root, resultsBase)
+		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim, native.runner(settings, apiKey), root, resultsBase)
 	}
 	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(claim.Job.Request.Repository), "results")})
 	if err != nil {
