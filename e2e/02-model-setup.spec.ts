@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { addDraft, shot, signIn } from "./helpers";
 
-async function openHarnessSettings(page: Page) {
+async function openAiModelSettings(page: Page) {
   await signIn(page);
   await page.getByRole("banner").getByRole("link", { name: "AI model settings" }).click();
 }
@@ -21,25 +21,25 @@ test("before a model is set up, new work is blocked with a pointer to AI model s
 });
 
 test("a model the Worker cannot use fails with a specific reason", async ({ page }) => {
-  await openHarnessSettings(page);
-  await page.getByLabel("Model", { exact: true }).selectOption({ label: "Other…" });
-  await page.getByLabel("Provider ID").fill("missing");
-  await page.getByLabel("Model ID").fill("nothing");
-  await page.getByRole("button", { name: "Save and check" }).click();
+  await openAiModelSettings(page);
+  await page.getByLabel("Model", { exact: true }).selectOption({ label: "Type a different model…" });
+  await page.getByLabel("AI service name").fill("missing");
+  await page.getByLabel("Model name").fill("nothing");
+  await page.getByRole("button", { name: "Save and test this model" }).click();
 
-  await expect(readiness(page)).toHaveText("Connection check failed.", { timeout: 30_000 });
-  await expect(page.getByText("The Worker's coding agent has no provider named missing.")).toBeVisible();
+  await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
+  await expect(page.getByText(/does not know an AI service named missing\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Use this model for new work" })).toBeDisabled();
   await shot(page, "05-model-check-failed");
 });
 
-test("the operator picks an installed model, checks it, and uses it for new work", async ({ page }) => {
-  await openHarnessSettings(page);
+test("the operator picks an installed model, tests it, and uses it for new work", async ({ page }) => {
+  await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
-  await page.getByRole("button", { name: "Save and check" }).click();
-  await expect(readiness(page)).toHaveText(/Connection validated/, { timeout: 30_000 });
+  await page.getByRole("button", { name: "Save and test this model" }).click();
+  await expect(readiness(page)).toHaveText(/The test passed/, { timeout: 30_000 });
   await page.getByRole("button", { name: "Use this model for new work" }).click();
-  await expect(readiness(page)).toHaveText("Confirmed for new work");
+  await expect(readiness(page)).toHaveText("Ready. New tasks use this model.");
   await shot(page, "06-model-confirmed");
 
   await page.getByRole("banner").getByRole("link", { name: /Factory/ }).click();
