@@ -13,10 +13,10 @@ test('configured password login preserves roles and sign-out login mode', async 
   await expect(page.getByRole('alert')).toContainText('Username or password was not accepted.');
   await page.getByLabel('Password', { exact: true }).fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
   await page.reload();
