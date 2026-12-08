@@ -18,7 +18,8 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   const schedule = page.getByRole('region', { name: 'Schedules' }).getByRole('article').filter({
     has: page.getByRole('heading', { name: scheduleID, exact: true }),
   });
-  const run = schedule.getByRole('listitem').filter({ hasText: new Date(occurrence).toISOString() });
+  const shown = await page.evaluate((value) => new Date(value).toLocaleString(), occurrence);
+  const run = schedule.getByRole('listitem').filter({ hasText: shown });
   await expect(run.getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 });
 
   const runsResponse = await page.request.get(`${fixture.url}/ui/api/v1/schedules/${scheduleID}/runs?limit=5`);
