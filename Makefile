@@ -22,20 +22,27 @@ test-dashboard-e2e: build
 	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
 	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
 
-# Local three-service stack. `make up PI_DIR=~/.pi/agent` also copies Pi credentials.
+# Local three-service stack. The Worker runs Claude Code and mounts your
+# Claude Code login (~/.claude/.credentials.json) when it exists; set
+# CLAUDE_CREDENTIALS to use another file. `make up HARNESS=pi PI_DIR=~/.pi/agent`
+# runs Pi instead and copies its credentials.
 # Recipes that use the generated .env unset POSTGRES_PASSWORD first: an
 # exported value would override the generated one and lock the Controller out.
 COMPOSE ?= docker compose
 PI_DIR ?=
 PI_SOURCE := $(if $(PI_DIR),$(shell cd "$(patsubst ~%,$(HOME)%,$(PI_DIR))" 2>/dev/null && pwd))
+HARNESS ?= claude
+CLAUDE_CREDENTIALS ?= $(HOME)/.claude/.credentials.json
+CLAUDE_LOGIN := $(if $(filter claude,$(HARNESS)),$(wildcard $(patsubst ~%,$(HOME)%,$(CLAUDE_CREDENTIALS))))
 
 up:
 	@if [ -n "$(PI_DIR)" ] && [ -z "$(PI_SOURCE)" ]; then echo "PI_DIR $(PI_DIR) is not a directory" >&2; exit 2; fi
-	docker build --quiet --target pi-worker --tag factory-pi-worker:local . >/dev/null
+	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
 	docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
-		--entrypoint /factory factory-pi-worker:local compose init $(if $(PI_SOURCE),--pi-dir /pi-source)
+		--entrypoint /factory factory-agent-worker:local compose init --harness $(HARNESS) \
+		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))")
 	env -u POSTGRES_PASSWORD $(COMPOSE) up --build --detach --wait
 	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
 	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'First-run setup token: %s\n' "$$(cat .local/factory-runtime/setup/setup-token)"; fi
@@ -73,7 +80,7 @@ E2E_COMPOSE = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT) $(COMPOSE) --
 # Playwright shares the UI container's network, so https://localhost is Caddy
 # on Linux and Docker Desktop alike.
 E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PROJECT)-ui-1 --user "$$(id -u):$$(id -g)" --env HOME=/tmp \
-	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime \
+	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime --env E2E_HARNESS=$(HARNESS) \
 	--volume "$(CURDIR):/work" --workdir /work/e2e mcr.microsoft.com/playwright:v1.58.2-noble
 
 e2e:
@@ -87,10 +94,10 @@ e2e-run: e2e-up
 	$(E2E_PLAYWRIGHT) npx playwright test --grep @after-restart
 
 e2e-up:
-	docker build --quiet --target pi-worker --tag factory-pi-worker:local . >/dev/null
+	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
 	docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
-		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" --entrypoint /factory factory-pi-worker:local \
-		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --pi-dir e2e/pi >/dev/null
+		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" --entrypoint /factory factory-agent-worker:local \
+		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --harness $(HARNESS) $(if $(filter pi,$(HARNESS)),--pi-dir e2e/pi) >/dev/null
 	$(E2E_COMPOSE) up --build --detach --wait
 
 e2e-down:
@@ -156,7 +163,7 @@ clean:
 
 help:
 	@printf '%-20s %s\n' \
-		up 'Build and start Factory locally; PI_DIR=~/.pi/agent copies Pi credentials' \
+		up 'Build and start Factory locally with Claude Code; HARNESS=pi PI_DIR=~/.pi/agent uses Pi' \
 		watch 'Run the stack with rebuild-on-change (after make up)' \
 		down 'Stop the stack and keep its data' \
 		logs 'Follow service logs' \
@@ -167,7 +174,7 @@ help:
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
 		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port' \
-		e2e 'Run the end-to-end suite against a disposable stack with a fake model' \
+		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi tests Pi' \
 		e2e-up 'Start the end-to-end stack without running tests (for iterating on a spec)' \
 		e2e-down 'Remove the end-to-end stack and its runtime' \
 		test 'Run all Go tests' \

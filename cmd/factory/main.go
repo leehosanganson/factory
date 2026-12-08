@@ -417,7 +417,7 @@ func printCommandHelp(out io.Writer, args []string) {
 		commands = restClientHelp()
 	case "compose":
 		title = "Local Compose stack"
-		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--pi-dir <dir>]", "Create the private files the local Compose stack needs."}}
+		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi] [--claude-credentials <file>] [--pi-dir <dir>]", "Create the private files the local Compose stack needs."}}
 		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, the first-run setup token, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs this for you."}
 	case "doctor":
 		title = "Setup diagnostics"
@@ -1023,7 +1023,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory issue-poller list|resolve --config <absolute-path>", "Inspect or resolve bounded issue-poller operator outcomes."},
 		{"factory rest <command>", "Submit and inspect jobs on a configured REST server."},
 		{"factory doctor", "Check local setup without starting work."},
-		{"factory compose init [--pi-dir <dir>]", "Create the private files the local Compose stack needs (used by make up)."},
+		{"factory compose init [--harness claude|pi]", "Create the private files the local Compose stack needs (used by make up)."},
 		{"factory probe --url <readyz-url>", "Check a readiness endpoint for container health checks."},
 		{"factory version", "Print the build version."},
 		{"factory help, -h, --help", "Show this concise help."},

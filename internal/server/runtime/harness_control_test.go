@@ -37,7 +37,7 @@ func TestHarnessControlValidatesOnceAndReportsNoDiagnostics(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"revision": 1, "validation": 1, "provider": "local", "model": "safe", "status": "pending", "confirmed": false})
 	}))
 	defer server.Close()
-	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot"}
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", native: nativeHarness{adapter: "a2a-pi", executable: exe}}
 	bounded, stop := context.WithTimeout(ctx, 8*time.Second)
 	defer stop()
 	client.runHarnessControl(bounded, restserver.RemoteWorkerConfig{HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"pi": {Adapter: "a2a-pi", Executable: exe}}})
