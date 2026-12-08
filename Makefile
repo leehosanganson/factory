@@ -23,6 +23,8 @@ test-dashboard-e2e: build
 	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
 
 # Local three-service stack. `make up PI_DIR=~/.pi/agent` also copies Pi credentials.
+# Recipes that use the generated .env unset POSTGRES_PASSWORD first: an
+# exported value would override the generated one and lock the Controller out.
 COMPOSE ?= docker compose
 PI_DIR ?=
 PI_SOURCE := $(if $(PI_DIR),$(shell cd "$(patsubst ~%,$(HOME)%,$(PI_DIR))" 2>/dev/null && pwd))
@@ -34,7 +36,7 @@ up:
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
 		--entrypoint /factory factory-pi-worker:local compose init $(if $(PI_SOURCE),--pi-dir /pi-source)
-	$(COMPOSE) up --build --detach --wait
+	env -u POSTGRES_PASSWORD $(COMPOSE) up --build --detach --wait
 	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
 	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'First-run setup token: %s\n' "$$(cat .local/factory-runtime/setup/setup-token)"; fi
 
@@ -67,7 +69,7 @@ compose-check:
 E2E_PROJECT ?= factory-e2e
 E2E_PORT ?= 18444
 E2E_DIR = $(CURDIR)/.local/e2e
-E2E_COMPOSE = FACTORY_UI_PORT=$(E2E_PORT) $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml
+E2E_COMPOSE = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT) $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml
 # Playwright shares the UI container's network, so https://localhost is Caddy
 # on Linux and Docker Desktop alike.
 E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PROJECT)-ui-1 --user "$$(id -u):$$(id -g)" --env HOME=/tmp \
