@@ -1364,6 +1364,102 @@ func TestRESTServerProcessRejectsUnavailableSQLiteBeforeListening(t *testing.T) 
 	}
 }
 
+func TestRESTServerProcessKeepsParallelSubtasksSerialByDefaultAndWhenDisabled(t *testing.T) {
+	if testing.Short() {
+		t.Skip("process-level REST E2E")
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("process-level REST E2E requires supported local process signal semantics")
+	}
+	for _, tc := range []struct {
+		name        string
+		parallel    *restserver.ParallelSubtasksConfig
+		plannerFail bool
+	}{
+		{name: "omitted"},
+		{name: "disabled", parallel: &restserver.ParallelSubtasksConfig{Enabled: false}},
+		{name: "enabled planner failure", parallel: &restserver.ParallelSubtasksConfig{Enabled: true}, plannerFail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config, apiKey := runtimeFixture(t)
+			config.Limits.Workers = 1
+			config.ParallelSubtasks = tc.parallel
+			providerToken := filepath.Join(t.TempDir(), "provider-token")
+			if err := os.WriteFile(providerToken, []byte("test-provider-token"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			config.Provider = restserver.ProviderConfig{Backend: "github", TokenFile: providerToken, BaseBranch: "main", Repositories: map[string]string{"trusted": "acme/widget"}}
+			plannerCalled := filepath.Join(t.TempDir(), "planner-called")
+			harness := filepath.Join(t.TempDir(), "serial-harness.sh")
+			script := fmt.Sprintf("#!/bin/sh\ntask=\nfor arg in \"$@\"; do task=$arg; done\ncase \"$task\" in *\"Create an implementation plan\"*) touch %q; exit 42;; *serial-only*) printf serial > result.txt;; esac\n", plannerCalled)
+			if err := os.WriteFile(harness, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			config.Harness = restserver.HarnessConfig{Executable: harness, Args: []string{"{system_prompt}", "{task}"}}
+			providerPath := filepath.Join(t.TempDir(), "provider-records")
+			configPath := filepath.Join(t.TempDir(), "server.json")
+			configData, err := json.Marshal(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(configPath, configData, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			readyPath, logPath := filepath.Join(t.TempDir(), "listener"), filepath.Join(t.TempDir(), "server.log")
+			logFile, err := os.Create(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer logFile.Close()
+			child := exec.Command(os.Args[0], "-test.run=^TestRESTServerProcessHelper$")
+			child.Env = append(os.Environ(), "XDG_STATE_HOME="+testProcessStateHome(t), "FACTORY_E2E_HELPER=1", "FACTORY_E2E_REPORT_RUNTIME_ERRORS=1", "FACTORY_E2E_CONFIG="+configPath, "FACTORY_E2E_READY="+readyPath, "FACTORY_E2E_OUTCOMES="+providerPath)
+			child.Stdout, child.Stderr = logFile, logFile
+			if err := child.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- child.Wait() }()
+			defer func() {
+				if child.Process != nil && child.ProcessState == nil {
+					_ = child.Process.Signal(syscall.SIGTERM)
+					select {
+					case <-done:
+					case <-time.After(3 * time.Second):
+						_ = child.Process.Kill()
+						<-done
+					}
+				}
+			}()
+			baseURL := waitForProcessURL(t, done, readyPath, logPath)
+			client := &http.Client{Timeout: 5 * time.Second}
+			admitted, err := submitProcessJob(client, baseURL, apiKey, "trusted", "serial-only implementation", "serial-"+tc.name)
+			if err != nil || admitted.StatusCode != http.StatusAccepted || admitted.ID == "" {
+				t.Fatalf("serial job admission=%+v err=%v", admitted, err)
+			}
+			wantStatus := restjobs.StatusSucceeded
+			if tc.plannerFail {
+				wantStatus = restjobs.StatusFailed
+			}
+			waitForBackupJob(t, client, baseURL, admitted.ID, apiKey, wantStatus)
+			_, plannerErr := os.Stat(plannerCalled)
+			if tc.plannerFail && plannerErr != nil {
+				t.Fatalf("planner was not called in enabled mode: %v", plannerErr)
+			}
+			if !tc.plannerFail && !os.IsNotExist(plannerErr) {
+				t.Fatalf("planner ran in %s mode: %v", tc.name, plannerErr)
+			}
+			providerRecord, err := os.ReadFile(providerPath)
+			if tc.plannerFail {
+				if !os.IsNotExist(err) {
+					t.Fatalf("failed planner published provider record=%q err=%v", providerRecord, err)
+				}
+			} else if err != nil || strings.Count(string(providerRecord), `"job_id"`) != 1 {
+				t.Fatalf("provider publication records=%q err=%v, want exactly one serial publication", providerRecord, err)
+			}
+		})
+	}
+}
+
 func TestRESTServerProcessRunsParallelSubtasksBeforeSingleProviderPublication(t *testing.T) {
 	if testing.Short() {
 		t.Skip("process-level REST E2E")
