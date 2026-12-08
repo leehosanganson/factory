@@ -86,6 +86,10 @@ services:
         condition: service_healthy
     ports:
       - "${FACTORY_UI_BIND:-127.0.0.1}:${FACTORY_UI_PORT:-8443}:443"
+    # Only the browser-facing proxy and the Controller share this network. The
+    # Worker runs agent code, so it must not reach the proxy: the Controller
+    # trusts requests from the proxy's address for first-run setup.
+    networks: [web]
     volumes:
       - task-board-tls:/data
     restart: unless-stopped
@@ -96,9 +100,19 @@ services:
       context: .
       target: controller
     user: "${FACTORY_UID:-65532}:${FACTORY_GID:-65532}"
+    environment:
+      # The first visitor through the ui proxy may create the account only
+      # while the proxy is published on loopback (see the ui service).
+      FACTORY_WEB_FRONT_HOST: ui
+      FACTORY_UI_BIND: ${FACTORY_UI_BIND:-127.0.0.1}
+      # Optional: create the first account at start instead. The password file
+      # path is inside the container, e.g. /var/lib/factory/setup/admin-password.
+      FACTORY_ADMIN_USERNAME: ${FACTORY_ADMIN_USERNAME:-}
+      FACTORY_ADMIN_PASSWORD_FILE: ${FACTORY_ADMIN_PASSWORD_FILE:-}
     networks:
       default:
         aliases: [api]
+      web: {}
     depends_on:
       postgres:
         condition: service_healthy
@@ -128,6 +142,9 @@ services:
       retries: 12
       start_period: 10s
     restart: unless-stopped
+
+networks:
+  web: {}
 
 volumes:
   postgres-data:

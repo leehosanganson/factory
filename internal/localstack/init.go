@@ -141,7 +141,6 @@ func Init(options Options) (Report, error) {
 		{filepath.Join(root, "controller", "operator-verifier.json"), constant(append(verifier, '\n'))},
 		{filepath.Join(root, "worker", "remote-worker.json"), constant(append(workerConfig, '\n'))},
 		{filepath.Join(root, "shared", "remote-worker-secret"), newToken},
-		{filepath.Join(root, "setup", "setup-token"), newToken},
 		// Mounted as Claude Code's credentials when no host login is given.
 		{filepath.Join(root, "claude", "no-credentials.json"), constant([]byte("{}\n"))},
 	}

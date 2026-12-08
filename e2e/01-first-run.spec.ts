@@ -1,12 +1,13 @@
 import { expect, test } from "@playwright/test";
-import { operator, setupToken, shot, signIn } from "./helpers";
+import { operator, shot, signIn } from "./helpers";
 
-test("a new installation asks for the setup token and creates the operator account", async ({ page }) => {
+test("the first visitor on this computer creates the operator account without a token", async ({ page }) => {
   await page.goto("/ui");
   await expect(page.getByRole("heading", { name: "Set up Factory" })).toBeVisible();
   await shot(page, "01-setup");
 
-  await page.getByLabel("Setup token").fill(setupToken());
+  await expect(page.getByText(/You are the first person to open Factory on this computer/)).toBeVisible();
+  await expect(page.getByLabel("Setup token")).toHaveCount(0);
   await page.getByLabel("Username").fill(operator.username);
   await page.getByLabel(/^Password/).fill(operator.password);
   await page.getByRole("button", { name: "Create account" }).click();

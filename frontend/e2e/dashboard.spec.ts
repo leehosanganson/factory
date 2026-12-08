@@ -14,12 +14,40 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
+test('the first visitor on this computer creates the account without a setup token', async ({ page }) => {
+  const fixture = await runtime();
+  let posted = '';
+  await page.route('**/ui/setup', (route) => {
+    if (route.request().method() === 'POST') { posted = route.request().postData() || ''; return route.fulfill({ status: 201, json: { required: false } }); }
+    return route.fulfill({ json: { required: !posted, token_required: false, token_available: false } });
+  });
+  await page.route('**/ui/login', (route) => route.fulfill({ status: 401, json: {} }));
+  await page.goto(fixture.url);
+  await expect(page.getByText(/You are the first person to open Factory on this computer/)).toBeVisible();
+  await expect(page.getByLabel('Setup token')).toHaveCount(0);
+  await page.getByLabel('Username').fill('owner');
+  await page.getByLabel(/^Password/).fill('a-long-enough-password');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByText('Account created. Sign in to continue.', { exact: true })).toBeVisible();
+  expect(new URLSearchParams(posted).has('token')).toBe(false);
+  expect(new URLSearchParams(posted).get('username')).toBe('owner');
+});
+
+test('setup reachable from the network explains how to create the account instead', async ({ page }) => {
+  const fixture = await runtime();
+  await page.route('**/ui/setup', (route) => route.fulfill({ json: { required: true, token_required: true, token_available: false } }));
+  await page.goto(fixture.url);
+  await expect(page.getByText(/does not let the first visitor become its owner/)).toBeVisible();
+  await expect(page.getByText('FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Create account' })).toHaveCount(0);
+});
+
 test('setup that cannot sign in says so on the Sign in page and clears after signing in', async ({ page }) => {
   const fixture = await runtime();
   let setupDone = false;
   await page.route('**/ui/setup', (route) => {
     if (route.request().method() === 'POST') { setupDone = true; return route.fulfill({ status: 204 }); }
-    return route.fulfill({ json: { required: !setupDone } });
+    return route.fulfill({ json: { required: !setupDone, token_required: true, token_available: true } });
   });
   let firstLogin = true;
   await page.route('**/ui/login', (route) => {

@@ -1,6 +1,7 @@
 package restweb
 
 import (
+	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -8,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,15 +20,73 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
+var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+// LocalFront is the web proxy that publishes the UI, as Docker Compose runs it.
+// The Worker, which runs agent code, can reach the Controller directly, so a
+// connection counts as coming from the proxy only when its source address is
+// the proxy's own address. Compose keeps the Worker off the proxy's network,
+// so the Worker cannot send requests through the proxy either.
+type LocalFront struct {
+	Host     string
+	Loopback bool
+	lookup   func(context.Context, string) ([]string, error)
+}
+
+// LocalFrontFromEnvironment reads the Compose web proxy's service name
+// (FACTORY_WEB_FRONT_HOST) and the host address it is published on
+// (FACTORY_UI_BIND). Without a service name there is no trusted proxy.
+func LocalFrontFromEnvironment() *LocalFront {
+	host := os.Getenv("FACTORY_WEB_FRONT_HOST")
+	if host == "" {
+		return nil
+	}
+	bind := os.Getenv("FACTORY_UI_BIND")
+	ip := net.ParseIP(bind)
+	return &LocalFront{Host: host, Loopback: bind == "localhost" || ip != nil && ip.IsLoopback()}
+}
+
+// allowsBrowserSetup reports whether the request came through the proxy from
+// this computer, so the first person to open the page may create the account.
+func (f *LocalFront) allowsBrowserSetup(r *http.Request) bool {
+	if f == nil || !f.Loopback {
+		return false
+	}
+	if host, _, err := net.SplitHostPort(r.Host); (err == nil && host != "localhost") || (err != nil && r.Host != "localhost") {
+		return false
+	}
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	lookup := f.lookup
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupHost
+	}
+	addresses, err := lookup(r.Context(), f.Host)
+	if err != nil {
+		return false
+	}
+	for _, address := range addresses {
+		if address == peer {
+			return true
+		}
+	}
+	return false
+}
+
 type setupHandler struct {
 	directory string
 	principal string
+	front     *LocalFront
 	mu        sync.Mutex
 }
 
-// NewSetup handles one-time account creation using an operator-held setup token.
-func NewSetup(directory, principal string) http.Handler {
-	return &setupHandler{directory: directory, principal: principal}
+// NewSetup handles one-time account creation. Through the local web proxy the
+// first visitor creates the account; otherwise an operator-held setup token is
+// required.
+func NewSetup(directory, principal string, front *LocalFront) http.Handler {
+	return &setupHandler{directory: directory, principal: principal, front: front}
 }
 
 func (h *setupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -50,8 +110,10 @@ func (h *setupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "setup unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	browser := h.front.allowsBrowserSetup(r)
 	if r.Method == http.MethodGet {
-		writeJSON(w, http.StatusOK, map[string]any{"required": !complete})
+		_, tokenErr := os.Stat(filepath.Join(h.directory, "setup-token"))
+		writeJSON(w, http.StatusOK, map[string]any{"required": !complete, "token_required": !browser, "token_available": !browser && tokenErr == nil})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -67,17 +129,23 @@ func (h *setupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	if r.ParseForm() != nil || len(r.PostForm) != 3 || len(r.PostForm["token"]) != 1 || len(r.PostForm["username"]) != 1 || len(r.PostForm["password"]) != 1 {
+	fields := 3
+	if browser {
+		fields = 2
+	}
+	if r.ParseForm() != nil || len(r.PostForm) != fields || (!browser && len(r.PostForm["token"]) != 1) || len(r.PostForm["username"]) != 1 || len(r.PostForm["password"]) != 1 {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
-	token, err := os.ReadFile(filepath.Join(h.directory, "setup-token"))
-	if err != nil || len(strings.TrimSpace(string(token))) < 32 || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(string(token))), []byte(r.PostForm.Get("token"))) != 1 {
-		http.Error(w, "invalid setup token", http.StatusUnauthorized)
-		return
+	if !browser {
+		token, err := os.ReadFile(filepath.Join(h.directory, "setup-token"))
+		if err != nil || len(strings.TrimSpace(string(token))) < 32 || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(string(token))), []byte(r.PostForm.Get("token"))) != 1 {
+			http.Error(w, "invalid setup token", http.StatusUnauthorized)
+			return
+		}
 	}
 	username, password := r.PostForm.Get("username"), r.PostForm.Get("password")
-	if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`).MatchString(username) || len(password) < 16 || len(password) > 1024 {
+	if !usernamePattern.MatchString(username) || len(password) < 16 || len(password) > 1024 {
 		http.Error(w, "use a valid username and a password of at least 16 characters", http.StatusBadRequest)
 		return
 	}
@@ -88,13 +156,40 @@ func (h *setupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"required": false})
 }
 
-// SetupAccountFromEnvironment is an explicit local-test shortcut, never an account reset.
+// SetupAccountFromEnvironment creates the first account from the environment.
+// FACTORY_ADMIN_USERNAME with FACTORY_ADMIN_PASSWORD_FILE is the supported
+// form: once an account exists it is left unchanged, so the variables may stay
+// set across restarts. ADMIN_USERNAME with ADMIN_PASSWORD is a local-test
+// shortcut that refuses to start when an account already exists. Neither ever
+// resets a password.
 func SetupAccountFromEnvironment(directory, principal string) error {
+	if username, passwordFile := os.Getenv("FACTORY_ADMIN_USERNAME"), os.Getenv("FACTORY_ADMIN_PASSWORD_FILE"); username != "" || passwordFile != "" {
+		if os.Getenv("ADMIN_USERNAME") != "" || os.Getenv("ADMIN_PASSWORD") != "" {
+			return errors.New("set FACTORY_ADMIN_USERNAME and FACTORY_ADMIN_PASSWORD_FILE, or ADMIN_USERNAME and ADMIN_PASSWORD, not both")
+		}
+		if directory == "" || !usernamePattern.MatchString(username) || !filepath.IsAbs(passwordFile) {
+			return errors.New("FACTORY_ADMIN_USERNAME needs a setup directory, a valid username, and FACTORY_ADMIN_PASSWORD_FILE as an absolute path")
+		}
+		if _, err := os.Lstat(filepath.Join(directory, "web-passwords.json")); err == nil {
+			return nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return errors.New("setup unavailable")
+		}
+		data, err := os.ReadFile(passwordFile)
+		if err != nil {
+			return errors.New("FACTORY_ADMIN_PASSWORD_FILE could not be read")
+		}
+		password := strings.TrimRight(string(data), "\r\n")
+		if len(password) < 16 || len(password) > 1024 {
+			return errors.New("FACTORY_ADMIN_PASSWORD_FILE must hold a password of 16 to 1024 characters")
+		}
+		return createSetupAccount(directory, principal, username, password)
+	}
 	username, password := os.Getenv("ADMIN_USERNAME"), os.Getenv("ADMIN_PASSWORD")
 	if username == "" && password == "" {
 		return nil
 	}
-	if directory == "" || !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`).MatchString(username) || password == "" || len(password) > 1024 {
+	if directory == "" || !usernamePattern.MatchString(username) || password == "" || len(password) > 1024 {
 		return errors.New("test login requires a setup directory, valid username, and nonempty password of at most 1024 bytes")
 	}
 	return createSetupAccount(directory, principal, username, password)

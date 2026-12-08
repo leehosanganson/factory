@@ -514,7 +514,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		mux.Handle("/readyz", apiHandler)
 		mux.Handle("/v1/", apiHandler)
 		if config.WebUI.SetupDirectory != "" {
-			mux.Handle("/ui/setup", restweb.NewSetup(config.WebUI.SetupDirectory, config.WebUI.OperatorID))
+			mux.Handle("/ui/setup", restweb.NewSetup(config.WebUI.SetupDirectory, config.WebUI.OperatorID, restweb.LocalFrontFromEnvironment()))
 			mux.Handle("/", restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, config.WebUI.SetupDirectory, config.Principals))
 		} else {
 			mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID, passwords))

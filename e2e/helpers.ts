@@ -1,14 +1,7 @@
-import { readFileSync } from "node:fs";
 import { expect, type Page } from "@playwright/test";
 
 // One operator account is created by 01-first-run and reused by later specs.
 export const operator = { username: "e2e-operator", password: "e2e-operator-password-123" };
-
-const runtime = process.env.E2E_RUNTIME ?? "../.local/e2e/runtime";
-
-export function setupToken(): string {
-  return readFileSync(`${runtime}/setup/setup-token`, "utf8").trim();
-}
 
 // `make e2e-tour` sets E2E_TOUR to a folder; each call then saves a
 // full-page screenshot there for visual review. Otherwise it does nothing.

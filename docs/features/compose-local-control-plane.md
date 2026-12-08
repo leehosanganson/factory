@@ -20,11 +20,11 @@ Every `make up` applies `HARNESS` (default `claude`), so a runtime created for P
 The first run creates everything Factory needs and never overwrites it afterwards:
 
 - `.env` holds the generated PostgreSQL password, the runtime directory, and your user and group IDs so containers can read your private files.
-- `.local/factory-runtime/` holds the Controller and Worker configuration, random API and Worker secrets, the first-run setup token, the Worker's Git checkout, and the coding agents' private state.
+- `.local/factory-runtime/` holds the Controller and Worker configuration, random API and Worker secrets, the Worker's Git checkout, and the coding agents' private state.
 
 Both are gitignored and private (`0600` files, `0700` directories). `factory compose init` does the generation and can be run on its own.
 
-When the stack is healthy, `make up` prints the address (default `https://localhost:8443/ui`) and the one-time setup token. Open the address, accept the local development certificate, enter the token, and create your account. Use a password of at least 16 characters.
+When the stack is healthy, `make up` prints the address (default `https://localhost:8443/ui`). Open it, accept the local development certificate, and create your account; the first visitor on this computer becomes the owner, so open it straight away. Use a password of at least 16 characters. To create the account without the browser, save the password in `.local/factory-runtime/setup/admin-password`, set `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password` in `.env`, and run `make up`; this is required when `FACTORY_UI_BIND` is not a loopback address. Later starts leave an existing account unchanged.
 
 ## First task
 
@@ -47,4 +47,4 @@ Set `FACTORY_UI_PORT` to use another port and `COMPOSE_PROJECT_NAME` to run a se
 
 ## Security notes
 
-This is a single-user setup for a trusted machine. The UI listens on loopback only, and the Controller has no published port. Containers are not a sandbox for untrusted tasks: the agent can run commands inside the Worker container. Never paste the setup token or Pi credentials into tasks, logs, or screenshots.
+This is a single-user setup for a trusted machine. By default the UI listens on loopback only, and the Controller has no published port. Until an account exists, anyone who can reach the UI port on this computer can create it, including other local users and programs. On Docker Desktop (macOS, Windows), containers can also reach this computer's loopback ports, so the Worker could in principle open the setup page; no agent work runs before an account exists and a model is confirmed, but on a shared machine, create the account with `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE` instead. Containers are not a sandbox for untrusted tasks: the agent can run commands inside the Worker container. Never paste passwords or Pi credentials into tasks, logs, or screenshots.
