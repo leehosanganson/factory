@@ -40,7 +40,7 @@ function DiffPreview({ file }: { file: ChangedFile }) {
       if (line.startsWith('\\')) return <div key={index} className="diff-hunk">{line === '\\ No newline at end of file' ? 'The file has no line break at the end.' : line.slice(1).trim()}</div>;
       const kind = line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-deleted' : 'diff-context';
       const sign = kind === 'diff-added' ? '+' : kind === 'diff-deleted' ? '−' : ' ';
-      return <div key={index} className={`diff-line ${kind}`}><span className="diff-sign" aria-hidden="true">{sign}</span><span className="visually-hidden">{kind === 'diff-added' ? 'Added: ' : kind === 'diff-deleted' ? 'Removed: ' : ''}</span>{line.slice(1) || ' '}</div>;
+      return <div key={index} className={`diff-line ${kind}`}><span className="diff-sign" aria-hidden="true">{sign}</span><span className="diff-text"><span className="visually-hidden">{kind === 'diff-added' ? 'Added: ' : kind === 'diff-deleted' ? 'Removed: ' : ''}</span>{line.slice(1) || ' '}</span></div>;
     })}
     {file.preview_truncated && <div className="diff-hunk">The rest of this file's change is not shown here.</div>}
   </div>;

@@ -235,9 +235,10 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .changed-files summary code { word-break: break-all; }
 .job-changes .diff-intro { margin: 0 0 4px; font-size: .9rem; }
 .diff-preview { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; font: .82rem/1.5 var(--ledger); background: #fff; }
-/* Long lines wrap, with the +/− sign hanging, so nothing is hidden off to the side. */
-.diff-line { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 10px 0 calc(10px + 1.2em); text-indent: -1.2em; color: var(--ink); }
-.diff-sign { display: inline-block; width: 1.2em; font-weight: 700; }
+/* Long lines wrap beside the +/− column, so nothing is hidden off to the side. */
+.diff-line { display: grid; grid-template-columns: 1.4em minmax(0, 1fr); padding: 0 10px; color: var(--ink); }
+.diff-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-sign { font-weight: 700; text-align: center; }
 .diff-added { background: #e0f3e8; color: #10522f; }
 .diff-deleted { background: #fde8e6; color: #7f2124; }
 .diff-hunk { padding: 2px 10px; background: #eef0f3; color: #3d4452; font-family: var(--display); font-size: .78rem; }

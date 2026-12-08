@@ -53,6 +53,7 @@ for (const width of [1440, 1024, 390]) {
     await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`owner-${width}-full.png`), fullPage: true });
+    await changes.screenshot({ path: testInfo.outputPath(`owner-${width}-changes.png`) });
     await changes.locator('li').first().locator('summary').click();
     await expect(releaseDiff).toBeHidden();
     await page.getByRole('button', { name: 'Send follow-up', exact: true }).scrollIntoViewIfNeeded();
