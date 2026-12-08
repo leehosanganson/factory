@@ -1,9 +1,0 @@
-FROM mcr.microsoft.com/playwright:v1.58.2-noble
-WORKDIR /app
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --ignore-scripts
-COPY frontend/playwright.live.config.ts ./
-COPY frontend/live ./live
-COPY frontend/e2e/compose-journey.mjs ./e2e/compose-journey.mjs
-USER pwuser
-ENTRYPOINT ["./node_modules/.bin/playwright", "test", "--config=playwright.live.config.ts"]

@@ -1,0 +1,10 @@
+{
+  "providers": {
+    "fake": {
+      "baseUrl": "http://model:8080/v1",
+      "api": "openai-completions",
+      "apiKey": "fake-model-key",
+      "models": [{ "id": "scripted" }]
+    }
+  }
+}

@@ -39,9 +39,10 @@ Factory is a Go CLI. Go 1.26.3 or later is required; Linux and macOS are support
 make build
 make test
 make vet
+make e2e   # browser tests against a disposable Compose stack with a fake model
 ```
 
-The binary is written to `./bin/factory`. See [Contributing](CONTRIBUTING.md).
+The binary is written to `./bin/factory`. `make e2e` needs only Docker; see [the end-to-end suite](e2e/README.md). See [Contributing](CONTRIBUTING.md).
 
 ## Documentation
 
