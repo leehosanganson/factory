@@ -8,7 +8,7 @@ import (
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
 
-func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher, claim remoteWorkerClaim, worktree, commit string, recordIntent func(context.Context, string) error) (restjobs.RemotePublicationResult, error) {
+func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher, claim remoteWorkerClaim, worktree, commit string, change restprovider.Change, recordIntent func(context.Context, string) error) (restjobs.RemotePublicationResult, error) {
 	result := restjobs.RemotePublicationResult{}
 	policy := claim.Publication
 	if ctx == nil || publisher == nil || policy == nil || policy.Provider != "github" || recordIntent == nil {
@@ -23,7 +23,7 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 		return result, err
 	}
 	// The publisher may push before its PR request fails. Never retry this call.
-	outcome, err := publisher.Publish(ctx, restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: restprovider.JobBranch(claim.Job.ID), Commit: commit, Title: "Factory job " + claim.Job.ID, Summary: "Factory completed the configured execution and checks. Independent review remains required."})
+	outcome, err := publisher.Publish(ctx, restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: restprovider.JobBranch(claim.Job.ID), Commit: commit, Title: change.Title(), Summary: change.Summary()})
 	if err != nil {
 		return result, errors.New("remote publication failed after possible write")
 	}

@@ -229,8 +229,8 @@ func (e *FactoryExecutor) ReconcileInterruptedProvider(ctx context.Context, job 
 	}
 	published, err := reconciler.Reconcile(ctx, restprovider.PublishRequest{
 		JobID: job.ID, Repository: attempt.Repository, Worktree: workspace.WorktreePath,
-		Branch: attempt.Branch, Commit: attempt.Commit, Title: job.Request.Task,
-		Summary: "Factory completed configured workflow and verification checks.", BaseBranch: e.server.Provider.BaseBranch,
+		Branch: attempt.Branch, Commit: attempt.Commit, Title: restprovider.Change{JobID: job.ID, Task: job.Request.Task}.Title(),
+		BaseBranch: e.server.Provider.BaseBranch,
 	})
 	if err != nil || published.Provider != attempt.Provider || published.Repository != attempt.Repository || published.Branch != attempt.Branch || published.Commit != attempt.Commit || published.State != "open" {
 		return restjobs.ProviderOutcome{}, errExecutionFailed
@@ -357,7 +357,17 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		return result
 	}
 	if e.provider != nil {
-		commit, err := prepareProviderBranch(jobCtx, workspace.WorktreePath, job.ID)
+		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task}
+		// Name checks by their configured command in the pull request only;
+		// recorded evidence keeps the anonymous check-NN names.
+		for i, check := range evidence.Checks {
+			name := check.Name
+			if i < len(e.workflow.PipelineChecks) {
+				name = strings.Join(e.workflow.PipelineChecks[i], " ")
+			}
+			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
+		}
+		commit, err := prepareProviderBranch(jobCtx, workspace.WorktreePath, job.ID, change.CommitMessage())
 		if err != nil {
 			result.Err = errExecutionFailed
 			return result
@@ -371,7 +381,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		// Once Publish is called, cancellation cannot prove that the provider
 		// did not apply the write, even if the response is lost or interrupted.
 		result.ProviderWriteMayHaveDispatched = true
-		published, err := e.provider.Publish(jobCtx, restprovider.PublishRequest{JobID: job.ID, Repository: repository, Worktree: workspace.WorktreePath, Branch: branch, Commit: commit, Title: job.Request.Task, Summary: "Factory completed configured workflow and verification checks.", BaseBranch: e.server.Provider.BaseBranch})
+		published, err := e.provider.Publish(jobCtx, restprovider.PublishRequest{JobID: job.ID, Repository: repository, Worktree: workspace.WorktreePath, Branch: branch, Commit: commit, Title: change.Title(), Summary: change.Summary(), BaseBranch: e.server.Provider.BaseBranch})
 		if err != nil {
 			if errors.Is(err, restprovider.ErrUncertain) && e.markProviderAttemptUncertain != nil {
 				_ = e.markProviderAttemptUncertain(attempt)
@@ -408,20 +418,23 @@ func providerGitCommand(ctx context.Context, worktree string, args ...string) *e
 	return cmd
 }
 
-func prepareProviderBranch(ctx context.Context, worktree, jobID string) (string, error) {
-	return prepareProviderBranchWithIdentity(ctx, worktree, jobID, "Factory", "factory@localhost")
+func prepareProviderBranch(ctx context.Context, worktree, jobID, message string) (string, error) {
+	return prepareProviderBranchWithIdentity(ctx, worktree, jobID, "Factory", "factory@localhost", message)
 }
 
 // PrepareRemoteProviderBranch commits checked changes with an operator-selected
 // human identity; no harness text controls Git identity or command arguments.
-func PrepareRemoteProviderBranch(ctx context.Context, worktree, jobID, name, email string) (string, error) {
+func PrepareRemoteProviderBranch(ctx context.Context, worktree, jobID, name, email, message string) (string, error) {
 	if strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" || strings.ContainsAny(name+email, "\x00\r\n") {
 		return "", errors.New("provider commit identity is invalid")
 	}
-	return prepareProviderBranchWithIdentity(ctx, worktree, jobID, name, email)
+	return prepareProviderBranchWithIdentity(ctx, worktree, jobID, name, email, message)
 }
 
-func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, name, email string) (string, error) {
+func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, name, email, message string) (string, error) {
+	if strings.TrimSpace(message) == "" || strings.ContainsRune(message, 0) {
+		return "", errors.New("provider commit message is invalid")
+	}
 	if ctx == nil || ctx.Err() != nil || !restprovider.JobIDValid(jobID) || !filepath.IsAbs(worktree) || filepath.Clean(worktree) != worktree {
 		return "", errors.New("invalid provider worktree")
 	}
@@ -456,7 +469,7 @@ func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, nam
 	if err := providerGitCommand(ctx, worktree, "diff", "--cached", "--quiet").Run(); err == nil {
 		return "", errors.New("provider worktree contains no changes")
 	}
-	commit := providerGitCommand(ctx, worktree, "-c", "core.hooksPath=/dev/null", "-c", "user.name="+name, "-c", "user.email="+email, "commit", "--no-gpg-sign", "-m", "Factory job "+jobID)
+	commit := providerGitCommand(ctx, worktree, "-c", "core.hooksPath=/dev/null", "-c", "user.name="+name, "-c", "user.email="+email, "commit", "--no-gpg-sign", "--cleanup=verbatim", "-m", message)
 	if err := commit.Run(); err != nil {
 		return "", errors.New("commit verified provider changes")
 	}

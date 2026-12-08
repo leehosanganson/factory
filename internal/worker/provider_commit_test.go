@@ -13,12 +13,16 @@ func TestPrepareRemoteProviderBranchUsesHumanIdentity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace.workspace.WorktreePath, "human-result"), []byte("checked"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := PrepareRemoteProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID, "Human Operator", "human@example.test"); err != nil {
+	if _, err := PrepareRemoteProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID, "Human Operator", "human@example.test", "Add human result\n\n# kept\nFactory-Job: "+executorJobID+"\n"); err != nil {
 		t.Fatal(err)
 	}
 	identity, err := exec.Command("git", "-C", workspace.workspace.WorktreePath, "show", "-s", "--format=%an <%ae>|%cn <%ce>", "HEAD").Output()
 	if err != nil || string(identity) != "Human Operator <human@example.test>|Human Operator <human@example.test>\n" {
 		t.Fatalf("wrong commit identity: %s %v", identity, err)
+	}
+	message, err := exec.Command("git", "-C", workspace.workspace.WorktreePath, "show", "-s", "--format=%B", "HEAD").Output()
+	if err != nil || string(message) != "Add human result\n\n# kept\nFactory-Job: "+executorJobID+"\n\n" {
+		t.Fatalf("commit message was not kept verbatim: %q %v", message, err)
 	}
 }
 
@@ -45,7 +49,7 @@ func TestPrepareRemoteProviderBranchRejectsInvalidIdentityWithoutMutation(t *tes
 				return string(output)
 			}
 			beforeHead, beforeStatus := git("rev-parse", "HEAD"), git("status", "--porcelain")
-			if _, err := PrepareRemoteProviderBranch(context.Background(), worktree, executorJobID, identity[0], identity[1]); err == nil {
+			if _, err := PrepareRemoteProviderBranch(context.Background(), worktree, executorJobID, identity[0], identity[1], "Change files"); err == nil {
 				t.Fatal("invalid identity accepted")
 			}
 			if git("rev-parse", "HEAD") != beforeHead || git("status", "--porcelain") != beforeStatus || git("branch", "--list", "factory/job/"+executorJobID) != "" {
@@ -62,7 +66,7 @@ func TestPrepareRemoteProviderBranchPreservesEarlierThreadCommit(t *testing.T) {
 	if err := os.WriteFile(file, []byte("first"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	first, err := PrepareRemoteProviderBranch(context.Background(), worktree, executorJobID, "Human Operator", "human@example.test")
+	first, err := PrepareRemoteProviderBranch(context.Background(), worktree, executorJobID, "Human Operator", "human@example.test", "Change files")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +74,7 @@ func TestPrepareRemoteProviderBranchPreservesEarlierThreadCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	const nextJob = "00000000-0000-4000-8000-000000000099"
-	second, err := PrepareRemoteProviderBranch(context.Background(), worktree, nextJob, "Human Operator", "human@example.test")
+	second, err := PrepareRemoteProviderBranch(context.Background(), worktree, nextJob, "Human Operator", "human@example.test", "Change files")
 	if err != nil || first == second {
 		t.Fatalf("followup commit: %q %v", second, err)
 	}
@@ -86,7 +90,7 @@ func TestPrepareRemoteProviderBranchPreservesEarlierThreadCommit(t *testing.T) {
 
 func TestPrepareProviderBranchRejectsEmptyChanges(t *testing.T) {
 	_, workspace, _ := newExecutorFixture(t, "10s", restJobOutputLimit, &executorTestAgent{})
-	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID); err == nil {
+	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID, "Change files"); err == nil {
 		t.Fatal("empty changes committed")
 	}
 }
@@ -96,7 +100,7 @@ func TestPrepareProviderBranchCommitsInWorktreeOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace.workspace.WorktreePath, "provider-result"), []byte("verified"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	commit, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID)
+	commit, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID, "Change files")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +126,7 @@ func TestPrepareProviderBranchPreservesExistingBranch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace.workspace.WorktreePath, "provider-result"), []byte("verified"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID); err == nil {
+	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID, "Change files"); err == nil {
 		t.Fatal("existing branch overwritten")
 	}
 }
@@ -132,7 +136,7 @@ func TestPrepareProviderBranchUsesServiceIdentity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace.workspace.WorktreePath, "provider-result"), []byte("verified"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID); err != nil {
+	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID, "Change files"); err != nil {
 		t.Fatal(err)
 	}
 	identity, err := exec.Command("git", "-C", workspace.workspace.WorktreePath, "log", "-1", "--format=%an <%ae>").Output()
@@ -171,7 +175,7 @@ func TestPrepareProviderBranchSuppressesConfiguredHooks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace.workspace.WorktreePath, "provider-result"), change, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID); err != nil {
+	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID, "Change files"); err != nil {
 		t.Fatalf("prepare provider branch: %v", err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -188,7 +192,7 @@ func TestProviderCommitDoesNotWriteCompletionMarker(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace.workspace.WorktreePath, "provider-result"), []byte("verified"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID); err != nil {
+	if _, err := prepareProviderBranch(context.Background(), workspace.workspace.WorktreePath, executorJobID, "Change files"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(workspace.workspace.WorktreePath), ".completion.json")); err == nil {
