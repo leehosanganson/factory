@@ -16,7 +16,7 @@ function matchesThreadQuery(thread: Thread, query: string) {
   return !needle || thread.id.toLowerCase().includes(needle) || (thread.title ?? '').toLowerCase().includes(needle);
 }
 
-const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', done: 'Finished', queued: 'Waiting to start', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', canceled: 'Canceled' };
+const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', done: 'Finished', queued: 'Waiting to start', running: 'Running', succeeded: 'Done', failed: 'Failed', canceled: 'Canceled' };
 // statusWords turns a server status code into words; unknown codes stay as sent.
 export const statusWords = (status: string) => statusNames[status] ?? status;
 
