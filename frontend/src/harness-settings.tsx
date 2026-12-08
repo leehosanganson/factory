@@ -24,6 +24,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   useEffect(() => {
     const controller = new AbortController();
     let initialized = false;
+    let preselected = false;
     const refresh = async () => {
       try {
         const response = await fetch('/ui/api/v1/harness', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
@@ -32,6 +33,12 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
         if (!controller.signal.aborted) {
           setSnapshot(value);
           if (!initialized) { setProvider(value.settings.provider || ''); setModel(value.settings.model || ''); initialized = true; }
+          // With nothing saved, start from the Worker's first model once it reports one.
+          const first = value.worker_models?.[0];
+          if (!preselected && !value.settings.provider && first) {
+            setProvider((current) => current || first.provider); setModel((current) => current || first.model);
+            preselected = true;
+          }
         }
       } catch (cause) { if (!controller.signal.aborted) setError((cause as Error).message); }
     };
@@ -83,7 +90,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     <p className="eyebrow">WORKER CONFIGURATION</p><h1 id="harness-title">Harness settings</h1>
     <p>Choose the model the Worker's coding agent uses. Credentials stay in the Worker's private configuration. Do not enter keys here.</p>
     {!snapshot && !error && <p role="status">Loading settings...</p>}
-    <form onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
+    <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       {workerModels.length > 0 && <>
         <label htmlFor="harness-choice">Model</label>
         <select id="harness-choice" value={manual || listIndex < 0 ? 'other' : String(listIndex)} onChange={(event) => chooseModel(event.target.value)}>
@@ -95,7 +102,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
         <label htmlFor="harness-provider">Provider ID</label><input id="harness-provider" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="Provider ID installed on the Worker" />
         <label htmlFor="harness-model">Model ID</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="Model ID the Worker's coding agent accepts" />
       </>}
-      <p className="muted">Saving blocks new work until this revision passes validation and you confirm readiness. Running jobs keep their original settings.</p>
+      <p className="muted">Changing the model pauses new tasks until the new model passes a check and you confirm it. Running tasks keep their model.</p>
       {!canCheck && <p className="muted">{!settings ? 'Loading settings.' : pending ? 'Working...' : 'Enter a provider and model to check.'}</p>}
       <div className="actions"><button type="submit" disabled={!canCheck}>Save and check</button></div>
       <p className="muted">{dirty ? 'Saves your changes, then checks the Worker.' : 'No changes to save. The check runs against the saved configuration.'}</p>
@@ -104,7 +111,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     <p role="status">{dirty ? 'Unsaved changes. Save and check to test this configuration.' : settings?.confirmed && snapshot?.execution_ready ? 'Confirmed for new work' : settings?.status === 'passed' ? 'Connection validated. Use this model for new work to allow jobs.' : settings?.status === 'pending' ? 'Waiting for the Worker to validate the connection...' : settings?.status === 'failed' ? 'Connection check failed.' : 'Not validated'}</p>
     {failure && <p className="error">{failure}</p>}
     <p>Worker: {snapshot?.worker_online ? 'online' : 'not reporting'}. {settings?.checked_at && `Last check: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
-    <p className="muted">Save and check sends one tool-disabled model request and may use provider quota. It does not run a Job or change repository files. If a result is lost, checking again reuses the active request for up to 30 seconds, then starts a new check. A passed check proves access only at that time, not future quota or code correctness.</p>
+    <p className="muted">A check sends the model one short request with no tools, which may use a little quota. It does not run a task or change files, and it shows the model was reachable at that moment, not that later work will succeed.</p>
     <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
     {confirmReason && <p className="muted">{confirmReason}</p>}
     <p className="error" role="alert">{error}</p>

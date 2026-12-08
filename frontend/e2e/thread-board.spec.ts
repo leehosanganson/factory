@@ -288,7 +288,7 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await page.locator(`[data-thread-id="recorded-activity"]`).click();
   await expect(page.getByText('Last recorded stage: implement / started', { exact: true })).toBeVisible();
   await expect(page.getByText('No stage activity recorded.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Recorded workflow stages are not live harness presence.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Stages shown here are recorded history, not live activity.', { exact: true })).toBeVisible();
 });
 
 test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {

@@ -27,7 +27,8 @@ test("a follow-up in the same Thread builds on the earlier work", async ({ page 
   await page.getByRole("region", { name: "Finished" }).getByRole("article").getByRole("button").click();
 
   const review = page.getByRole("region", { name: "Thread review" });
-  await review.getByLabel("Follow-up repository alias").fill("local");
+  // The follow-up starts in the Thread's repository.
+  await expect(review.getByLabel("Follow-up repository alias")).toHaveValue("local");
   await review.getByLabel("Follow-up task").fill("what did you create?");
   await review.getByRole("button", { name: "Send follow-up" }).click();
 
