@@ -72,7 +72,7 @@ compose-check:
 # End-to-end suite: a disposable stack with a fake model, driven by Playwright
 # in Docker. See e2e/README.md. A failed run leaves the stack up for
 # inspection; `make e2e-down` removes it.
-.PHONY: e2e e2e-run e2e-up e2e-down
+.PHONY: e2e e2e-run e2e-up e2e-down e2e-tour
 E2E_PROJECT ?= factory-e2e
 E2E_PORT ?= 18444
 E2E_DIR = $(CURDIR)/.local/e2e
@@ -80,12 +80,18 @@ E2E_COMPOSE = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT) $(COMPOSE) --
 # Playwright shares the UI container's network, so https://localhost is Caddy
 # on Linux and Docker Desktop alike.
 E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PROJECT)-ui-1 --user "$$(id -u):$$(id -g)" --env HOME=/tmp \
-	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime --env E2E_HARNESS=$(HARNESS) \
+	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime --env E2E_HARNESS=$(HARNESS) --env E2E_TOUR=$(E2E_TOUR) \
 	--volume "$(CURDIR):/work" --workdir /work/e2e mcr.microsoft.com/playwright:v1.58.2-noble
 
 e2e:
 	@$(MAKE) --no-print-directory e2e-run || { echo 'E2E failed; stack left running at https://localhost:$(E2E_PORT). Report: e2e/report. Logs: $(COMPOSE) -p $(E2E_PROJECT) logs. Clean up: make e2e-down' >&2; exit 1; }
 	@$(MAKE) --no-print-directory e2e-down
+
+# The same suite, saving a screenshot of each step to .local/tour for review.
+e2e-tour:
+	rm -rf .local/tour && mkdir -p .local/tour
+	@$(MAKE) --no-print-directory e2e E2E_TOUR=/work/.local/tour
+	@echo "Screenshots: .local/tour"
 
 e2e-run: e2e-up
 	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert @after-restart'
