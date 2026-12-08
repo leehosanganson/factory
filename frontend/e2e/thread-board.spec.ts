@@ -15,7 +15,7 @@ async function signIn(page: Page, token: string) {
 }
 
 async function addDraft(page: Page, task: string) {
-  await page.getByLabel('Repository', { exact: true }).selectOption('fixture');
+  await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill(task);
   await page.getByRole('button', { name: 'Add draft', exact: true }).click();
 }
@@ -30,8 +30,8 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const board = lane(page, 'Your Threads');
-  const load = board.getByRole('button', { name: 'Load older Threads', exact: true });
+  const board = lane(page, 'Your requests');
+  const load = board.getByRole('button', { name: 'Load older requests', exact: true });
   const oldest = board.locator(`[data-thread-id="retained-thread-1"]`);
   const checkPrivacy = async () => {
     for (const id of ['retained-thread-2', 'retained-thread-54']) {
@@ -49,16 +49,16 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(oldest).toBeVisible();
   await expect(load).toBeFocused();
   await expect(load).toBeDisabled();
-  await expect(board.getByRole('status')).toHaveText(/No older Threads in this history view/);
+  await expect(board.getByRole('status')).toHaveText(/No older requests in this view/);
   await checkPrivacy();
   const poll = page.waitForResponse(firstPage);
   await page.clock.runFor(5000);
   await poll;
   await oldest.press('Enter');
-  await expect(board.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(board.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
   await board.locator('.thread-job').filter({ hasText: 'Job retained-job-1' }).getByText('Technical details', { exact: true }).click();
   await expect(board.getByText('Job retained-job-1')).toBeVisible();
-  await expect(board.getByText('Thread status: Finished')).toBeVisible();
+  await expect(board.getByText('Request status: Finished')).toBeVisible();
   await checkPrivacy();
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(oldest).toHaveCount(0);
@@ -110,7 +110,7 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
   } finally { release(); }
   await expect(ticket.getByRole('alert')).toBeVisible();
   await queue.click();
-  const heading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
+  const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeFocused();
   await expect(ticket).toHaveCount(0);
   await expect(drafts).toContainText(otherTask);
@@ -149,7 +149,7 @@ test('a draft moves to Work from its card with the keyboard alone, the same way 
   await queue.focus();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
-  const heading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
+  const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeVisible();
   await expect(ticket).toHaveCount(0);
   await expect(page.locator('.thread-job')).toHaveCount(1);
@@ -191,7 +191,7 @@ test('Queue keeps keyboard focus through a failed admission and can be retried i
   await expect(queue).toBeEnabled();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
   expect(writes).toHaveLength(2);
   expect(writes[0]).toBeTruthy();
   expect(writes[1]).toBe(writes[0]);
@@ -209,9 +209,9 @@ test('a replaced account session does not retain the old tab draft', async ({ pa
   await otherTab.goto(url);
   await otherTab.getByRole('button', { name: 'Sign out' }).click();
   await signIn(otherTab, token);
-  await expect(otherTab.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
+  await expect(otherTab.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.bringToFront();
-  await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(draftTask)).toHaveCount(0);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
@@ -223,7 +223,7 @@ test('draft field borders contrast with the field and surrounding form', async (
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
-  for (const name of ['Repository', 'Task']) {
+  for (const name of ['Project', 'Task']) {
     const ratio = await lane(page, 'Drafts').getByLabel(name, { exact: true }).evaluate((field) => {
       function luminance(color: string) {
         const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
@@ -250,7 +250,7 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await signIn(page, submitterToken);
   await addDraft(page, 'First request for a follow-up');
   await page.getByRole('button', { name: 'Queue', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Second request in the same Thread');
   await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
   await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
@@ -264,8 +264,8 @@ test('follow-up field borders contrast with the field and surrounding panel', as
   await signIn(page, submitterToken);
   await addDraft(page, 'Inspect follow-up field boundaries');
   await page.getByRole('button', { name: 'Queue', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  for (const name of ['Follow-up repository', 'Follow-up task']) {
+  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  for (const name of ['Follow-up project', 'Follow-up task']) {
     const ratio = await page.getByLabel(name, { exact: true }).evaluate((field) => {
       function luminance(color: string) {
         const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
@@ -330,8 +330,8 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await signIn(page, submitterToken);
   await page.locator(`[data-thread-id="recorded-activity"]`).click();
   await expect(page.getByText('Last step: implement (started)', { exact: true })).toBeVisible();
-  await expect(page.getByText('No steps saved yet.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Each request shows the last step Factory saved.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No steps recorded yet.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Shows the last step Factory recorded for this request.', { exact: true })).toBeVisible();
 });
 
 test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {
@@ -344,14 +344,14 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   ] } }));
   await page.goto(url);
   await signIn(page, submitterToken);
-  const search = page.getByRole('searchbox', { name: 'Find a Thread' });
+  const search = page.getByRole('searchbox', { name: 'Search requests' });
   await search.fill('SHARED');
   await expect(page.locator('[data-thread-id]')).toHaveCount(2);
   await expect(lane(page, 'Work').locator('[data-thread-id="shared-work"]')).toHaveCount(1);
   await expect(lane(page, 'Finished').locator('[data-thread-id="shared-done"]')).toHaveCount(1);
   await search.fill('missing');
   await expect(page.locator('[data-thread-id]')).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'No matching Threads' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'No matching requests' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
   await expect(page.locator('[data-thread-id]')).toHaveCount(3);
 });
@@ -366,11 +366,11 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await page.goto(url);
   await signIn(page, submitterToken);
   await expect(lane(page, 'Work').locator(`[data-thread-id="active-ticket"]`)).toBeVisible();
-  await expect(lane(page, 'Needs Attention').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
+  await expect(lane(page, 'Needs attention').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Finished').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
-  await expect(lane(page, 'Finished')).toContainText('Not an approval');
+  await expect(lane(page, 'Finished')).toContainText('Check the result before you use it');
   await expect(lane(page, 'Unclassified')).toContainText('future_state');
-  await expect(lane(page, 'Your Threads').locator('[draggable="true"]')).toHaveCount(0);
+  await expect(lane(page, 'Your requests').locator('[draggable="true"]')).toHaveCount(0);
 });
 
 test('owned pagination keeps loaded cards on cursor rejection and resumes after Refresh', async ({ page }) => {
@@ -385,8 +385,8 @@ test('owned pagination keeps loaded cards on cursor rejection and resumes after 
   } }));
   await page.goto(url);
   await signIn(page, submitterToken);
-  const board = lane(page, 'Your Threads');
-  const load = board.getByRole('button', { name: 'Load older Threads', exact: true });
+  const board = lane(page, 'Your requests');
+  const load = board.getByRole('button', { name: 'Load older requests', exact: true });
   await load.click();
   await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await load.press('Enter');
@@ -410,7 +410,7 @@ for (const pollFails of [false, true]) {
     await page.clock.install();
     await page.goto(url);
     await signIn(page, submitterToken);
-    const ticket = lane(page, 'Your Threads').locator(`[data-thread-id="${id}"]`);
+    const ticket = lane(page, 'Your requests').locator(`[data-thread-id="${id}"]`);
     let releaseSelection!: () => void;
     let releasePoll!: () => void;
     const selectionHeld = new Promise<void>((resolve) => { releaseSelection = resolve; });
@@ -434,7 +434,7 @@ for (const pollFails of [false, true]) {
       await poll;
       await failed;
       releaseSelection();
-      await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+      await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
       await expect(page.getByText(failure)).toHaveCount(0);
     } finally {
       releaseSelection();
@@ -443,7 +443,7 @@ for (const pollFails of [false, true]) {
   });
 }
 
-for (const stalled of ['quiet refresh', 'Load older Threads']) {
+for (const stalled of ['quiet refresh', 'Load older requests']) {
   test(`quiet refresh recovers after a stalled ${stalled}`, async ({ page }) => {
     const { url, submitterToken } = await fixture();
     const now = new Date().toISOString();
@@ -454,8 +454,8 @@ for (const stalled of ['quiet refresh', 'Load older Threads']) {
     await page.clock.install();
     await page.goto(url);
     await signIn(page, submitterToken);
-    const board = lane(page, 'Your Threads');
-    const load = board.getByRole('button', { name: 'Load older Threads', exact: true });
+    const board = lane(page, 'Your requests');
+    const load = board.getByRole('button', { name: 'Load older requests', exact: true });
     await expect(load).toBeEnabled();
     await page.route(firstPage, (route) => route.fulfill({ json: {
       threads: [thread('after-recovery')], has_more: true, next_cursor: 'first',
@@ -495,7 +495,7 @@ test('a delayed Thread detail cannot undo a newer recorded status', async ({ pag
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const ticket = lane(page, 'Your Threads').locator(`[data-thread-id="${id}"]`);
+  const ticket = lane(page, 'Your requests').locator(`[data-thread-id="${id}"]`);
   await expect(ticket).toBeVisible();
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -510,12 +510,12 @@ test('a delayed Thread detail cannot undo a newer recorded status', async ({ pag
     await ticket.click();
     await request;
     await page.clock.runFor(5000);
-    await expect(page.getByText('Thread status: Working')).toBeVisible();
+    await expect(page.getByText('Request status: Working')).toBeVisible();
     const stale = page.waitForResponse(detailURL);
     release();
     await stale;
-    await expect(page.getByText('Thread status: Finished')).not.toBeVisible({ timeout: 1000 });
-    await expect(page.getByText('Thread status: Working')).toBeVisible();
+    await expect(page.getByText('Request status: Finished')).not.toBeVisible({ timeout: 1000 });
+    await expect(page.getByText('Request status: Working')).toBeVisible();
     await expect(lane(page, 'Work').locator(`[data-thread-id="${id}"]`)).toBeVisible();
   } finally { release(); }
 });
@@ -564,7 +564,7 @@ for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
     await expect(card.getByRole('alert')).toBeVisible();
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
     if (change === 'task' || change === 'cancel') await card.getByLabel('Edit specification').fill('Changed task');
-    if (change === 'repository') await card.getByLabel('Edit repository').selectOption('other');
+    if (change === 'repository') await card.getByLabel('Edit project').selectOption('other');
     await card.getByRole('button', { name: change === 'cancel' ? 'Cancel edit' : 'Save changes' }).click();
     await expect(card).toHaveAttribute('data-original-card', 'true');
     await card.getByRole('button', { name: 'Queue', exact: true }).click();
@@ -611,7 +611,7 @@ test('owner can read the retained specification after reloading', async ({ page 
   await signIn(page, submitterToken);
   await addDraft(page, 'Retained specification <script>not executable</script>');
   await page.locator('.draft-ticket').getByRole('button', { name: 'Queue', exact: true }).click();
-  const heading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
+  const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeVisible();
   const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   await page.reload();

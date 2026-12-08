@@ -59,7 +59,7 @@
 .workbench .thread-review { min-width: 0; order: 0; padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 18px #24272e06; overflow-wrap: anywhere; }
 .workbench .review-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .workbench .review-header > div { min-width: 0; }
-.workbench .review-kicker { margin: 0 0 6px; color: var(--green-dark); font: 600 .65rem/1.5 var(--ledger); letter-spacing: .1em; text-transform: uppercase; }
+.workbench .review-kicker { margin: 0 0 6px; color: var(--green-dark); font: 600 .65rem/1.5 var(--ledger); letter-spacing: .1em; }
 .workbench .review-header h2 { margin: 0; overflow-wrap: anywhere; }
 .workbench .review-close { flex: none; min-width: 44px; min-height: 44px; padding: 8px 12px; color: var(--muted); background: #f5f6f8; border: 1px solid #747d8e; }
 .workbench .review-close:hover { color: var(--ink); background: #e9edf4; }

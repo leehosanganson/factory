@@ -7,14 +7,14 @@ test.describe("@after-restart", () => {
     await signIn(page);
     await page.getByRole("region", { name: "Finished" }).getByRole("article").first().getByRole("button").click();
 
-    const review = page.getByRole("region", { name: "Thread review" });
+    const review = page.getByRole("region", { name: "Request review" });
     await expect(review.getByText("Created hello.txt.", { exact: true })).toBeVisible();
     await expect(review.getByText("Earlier in this Thread: Created hello.txt.")).toBeVisible();
   });
 
   test("the confirmed model still runs new work", async ({ page }) => {
     await signIn(page);
-    await expect(page.getByRole("heading", { name: "Worker setup required" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Next step: choose an AI model" })).toHaveCount(0);
     const draft = await addDraft(page, 'create after-restart.txt containing "still works"');
     await draft.getByRole("button", { name: "Queue" }).click();
 

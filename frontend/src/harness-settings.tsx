@@ -107,7 +107,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     : settings?.status === 'failed' ? 'The test failed. Read the reason below, fix it, then test again.'
     : 'Not tested yet. Test this model before using it for tasks.';
   return <section className="panel narrow" aria-labelledby="harness-title">
-    <p className="eyebrow">WORKER SETUP</p><h1 id="harness-title">AI model settings</h1>
+    <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
     <p>Choose the AI model that Factory's Worker uses to carry out your tasks. The Worker's logins and keys stay on its own computer, so never paste them here.</p>
     {!snapshot && !error && <p role="status">Loading settings...</p>}
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
@@ -131,7 +131,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     <p role="status">{status}</p>
     {failure && <p className="error">{failure}</p>}
     <p>Worker: {snapshot?.worker_online ? 'connected' : 'not connected'}. {settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
-    <p className="muted">A test sends the model one short message with no tools turned on. It may use a small amount of your AI account's usage. It does not run a task or change any files. A passing test shows the model answered at that moment; it does not guarantee that later tasks will succeed.</p>
+    <p className="muted">A test sends the model one short message and allows no tools. It may use a small amount of your AI account's usage. It does not run a task or change any files. A passing test shows the model answered at that moment; it does not guarantee that later tasks will succeed.</p>
     <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
     {confirmReason && <p className="muted">{confirmReason}</p>}
     <p className="error" role="alert">{error}</p>
