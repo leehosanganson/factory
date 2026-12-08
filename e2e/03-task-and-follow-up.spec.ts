@@ -18,7 +18,7 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   // The owner sees the task's first line as the Thread's title.
   await finished.getByRole("button", { name: task }).click();
 
-  const review = page.getByRole("region", { name: "Thread review" });
+  const review = page.getByRole("region", { name: "Request review" });
   await expect(review.getByRole("heading", { level: 2, name: task })).toBeVisible();
   await expect(review.locator(".submitted-specification")).toContainText(task);
   await expect(review.getByText("Created hello.txt.")).toBeVisible();
@@ -29,9 +29,9 @@ test("a follow-up in the same Thread builds on the earlier work", async ({ page 
   await signIn(page);
   await page.getByRole("region", { name: "Finished" }).getByRole("article").getByRole("button").click();
 
-  const review = page.getByRole("region", { name: "Thread review" });
+  const review = page.getByRole("region", { name: "Request review" });
   // The follow-up starts in the Thread's repository.
-  await expect(review.getByLabel("Follow-up repository")).toHaveValue("local");
+  await expect(review.getByLabel("Follow-up project")).toHaveValue("local");
   await review.getByLabel("Follow-up task").fill("what did you create?");
   await review.getByRole("button", { name: "Send follow-up" }).click();
 

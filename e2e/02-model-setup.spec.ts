@@ -14,7 +14,7 @@ const readiness = (page: Page) => page.locator("main").getByRole("status");
 
 test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("heading", { name: "Worker setup required" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Next step: choose an AI model" })).toBeVisible();
   const draft = await addDraft(page, "a task written before setup");
   await expect(draft.getByRole("button", { name: "Queue" })).toBeDisabled();
   await shot(page, "04-setup-required");
@@ -43,7 +43,7 @@ test("the operator picks an installed model, tests it, and uses it for new work"
   await shot(page, "06-model-confirmed");
 
   await page.getByRole("banner").getByRole("link", { name: /Factory/ }).click();
-  await expect(page.getByRole("heading", { name: "Worker setup required" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Next step: choose an AI model" })).toHaveCount(0);
   const draft = await addDraft(page, "a task written after setup");
   await expect(draft.getByRole("button", { name: "Queue" })).toBeEnabled();
   await shot(page, "07-ready-with-draft");
