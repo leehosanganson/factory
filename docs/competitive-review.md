@@ -99,3 +99,25 @@ Since the baseline, the changed-file list and named checks, the pull request lin
 6. A "Queued" notice stays after the request finishes.
 7. Schedules are hidden from submitters and use UTC cron syntax.
 8. Breadth: only two agents, Claude Code and Pi.
+
+### 2026-12-08, run 3, Factory commit 2d2d328
+
+Five new reviewers, the same brief and evidence rules as run 2, 14 tour screenshots from this commit, and the same sample pull request body. Verdict: **no**. Factory scored higher than T3 Code for every reviewer and higher than Orca for three of five. No reviewer named a blocker. Competitor scores rest mostly on public READMEs, so each reviewer marked them as lower confidence.
+
+| Reviewer | Factory | Orca | T3 Code | Better than Orca? | Better than T3 Code? |
+| --- | --- | --- | --- | --- | --- |
+| Non-developer | 6.0 | 6.4 | 4.8 | no | yes |
+| Product manager | 5.8 | 5.7 | 5.3 | no | yes |
+| Senior engineer | 6.0 | 5.7 | 4.8 | yes | yes |
+| UX and accessibility | 6.1 | 5.6 | 4.9 | yes | yes |
+| Technology reviewer | 6.3 | 6.0 | 5.1 | yes | yes |
+
+Since run 2, these shipped: notifications while a Factory tab is open, the change itself under "What changed", a note saying why no pull request was opened, a plain progress line, clearing of sent notices, and schedules in plain words and local time. The product manager scored Factory above Orca but answered no because the margin was within their uncertainty. Shared reasons, most cited first, become the next work items:
+
+1. Away from the desk: notifications reach only an open Factory tab, never a closed browser or a phone (all five reviewers).
+2. Delivery without GitHub ends with no pull request and nothing to take away; connecting GitHub is not offered from the browser (all five).
+3. First run still needs Docker, `make up`, and a terminal (all five).
+4. Breadth: only Claude Code and Pi (all five).
+5. "No automatic checks are set up" on the first result, with no guided way to add checks (two reviewers).
+6. Model settings show placeholder values such as "missing" and "nothing" before setup (two reviewers).
+7. Sign-in is off by default for browsers on the same Linux computer, a trust risk on shared computers (three reviewers, noted as documented and not a blocker).
