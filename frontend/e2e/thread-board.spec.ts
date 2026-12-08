@@ -244,6 +244,20 @@ test('draft field borders contrast with the field and surrounding form', async (
   }
 });
 
+test('sending a follow-up says so in plain words and lists it as the next request', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await addDraft(page, 'First request for a follow-up');
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await page.getByLabel('Follow-up task', { exact: true }).fill('Second request in the same Thread');
+  await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
+  await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  await expect(page.locator('.thread-job').nth(1).getByText('Follow-up request 1', { exact: true })).toBeVisible();
+  await expect(page.locator('.thread-job')).toHaveCount(2);
+});
+
 test('follow-up field borders contrast with the field and surrounding panel', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.goto(url);

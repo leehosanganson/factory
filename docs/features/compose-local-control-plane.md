@@ -28,7 +28,7 @@ When the stack is healthy, `make up` prints the address (default `https://localh
 
 ## First task
 
-1. Open **Harness settings** and choose the provider and model the Worker should use. The Worker checks them with one short request, and work stays blocked until the check passes.
+1. Open **AI model settings** and choose the AI service and model the Worker should use. Select **Save and test this model**: the Worker tests it with one short request, and work stays blocked until the test passes and you select **Use this model for new work**.
 2. Create a ticket for the `local` repository, for example "Add a Hello section to README.md", and queue it.
 3. Follow its progress on the board. When it finishes, open it to read the reply and recorded changes. You can send a follow-up in the same Thread.
 

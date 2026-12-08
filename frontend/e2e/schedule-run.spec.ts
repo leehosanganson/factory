@@ -13,7 +13,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Operations', exact: true }).click();
+  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
 
   const schedule = page.getByRole('region', { name: 'Schedules' }).getByRole('article').filter({
     has: page.getByRole('heading', { name: scheduleID, exact: true }),
