@@ -10,7 +10,7 @@ browser ──HTTPS──▶ ui ──HTTP──▶ controller ◀──HTTP pol
 
 - `controller` owns accounts, sessions, authorization, Threads, Jobs, schedules, and Worker coordination. It is the only service that talks to PostgreSQL, and it has no published host port. Image: distroless, CLI restricted to `server`, `setup-token`, `probe`, and `version`.
 - `worker` polls the Controller for Jobs over the remote Worker API, authenticated by a shared secret. It runs Claude Code (the default) or Pi (through the bundled A2A adapter) in a private copy of its checkout, with a five-minute limit per Job. Both CLIs are installed in the `agent-worker` image; `remote-worker.json` selects one. It never sees the database password or the Controller configuration.
-- `ui` is Caddy serving the browser interface on loopback HTTPS (`127.0.0.1:${FACTORY_UI_PORT:-8443}`) and forwarding same-origin API requests to `controller`.
+- `ui` is Caddy serving the browser interface on loopback HTTPS (`127.0.0.1:${FACTORY_UI_PORT:-8443}`) and forwarding same-origin API requests to `controller`. It shares a private `web` network with `controller` only, so `worker` cannot reach it over Compose networks.
 - `postgres` stores all durable state in the `postgres-data` volume.
 
 ## Files and mounts
@@ -20,7 +20,7 @@ Each service mounts only its own directory under `FACTORY_RUNTIME_DIR` (default 
 | Directory | Mounted into | Contents |
 | --- | --- | --- |
 | `controller/` | controller | `server.json`, API key, operator verifier |
-| `setup/` | controller | first-run setup token, web account verifier |
+| `setup/` | controller | web account verifier, optional first-account password file |
 | `shared/` | controller, worker | remote Worker secret |
 | `worker/` | worker | `remote-worker.json` |
 | `checkout/` | worker | Git repository the Worker changes |
