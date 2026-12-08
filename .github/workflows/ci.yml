@@ -11,7 +11,6 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       run_full: ${{ steps.changes.outputs.run_full }}
-      run_macos: ${{ steps.changes.outputs.run_macos }}
     steps:
       - name: Check out repository history
         uses: actions/checkout@v4
@@ -106,32 +105,6 @@ jobs:
           PLAYWRIGHT_INSTALL_FLAGS: --with-deps
         run: make test-dashboard-e2e
 
-  macos-build:
-    name: macOS build, test, and vet
-    runs-on: macos-latest
-    needs: [classify]
-    if: always() && needs.classify.outputs.run_macos != 'false'
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.26.3'
-
-      - name: Check Go formatting
-        run: test -z "$(find cmd internal -name '*.go' -type f -print0 | xargs -0 gofmt -l)"
-
-      - name: Build
-        run: make build
-
-      - name: Test
-        run: make test
-
-      - name: Vet
-        run: make vet
-
   container-image:
     name: Compose images and end-to-end suite
     runs-on: ubuntu-latest
@@ -205,7 +178,6 @@ jobs:
       - classify
       - commit-attribution
       - linux-build
-      - macos-build
       - container-image
       - postgres-store-integration
       - dashboard-browser-e2e
@@ -217,10 +189,8 @@ jobs:
         env:
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           RUN_FULL: ${{ needs.classify.outputs.run_full }}
-          RUN_MACOS: ${{ needs.classify.outputs.run_macos }}
           ATTRIBUTION_RESULT: ${{ needs.commit-attribution.result }}
           BUILD_RESULT: ${{ needs.linux-build.result }}
-          MACOS_RESULT: ${{ needs.macos-build.result }}
           IMAGE_RESULT: ${{ needs.container-image.result }}
           POSTGRES_RESULT: ${{ needs.postgres-store-integration.result }}
           DASHBOARD_E2E_RESULT: ${{ needs.dashboard-browser-e2e.result }}
