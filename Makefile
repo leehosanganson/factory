@@ -51,24 +51,38 @@ container-build:
 	version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev); \
 	docker compose -f docker-compose.yaml build --build-arg VERSION=$$version controller worker ui
 
+# Compose contract: the database password is required, and only the UI
+# publishes a port. Needs Docker and jq; no containers are started.
+.PHONY: compose-check
+compose-check:
+	@! POSTGRES_PASSWORD= $(COMPOSE) --env-file /dev/null -f docker-compose.yaml config --quiet 2>/dev/null || { echo 'Compose accepts an empty POSTGRES_PASSWORD' >&2; exit 1; }
+	@POSTGRES_PASSWORD=check $(COMPOSE) --env-file /dev/null -f docker-compose.yaml config --format json \
+		| jq -e '[.services | to_entries[] | select(.value.ports) | .key] == ["ui"]' >/dev/null || { echo 'A service other than ui publishes a port' >&2; exit 1; }
+	@POSTGRES_PASSWORD=check $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.dev.yaml config --quiet
+
 # End-to-end suite: a disposable stack with a fake model, driven by Playwright
 # in Docker. See e2e/README.md. A failed run leaves the stack up for
 # inspection; `make e2e-down` removes it.
-.PHONY: e2e e2e-up e2e-down
+.PHONY: e2e e2e-run e2e-up e2e-down
 E2E_PROJECT ?= factory-e2e
 E2E_PORT ?= 18444
 E2E_DIR = $(CURDIR)/.local/e2e
 E2E_COMPOSE = FACTORY_UI_PORT=$(E2E_PORT) $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml
-E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network host --user "$$(id -u):$$(id -g)" --env HOME=/tmp \
-	--env E2E_BASE_URL=https://localhost:$(E2E_PORT) --env E2E_RUNTIME=/work/.local/e2e/runtime \
+# Playwright shares the UI container's network, so https://localhost is Caddy
+# on Linux and Docker Desktop alike.
+E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PROJECT)-ui-1 --user "$$(id -u):$$(id -g)" --env HOME=/tmp \
+	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime \
 	--volume "$(CURDIR):/work" --workdir /work/e2e mcr.microsoft.com/playwright:v1.58.2-noble
 
-e2e: e2e-up
-	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert @after-restart' || { echo 'E2E failed; stack left running. Report: e2e/report. Clean up: make e2e-down' >&2; exit 1; }
+e2e:
+	@$(MAKE) --no-print-directory e2e-run || { echo 'E2E failed; stack left running at https://localhost:$(E2E_PORT). Report: e2e/report. Logs: $(COMPOSE) -p $(E2E_PROJECT) logs. Clean up: make e2e-down' >&2; exit 1; }
+	@$(MAKE) --no-print-directory e2e-down
+
+e2e-run: e2e-up
+	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert @after-restart'
 	$(E2E_COMPOSE) restart controller worker
 	$(E2E_COMPOSE) up --detach --wait
-	$(E2E_PLAYWRIGHT) npx playwright test --grep @after-restart || { echo 'E2E failed after restart; stack left running. Clean up: make e2e-down' >&2; exit 1; }
-	$(MAKE) e2e-down
+	$(E2E_PLAYWRIGHT) npx playwright test --grep @after-restart
 
 e2e-up:
 	docker build --quiet --target pi-worker --tag factory-pi-worker:local . >/dev/null
@@ -78,7 +92,7 @@ e2e-up:
 	$(E2E_COMPOSE) up --build --detach --wait
 
 e2e-down:
-	$(E2E_COMPOSE) down --volumes --remove-orphans
+	if [ -f "$(E2E_DIR)/.env" ]; then $(E2E_COMPOSE) down --volumes --remove-orphans; fi
 	rm -rf "$(E2E_DIR)"
 
 test:
@@ -142,8 +156,10 @@ help:
 		frontend-check 'Build React dashboard assets and verify the checked-in assets are current' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
+		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port' \
 		e2e 'Run the end-to-end suite against a disposable stack with a fake model' \
-		e2e-down 'Remove a stack left running by a failed make e2e' \
+		e2e-up 'Start the end-to-end stack without running tests (for iterating on a spec)' \
+		e2e-down 'Remove the end-to-end stack and its runtime' \
 		test 'Run all Go tests' \
 		fmt 'Format Go source files' \
 		vet 'Run go vet' \
