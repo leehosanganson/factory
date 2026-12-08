@@ -91,10 +91,12 @@ type remoteWorkerAttemptRequest struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerEvidence struct {
-	Reply          string                       `json:"reply,omitempty"`
-	ReplyTruncated bool                         `json:"reply_truncated,omitempty"`
-	Checks         []restjobs.VerificationCheck `json:"checks"`
-	Limitations    []string                     `json:"limitations"`
+	Reply            string                       `json:"reply,omitempty"`
+	ReplyTruncated   bool                         `json:"reply_truncated,omitempty"`
+	Checks           []restjobs.VerificationCheck `json:"checks"`
+	Limitations      []string                     `json:"limitations"`
+	Changes          []restjobs.ChangedFile       `json:"changes,omitempty"`
+	ChangesTruncated bool                         `json:"changes_truncated,omitempty"`
 }
 type remoteWorkerFinish struct {
 	remoteWorkerAttemptRequest
@@ -720,7 +722,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if status != restjobs.StatusSucceeded {
 		evidence.Reply, evidence.ReplyTruncated = "", false
 	}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated}}
 	if err := retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true); err != nil && parent.Err() == nil {
 		return err
 	}

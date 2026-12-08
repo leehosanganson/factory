@@ -21,7 +21,7 @@ import (
 const maxRemoteWorkerRequestBytes = 512 << 10
 
 // JSON can use six bytes per reply byte, plus the attempt and evidence metadata.
-const maxRemoteFinishRequestBytes = 6*restjobs.MaxTaskReplyBytes + (4 << 10)
+const maxRemoteFinishRequestBytes = 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + (4 << 10)
 
 var remoteWorkerIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var remoteRepositoryAliasPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
@@ -101,10 +101,12 @@ type remoteFinishRequest struct {
 }
 
 type remoteEvidenceDTO struct {
-	Reply          string                       `json:"reply,omitempty"`
-	ReplyTruncated bool                         `json:"reply_truncated,omitempty"`
-	Checks         []remoteVerificationCheckDTO `json:"checks"`
-	Limitations    []string                     `json:"limitations"`
+	Reply            string                       `json:"reply,omitempty"`
+	ReplyTruncated   bool                         `json:"reply_truncated,omitempty"`
+	Checks           []remoteVerificationCheckDTO `json:"checks"`
+	Limitations      []string                     `json:"limitations"`
+	Changes          []restjobs.ChangedFile       `json:"changes,omitempty"`
+	ChangesTruncated bool                         `json:"changes_truncated,omitempty"`
 }
 
 type remoteVerificationCheckDTO struct {
@@ -402,7 +404,7 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	evidence := restjobs.VerificationEvidence{Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks))}
+	evidence := restjobs.VerificationEvidence{Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated}
 	for index, check := range request.Evidence.Checks {
 		evidence.Checks[index] = restjobs.VerificationCheck{Name: check.Name, Outcome: check.Outcome}
 	}
@@ -442,7 +444,7 @@ var remoteJobIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{
 var remoteWorkerTokenPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func validRemoteEvidence(evidence restjobs.VerificationEvidence) bool {
-	if !restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || evidence.Checks == nil || evidence.Limitations == nil || len(evidence.Checks) > 16 || len(evidence.Limitations) > 4 {
+	if !restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !restjobs.ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) || evidence.Checks == nil || evidence.Limitations == nil || len(evidence.Checks) > 16 || len(evidence.Limitations) > 4 {
 		return false
 	}
 	for index, check := range evidence.Checks {

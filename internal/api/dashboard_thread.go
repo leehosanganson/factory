@@ -60,6 +60,8 @@ type submitterDashboardJobResponse struct {
 	Verification     *restjobs.VerificationEvidence `json:"verification,omitempty"`
 	Reply            string                         `json:"reply,omitempty"`
 	ReplyTruncated   bool                           `json:"reply_truncated,omitempty"`
+	Changes          []restjobs.ChangedFile         `json:"changes,omitempty"`
+	ChangesTruncated bool                           `json:"changes_truncated,omitempty"`
 }
 
 type ownerSpecification struct {
@@ -152,6 +154,9 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot) submitterDashboardJobRe
 	if job.Status == restjobs.StatusSucceeded && job.Verification != nil {
 		result.Reply, result.ReplyTruncated = job.Verification.Reply, job.Verification.ReplyTruncated
 	}
+	if job.Status.Terminal() && job.Verification != nil {
+		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
+	}
 	return result
 }
 
@@ -159,6 +164,7 @@ func terminalVerification(job restjobs.Snapshot) *restjobs.VerificationEvidence 
 	if job.Status.Terminal() && job.Verification != nil {
 		evidence := *job.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
+		evidence.Changes, evidence.ChangesTruncated = nil, false
 		return &evidence
 	}
 	return nil
