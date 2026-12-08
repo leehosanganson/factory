@@ -93,7 +93,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 	if len(operations) != 2 || filepath.Base(operations[0]) != "provider-intent" || filepath.Base(operations[1]) != "finish" || finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
 		t.Fatalf("wrong execution order/evidence: %+v %+v", operations, finished)
 	}
-	if got := publisher.last; got.Title != "Add a verified result file" || !strings.Contains(got.Summary, "## Summary\n\nchanged") || !strings.Contains(got.Summary, "> add a verified result file") || !strings.Contains(got.Summary, "✅ `check-01` passed") {
+	if got := publisher.last; got.Title != "Add a verified result file" || !strings.Contains(got.Summary, "## Summary\n\nchanged") || !strings.Contains(got.Summary, "> add a verified result file") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") {
 		t.Fatalf("pull request does not describe the change: %q\n%s", got.Title, got.Summary)
 	}
 }

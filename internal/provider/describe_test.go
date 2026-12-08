@@ -11,9 +11,9 @@ func TestChangeTitleIsShortAndReadable(t *testing.T) {
 	for _, tc := range []struct{ task, want string }{
 		{"fix the login button.", "Fix the login button"},
 		{"\n\n  update   README\nwith more detail", "Update README"},
-		{long, "Add a release notes page that lists every beta change with its date…"},
+		{long, "Add a release notes page that lists every beta change with its date, author, and a link to the…"},
 		{"   \n ", "Factory job " + testJobID},
-		{strings.Repeat("🚀", 72), strings.Repeat("🚀", 63) + "…"},
+		{strings.Repeat("🚀", 100), strings.Repeat("🚀", 63) + "…"},
 		{strings.Repeat("🚀", 60), strings.Repeat("🚀", 60)},
 	} {
 		got := Change{JobID: testJobID, Task: tc.task}.Title()
@@ -35,12 +35,12 @@ func TestChangeSummaryShowsWhatChangedAndHowItWasChecked(t *testing.T) {
 		JobID:  testJobID,
 		Task:   "fix the login button\nit should work on phones",
 		Reply:  "I moved the button above the fold.",
-		Checks: []Check{{Name: "check-01", Outcome: "passed"}, {Name: "check-02", Outcome: "failed"}, {Name: "check-03", Outcome: "not_completed"}},
+		Checks: []Check{{Name: "check-01", Outcome: "passed"}, {Name: "check-02", Outcome: "failed"}, {Name: "check-03", Outcome: "not_completed"}, {Name: "go  test\n./...", Outcome: "passed"}},
 	}.Summary()
 	for _, want := range []string{
 		"## Summary\n\nI moved the button above the fold.",
 		"## Task\n\n> fix the login button\n> it should work on phones\n",
-		"- ✅ `check-01` passed\n- ❌ `check-02` failed\n- ⚪ `check-03` did not run\n",
+		"- ✅ `check-01` passed\n- ❌ `check-02` failed\n- ⚪ `check-03` did not run\n- ✅ `go test ./...` passed\n",
 		"Opened by Factory job `" + testJobID + "`.",
 	} {
 		if !strings.Contains(summary, want) {

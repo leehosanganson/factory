@@ -358,8 +358,14 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	}
 	if e.provider != nil {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task}
-		for _, check := range evidence.Checks {
-			change.Checks = append(change.Checks, restprovider.Check{Name: check.Name, Outcome: check.Outcome})
+		// Name checks by their configured command in the pull request only;
+		// recorded evidence keeps the anonymous check-NN names.
+		for i, check := range evidence.Checks {
+			name := check.Name
+			if i < len(e.workflow.PipelineChecks) {
+				name = strings.Join(e.workflow.PipelineChecks[i], " ")
+			}
+			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
 		}
 		commit, err := prepareProviderBranch(jobCtx, workspace.WorktreePath, job.ID, change.CommitMessage())
 		if err != nil {

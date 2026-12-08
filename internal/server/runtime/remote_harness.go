@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
@@ -58,8 +59,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {
 		var commit string
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
-		for _, check := range evidence.Checks {
-			change.Checks = append(change.Checks, restprovider.Check{Name: check.Name, Outcome: check.Outcome})
+		// The Worker names checks by their configured command in the pull
+		// request only; Controller evidence keeps the anonymous check-NN names.
+		for i, check := range evidence.Checks {
+			name := check.Name
+			if i < len(config.VerificationChecks) {
+				name = strings.Join(config.VerificationChecks[i], " ")
+			}
+			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
 		}
 		commit, err = restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
 		if err == nil {

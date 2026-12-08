@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	maxTitleRunes   = 72
+	maxTitleRunes   = 100
 	maxTitleBytes   = 256 // validateRequest's limit
 	maxTaskBytes    = 2000
 	maxReplyBytes   = 8000
@@ -77,7 +77,7 @@ func (c Change) Summary() string {
 		body.WriteString("No checks are configured for this Worker. Test the change yourself before merging.\n")
 	}
 	for _, check := range c.Checks {
-		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), strings.ReplaceAll(check.Name, "`", "'"), checkWords(check.Outcome))
+		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), oneLine(strings.ReplaceAll(check.Name, "`", "'"), 120), checkWords(check.Outcome))
 	}
 	body.WriteString("\n---\n\nOpened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge.")
 	return clip(body.String(), maxSummaryBytes)
@@ -105,6 +105,15 @@ func checkWords(outcome string) string {
 // hide content or forge another job's marker.
 func neutralize(text string) string {
 	return strings.ReplaceAll(text, "<!--", "&lt;!--")
+}
+
+// oneLine collapses whitespace and cuts text to at most limit runes.
+func oneLine(text string, limit int) string {
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) <= limit {
+		return string(runes)
+	}
+	return string(runes[:limit-1]) + "…"
 }
 
 func clip(text string, limit int) string {
