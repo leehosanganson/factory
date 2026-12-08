@@ -121,7 +121,10 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	args := append([]string{"-p", "--no-session-persistence", "--tools", "", "--output-format", "json", "--model", r.Model}, isolation...)
 	cmd := exec.CommandContext(ctx, r.Executable, append(args, "Reply only OK.")...)
 	cmd.Dir = dir
-	cmd.Env = environment(r.APIKey)
+	// Claude Code retries a rejected key for longer than this check's time
+	// limit, which would report a wrong key as a timeout. Tasks keep the
+	// default retries.
+	cmd.Env = append(environment(r.APIKey), "CLAUDE_CODE_MAX_RETRIES=2")
 	cmd.Stdout = output
 	cmd.Stderr = output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

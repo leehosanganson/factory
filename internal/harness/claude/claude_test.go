@@ -183,3 +183,15 @@ func TestSavedAPIKeyReplacesTheWorkersOwnCredentials(t *testing.T) {
 		t.Fatal("the Worker's own credentials reached Claude Code alongside the saved key")
 	}
 }
+
+func TestModelCheckUsesTheSavedKeyAndFewRetries(t *testing.T) {
+	exe, log := fakeClaude(t, `echo '{"type":"result","is_error":false,"result":"OK"}'`+"\n")
+	t.Setenv("ANTHROPIC_API_KEY", "worker-key")
+	if err := (Runner{Executable: exe, Model: "sonnet", APIKey: "saved-key"}).Validate(context.Background(), Provider); err != nil {
+		t.Fatal(err)
+	}
+	env := read(t, log+".env")
+	if !strings.Contains(env, "ANTHROPIC_API_KEY=saved-key") || strings.Contains(env, "worker-key") || !strings.Contains(env, "CLAUDE_CODE_MAX_RETRIES=2") {
+		t.Fatalf("model check environment = %s", env)
+	}
+}

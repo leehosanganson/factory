@@ -132,6 +132,47 @@ test('operator picks a Worker model, saves and tests it, then confirms new work'
   expect(actions).toEqual(['save', 'validate', 'confirm']);
 });
 
+test('operator saves an API key that is never shown again, then removes it', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  let settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'failed', confirmed: false, failure_reason: 'credentials_unavailable' };
+  let savedKeys: { provider: string; saved_at: string }[] = [];
+  const posts: Record<string, unknown>[] = [];
+  await page.route('**/ui/api/v1/harness', async (route) => {
+    if (route.request().method() === 'POST') {
+      const input = route.request().postDataJSON(); posts.push(input);
+      if (input.action === 'save') {
+        settings = { ...settings, revision: settings.revision + 1, status: 'unvalidated', failure_reason: '' };
+        if (input.api_key) savedKeys = [{ provider: input.provider, saved_at: '2026-12-08T10:00:00Z' }];
+        if (input.remove_key) savedKeys = [];
+      }
+      if (input.action === 'validate') settings = { ...settings, validation: settings.validation + 1, status: 'pending' };
+      await route.fulfill({ json: settings });
+    } else {
+      await route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'anthropic', model: 'sonnet' }], saved_keys: savedKeys, api_key_providers: ['anthropic'] } });
+    }
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  await expect(page.getByText(/If this page shows an API key box, paste your key there and save/)).toBeVisible();
+  const key = page.getByLabel('API key for anthropic', { exact: true });
+  await expect(key).toHaveAttribute('type', 'password');
+  await expect(page.getByText('No key saved. Without one, the Worker uses its own sign-in, if it has one.', { exact: true })).toBeVisible();
+  await key.fill('sk-ant-e2e-0123456789');
+  await expect(page.getByText('Saves your changes, then tests the model.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save and test this model', exact: true }).click();
+  await expect(page.getByText(/^A key is saved \(since .*\)\. It is never shown again\. Leave this box empty to keep it\.$/)).toBeVisible();
+  await expect(key).toHaveValue('');
+  expect(posts.map((input) => input.action)).toEqual(['save', 'validate']);
+  expect(posts[0].api_key).toBe('sk-ant-e2e-0123456789');
+  expect(await page.locator('main').innerText()).not.toContain('sk-ant-e2e');
+  await page.getByRole('button', { name: 'Remove saved key', exact: true }).click();
+  await expect(page.getByText('No key saved. Without one, the Worker uses its own sign-in, if it has one.', { exact: true })).toBeVisible();
+  expect(posts[2]).toMatchObject({ action: 'save', provider: 'anthropic', model: 'sonnet', remove_key: true });
+  expect(posts[2].api_key).toBeUndefined();
+});
+
 test('AI model settings labels every field and says why actions are off', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const settings = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };

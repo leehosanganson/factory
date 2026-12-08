@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 
 type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; checked_at?: string; failure_reason?: string };
 type WorkerModel = { provider: string; model: string };
-type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[] };
+type SavedKey = { provider: string; saved_at: string };
+type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[] };
 
 const failureMessages: Record<string, (provider: string, model: string) => string> = {
-  credentials_unavailable: (provider) => `The Worker has no login or key for ${provider}. For Claude Code, sign in with claude on this computer, then restart the Worker with make up. For Pi, add the key to the Worker's Pi models.json or auth.json file, then restart the Worker with make up.`,
-  authentication_rejected: (provider) => `${provider} did not accept the Worker's login or key. Sign in again or replace the key, restart the Worker with make up, then test this model again.`,
+  credentials_unavailable: (provider) => `The Worker has no login or key for ${provider}. If this page shows an API key box, paste your key there and save. Otherwise, for Claude Code, sign in with claude on this computer, then restart the Worker with make up. For Pi, add the key to the Worker's Pi models.json or auth.json file, then restart the Worker with make up.`,
+  authentication_rejected: (provider) => `${provider} did not accept the Worker's login or key. Replace the key (or sign in again and restart the Worker with make up), then test this model again.`,
   model_unavailable: (provider, model) => `${provider} does not offer ${model}. Pick a different model from the list, then test it.`,
   provider_unreachable: (provider) => `The Worker could not connect to ${provider}. Check the Worker's internet connection and the AI service address, then test again.`,
   timeout: (provider) => `${provider} took too long to answer. Wait a few minutes, then test again.`,
@@ -18,6 +19,7 @@ const unknownFailure = 'The test failed for an unknown reason. Run make logs, lo
 function explainFailure(status: number, code: string | undefined, message: string | undefined): string {
   if (status === 409 && code === 'not_ready') return 'Test this model first. It can be used only after a passing test, with the Worker connected.';
   if (status === 409) return 'These settings changed in another window. Reload this page, then try again.';
+  if (status === 400 && message?.includes('API key')) return message;
   if (status === 400) return 'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.';
   if (status === 503) return 'Factory could not save your settings. Wait a moment, then try again.';
   return message || 'Something went wrong. Try again.';
@@ -28,6 +30,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   const [provider, setProvider] = useState('');
   const [model, setModel] = useState('');
   const [manual, setManual] = useState(false);
+  const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   useEffect(() => {
@@ -59,7 +62,9 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   }, [csrf]);
   const settings = snapshot?.settings;
   const workerModels = snapshot?.worker_models ?? [];
-  const dirty = provider !== (settings?.provider || '') || model !== (settings?.model || '');
+  const keyOffered = Boolean(provider) && (snapshot?.api_key_providers ?? []).includes(provider);
+  const savedKey = snapshot?.saved_keys?.find((item) => item.provider === provider);
+  const dirty = provider !== (settings?.provider || '') || model !== (settings?.model || '') || (keyOffered && apiKey !== '');
   const listIndex = workerModels.findIndex((item) => item.provider === provider && item.model === model);
   const showInputs = workerModels.length === 0 || listIndex < 0 || manual;
   const canCheck = !pending && Boolean(settings) && provider.trim() !== '' && model.trim() !== '';
@@ -85,8 +90,18 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   const saveAndCheck = () => void run(async () => {
     if (!settings) return;
     let current = settings;
-    if (dirty) { current = await send({ action: 'save', revision: current.revision, validation: current.validation, provider, model }); update(current); }
+    if (dirty) {
+      current = await send({ action: 'save', revision: current.revision, validation: current.validation, provider, model, ...(keyOffered && apiKey ? { api_key: apiKey } : {}) });
+      update(current);
+      if (keyOffered && apiKey) { setApiKey(''); markKeySaved(provider); }
+    }
     update(await send({ action: 'validate', revision: current.revision, validation: current.validation }));
+  });
+  const markKeySaved = (name: string, removed = false) => setSnapshot((previous) => previous ? { ...previous, saved_keys: [...(previous.saved_keys ?? []).filter((item) => item.provider !== name), ...(removed ? [] : [{ provider: name, saved_at: new Date().toISOString() }])] } : previous);
+  const removeKey = () => void run(async () => {
+    if (!settings || !savedKey) return;
+    const current = await send({ action: 'save', revision: settings.revision, validation: settings.validation, provider: settings.provider, model: settings.model, remove_key: true });
+    update(current); markKeySaved(current.provider, true); setApiKey('');
   });
   const confirm = () => void run(async () => {
     if (!settings) return;
@@ -108,7 +123,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     : 'Not tested yet. Test this model before using it for tasks.';
   return <section className="panel narrow" aria-labelledby="harness-title">
     <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
-    <p>Choose the AI model that Factory's Worker uses to carry out your tasks. The Worker's logins and keys stay on its own computer, so never paste them here.</p>
+    <p>Choose the AI model that Factory's Worker uses to carry out your tasks.{keyOffered ? ' You can paste an API key (a password-like code from your AI service) below. Factory stores it encrypted and gives it only to the Worker.' : ' This AI service reads its login or key on the Worker\'s own computer, so do not paste them here.'}</p>
     {!snapshot && !error && <p role="status">Loading settings...</p>}
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       {workerModels.length > 0 && <>
@@ -121,6 +136,14 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
       {showInputs && <>
         <label htmlFor="harness-provider">AI service name</label><input id="harness-provider" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" />
         <label htmlFor="harness-model">Model name</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="For example: safe-model" />
+      </>}
+      {keyOffered && <>
+        <label htmlFor="harness-api-key">API key for {provider}</label>
+        <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'A key is saved. Paste a new one to replace it.' : 'Paste your API key'} aria-describedby="harness-api-key-help" />
+        <p id="harness-api-key-help" className="muted">{savedKey
+          ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). It is never shown again. Leave this box empty to keep it.`
+          : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.'}</p>
+        {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={pending} onClick={removeKey}>Remove saved key</button></div>}
       </>}
       <p className="muted">Changing the model pauses new tasks until you test the new model and confirm it. Tasks already running keep the model they started with.</p>
       {!canCheck && <p className="muted">{checkReason}</p>}
