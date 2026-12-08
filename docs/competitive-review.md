@@ -1,0 +1,78 @@
+# Competitive review council
+
+## Goal
+
+Decide, with reviewers who did not build the change, whether Factory is a better product than [Orca](https://github.com/stablyai/orca) and [T3 Code](https://github.com/pingdotgg/t3code) for its target user: a person who wants software work done but is not necessarily a developer. This complements the [marketability evaluation](marketability-evaluation.md), which scores Factory alone.
+
+## Council
+
+Run at least five reviewers. Each works alone, sees no other reviewer's output, and is not the agent or person who built the change under review. Give each a different viewpoint:
+
+1. A non-developer who runs a small business and wants a website change made.
+2. A product manager who files tasks for an engineering team.
+3. A senior engineer who reviews the pull requests an agent opens.
+4. A UX and accessibility designer.
+5. A skeptical technology reviewer who has used both competitors.
+
+Give every reviewer the same evidence and nothing that argues for a verdict:
+
+- Factory: this repository's `README.md`, `docs/features/`, the screenshots from `make e2e-tour`, and an example pull request Factory opened.
+- Competitors: their public READMEs, documentation sites, and issue trackers, which reviewers read themselves.
+
+Reviewers judge shipped behavior only. Roadmap items do not count. A claim without evidence scores as absent.
+
+## Criteria
+
+Score each product from 1 to 10 on each criterion, with one sentence of evidence per score.
+
+| # | Criterion | Weight |
+| --- | --- | --- |
+| 1 | Time to first useful result without a terminal or prior Git knowledge | 3 |
+| 2 | Plain-language task entry: no branch, worktree, or CLI vocabulary needed | 2 |
+| 3 | Clear status: a person can tell what is happening and what to do next | 2 |
+| 4 | Reviewable results: what changed, how it was checked, in words a non-developer follows | 3 |
+| 5 | Delivery: a ready-to-review pull request with checks, linked from the task | 2 |
+| 6 | Follow-up: continuing the same piece of work in conversation | 2 |
+| 7 | Away from the desk: phone use and notifications | 1 |
+| 8 | Recurring and unattended work | 1 |
+| 9 | Reliability: work survives restarts; failures explain themselves | 2 |
+| 10 | Trust and safety: credentials, permissions, honest claims about agent output | 2 |
+| 11 | Visual quality and accessibility | 2 |
+| 12 | Breadth: agents, models, and integrations supported | 1 |
+
+## Verdict
+
+Each reviewer gives a weighted score per product, which is the weighted mean of the criterion scores: the sum of score × weight divided by 23, the total weight, so it runs from 1 to 10. The reviewer also answers: "For the target user, is Factory better than Orca? Than T3 Code?" with yes or no and the top three reasons.
+
+The council agrees Factory is better when every reviewer answers yes for both competitors, Factory's weighted score is higher than each competitor's for every reviewer, and no reviewer names an unresolved blocker in Factory (data loss, a misleading outcome, a credential leak, or a core journey that fails). Anything less is a no, and the reasons become the next work items.
+
+Keep the criteria and weights fixed between runs. Do not change them to reach a verdict.
+
+## Results
+
+Record each run here: date, Factory commit, reviewer verdicts, weighted scores, and the blocking reasons.
+
+### 2026-12-08, baseline, Factory commit 650916e
+
+Five reviewers, evidence as above. Factory has not yet opened a pull request with the new description format, so reviewers saw a sample body. Verdict: **no**. Two reviewers rated Factory above Orca and none above T3 Code. No reviewer named a blocker.
+
+| Reviewer | Factory | Orca | T3 Code | Better than Orca? | Better than T3 Code? |
+| --- | --- | --- | --- | --- | --- |
+| Non-developer | 4.9 | 4.7 | 5.4 | yes | no |
+| Senior engineer | 4.7 | 4.9 | 4.7 | no | yes |
+| Product manager | 5.6 | 5.7 | 6.0 | no | no |
+| Technology reviewer | 4.9 | 5.6 | 5.7 | no | no |
+| UX and accessibility | 5.0 | 4.8 | 5.7 | yes | no |
+
+The senior engineer answered yes against T3 Code, but both products scored 4.7, so the score condition still fails.
+
+Shared reasons, most cited first, become the next work items:
+
+1. Results do not show what changed: no list of changed files, and checks are not named on the Thread (all five reviewers).
+2. First run needs a terminal: a setup token, and repositories connected outside the UI.
+3. Developer words: a free-text "Repository alias", visible job and Thread IDs, "Submitted specification", "WORK ITEM / THREAD", and "Stages shown here are recorded history".
+4. The Thread does not link its pull request.
+5. No notification when work finishes or needs input.
+6. Model setup shows raw values such as an empty provider ID, and shows advanced fields by default.
+7. Status is not live enough to trust at a glance.
+8. Accessibility: the disabled Queue button gives no reason, the file drop area works only by dragging, and small grey text needs a contrast check.
