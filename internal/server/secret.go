@@ -500,3 +500,47 @@ func validAPIKey(data []byte) bool {
 	}
 	return true
 }
+
+// ModelKeySecret is the Controller's key for sealing model API keys at rest.
+// It is derived from a protected file that is kept apart from the sealed keys.
+type ModelKeySecret struct {
+	key [32]byte
+	set bool
+}
+
+func (ModelKeySecret) String() string   { return "[redacted]" }
+func (ModelKeySecret) GoString() string { return "server.ModelKeySecret{[redacted]}" }
+
+// Key returns the 32-byte encryption key, or false when none was loaded.
+func (s ModelKeySecret) Key() ([32]byte, bool) { return s.key, s.set }
+
+// LoadModelKeySecret reads a random token of at least 32 characters from a
+// protected regular file, with the same ownership checks as LoadAPIKey.
+func LoadModelKeySecret(path string) (ModelKeySecret, error) {
+	if path == "" {
+		return ModelKeySecret{}, fmt.Errorf("model key secret file path must not be empty")
+	}
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return ModelKeySecret{}, fmt.Errorf("open model key secret file: %w", err)
+	}
+	file := os.NewFile(uintptr(fd), path)
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return ModelKeySecret{}, fmt.Errorf("stat model key secret file: %w", err)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !info.Mode().IsRegular() || info.Mode().Perm()&^0o600 != 0 || info.Mode().Perm()&0o400 == 0 || !ok || stat.Uid != uint32(os.Geteuid()) {
+		return ModelKeySecret{}, fmt.Errorf("model key secret file must be a regular file owned by the effective user and inaccessible to group and others")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, apiKeyFileLimit+1))
+	if err != nil {
+		return ModelKeySecret{}, fmt.Errorf("read model key secret file: %w", err)
+	}
+	data = []byte(strings.TrimRight(string(data), "\r\n"))
+	if len(data) > apiKeyFileLimit || len(data) < 32 || !validAPIKey(data) {
+		return ModelKeySecret{}, fmt.Errorf("model key secret file must contain one token of 32 to %d characters without whitespace", apiKeyFileLimit)
+	}
+	return ModelKeySecret{key: sha256.Sum256(data), set: true}, nil
+}

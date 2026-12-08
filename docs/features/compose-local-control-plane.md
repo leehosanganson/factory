@@ -20,7 +20,7 @@ Every `make up` applies `HARNESS` (default `claude`), so a runtime created for P
 The first run creates everything Factory needs and never overwrites it afterwards:
 
 - `.env` holds the generated PostgreSQL password, the runtime directory, and your user and group IDs so containers can read your private files.
-- `.local/factory-runtime/` holds the Controller and Worker configuration, random API and Worker secrets, the Worker's Git checkout, and the coding agents' private state.
+- `.local/factory-runtime/` holds the Controller and Worker configuration, random API, Worker, and API-key-encryption secrets, the Worker's Git checkout, and the coding agents' private state.
 
 Both are gitignored and private (`0600` files, `0700` directories). `factory compose init` does the generation and can be run on its own.
 
@@ -28,7 +28,7 @@ When the stack is healthy, `make up` prints the address (default `https://localh
 
 ## First task
 
-1. Open **AI model settings** and choose the AI service and model the Worker should use. Select **Save and test this model**: the Worker tests it with one short request, and work stays blocked until the test passes and you select **Use this model for new work**.
+1. Open **AI model settings** and choose the AI service and model the Worker should use. Select **Save and test this model**: the Worker tests it with one short request, and work stays blocked until the test passes and you select **Use this model for new work**. With Claude Code, the page also has an **API key** box: paste an Anthropic API key there if the Worker has no Claude login. The Controller stores the key encrypted in `setup/model-keys.json`, with a secret from `controller/model-key-secret` that `factory compose init` creates. The page never shows a saved key again; you can replace or remove it. The Controller sends the key to the Worker only with its model settings and its tasks, over the Compose network, where it replaces the Worker's own Claude login. Older setups get the secret and the setting the next time `make up` runs.
 2. Create a ticket for the `local` repository, for example "Add a Hello section to README.md", and queue it.
 3. Follow its progress on the board. When it finishes, open it to read the reply and recorded changes. You can send a follow-up in the same Thread.
 

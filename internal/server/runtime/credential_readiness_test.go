@@ -30,3 +30,12 @@ func TestWorkerCredentialGateRejectsAbsentMalformedAndPublicFiles(t *testing.T) 
 		t.Fatal("public credentials marked ready")
 	}
 }
+
+func TestSavedAPIKeyMakesTheWorkerReady(t *testing.T) {
+	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
+	c := &remoteWorkerClient{requireCredentials: true}
+	c.harnessKey = "saved-key"
+	if !*c.credentialReadiness() {
+		t.Fatal("a Worker with a saved API key is not ready")
+	}
+}

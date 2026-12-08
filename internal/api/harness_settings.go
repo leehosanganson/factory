@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"sync"
 	"time"
 )
@@ -40,6 +41,11 @@ type harnessState struct {
 	// reconfirm restores an operator's earlier confirmation once a fresh
 	// validation passes, after a Controller restart or a new Worker boot.
 	reconfirm bool
+	// keyStore is nil when this server cannot store API keys.
+	keyStore *modelKeyStore
+	keys     map[string]modelKey
+	// keyProviders are the providers whose API key the Worker can use.
+	keyProviders []string
 }
 type harnessReport struct {
 	WorkerID   string         `json:"worker_id"`
@@ -49,6 +55,9 @@ type harnessReport struct {
 	Result     string         `json:"result"`
 	Reason     string         `json:"reason,omitempty"`
 	Models     []HarnessModel `json:"models,omitempty"`
+	// APIKeyProviders lists the providers whose API key the Worker's coding
+	// agent can use when the operator saves one in the browser.
+	APIKeyProviders []string `json:"api_key_providers,omitempty"`
 }
 
 const (
@@ -66,8 +75,13 @@ func validHarnessReport(report harnessReport) bool {
 	if report.Reason != "" && !harnessFailureReasons[report.Reason] {
 		return false
 	}
-	if len(report.Models) > maxHarnessModels {
+	if len(report.Models) > maxHarnessModels || len(report.APIKeyProviders) > maxHarnessModels {
 		return false
+	}
+	for _, provider := range report.APIKeyProviders {
+		if !ValidHarnessChoice(provider) {
+			return false
+		}
 	}
 	for _, model := range report.Models {
 		if !ValidHarnessChoice(model.Provider) || !ValidHarnessChoice(model.Model) {
@@ -150,6 +164,7 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 	defer h.harness.mu.Unlock()
 	s := &h.harness.settings
 	h.harness.models = report.Models
+	h.harness.keyProviders = report.APIKeyProviders
 	if report.Revision != s.Revision || report.Validation != s.Validation {
 		return
 	}
@@ -204,9 +219,9 @@ func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
 	}
 	h.applyHarnessReport(report)
 	h.harness.mu.Lock()
-	s := h.harness.settings
+	reply := WorkerHarnessReply{HarnessSettings: h.harness.settings, APIKey: h.harness.keys[h.harness.settings.Provider].value}
 	h.harness.mu.Unlock()
-	writeJSON(w, 200, s)
+	writeJSON(w, 200, reply)
 }
 func (h *Handler) saveHarnessSettings(s HarnessSettings) error {
 	if h.config.HarnessSettingsFile == "" {
@@ -243,8 +258,17 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		s := h.harness.settings
 		models := append([]HarnessModel{}, h.harness.models...)
 		fresh := h.now().Sub(h.harness.seen) < 15*time.Second
+		saved := []SavedModelKey{}
+		for provider, key := range h.harness.keys {
+			saved = append(saved, SavedModelKey{Provider: provider, SavedAt: key.savedAt})
+		}
+		keyProviders := []string{}
+		if h.harness.keyStore != nil {
+			keyProviders = append(keyProviders, h.harness.keyProviders...)
+		}
 		h.harness.mu.Unlock()
-		writeJSON(w, 200, map[string]any{"settings": s, "worker_online": fresh, "execution_ready": h.CanExecute(), "worker_models": models})
+		sort.Slice(saved, func(i, j int) bool { return saved[i].Provider < saved[j].Provider })
+		writeJSON(w, 200, map[string]any{"settings": s, "worker_online": fresh, "execution_ready": h.CanExecute(), "worker_models": models, "saved_keys": saved, "api_key_providers": keyProviders})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -257,6 +281,9 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		Model      string `json:"model,omitempty"`
 		Revision   uint64 `json:"revision"`
 		Validation uint64 `json:"validation,omitempty"`
+		// APIKey replaces, and RemoveKey deletes, the saved key for Provider.
+		APIKey    string `json:"api_key,omitempty"`
+		RemoveKey bool   `json:"remove_key,omitempty"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &input, 4096) {
 		return
@@ -268,11 +295,31 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "conflict", "Settings changed. Reload before trying again.")
 		return
 	}
+	changeKey := input.APIKey != "" || input.RemoveKey
+	if changeKey && input.Action != "save" {
+		h.harness.mu.Unlock()
+		writeError(w, 400, "invalid_request", "API keys are changed only when saving settings.")
+		return
+	}
 	switch input.Action {
 	case "save":
 		if !harnessChoice.MatchString(input.Provider) || !harnessChoice.MatchString(input.Model) {
 			h.harness.mu.Unlock()
 			writeError(w, 400, "invalid_request", "Provider and model must be bounded IDs, not URLs or commands.")
+			return
+		}
+		switch {
+		case changeKey && h.harness.keyStore == nil:
+			h.harness.mu.Unlock()
+			writeError(w, 400, "invalid_request", "This server cannot store API keys.")
+			return
+		case input.APIKey != "" && input.RemoveKey:
+			h.harness.mu.Unlock()
+			writeError(w, 400, "invalid_request", "Save or remove the API key, not both.")
+			return
+		case input.APIKey != "" && !validModelKey(input.APIKey):
+			h.harness.mu.Unlock()
+			writeError(w, 400, "invalid_request", "That does not look like an API key. Paste the whole key, with no spaces.")
 			return
 		}
 		s = HarnessSettings{Revision: s.Revision + 1, Provider: input.Provider, Model: input.Model, Status: "unvalidated"}
@@ -281,6 +328,26 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			h.harness.mu.Unlock()
 			writeError(w, 503, "unavailable", "Settings could not be saved.")
 			return
+		}
+		if changeKey {
+			// The new revision is saved first, so the Worker checks the model
+			// again before it uses a changed key for work.
+			h.harness.settings = s
+			keys := make(map[string]modelKey, len(h.harness.keys)+1)
+			for provider, key := range h.harness.keys {
+				keys[provider] = key
+			}
+			if input.RemoveKey {
+				delete(keys, input.Provider)
+			} else {
+				keys[input.Provider] = modelKey{value: input.APIKey, savedAt: h.now().UTC()}
+			}
+			if err := h.harness.keyStore.save(keys); err != nil {
+				h.harness.mu.Unlock()
+				writeError(w, 503, "unavailable", "Your model choice was saved, but the API key could not be saved. Try again.")
+				return
+			}
+			h.harness.keys = keys
 		}
 	case "validate":
 		if s.Revision == 0 {

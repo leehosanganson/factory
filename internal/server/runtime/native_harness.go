@@ -41,10 +41,10 @@ func (h nativeHarness) name() string {
 	return "Pi"
 }
 
-func (h nativeHarness) runner(settings restapi.HarnessSettings) harness.Runner {
+func (h nativeHarness) runner(settings restapi.HarnessSettings, apiKey string) harness.Runner {
 	switch h.adapter {
 	case "claude":
-		return claude.Runner{Executable: h.executable, Model: settings.Model}
+		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey}
 	case "a2a-pi":
 		return a2api.Runner{Native: pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model}}
 	default:
@@ -52,9 +52,9 @@ func (h nativeHarness) runner(settings restapi.HarnessSettings) harness.Runner {
 	}
 }
 
-func (h nativeHarness) validate(ctx context.Context, settings restapi.HarnessSettings) error {
+func (h nativeHarness) validate(ctx context.Context, settings restapi.HarnessSettings, apiKey string) error {
 	if h.adapter == "claude" {
-		return claude.Runner{Executable: h.executable, Model: settings.Model}.Validate(ctx, settings.Provider)
+		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey}.Validate(ctx, settings.Provider)
 	}
 	return pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model}.Validate(ctx)
 }
@@ -73,6 +73,15 @@ func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 		models = parseHarnessModels(output)
 	}
 	return models
+}
+
+// apiKeyProviders are the providers whose browser-saved API key this harness
+// can use. Pi reads keys only from its own files, so it has none yet.
+func (h nativeHarness) apiKeyProviders() []string {
+	if h.adapter == "claude" {
+		return []string{claude.Provider}
+	}
+	return nil
 }
 
 func (h nativeHarness) credentialsReady() bool {

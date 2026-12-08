@@ -131,7 +131,7 @@ func TestRemoteHarnessCancellationDoesNotInvalidateReadiness(t *testing.T) {
 			}))
 			defer server.Close()
 			client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret"}
-			claim := remoteWorkerClaim{Harness: &restapi.HarnessSettings{}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+			claim := remoteWorkerClaim{Harness: &restapi.WorkerHarnessReply{}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
 			claim.Job.Request.Repository = "widget"
 			heartbeat := make(chan remoteHeartbeatResult, 1)
 			heartbeat <- remoteHeartbeatResult{cancellationRequested: canceled}

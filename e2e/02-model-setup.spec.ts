@@ -33,6 +33,24 @@ test("a model the Worker cannot use fails with a specific reason", async ({ page
   await shot(page, "05-model-check-failed");
 });
 
+// The fake model accepts only the Worker's own key, "fake-key". A different key
+// saved in the browser must reach Claude Code and replace it, so the test fails.
+test("an API key saved in the browser reaches the Worker and can be removed", async ({ page }) => {
+  test.skip(process.env.E2E_HARNESS === "pi", "Pi does not use keys saved in the browser yet");
+  await openAiModelSettings(page);
+  await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
+  await page.getByLabel("API key for anthropic").fill("sk-e2e-not-the-fake-key");
+  await page.getByRole("button", { name: "Save and test this model" }).click();
+  await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
+  await expect(page.getByText(/did not accept the Worker's login or key/)).toBeVisible();
+  await expect(page.getByText(/^A key is saved \(since/)).toBeVisible();
+  await expect(page.getByLabel("API key for anthropic")).toHaveValue("");
+  await shot(page, "14-api-key-saved");
+
+  await page.getByRole("button", { name: "Remove saved key" }).click();
+  await expect(page.getByText("No key saved. Without one, the Worker uses its own sign-in, if it has one.")).toBeVisible();
+});
+
 test("the operator picks an installed model, tests it, and uses it for new work", async ({ page }) => {
   await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });

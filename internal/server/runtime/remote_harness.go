@@ -49,7 +49,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		Prompt: job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	})
 	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
-		client.reportHarnessExecutionFailure(parent, *claim.Harness)
+		client.reportHarnessExecutionFailure(parent, claim.Harness.HarnessSettings)
 	}
 	harnessSucceeded := err == nil
 	evidence := remoteCheckEvidence(config.VerificationChecks)

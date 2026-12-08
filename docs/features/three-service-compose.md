@@ -19,8 +19,8 @@ Each service mounts only its own directory under `FACTORY_RUNTIME_DIR` (default 
 
 | Directory | Mounted into | Contents |
 | --- | --- | --- |
-| `controller/` | controller | `server.json`, API key, operator verifier |
-| `setup/` | controller | web account verifier, optional first-account password file |
+| `controller/` | controller | `server.json`, API key, operator verifier, the secret that encrypts saved AI model API keys |
+| `setup/` | controller | web account verifier, optional first-account password file, AI model settings, encrypted AI model API keys |
 | `shared/` | controller, worker | remote Worker secret |
 | `worker/` | worker | `remote-worker.json` |
 | `checkout/` | worker | Git repository the Worker changes |

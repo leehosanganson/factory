@@ -34,6 +34,9 @@ const (
 type Runner struct {
 	Executable string
 	Model      string
+	// APIKey, when set, is the Anthropic API key the operator saved in the
+	// browser. It replaces any key or token in the Worker's own environment.
+	APIKey string
 }
 
 // isolation keeps the operator's own Claude Code settings, skills, and MCP
@@ -71,7 +74,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd := exec.CommandContext(ctx, r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
-	cmd.Env = environment()
+	cmd.Env = environment(r.APIKey)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		group := -cmd.Process.Pid
@@ -118,7 +121,10 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	args := append([]string{"-p", "--no-session-persistence", "--tools", "", "--output-format", "json", "--model", r.Model}, isolation...)
 	cmd := exec.CommandContext(ctx, r.Executable, append(args, "Reply only OK.")...)
 	cmd.Dir = dir
-	cmd.Env = environment()
+	// Claude Code retries a rejected key for longer than this check's time
+	// limit, which would report a wrong key as a timeout. Tasks keep the
+	// default retries.
+	cmd.Env = append(environment(r.APIKey), "CLAUDE_CODE_MAX_RETRIES=2")
 	cmd.Stdout = output
 	cmd.Stderr = output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -159,9 +165,15 @@ func CredentialsReady() bool {
 
 // environment passes Claude Code only what it needs: its config directory,
 // credentials, and an optional endpoint. Update checks and telemetry are off.
-func environment() []string {
+// A saved API key replaces the Worker's own key and sign-in token.
+func environment(apiKey string) []string {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
-	for _, name := range []string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"} {
+	names := []string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"}
+	if apiKey != "" {
+		env = append(env, "ANTHROPIC_API_KEY="+apiKey)
+		names = []string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL"}
+	}
+	for _, name := range names {
 		if value := os.Getenv(name); value != "" {
 			env = append(env, name+"="+value)
 		}
