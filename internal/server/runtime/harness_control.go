@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +18,7 @@ const maxHarnessModels = 200
 func (c *remoteWorkerClient) reportHarnessExecutionFailure(ctx context.Context, settings restapi.HarnessSettings) {
 	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	var result restapi.HarnessSettings
+	var result restapi.WorkerHarnessReply
 	_, _ = c.do(requestCtx, http.MethodPost, "/v1/worker/harness", map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "revision": settings.Revision, "validation": settings.Validation, "result": "execution_failed"}, &result)
 }
 
@@ -63,23 +64,31 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context, config rests
 		Result     string                 `json:"result"`
 		Reason     string                 `json:"reason,omitempty"`
 		Models     []restapi.HarnessModel `json:"models,omitempty"`
+		KeyUsers   []string               `json:"api_key_providers,omitempty"`
 	}{WorkerID: c.workerID, BootID: c.bootID, Result: "idle"}
-	_, native := configuredNativeHarness(config)
+	profile, native := configuredNativeHarness(config)
+	if native {
+		report.KeyUsers = profile.apiKeyProviders()
+	}
 	if native {
 		c.refreshHarnessModels(ctx)
 	}
 	var attemptedRevision, attemptedValidation uint64
 	for ctx.Err() == nil {
-		var settings restapi.HarnessSettings
+		var reply restapi.WorkerHarnessReply
 		c.harnessMu.Lock()
 		report.Models = c.harnessModels
 		c.harnessMu.Unlock()
 		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, err := c.do(requestCtx, http.MethodPost, "/v1/worker/harness", report, &settings)
+		_, err := c.do(requestCtx, http.MethodPost, "/v1/worker/harness", report, &reply)
 		cancel()
 		if err == nil {
+			settings := reply.HarnessSettings
+			if !slices.Contains(report.KeyUsers, settings.Provider) {
+				reply.APIKey = ""
+			}
 			c.harnessMu.Lock()
-			c.harnessSettings = settings
+			c.harnessSettings, c.harnessKey = settings, reply.APIKey
 			c.harnessMu.Unlock()
 			if report.Revision != settings.Revision || report.Validation != settings.Validation {
 				report.Result = "idle"
@@ -97,7 +106,7 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context, config rests
 					if ready := c.credentialReadiness(); ready != nil && !*ready {
 						report.Reason = harness.ReasonCredentialsUnavailable
 					} else {
-						err := c.native.validate(ctx, settings)
+						err := c.native.validate(ctx, settings, reply.APIKey)
 						if err == nil {
 							report.Result, report.Reason = "passed", ""
 						} else if failure, ok := err.(harness.ValidationError); ok {

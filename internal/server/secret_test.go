@@ -441,3 +441,35 @@ func writeSecret(t *testing.T, content string, mode os.FileMode) string {
 	}
 	return path
 }
+
+func TestLoadModelKeySecret(t *testing.T) {
+	long := strings.Repeat("k", 43)
+	first, err := LoadModelKeySecret(writeSecret(t, long+"\n", 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key, ok := first.Key(); !ok || key == ([32]byte{}) {
+		t.Fatal("no key loaded")
+	}
+	second, _ := LoadModelKeySecret(writeSecret(t, strings.Repeat("j", 43), 0o600))
+	if a, _ := first.Key(); a == func() [32]byte { b, _ := second.Key(); return b }() {
+		t.Fatal("different files gave the same key")
+	}
+	for name, tc := range map[string]struct {
+		data string
+		mode os.FileMode
+	}{
+		"short":      {strings.Repeat("k", 31), 0o600},
+		"space":      {strings.Repeat("k", 20) + " " + strings.Repeat("k", 20), 0o600},
+		"group-read": {long, 0o640},
+		"unreadable": {long, 0o200},
+		"two-lines":  {long + "\n" + long, 0o600},
+	} {
+		if _, err := LoadModelKeySecret(writeSecret(t, tc.data, tc.mode)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if got := fmt.Sprint(first) + fmt.Sprintf("%#v", first); strings.Contains(got, long) || !strings.Contains(got, "redacted") {
+		t.Fatalf("secret printed: %s", got)
+	}
+}

@@ -138,6 +138,9 @@ func Init(options Options) (Report, error) {
 	}{
 		{filepath.Join(root, "controller", "server.json"), constant(append(serverConfig, '\n'))},
 		{filepath.Join(root, "controller", "api-key"), newToken},
+		// Seals AI model API keys saved in the browser. It lives apart from the
+		// setup directory, where the sealed keys are stored.
+		{filepath.Join(root, "controller", "model-key-secret"), newToken},
 		{filepath.Join(root, "controller", "operator-verifier.json"), constant(append(verifier, '\n'))},
 		{filepath.Join(root, "worker", "remote-worker.json"), constant(append(workerConfig, '\n'))},
 		{filepath.Join(root, "shared", "remote-worker-secret"), newToken},
@@ -158,6 +161,9 @@ func Init(options Options) (Report, error) {
 		}
 	}
 
+	if err := addModelKeySecret(filepath.Join(root, "controller", "server.json"), &report); err != nil {
+		return Report{}, err
+	}
 	if err := selectHarness(filepath.Join(root, "worker", "remote-worker.json"), options.Harness, &report); err != nil {
 		return Report{}, err
 	}
@@ -234,7 +240,7 @@ func controllerConfig(password string) map[string]any {
 		"persistence":       map[string]any{"backend": "postgres", "dsn": dsn.String()},
 		"workers_enabled":   false,
 		"remote_worker_api": map[string]any{"enabled": true, "secret_file": "/run/factory-secrets/remote-worker-secret"},
-		"web_ui":            map[string]any{"enabled": true, "operator_id": OperatorID, "setup_directory": "/var/lib/factory/setup"},
+		"web_ui":            map[string]any{"enabled": true, "operator_id": OperatorID, "setup_directory": "/var/lib/factory/setup", "model_key_secret_file": modelKeySecretFile},
 	}
 }
 
@@ -262,6 +268,40 @@ func remoteWorkerConfig(harness string) map[string]any {
 // selectHarness switches an existing Worker configuration to the requested
 // harness, leaving every other setting as the operator left it. It refuses to
 // replace profiles it did not create.
+const modelKeySecretFile = "/etc/factory/model-key-secret"
+
+// addModelKeySecret lets a Controller config written before API keys could be
+// saved in the browser use the new secret file. Other settings are kept.
+func addModelKeySecret(path string, report *Report) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read Controller config: %w", err)
+	}
+	var config map[string]json.RawMessage
+	if err := json.Unmarshal(data, &config); err != nil {
+		return fmt.Errorf("%s is not valid JSON: %w", path, err)
+	}
+	var webUI map[string]json.RawMessage
+	if json.Unmarshal(config["web_ui"], &webUI) != nil || webUI == nil || webUI["setup_directory"] == nil || webUI["model_key_secret_file"] != nil {
+		return nil
+	}
+	if webUI["model_key_secret_file"], err = json.Marshal(modelKeySecretFile); err != nil {
+		return err
+	}
+	if config["web_ui"], err = json.Marshal(webUI); err != nil {
+		return err
+	}
+	updated, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := replaceFile(path, append(updated, '\n')); err != nil {
+		return err
+	}
+	report.Updated = append(report.Updated, path)
+	return nil
+}
+
 func selectHarness(path, harness string, report *Report) error {
 	data, err := os.ReadFile(path)
 	if err != nil {

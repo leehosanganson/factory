@@ -107,6 +107,14 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			return err
 		}
 	}
+	var modelKeysFile string
+	var modelKeySecret restserver.ModelKeySecret
+	if config.WebUI.ModelKeySecretFile != "" {
+		if modelKeySecret, err = restserver.LoadModelKeySecret(config.WebUI.ModelKeySecretFile); err != nil {
+			return err
+		}
+		modelKeysFile = filepath.Join(config.WebUI.SetupDirectory, "model-keys.json")
+	}
 	key := principals.APIKey()
 	workersEnabled := config.WorkersEnabledValue()
 	var bootID string
@@ -431,6 +439,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		DashboardOperatorID: dashboardOperatorID,
 		GitHubWebhook:       webhook,
 		RemoteWorkerAPI:     remoteWorkerAPI,
+		ModelKeysFile:       modelKeysFile,
+		ModelKeySecret:      modelKeySecret,
 		HarnessSettingsFile: func() string {
 			if config.WebUI.SetupDirectory != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "harness-settings.json")

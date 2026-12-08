@@ -41,7 +41,10 @@ const (
 
 // Config bounds requests and exposes only operator-approved repository aliases.
 type Config struct {
-	HarnessSettingsFile    string
+	HarnessSettingsFile string
+	// ModelKeysFile stores browser-entered API keys sealed with ModelKeySecret.
+	ModelKeysFile          string
+	ModelKeySecret         restserver.ModelKeySecret
 	MaxRequestBodyBytes    int
 	MaxTaskBytes           int
 	RepositoryAliases      map[string]struct{}
@@ -140,6 +143,21 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	h := &Handler{manager: manager, key: key, config: config, readinessChecks: make(chan struct{}, readinessConcurrencyLimit), eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now}
 	if err := h.loadHarnessSettings(); err != nil {
 		return nil, err
+	}
+	if config.ModelKeysFile != "" {
+		secret, ok := config.ModelKeySecret.Key()
+		if !ok {
+			return nil, errors.New("model keys need a model key secret")
+		}
+		store, err := newModelKeyStore(config.ModelKeysFile, secret)
+		if err != nil {
+			return nil, err
+		}
+		keys, err := store.load()
+		if err != nil {
+			return nil, err
+		}
+		h.harness.keyStore, h.harness.keys = store, keys
 	}
 	return h, nil
 }

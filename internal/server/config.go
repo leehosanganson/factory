@@ -131,6 +131,9 @@ type WebUIConfig struct {
 	OperatorID           string `json:"operator_id,omitempty"`
 	LocalReadOnlyPreview bool   `json:"local_read_only_preview,omitempty"`
 	PasswordFile         string `json:"password_file,omitempty"`
+	// ModelKeySecretFile seals AI model API keys entered in the browser. It
+	// must be kept apart from setup_directory, where the sealed keys are stored.
+	ModelKeySecretFile string `json:"model_key_secret_file,omitempty"`
 }
 
 // GitHubWebhookConfig enables one authenticated issues.labeled delivery route.
@@ -546,6 +549,9 @@ func (c Config) Validate() error {
 	if c.WebUI.SetupDirectory != "" && (!c.WebUI.Enabled || !filepath.IsAbs(c.WebUI.SetupDirectory) || c.WebUI.PasswordFile != "") {
 		return errors.New("web_ui.setup_directory requires enabled web UI, an absolute path, and no password_file")
 	}
+	if c.WebUI.ModelKeySecretFile != "" && (c.WebUI.SetupDirectory == "" || !filepath.IsAbs(c.WebUI.ModelKeySecretFile) || strings.ContainsRune(c.WebUI.ModelKeySecretFile, 0) || strings.HasPrefix(filepath.Clean(c.WebUI.ModelKeySecretFile), filepath.Clean(c.WebUI.SetupDirectory)+string(filepath.Separator))) {
+		return errors.New("web_ui.model_key_secret_file requires web_ui.setup_directory and an absolute path outside it")
+	}
 	if c.WebUI.PasswordFile != "" && (!c.WebUI.Enabled || !filepath.IsAbs(c.WebUI.PasswordFile) || strings.ContainsRune(c.WebUI.PasswordFile, 0)) {
 		return errors.New("web_ui.password_file requires enabled web UI and an absolute path")
 	}
@@ -781,7 +787,7 @@ func configFieldAllowed(parent, key string) bool {
 	case "persistence":
 		fields = map[string]struct{}{"backend": {}, "path": {}, "dsn": {}}
 	case "web_ui":
-		fields = map[string]struct{}{"enabled": {}, "operator_id": {}, "local_read_only_preview": {}, "password_file": {}, "setup_directory": {}}
+		fields = map[string]struct{}{"enabled": {}, "operator_id": {}, "local_read_only_preview": {}, "password_file": {}, "setup_directory": {}, "model_key_secret_file": {}}
 	case "worker_listener":
 		fields = map[string]struct{}{"listen_address": {}, "max_client_cert_lifetime": {}, "server_cert_file": {}, "server_key_file": {}, "client_ca_file": {}, "mapping_file": {}, "certificates": {}}
 	case "worker_controller":
