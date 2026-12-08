@@ -1422,8 +1422,7 @@
           "status": { "type": "string", "enum": [ "need_attention", "in_progress", "done" ] },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
-          "completed_at": { "type": "string", "format": "date-time" },
-          "title": { "type": "string", "description": "Derived from the first non-empty line of the first Job's task, capped at 80 characters. Present only in summaries the caller owns." }
+          "completed_at": { "type": "string", "format": "date-time" }
         }
       },
       "ThreadSnapshot": {
