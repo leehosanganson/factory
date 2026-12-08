@@ -258,7 +258,10 @@ function App() {
   }
 
   useEffect(() => {
-    void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => { setSession(value); }).catch(() => undefined);
+    void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => {
+      // A sign-in that started meanwhile owns the session; a late initial read must not sign it out.
+      if (loginGeneration.current === 0) setSession(value);
+    }).catch(() => undefined);
   }, []);
   useEffect(() => {
     if (!session.authenticated) return;
