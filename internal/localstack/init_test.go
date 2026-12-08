@@ -40,7 +40,7 @@ func TestInitCreatesARunnableRuntime(t *testing.T) {
 		t.Fatal("controller database URL does not use the generated PostgreSQL password")
 	}
 
-	for _, secret := range []string{"controller/api-key", "shared/remote-worker-secret", "setup/setup-token", "controller/operator-verifier.json", "worker/remote-worker.json"} {
+	for _, secret := range []string{"controller/api-key", "shared/remote-worker-secret", "controller/operator-verifier.json", "worker/remote-worker.json"} {
 		info, err := os.Stat(filepath.Join(options.RuntimeDir, secret))
 		if err != nil {
 			t.Fatal(err)
@@ -49,8 +49,9 @@ func TestInitCreatesARunnableRuntime(t *testing.T) {
 			t.Errorf("%s mode = %v, want 0600", secret, info.Mode().Perm())
 		}
 	}
-	if token, _ := os.ReadFile(filepath.Join(options.RuntimeDir, "setup", "setup-token")); len(strings.TrimSpace(string(token))) < 32 {
-		t.Fatal("setup token is shorter than the 32 characters the setup page requires")
+	// The first visitor creates the account in the browser, so there is no token to copy.
+	if _, err := os.Stat(filepath.Join(options.RuntimeDir, "setup", "setup-token")); !os.IsNotExist(err) {
+		t.Fatal("init wrote a setup token")
 	}
 
 	head, err := exec.Command("git", "-C", filepath.Join(options.RuntimeDir, "checkout"), "rev-parse", "HEAD").Output()
@@ -181,7 +182,7 @@ func TestInitWritesSecretsWithoutLineBreaks(t *testing.T) {
 	if _, err := Init(options); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"controller/api-key", "shared/remote-worker-secret", "setup/setup-token"} {
+	for _, secret := range []string{"controller/api-key", "shared/remote-worker-secret"} {
 		data, err := os.ReadFile(filepath.Join(options.RuntimeDir, secret))
 		if err != nil {
 			t.Fatal(err)

@@ -18,7 +18,7 @@ make up
 
 The Worker runs Claude Code with your login from `~/.claude/.credentials.json`. To use [Pi](https://github.com/badlogic/pi-mono) instead, run `make up HARNESS=pi PI_DIR=~/.pi/agent`.
 
-Open the printed address (default `https://localhost:8443/ui`), accept the local certificate, enter the printed setup token, and create your account. Then choose a model in **AI model settings** and queue your first task on the board. GitHub is not required. `make down` stops the stack and keeps its data.
+Open the printed address (default `https://localhost:8443/ui`), accept the local certificate, and create your account; no token or terminal step is needed. Then choose a model in **AI model settings** and queue your first task on the board. GitHub is not required. `make down` stops the stack and keeps its data.
 
 The [local Compose guide](docs/features/compose-local-control-plane.md) explains what `make up` creates, how to point the Worker at your own repository, and the everyday commands.
 
