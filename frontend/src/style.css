@@ -243,3 +243,4 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .diff-deleted { background: #fde8e6; color: #7f2124; }
 .diff-hunk { padding: 2px 10px; background: #eef0f3; color: #3d4452; font-family: var(--display); font-size: .78rem; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.job-changes .delivery-note { margin: 4px 0 8px; padding: 8px 12px; border-left: 3px solid var(--muted); background: #f4f6f9; border-radius: 0 8px 8px 0; font-size: .9rem; }
