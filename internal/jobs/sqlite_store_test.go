@@ -1654,7 +1654,12 @@ func TestSQLiteServerRejectsPathReplacementWhileOwnerLive(t *testing.T) {
 		if _, err := store.ClaimNext(); err != nil {
 			t.Fatalf("claim live owner job: %v", err)
 		}
-		if err := os.WriteFile(os.Getenv("FACTORY_SQLITE_PATH_REPLACEMENT_READY"), []byte(job.ID), 0o600); err != nil {
+		// Rename so the parent never reads a half-written job ID.
+		ready := os.Getenv("FACTORY_SQLITE_PATH_REPLACEMENT_READY")
+		if err := os.WriteFile(ready+".tmp", []byte(job.ID), 0o600); err != nil {
+			t.Fatalf("signal live owner readiness: %v", err)
+		}
+		if err := os.Rename(ready+".tmp", ready); err != nil {
 			t.Fatalf("signal live owner readiness: %v", err)
 		}
 		select {}
