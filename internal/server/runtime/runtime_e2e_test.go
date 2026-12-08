@@ -86,7 +86,7 @@ func TestRESTServerJobListingProcessE2E(t *testing.T) {
 			_ = child.Process.Signal(syscall.SIGTERM)
 			select {
 			case <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(serverWait):
 				_ = child.Process.Kill()
 				<-done
 			}
@@ -242,7 +242,7 @@ func TestRESTServerMemoryPersistenceLostOnProcessRestartE2E(t *testing.T) {
 			if err != nil {
 				t.Errorf("REST server process shutdown: %v", err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(serverWait):
 			_ = child.Process.Kill()
 			<-done
 			t.Error("REST server process did not stop cleanly")
@@ -1380,7 +1380,7 @@ func TestRESTServerProcessSQLiteWriteLockFailsReadinessAndAdmission(t *testing.T
 			_ = child.Process.Signal(syscall.SIGTERM)
 			select {
 			case <-childDone:
-			case <-time.After(5 * time.Second):
+			case <-time.After(serverWait):
 				_ = child.Process.Kill()
 				<-childDone
 			}
