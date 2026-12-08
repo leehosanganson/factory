@@ -18,19 +18,22 @@ import (
 // RemoteWorkerConfig contains only local execution choices and Controller
 // credentials. It deliberately has no persistence or human API fields.
 type RemoteWorkerConfig struct {
-	CommitName           string                         `json:"commit_name,omitempty"`
-	CommitEmail          string                         `json:"commit_email,omitempty"`
-	Provider             ProviderConfig                 `json:"provider,omitempty"`
-	RequirePiCredentials bool                           `json:"require_pi_credentials,omitempty"`
-	ControllerBaseURL    string                         `json:"controller_base_url"`
-	AllowInsecureHTTP    bool                           `json:"allow_insecure_http,omitempty"`
-	SharedSecretFile     string                         `json:"shared_secret_file"`
-	WorkerID             string                         `json:"worker_id"`
-	MaxConcurrentJobs    int                            `json:"max_concurrent_jobs,omitempty"`
-	Repositories         map[string]string              `json:"repositories"`
-	HarnessProfiles      map[string]RemoteHarnessConfig `json:"harness_profiles"`
-	VerificationChecks   [][]string                     `json:"verification_checks,omitempty"`
-	Limits               RemoteWorkerLimits             `json:"limits"`
+	CommitName           string         `json:"commit_name,omitempty"`
+	CommitEmail          string         `json:"commit_email,omitempty"`
+	Provider             ProviderConfig `json:"provider,omitempty"`
+	RequirePiCredentials bool           `json:"require_pi_credentials,omitempty"`
+	// RequireCredentials makes the Worker report whether its native harness
+	// (Pi or Claude Code) has credentials, and run Harness settings checks.
+	RequireCredentials bool                           `json:"require_harness_credentials,omitempty"`
+	ControllerBaseURL  string                         `json:"controller_base_url"`
+	AllowInsecureHTTP  bool                           `json:"allow_insecure_http,omitempty"`
+	SharedSecretFile   string                         `json:"shared_secret_file"`
+	WorkerID           string                         `json:"worker_id"`
+	MaxConcurrentJobs  int                            `json:"max_concurrent_jobs,omitempty"`
+	Repositories       map[string]string              `json:"repositories"`
+	HarnessProfiles    map[string]RemoteHarnessConfig `json:"harness_profiles"`
+	VerificationChecks [][]string                     `json:"verification_checks,omitempty"`
+	Limits             RemoteWorkerLimits             `json:"limits"`
 }
 
 // RemoteHarnessConfig is a locally trusted harness and its repository scope.
@@ -130,14 +133,14 @@ func (c RemoteWorkerConfig) Validate() error {
 		switch profile.Adapter {
 		case "":
 			if c.MaxConcurrentJobs > 1 {
-				return errors.New("max_concurrent_jobs greater than 1 requires the pi adapter")
+				return errors.New("max_concurrent_jobs greater than 1 requires the pi, a2a-pi, or claude adapter")
 			}
 			if err := validateHarnessArgs(profile.Args); err != nil {
 				return fmt.Errorf("harness profile %q: %w", name, err)
 			}
-		case "pi", "a2a-pi":
+		case "pi", "a2a-pi", "claude":
 			if !filepath.IsAbs(profile.Executable) || len(profile.Args) != 0 || len(c.HarnessProfiles) != 1 {
-				return errors.New("pi requires an absolute executable, no args, and a single harness profile")
+				return fmt.Errorf("%s requires an absolute executable, no args, and a single harness profile", profile.Adapter)
 			}
 		default:
 			return fmt.Errorf("harness profile %q: unknown adapter", name)
@@ -165,8 +168,8 @@ func (c RemoteWorkerConfig) Validate() error {
 			return errors.New("invalid remote Worker provider configuration")
 		}
 		for _, profile := range c.HarnessProfiles {
-			if profile.Adapter != "pi" && profile.Adapter != "a2a-pi" {
-				return errors.New("remote Worker publication requires pi or a2a-pi")
+			if profile.Adapter != "pi" && profile.Adapter != "a2a-pi" && profile.Adapter != "claude" {
+				return errors.New("remote Worker publication requires pi, a2a-pi, or claude")
 			}
 		}
 		for alias, repository := range c.Provider.Repositories {
@@ -250,4 +253,9 @@ func consumeUniqueJSONValue(decoder *json.Decoder) error {
 	default:
 		return errors.New("invalid JSON delimiter")
 	}
+}
+
+// RequireHarnessCredentials accepts the original Pi-specific key as an alias.
+func (c RemoteWorkerConfig) RequireHarnessCredentials() bool {
+	return c.RequireCredentials || c.RequirePiCredentials
 }

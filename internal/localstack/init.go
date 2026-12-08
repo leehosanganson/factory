@@ -27,7 +27,7 @@ const OperatorID = "local-operator"
 // Controller and Worker containers run as.
 type Options struct {
 	// RuntimeDir receives the controller, worker, shared, setup, checkout,
-	// state and pi directories. It must be absolute.
+	// state, pi and claude directories. It must be absolute.
 	RuntimeDir string
 	// EnvFile is the Compose .env file holding the database password and
 	// runtime location. It is read if present and created otherwise.
@@ -35,8 +35,16 @@ type Options struct {
 	// PiDir optionally names a Pi agent directory; only auth.json and
 	// models.json are copied, and only when absent from the runtime.
 	PiDir string
-	UID   int
-	GID   int
+	// Harness selects the Worker's coding agent: "claude" (the default) or "pi".
+	// Rerunning with a different harness switches an existing runtime.
+	Harness string
+	// ClaudeCredentials is the host path of a Claude Code credentials file to
+	// mount into the Worker. It is recorded in EnvFile, never read or copied.
+	// Empty (or the pi harness) removes a recorded path, so a login is never
+	// mounted into Pi and a removed login file does not break Compose.
+	ClaudeCredentials string
+	UID               int
+	GID               int
 }
 
 // Report lists what Init created, what it left untouched, and problems the
@@ -44,6 +52,7 @@ type Options struct {
 type Report struct {
 	Created  []string
 	Kept     []string
+	Updated  []string
 	Warnings []string
 }
 
@@ -56,9 +65,18 @@ func Init(options Options) (Report, error) {
 	if options.EnvFile == "" {
 		return Report{}, errors.New("env file is required")
 	}
+	if options.Harness == "" {
+		options.Harness = "claude"
+	}
+	if _, ok := harnessProfiles[options.Harness]; !ok {
+		return Report{}, fmt.Errorf("unknown harness %q; use claude or pi", options.Harness)
+	}
+	if options.ClaudeCredentials != "" && !filepath.IsAbs(options.ClaudeCredentials) {
+		return Report{}, errors.New("Claude credentials path must be absolute")
+	}
 	var report Report
 	root := options.RuntimeDir
-	for _, dir := range []string{"", "controller", "worker", "shared", "setup", "checkout", "state", "pi"} {
+	for _, dir := range []string{"", "controller", "worker", "shared", "setup", "checkout", "state", "pi", "claude"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
 			return Report{}, fmt.Errorf("create runtime directory: %w", err)
 		}
@@ -97,7 +115,7 @@ func Init(options Options) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	workerConfig, err := json.MarshalIndent(remoteWorkerConfig(), "", "  ")
+	workerConfig, err := json.MarshalIndent(remoteWorkerConfig(options.Harness), "", "  ")
 	if err != nil {
 		return Report{}, err
 	}
@@ -124,6 +142,8 @@ func Init(options Options) (Report, error) {
 		{filepath.Join(root, "worker", "remote-worker.json"), constant(append(workerConfig, '\n'))},
 		{filepath.Join(root, "shared", "remote-worker-secret"), newToken},
 		{filepath.Join(root, "setup", "setup-token"), newToken},
+		// Mounted as Claude Code's credentials when no host login is given.
+		{filepath.Join(root, "claude", "no-credentials.json"), constant([]byte("{}\n"))},
 	}
 	for _, file := range files {
 		if exists(file.path) {
@@ -139,6 +159,16 @@ func Init(options Options) (Report, error) {
 		}
 	}
 
+	if err := selectHarness(filepath.Join(root, "worker", "remote-worker.json"), options.Harness, &report); err != nil {
+		return Report{}, err
+	}
+	login := options.ClaudeCredentials
+	if options.Harness != "claude" {
+		login = ""
+	}
+	if err := setEnvValue(options.EnvFile, "CLAUDE_CREDENTIALS_FILE", login, &report); err != nil {
+		return Report{}, err
+	}
 	if err := initCheckout(filepath.Join(root, "checkout"), &report); err != nil {
 		return Report{}, err
 	}
@@ -209,20 +239,113 @@ func controllerConfig(password string) map[string]any {
 	}
 }
 
-func remoteWorkerConfig() map[string]any {
+// harnessProfiles are the Worker's coding agents, as installed in the
+// agent-worker image.
+var harnessProfiles = map[string]map[string]any{
+	"claude": {"adapter": "claude", "executable": "/usr/local/bin/claude", "repositories": []string{"local"}},
+	"pi":     {"adapter": "a2a-pi", "executable": "/usr/local/bin/pi", "repositories": []string{"local"}},
+}
+
+func remoteWorkerConfig(harness string) map[string]any {
 	return map[string]any{
-		"controller_base_url":    "http://controller:8080",
-		"allow_insecure_http":    true,
-		"shared_secret_file":     "/run/factory-secrets/remote-worker-secret",
-		"worker_id":              "local-worker",
-		"max_concurrent_jobs":    1,
-		"require_pi_credentials": true,
-		"repositories":           map[string]string{"local": "/var/lib/factory/checkouts/local"},
-		"harness_profiles": map[string]any{
-			"compose": map[string]any{"adapter": "a2a-pi", "executable": "/usr/local/bin/pi", "repositories": []string{"local"}},
-		},
-		"limits": map[string]any{"job_timeout": "5m0s", "harness_output_bytes": 1048576},
+		"controller_base_url":         "http://controller:8080",
+		"allow_insecure_http":         true,
+		"shared_secret_file":          "/run/factory-secrets/remote-worker-secret",
+		"worker_id":                   "local-worker",
+		"max_concurrent_jobs":         1,
+		"require_harness_credentials": true,
+		"repositories":                map[string]string{"local": "/var/lib/factory/checkouts/local"},
+		"harness_profiles":            map[string]any{"compose": harnessProfiles[harness]},
+		"limits":                      map[string]any{"job_timeout": "5m0s", "harness_output_bytes": 1048576},
 	}
+}
+
+// selectHarness switches an existing Worker configuration to the requested
+// harness, leaving every other setting as the operator left it. It refuses to
+// replace profiles it did not create.
+func selectHarness(path, harness string, report *Report) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read Worker config: %w", err)
+	}
+	var config map[string]json.RawMessage
+	if err := json.Unmarshal(data, &config); err != nil {
+		return fmt.Errorf("%s is not valid JSON: %w", path, err)
+	}
+	var profiles map[string]struct {
+		Adapter string `json:"adapter"`
+	}
+	_ = json.Unmarshal(config["harness_profiles"], &profiles)
+	current, ok := profiles["compose"]
+	if len(profiles) != 1 || !ok {
+		return fmt.Errorf("%s has harness profiles other than \"compose\"; edit it by hand to change harness", path)
+	}
+	if current.Adapter == harnessProfiles[harness]["adapter"] || (harness == "pi" && current.Adapter == "pi") {
+		return nil
+	}
+	if config["harness_profiles"], err = json.Marshal(map[string]any{"compose": harnessProfiles[harness]}); err != nil {
+		return err
+	}
+	if _, ok := config["require_pi_credentials"]; !ok {
+		config["require_harness_credentials"] = json.RawMessage("true")
+	}
+	updated, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := replaceFile(path, append(updated, '\n')); err != nil {
+		return err
+	}
+	report.Updated = append(report.Updated, path)
+	return nil
+}
+
+// setEnvValue sets key in the Compose env file, replacing an existing line;
+// an empty value removes it.
+func setEnvValue(path, key, value string, report *Report) error {
+	if strings.ContainsAny(value, "\n\r$\"'") {
+		return fmt.Errorf("%s must be a single line without $ or quotes", key)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read env file: %w", err)
+	}
+	line := key + "=" + value
+	var lines []string
+	found, changed := false, false
+	for _, existing := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+		name, _, ok := strings.Cut(existing, "=")
+		if !ok || strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(name), "export ")) != key {
+			lines = append(lines, existing)
+			continue
+		}
+		if value == "" || found {
+			changed = true
+			continue
+		}
+		found, changed = true, changed || existing != line
+		lines = append(lines, line)
+	}
+	if !found && value != "" {
+		lines, changed = append(lines, line), true
+	}
+	if !changed {
+		return nil
+	}
+	if err := replaceFile(path, []byte(strings.Join(lines, "\n")+"\n")); err != nil {
+		return err
+	}
+	report.Updated = append(report.Updated, path)
+	return nil
+}
+
+// replaceFile writes a private file by rename so a reader never sees it half written.
+func replaceFile(path string, contents []byte) error {
+	temporary := path + ".tmp"
+	if err := os.WriteFile(temporary, contents, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(temporary, path)
 }
 
 func readEnvFile(path string) (map[string]string, error) {

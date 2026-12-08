@@ -1,23 +1,26 @@
 # Run Factory locally with Docker Compose
 
-Factory runs as four containers: `controller` (API, accounts, scheduling, PostgreSQL state), `worker` (runs the Pi coding agent against a Git checkout), `ui` (HTTPS browser interface), and `postgres`. See the [service layout](three-service-compose.md) for how they fit together.
+Factory runs as four containers: `controller` (API, accounts, scheduling, PostgreSQL state), `worker` (runs a coding agent, Claude Code or Pi, against a Git checkout), `ui` (HTTPS browser interface), and `postgres`. See the [service layout](three-service-compose.md) for how they fit together.
 
 ## Requirements
 
 - Docker with the Compose plugin (`docker compose`), and `make`.
-- A Pi provider account. `make up PI_DIR=~/.pi/agent` copies only `auth.json` and `models.json` from that directory into the Worker's private state.
-- The first build needs network access for Go modules, npm packages, and the Pi CLI.
+- A coding agent login. By default the Worker runs Claude Code and mounts your Claude Code login, `~/.claude/.credentials.json` (set `CLAUDE_CREDENTIALS=<file>` to use another file). Only that one file is mounted, read-write so a token refresh reaches your copy; nothing else from `~/.claude` enters the container. An `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` set on the Worker also works.
+- Or Pi: `make up HARNESS=pi PI_DIR=~/.pi/agent` copies only `auth.json` and `models.json` from that directory into the Worker's private state.
+- The first build needs network access for Go modules, npm packages, and the Claude Code and Pi CLIs.
 
 ## Start
 
 ```sh
-make up PI_DIR=~/.pi/agent
+make up
 ```
+
+Every `make up` applies `HARNESS` (default `claude`), so a runtime created for Pi switches to Claude Code on a plain `make up`; pass `HARNESS=pi` each time to stay on Pi. The switch keeps every other Worker setting, and the Claude Code login is mounted only while the harness is Claude Code and the login file exists. If you renamed or added harness profiles in `remote-worker.json`, `make up` refuses to switch and asks you to edit it by hand.
 
 The first run creates everything Factory needs and never overwrites it afterwards:
 
 - `.env` holds the generated PostgreSQL password, the runtime directory, and your user and group IDs so containers can read your private files.
-- `.local/factory-runtime/` holds the Controller and Worker configuration, random API and Worker secrets, the first-run setup token, the Worker's Git checkout, and Pi state.
+- `.local/factory-runtime/` holds the Controller and Worker configuration, random API and Worker secrets, the first-run setup token, the Worker's Git checkout, and the coding agents' private state.
 
 Both are gitignored and private (`0600` files, `0700` directories). `factory compose init` does the generation and can be run on its own.
 

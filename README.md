@@ -10,11 +10,13 @@ Browser → Controller ↔ PostgreSQL
 
 ## Quick start
 
-You need Docker with the Compose plugin, `make`, and a [Pi](https://github.com/badlogic/pi-mono) provider login in `~/.pi/agent`.
+You need Docker with the Compose plugin, `make`, and a [Claude Code](https://docs.anthropic.com/en/docs/claude-code) login on this machine (run `claude` once and sign in).
 
 ```sh
-make up PI_DIR=~/.pi/agent
+make up
 ```
+
+The Worker runs Claude Code with your login from `~/.claude/.credentials.json`. To use [Pi](https://github.com/badlogic/pi-mono) instead, run `make up HARNESS=pi PI_DIR=~/.pi/agent`.
 
 Open the printed address (default `https://localhost:8443/ui`), accept the local certificate, enter the printed setup token, and create your account. Then choose a model in **Harness settings** and queue your first task on the board. GitHub is not required. `make down` stops the stack and keeps its data.
 

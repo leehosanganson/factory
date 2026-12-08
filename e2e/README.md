@@ -16,16 +16,18 @@
 
 ## The fake model
 
-`fake-model.mjs` is a small OpenAI-compatible server. The Worker's real Pi agent talks to it through `e2e/pi/models.json`, so the whole path is real except the model's answers. It needs no credentials or network access, and it gives the same answers every run:
+`fake-model.mjs` is a small server that speaks both the Anthropic Messages API and the OpenAI API. By default the Worker's real Claude Code talks to it through `ANTHROPIC_BASE_URL` (set in `e2e/compose.yaml`); with `make e2e HARNESS=pi`, the real Pi agent talks to it through `e2e/pi/models.json`. The whole path is real except the model's answers. It needs no credentials or network access, and it gives the same answers every run:
 
 - "Reply only OK." (the readiness check) gets "OK".
-- `create FILE containing "TEXT"` makes Pi call its write tool, then replies "Created FILE.".
+- `create FILE containing "TEXT"` makes the agent call its write tool, then replies "Created FILE.".
+- An unknown model gets a 404 and a wrong API key a 401, in the provider's error shape.
 - "what did you create?" answers from the earlier messages in the Thread.
 
 The model logs one JSON line per request: `docker compose -p factory-e2e logs model`.
 
 ## Options
 
+- `make e2e HARNESS=pi` runs the same suite through Pi instead of Claude Code.
 - `E2E_PORT=18500 make e2e` publishes the UI on another host port.
 - After a failure, open `e2e/report/index.html` for screenshots and traces, and read service logs with `docker compose -p factory-e2e logs`.
 - To iterate on a spec: run `make e2e-up`, run the `E2E_PLAYWRIGHT` command from the Makefile with `npx playwright test 01 02 03`, and run `make e2e-down` when done. The specs build on each other, so run them in order on a fresh stack.

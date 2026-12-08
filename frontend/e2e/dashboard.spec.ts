@@ -120,7 +120,7 @@ test('operator sees a specific message for a failed Worker check', { tag: '@core
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'Harness settings' }).click();
-  await expect(page.getByText(/could not get an API key for litellm/)).toBeVisible();
+  await expect(page.getByText(/has no credentials for litellm/)).toBeVisible();
   await expect(page.getByText(/run make up again/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toBeDisabled();
   await expect(page.getByText('Run a passing check first.', { exact: true })).toBeVisible();

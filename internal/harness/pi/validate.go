@@ -2,37 +2,24 @@ package pi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
-)
 
-// Failure reasons are the only validation details that leave the Worker.
-const (
-	ReasonUnknownProvider        = "unknown_provider"
-	ReasonCredentialsUnavailable = "credentials_unavailable"
-	ReasonAuthenticationRejected = "authentication_rejected"
-	ReasonModelUnavailable       = "model_unavailable"
-	ReasonProviderUnreachable    = "provider_unreachable"
-	ReasonTimeout                = "timeout"
-	ReasonUnknown                = "unknown"
+	"github.com/leehosanganson/factory/internal/harness"
 )
 
 const (
 	maxDiagnosticBytes = 16 << 10
 	maxModelListBytes  = 64 << 10
 )
-
-// ValidationError carries only a fixed reason. Pi output is never retained.
-type ValidationError struct{ Reason string }
-
-func (ValidationError) Error() string { return "model connection validation failed" }
 
 // Validate makes one tool-free, ephemeral model request. Diagnostics never leave
 // the Worker; a failure is reported only as a fixed ValidationError reason.
@@ -42,7 +29,7 @@ func (r Runner) Validate(ctx context.Context) error {
 	if r.Provider == "" || r.Model == "" {
 		return errors.New("provider and model required")
 	}
-	output := &boundedCapture{max: maxDiagnosticBytes}
+	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
 	err := runPi(ctx, r.Executable, output, "-p", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--provider", r.Provider, "--model", r.Model, "--thinking", "off", "Reply only OK.")
 	if err == nil {
 		return nil
@@ -50,14 +37,14 @@ func (r Runner) Validate(ctx context.Context) error {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ctx.Err()
 	}
-	return ValidationError{Reason: classifyFailure(output.String(), errors.Is(ctx.Err(), context.DeadlineExceeded))}
+	return harness.ValidationError{Reason: classifyFailure(output.String(), errors.Is(ctx.Err(), context.DeadlineExceeded))}
 }
 
 // ListModels reads Pi's local model catalog and returns its raw table. It makes no provider request.
 func ListModels(ctx context.Context, executable string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	output := &boundedCapture{max: maxModelListBytes}
+	output := &harness.BoundedCapture{Max: maxModelListBytes}
 	if err := runPi(ctx, executable, output, "--list-models"); err != nil {
 		return "", errors.New("model list unavailable")
 	}
@@ -88,28 +75,6 @@ func runPi(ctx context.Context, executable string, output io.Writer, args ...str
 	return cmd.Run()
 }
 
-// boundedCapture keeps the first max bytes written and discards the rest without failing the child.
-type boundedCapture struct {
-	mu  sync.Mutex
-	buf []byte
-	max int
-}
-
-func (c *boundedCapture) Write(p []byte) (int, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if room := c.max - len(c.buf); room > 0 {
-		c.buf = append(c.buf, p[:min(room, len(p))]...)
-	}
-	return len(p), nil
-}
-
-func (c *boundedCapture) String() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return string(c.buf)
-}
-
 var (
 	authRejectedStatus = regexp.MustCompile(`\b40[13]\b`)
 	modelMissingStatus = regexp.MustCompile(`\b404\b`)
@@ -120,19 +85,19 @@ func classifyFailure(output string, timedOut bool) string {
 	text := strings.ToLower(output)
 	switch {
 	case timedOut || strings.Contains(text, "context deadline"):
-		return ReasonTimeout
+		return harness.ReasonTimeout
 	case strings.Contains(text, "failed to resolve api key"):
-		return ReasonCredentialsUnavailable
+		return harness.ReasonCredentialsUnavailable
 	case strings.Contains(text, "unknown provider"):
-		return ReasonUnknownProvider
+		return harness.ReasonUnknownProvider
 	case authRejectedStatus.MatchString(text) || containsAny(text, "unauthorized", "invalid api key", "invalid_api_key"):
-		return ReasonAuthenticationRejected
+		return harness.ReasonAuthenticationRejected
 	case containsAny(text, "model not found", "does not exist", "not found for provider") || modelMissingStatus.MatchString(text):
-		return ReasonModelUnavailable
+		return harness.ReasonModelUnavailable
 	case containsAny(text, "enotfound", "econnrefused", "etimedout", "fetch failed", "network"):
-		return ReasonProviderUnreachable
+		return harness.ReasonProviderUnreachable
 	}
-	return ReasonUnknown
+	return harness.ReasonUnknown
 }
 
 func containsAny(text string, needles ...string) bool {
@@ -142,4 +107,17 @@ func containsAny(text string, needles ...string) bool {
 		}
 	}
 	return false
+}
+
+// CredentialsReady reports whether Pi's private auth.json holds at least one
+// credential. It checks shape only and never returns secret values.
+func CredentialsReady() bool {
+	path := filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "auth.json")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() <= 2 || info.Size() > 1<<20 {
+		return false
+	}
+	data, err := os.ReadFile(path)
+	var credentials map[string]json.RawMessage
+	return err == nil && json.Unmarshal(data, &credentials) == nil && len(credentials) > 0
 }

@@ -6,6 +6,10 @@ async function openHarnessSettings(page: Page) {
   await page.getByRole("banner").getByRole("link", { name: "Harness settings" }).click();
 }
 
+// Claude Code offers its tier aliases; Pi lists e2e/pi/models.json. Either way
+// the fake model answers.
+const workerModel = process.env.E2E_HARNESS === "pi" ? "fake / scripted" : "anthropic / sonnet";
+
 const readiness = (page: Page) => page.locator("main").getByRole("status");
 
 test("before a model is set up, new work is blocked with a pointer to Harness settings", async ({ page }) => {
@@ -23,14 +27,13 @@ test("a model the Worker cannot use fails with a specific reason", async ({ page
   await page.getByRole("button", { name: "Save and check" }).click();
 
   await expect(readiness(page)).toHaveText("Connection check failed.", { timeout: 30_000 });
-  await expect(page.getByText("The Worker's Pi has no provider named missing.")).toBeVisible();
+  await expect(page.getByText("The Worker's coding agent has no provider named missing.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Use this model for new work" })).toBeDisabled();
 });
 
 test("the operator picks an installed model, checks it, and uses it for new work", async ({ page }) => {
   await openHarnessSettings(page);
-  // The Worker lists the models from its Pi configuration (e2e/pi/models.json).
-  await page.getByLabel("Model", { exact: true }).selectOption({ label: "fake / scripted" });
+  await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
   await page.getByRole("button", { name: "Save and check" }).click();
   await expect(readiness(page)).toHaveText(/Connection validated/, { timeout: 30_000 });
   await page.getByRole("button", { name: "Use this model for new work" }).click();
