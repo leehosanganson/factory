@@ -1355,8 +1355,19 @@
         "properties": {
           "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful Thread Job. Not included in public Job snapshots." },
           "reply_truncated": { "type": "boolean" },
+          "changes": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ChangedFile" }, "description": "Repository-relative files the harness changed, recorded after the harness succeeds even when checks fail. Visible only to the Thread owner; not included in public Job snapshots." },
+          "changes_truncated": { "type": "boolean", "description": "True only when more than 50 files changed; the list then holds the first 50 by path." },
           "checks": { "type": "array", "maxItems": 16, "items": { "$ref": "#/components/schemas/RemoteWorkerVerificationCheck" } },
           "limitations": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 128, "enum": [ "No operator-configured verification checks were run.", "Agent-reported completion is not an independent correctness verdict." ] } }
+        }
+      },
+      "ChangedFile": {
+        "type": "object", "additionalProperties": false, "required": [ "path", "added", "deleted" ],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 512, "description": "Repository-relative path; never absolute and without .. segments." },
+          "added": { "type": "integer", "minimum": 0 },
+          "deleted": { "type": "integer", "minimum": 0 },
+          "binary": { "type": "boolean", "description": "Binary files report zero line counts." }
         }
       },
       "RemoteWorkerVerificationCheck": {

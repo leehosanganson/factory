@@ -217,20 +217,68 @@ const (
 
 const MaxTaskReplyBytes = 8 << 10
 
-// VerificationEvidence carries check results and an optional private task reply.
+// MaxChangedFiles bounds the changed-file list recorded for one attempt.
+const MaxChangedFiles = 50
+
+// MaxChangedFilePathBytes bounds one repository-relative changed path.
+const MaxChangedFilePathBytes = 512
+
+// ChangedFile describes one path the attempt changed relative to its base commit.
+type ChangedFile struct {
+	Path    string `json:"path"`
+	Added   int    `json:"added"`
+	Deleted int    `json:"deleted"`
+	Binary  bool   `json:"binary,omitempty"`
+}
+
+// VerificationEvidence carries check results, an optional private task reply, and
+// the bounded list of files the attempt changed.
 type VerificationEvidence struct {
-	Checks         []VerificationCheck `json:"checks"`
-	Limitations    []string            `json:"limitations"`
-	Reply          string              `json:"reply,omitempty"`
-	ReplyTruncated bool                `json:"reply_truncated,omitempty"`
+	Checks           []VerificationCheck `json:"checks"`
+	Limitations      []string            `json:"limitations"`
+	Reply            string              `json:"reply,omitempty"`
+	ReplyTruncated   bool                `json:"reply_truncated,omitempty"`
+	Changes          []ChangedFile       `json:"changes,omitempty"`
+	ChangesTruncated bool                `json:"changes_truncated,omitempty"`
 }
 
 func ValidTaskReply(reply string, truncated bool) bool {
 	return (reply != "" || !truncated) && validText(reply, 0, MaxTaskReplyBytes, true)
 }
 
+// ValidChangedFiles reports whether changes is a bounded, repository-relative list
+// with non-negative counts and a truncation flag that only a full list can carry.
+func ValidChangedFiles(changes []ChangedFile, truncated bool) bool {
+	if len(changes) > MaxChangedFiles || truncated && len(changes) != MaxChangedFiles {
+		return false
+	}
+	for _, change := range changes {
+		if !ValidChangedFile(change) {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidChangedFile reports whether one entry has a safe relative path and valid counts.
+func ValidChangedFile(change ChangedFile) bool {
+	return validChangedFilePath(change.Path) && change.Added >= 0 && change.Deleted >= 0 && !(change.Binary && (change.Added != 0 || change.Deleted != 0))
+}
+
+func validChangedFilePath(path string) bool {
+	if !validText(path, 1, MaxChangedFilePathBytes, false) || strings.HasPrefix(path, "/") {
+		return false
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == ".." {
+			return false
+		}
+	}
+	return true
+}
+
 func validateVerificationEvidence(evidence VerificationEvidence) error {
-	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) {
+	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) {
 		return ErrInvalidInput
 	}
 	if len(evidence.Checks) > maxVerificationChecks || len(evidence.Limitations) > maxVerificationLimitations {
@@ -314,6 +362,7 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 	if s.Verification != nil {
 		evidence := *s.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
+		evidence.Changes, evidence.ChangesTruncated = nil, false
 		s.Verification = &evidence
 	}
 	return json.Marshal(publicSnapshot(s))
@@ -1879,6 +1928,7 @@ func verificationEvidenceBytes(evidence *VerificationEvidence) uint64 {
 func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEvidence {
 	evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
 	evidence.Limitations = append([]string(nil), evidence.Limitations...)
+	evidence.Changes = append([]ChangedFile(nil), evidence.Changes...)
 	return evidence
 }
 

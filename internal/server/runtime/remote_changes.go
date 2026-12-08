@@ -1,0 +1,188 @@
+package runtime
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+// remoteChangedFiles lists the paths the attempt changed relative to HEAD. Git runs
+// against a throwaway git directory so that repository-local config, attributes,
+// filters, fsmonitor hooks, and textconv drivers never execute, and the worktree,
+// the real index, and the real object store are left unchanged.
+func remoteChangedFiles(ctx context.Context, worktree string) ([]restjobs.ChangedFile, bool, error) {
+	base, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+	if err != nil {
+		return nil, false, errors.New("compute changed files")
+	}
+	commonDir, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--git-common-dir"))
+	if err != nil {
+		return nil, false, errors.New("compute changed files")
+	}
+	if !filepath.IsAbs(commonDir) {
+		commonDir = filepath.Join(worktree, commonDir)
+	}
+	if strings.Contains(commonDir, string(os.PathListSeparator)) {
+		return nil, false, errors.New("compute changed files")
+	}
+	objectFormat, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--show-object-format"))
+	if err != nil || (objectFormat != "sha1" && objectFormat != "sha256") {
+		return nil, false, errors.New("compute changed files")
+	}
+	scratch, err := os.MkdirTemp("", "factory-changes-")
+	if err != nil {
+		return nil, false, err
+	}
+	defer os.RemoveAll(scratch)
+	if err := prepareRemoteChangesGitDir(scratch, commonDir, objectFormat); err != nil {
+		return nil, false, err
+	}
+	env := remoteChangesEnv(scratch, worktree, commonDir)
+	for _, args := range [][]string{{"read-tree", base}, {"add", "-A"}} {
+		if _, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, env, args...)); err != nil {
+			return nil, false, errors.New("compute changed files")
+		}
+	}
+	output, err := remoteChangesGit(ctx, worktree, env, "diff", "--cached", "-M", "--no-ext-diff", "--no-textconv", "--numstat", "-z", base).Output()
+	if err != nil {
+		return nil, false, errors.New("compute changed files")
+	}
+	parsed, err := parseRemoteNumstat(output)
+	if err != nil {
+		return nil, false, err
+	}
+	changes := parsed[:0]
+	for _, change := range parsed {
+		if restjobs.ValidChangedFile(change) {
+			changes = append(changes, change)
+		}
+	}
+	sort.Slice(changes, func(i, j int) bool { return changes[i].Path < changes[j].Path })
+	truncated := len(changes) > restjobs.MaxChangedFiles
+	if truncated {
+		changes = changes[:restjobs.MaxChangedFiles]
+	}
+	if !restjobs.ValidChangedFiles(changes, truncated) {
+		return nil, false, errors.New("computed changed files are invalid")
+	}
+	return changes, truncated, nil
+}
+
+// prepareRemoteChangesGitDir creates a git directory whose only config is the object
+// format, which must match the real repository or alternate objects are not found.
+// Its info/attributes overrides the worktree's .gitattributes so no filter or ident
+// conversion runs; text detection stays automatic so binary files are still reported.
+// Excludes come from the real repository so ignored files stay ignored.
+func prepareRemoteChangesGitDir(scratch, commonDir, objectFormat string) error {
+	for _, dir := range []string{"objects", "refs", "info"} {
+		if err := os.MkdirAll(filepath.Join(scratch, dir), 0700); err != nil {
+			return err
+		}
+	}
+	files := map[string]string{
+		"HEAD":            "ref: refs/heads/factory-changes\n",
+		"config":          "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tobjectformat = " + objectFormat + "\n",
+		"info/attributes": "* -filter -ident -working-tree-encoding -eol\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(scratch, name), []byte(content), 0600); err != nil {
+			return err
+		}
+	}
+	exclude, err := os.ReadFile(filepath.Join(commonDir, "info", "exclude"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err == nil {
+		return os.WriteFile(filepath.Join(scratch, "info", "exclude"), exclude, 0600)
+	}
+	return nil
+}
+
+func remoteChangesEnv(scratch, worktree, commonDir string) []string {
+	return []string{
+		"PATH=" + os.Getenv("PATH"),
+		"GIT_DIR=" + scratch,
+		"GIT_WORK_TREE=" + worktree,
+		"GIT_INDEX_FILE=" + filepath.Join(scratch, "index"),
+		"GIT_OBJECT_DIRECTORY=" + filepath.Join(scratch, "objects"),
+		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + filepath.Join(commonDir, "objects"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_TERMINAL_PROMPT=0",
+	}
+}
+
+// remoteChangesGit builds a git command in worktree. A nil env is the minimal
+// environment used for commands that only read refs and config.
+func remoteChangesGit(ctx context.Context, worktree string, env []string, args ...string) *exec.Cmd {
+	gitArgs := append([]string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}, args...)
+	cmd := exec.CommandContext(ctx, "git", gitArgs...)
+	cmd.Dir = worktree
+	if env == nil {
+		env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0"}
+	}
+	cmd.Env = env
+	return cmd
+}
+
+func remoteChangesOutput(cmd *exec.Cmd) (string, error) {
+	output, err := cmd.Output()
+	return strings.TrimSpace(string(output)), err
+}
+
+// parseRemoteNumstat reads `git diff --numstat -z` records. A plain record is
+// "added\tdeleted\tpath\0"; a rename is "added\tdeleted\t\0old\0new\0", and the new
+// path is reported. Binary files report "-" counts.
+func parseRemoteNumstat(output []byte) ([]restjobs.ChangedFile, error) {
+	fields := bytes.Split(output, []byte{0})
+	if len(fields) > 0 && len(fields[len(fields)-1]) == 0 {
+		fields = fields[:len(fields)-1]
+	}
+	var changes []restjobs.ChangedFile
+	for index := 0; index < len(fields); index++ {
+		parts := strings.SplitN(string(fields[index]), "\t", 3)
+		if len(parts) != 3 {
+			return nil, errors.New("parse changed files")
+		}
+		path := parts[2]
+		if path == "" {
+			if index+2 >= len(fields) {
+				return nil, errors.New("parse changed files")
+			}
+			path = string(fields[index+2])
+			index += 2
+		}
+		change := restjobs.ChangedFile{Path: path}
+		if parts[0] == "-" && parts[1] == "-" {
+			change.Binary = true
+		} else {
+			added, addErr := strconv.Atoi(parts[0])
+			deleted, deleteErr := strconv.Atoi(parts[1])
+			if addErr != nil || deleteErr != nil || added < 0 || deleted < 0 {
+				return nil, errors.New("parse changed files")
+			}
+			change.Added, change.Deleted = added, deleted
+		}
+		changes = append(changes, change)
+	}
+	return changes, nil
+}
+
+// remoteChangesEvidence returns the bounded change list, or nothing when it cannot
+// be computed; a change listing never fails the Job.
+func remoteChangesEvidence(ctx context.Context, worktree string) ([]restjobs.ChangedFile, bool) {
+	changes, truncated, err := remoteChangedFiles(ctx, worktree)
+	if err != nil {
+		return nil, false
+	}
+	return changes, truncated
+}

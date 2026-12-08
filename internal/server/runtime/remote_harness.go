@@ -51,9 +51,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
 		client.reportHarnessExecutionFailure(parent, *claim.Harness)
 	}
+	harnessSucceeded := err == nil
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	if err == nil {
 		evidence, err = runRemoteChecks(ctx, ws.WorktreePath, config.VerificationChecks)
+	}
+	if harnessSucceeded {
+		evidence.Changes, evidence.ChangesTruncated = remoteChangesEvidence(ctx, ws.WorktreePath)
 	}
 	var publication *restjobs.RemotePublicationResult
 	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {
