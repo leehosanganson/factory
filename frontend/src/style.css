@@ -207,3 +207,12 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .narrow form { display: grid; gap: 10px; margin: 16px 0; }
 .narrow form button { margin-top: 6px; }
 .narrow pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--ledger); font-size: .85rem; background: #f5f6f8; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+.layout > .jobs-panel { align-self: stretch; }
+button:disabled { background: #c9d0dc; color: #394252; opacity: 1; }
+.secondary:disabled { background: #eef0f3; color: #5c6370; }
+.workbench .secondary:disabled, .workbench .secondary:disabled:hover { background: #eef0f3; color: #5c6370; }
+.workbench .narrow { margin: 0 auto; }
+@media (max-width: 760px) {
+  /* Operators navigate with the page nav; the rail's section links would repeat it. */
+  .workbench:has(.page-nav) .workspace-rail .rail-link { display: none; }
+}
