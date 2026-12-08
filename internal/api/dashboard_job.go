@@ -35,6 +35,7 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 	if job.Verification != nil {
 		evidence := *job.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
+		evidence.Changes, evidence.ChangesTruncated = nil, false
 		job.Verification = &evidence
 	}
 	writeJSON(w, http.StatusOK, dashboardJobDetail{
