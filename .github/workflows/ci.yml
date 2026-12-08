@@ -194,8 +194,8 @@ jobs:
         with:
           go-version: '1.26.3'
 
-      - name: Run PostgreSQL API, Store, runtime, and issue-poller integration tests
-        run: go test ./internal/api ./internal/jobs ./internal/server/runtime ./internal/issue/poller -run '^(TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce|TestPostgresRemoteWorkerHTTPClaimCancelOrdering|TestPostgresRemoteClaimFiltersRepositoryCapabilities|TestPostgresRemoteClaimsRespectThreadOrder|TestPostgresOwnershipIntegration|TestPostgresStoreIntegration|TestPostgresWorkerIdentityAndSafeProgressIntegration|TestPostgresThreadNotificationAtomicTransitionAndConcurrentStores|TestPostgresWorkerSessionIntegration|TestPostgresWorkerSessionAndWebhookMigrationsUpgradeFromV10|TestPostgresGitHubWebhookAdmissionIsAtomicAndDeliveryIdempotent|TestRunConfiguredPostgresStoreIntegration|TestPostgresControlPlaneAndSeparateWorkerProcess|TestIssuePollerPostgresGuardAndAdmissionIntegration|TestPostgresProvenanceConflictQuarantinesAndAdvancesScan|TestPostgresIssueAdmissionCreatesOneThreadAtomically)$' -count=1 -v
+      - name: Run PostgreSQL integration tests (shared list in the Makefile)
+        run: make test-postgres-run
 
   ci-result:
     name: CI result
