@@ -1367,7 +1367,9 @@
           "path": { "type": "string", "minLength": 1, "maxLength": 512, "description": "Repository-relative path; never absolute and without .. segments." },
           "added": { "type": "integer", "minimum": 0 },
           "deleted": { "type": "integer", "minimum": 0 },
-          "binary": { "type": "boolean", "description": "Binary files report zero line counts." }
+          "binary": { "type": "boolean", "description": "Binary files report zero line counts." },
+          "preview": { "type": "string", "maxLength": 4096, "x-maxBytes": 4096, "description": "The start of the file's unified diff hunks (from the first @@ line, three lines of context), cut at a line end. Omitted for binary files, renamed files whose diff cannot be paired with the old name, text with control characters other than tab and line breaks, and once 32 KiB of previews across all files is used. Visible only to the Thread owner." },
+          "preview_truncated": { "type": "boolean", "description": "True when the preview holds only the start of the file's diff." }
         }
       },
       "RemoteWorkerVerificationCheck": {

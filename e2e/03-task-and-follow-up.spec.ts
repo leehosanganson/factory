@@ -22,6 +22,9 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   await expect(review.getByRole("heading", { level: 2, name: task })).toBeVisible();
   await expect(review.locator(".submitted-specification")).toContainText(task);
   await expect(review.getByText("Created hello.txt.")).toBeVisible();
+  // The Worker records the change itself, so the owner can read it without opening git.
+  const diff = review.getByRole("group", { name: "Change to hello.txt" });
+  await expect(diff.locator(".diff-added")).toContainText("hello from e2e");
   await shot(page, "10-thread-reply");
 });
 

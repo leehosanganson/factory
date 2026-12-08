@@ -70,10 +70,65 @@ func remoteChangedFiles(ctx context.Context, worktree string) ([]restjobs.Change
 	if truncated {
 		changes = changes[:restjobs.MaxChangedFiles]
 	}
+	budget := restjobs.MaxChangesPreviewBytes
+	for i := range changes {
+		if changes[i].Binary || budget <= 0 {
+			continue
+		}
+		output, err := remoteChangesGit(ctx, worktree, env, "diff", "--cached", "--no-color", "--no-ext-diff", "--no-textconv", "--unified=3", base, "--", ":(literal)"+changes[i].Path).Output()
+		if err != nil {
+			continue
+		}
+		preview, cut := remoteChangePreview(string(output), min(budget, restjobs.MaxChangedFilePreviewBytes))
+		// A per-path diff cannot pair a renamed file with its old name, so it would
+		// show the whole file as new. Keep a preview only when its lines agree with
+		// the counts, so the preview never claims a different change.
+		added, deleted := remoteDiffLineCounts(preview)
+		if cut && (added > changes[i].Added || deleted > changes[i].Deleted) || !cut && (added != changes[i].Added || deleted != changes[i].Deleted) {
+			continue
+		}
+		changes[i].Preview, changes[i].PreviewTruncated = preview, cut
+		budget -= len(preview)
+	}
 	if !restjobs.ValidChangedFiles(changes, truncated) {
 		return nil, false, errors.New("computed changed files are invalid")
 	}
 	return changes, truncated, nil
+}
+
+// remoteDiffLineCounts counts the added and deleted lines in diff hunks.
+func remoteDiffLineCounts(hunks string) (added, deleted int) {
+	for _, line := range strings.Split(hunks, "\n") {
+		if strings.HasPrefix(line, "+") {
+			added++
+		} else if strings.HasPrefix(line, "-") {
+			deleted++
+		}
+	}
+	return added, deleted
+}
+
+// remoteChangePreview keeps the hunks of one file's diff, dropping the git headers,
+// and cuts at a line end to fit limit. Text that is not plain printable text gets no
+// preview, so control characters never reach the browser.
+func remoteChangePreview(diff string, limit int) (string, bool) {
+	start := strings.Index(diff, "@@")
+	if start < 0 || (start > 0 && diff[start-1] != '\n') {
+		return "", false
+	}
+	hunks := diff[start:]
+	cut := len(hunks) > limit
+	if cut {
+		end := strings.LastIndexByte(hunks[:limit], '\n')
+		if end <= 0 {
+			return "", false
+		}
+		hunks = hunks[:end+1]
+	}
+	if !restjobs.ValidChangedFile(restjobs.ChangedFile{Path: "preview", Preview: hunks, PreviewTruncated: cut}) {
+		return "", false
+	}
+	return hunks, cut
 }
 
 // prepareRemoteChangesGitDir creates a git directory whose only config is the object
