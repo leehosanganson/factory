@@ -10,6 +10,13 @@ export function setupToken(): string {
   return readFileSync(`${runtime}/setup/setup-token`, "utf8").trim();
 }
 
+// `make e2e-tour` sets E2E_TOUR to a folder; each call then saves a
+// full-page screenshot there for visual review. Otherwise it does nothing.
+export async function shot(page: Page, name: string) {
+  const folder = process.env.E2E_TOUR;
+  if (folder) await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
+}
+
 export async function signIn(page: Page) {
   await page.goto("/ui");
   await page.getByLabel("Username").fill(operator.username);

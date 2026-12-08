@@ -28,6 +28,7 @@ The model logs one JSON line per request: `docker compose -p factory-e2e logs mo
 ## Options
 
 - `make e2e HARNESS=pi` runs the same suite through Pi instead of Claude Code.
+- `make e2e-tour` runs the same suite and saves a full-page screenshot of each step (including one phone-sized view) to `.local/tour`, for visual review. Without `E2E_TOUR`, the specs take no screenshots.
 - `E2E_PORT=18500 make e2e` publishes the UI on another host port.
 - After a failure, open `e2e/report/index.html` for screenshots and traces, and read service logs with `docker compose -p factory-e2e logs`.
 - To iterate on a spec: run `make e2e-up`, run the `E2E_PLAYWRIGHT` command from the Makefile with `npx playwright test 01 02 03`, and run `make e2e-down` when done. The specs build on each other, so run them in order on a fresh stack.
