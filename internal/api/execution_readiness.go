@@ -1,6 +1,9 @@
 package restapi
 
-import "time"
+import (
+	"sort"
+	"time"
+)
 
 func (h *Handler) recordWorkerReadiness(ready bool) {
 	h.workerReadyMu.Lock()
@@ -21,6 +24,16 @@ func (h *Handler) ExecutionReady() bool {
 }
 
 func (h *Handler) CanExecute() bool { return h.executionReady() }
+
+// Repositories returns the operator-approved repository aliases in name order.
+func (h *Handler) Repositories() []string {
+	names := make([]string, 0, len(h.config.RepositoryAliases))
+	for name := range h.config.RepositoryAliases {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
 
 func (h *Handler) executionReady() bool {
 	return h.harnessReady() && (h.config.ExecutionReady == nil || h.config.ExecutionReady()) && (!h.config.RequireWorkerReadiness || h.ExecutionReady())

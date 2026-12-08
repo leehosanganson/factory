@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { RepositoryField } from './repository-field';
 
 export type Thread = { id: string; title?: string; status: string; created_at: string; updated_at: string; completed_at?: string };
 export type ThreadRequest = { repository: string; task: string };
@@ -22,12 +23,13 @@ const submittedLanes = [
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
 
-export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false }: {
+export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false, repositories }: {
   threads: Thread[];
   selectedID?: string;
   onSelect: (id: string) => void;
   onQueue: (request: ThreadRequest, key: string) => Promise<void>;
   queueBlocked?: boolean;
+  repositories?: string[];
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [query, setQuery] = useState('');
@@ -114,8 +116,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Only in this tab. No Job starts until you queue it.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
-        <label htmlFor="draft-repository">Repository alias</label>
-        <input id="draft-repository" name="repository" maxLength={64} required onChange={(event) => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a repository alias.')}/>
+        <RepositoryField id="draft-repository" label="Repository" repositories={repositories}/>
         <label htmlFor="draft-task">Task</label>
         <textarea id="draft-task" name="task" rows={3} maxLength={262144} required onChange={(event) => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a task.')}/>
         <button className="secondary" type="submit">Add draft</button>
@@ -137,8 +138,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request: { repository: editRepository.trim(), task: editTask }, error: changed ? undefined : row.error } : row));
             setEditing(null);
           }}>
-            <label htmlFor={`edit-repo-${draft.key}`}>Edit repository alias</label>
-            <input id={`edit-repo-${draft.key}`} value={editRepository} maxLength={64} required onChange={(event) => setEditRepository(event.target.value)}/>
+            <RepositoryField id={`edit-repo-${draft.key}`} label="Edit repository" repositories={repositories} value={editRepository} onChange={setEditRepository}/>
             <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
             <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
             {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
