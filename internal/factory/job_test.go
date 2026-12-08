@@ -1432,7 +1432,8 @@ func TestRunJobWorkerStopRequestCancelsWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	stateDir := filepath.Join(t.TempDir(), "state")
-	config := fmt.Sprintf(`{"command":"/bin/sh","args":["-c","sleep 30; echo PASS; echo PASS >&2","{system_prompt}","{task}"],"state_dir":%q,"auto_publish":false}`, stateDir)
+	started := filepath.Join(t.TempDir(), "agent-started")
+	config := fmt.Sprintf(`{"command":"/bin/sh","args":["-c","touch %s; sleep 30; echo PASS; echo PASS >&2","{system_prompt}","{task}"],"state_dir":%q,"auto_publish":false}`, started, stateDir)
 	if err := os.WriteFile(filepath.Join(configDir, "config.json"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -1451,9 +1452,10 @@ func TestRunJobWorkerStopRequestCancelsWorkflow(t *testing.T) {
 	store = workerStore
 	workerDone := make(chan error, 1)
 	go func() { workerDone <- RunJobWorker("stop-worker", store.Root()) }()
-	waitFor(t, 3*time.Second, func() bool {
-		job, err := store.GetJob("stop-worker")
-		if err == nil && job.Status == "running" {
+	// Wait for the agent process itself: "running" is set before the worker has
+	// checked for stop requests, so a stop sent then would finish as "stopped" without a workflow error.
+	waitFor(t, 10*time.Second, func() bool {
+		if _, err := os.Stat(started); err == nil {
 			return true
 		}
 		select {

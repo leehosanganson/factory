@@ -140,21 +140,29 @@ func TestStatusLifecyclePersistsFailureTimeoutAndCancellationWithoutFailingPrima
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
+	returned := false
+	// Join the workflow before TempDir cleanup so a failed assertion cannot leave it writing into base.
+	t.Cleanup(func() {
+		cancel()
+		if !returned {
+			<-done
+		}
+	})
 	go func() { done <- workflow.RunContext(ctx, "trace status outcomes") }()
 	select {
 	case <-startedPrimary:
-	case <-time.After(time.Second):
-		cancel()
+	case <-time.After(10 * time.Second):
 		t.Fatal("primary did not start")
 	}
 	select {
 	case <-callsDone:
-	case <-time.After(time.Second):
-		cancel()
+	case <-time.After(10 * time.Second):
 		t.Fatal("status calls did not reach cancellation case")
 	}
 	cancel()
-	if err := <-done; err == nil {
+	err = <-done
+	returned = true
+	if err == nil {
 		t.Fatal("primary workflow cancellation was not returned")
 	}
 	events, err := store.SessionEvents("status-outcomes", "workflow")
