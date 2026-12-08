@@ -758,3 +758,27 @@ test('the Follow-up sent notice clears once the follow-up finishes, not before',
   await page.clock.runFor(5000);
   await expect(notice).toHaveCount(0);
 });
+
+test('a finished request without GitHub says why no pull request was opened', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  const thread = { id: 'delivery-ticket', title: 'Fix the footer', status: 'done', created_at: now, updated_at: now };
+  const changes = [{ path: 'footer.html', added: 1, deleted: 1 }];
+  const job = (id: string, extra: object) => ({ id, created_at: now, updated_at: now, ...extra });
+  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route('**/ui/api/v1/threads/delivery-ticket', (route) => route.fulfill({ json: { thread, jobs: [
+    job('no-github', { status: 'succeeded', changes }),
+    job('with-pr', { status: 'succeeded', changes, pull_request: { url: 'https://github.com/example/site/pull/3', number: 3 } }),
+    job('failed', { status: 'failed', changes }),
+    job('no-changes', { status: 'succeeded', reply: 'Nothing needed to change.' }),
+  ] } }));
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await page.locator('[data-thread-id="delivery-ticket"]').click();
+  const jobs = page.locator('.thread-job');
+  await expect(jobs).toHaveCount(4);
+  const note = 'No pull request was opened, because this project is not connected to GitHub.';
+  await expect(jobs.nth(0)).toContainText(note);
+  await expect(jobs.nth(1).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
+  for (const index of [1, 2, 3]) await expect(jobs.nth(index)).not.toContainText(note);
+});
