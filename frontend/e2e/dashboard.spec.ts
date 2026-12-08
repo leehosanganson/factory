@@ -305,11 +305,12 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 
+  await page.getByLabel('How often').selectOption('custom');
   await page.getByLabel('Cron (UTC)').fill('0 9 * * 1-5');
   await page.getByLabel('Project', { exact: true }).last().selectOption('fixture');
   await page.locator('#schedule-task').fill(marker);
   await page.getByRole('button', { name: 'Create schedule' }).click();
-  const createdRow = page.locator('.schedule-row').filter({ hasText: 'UTC · 0 9 * * 1-5' });
+  const createdRow = page.locator('.schedule-row').filter({ hasText: 'saved as 0 9 * * 1-5 (UTC)' });
   await expect(createdRow).toBeVisible();
   const scheduleID = (await createdRow.locator('h3').textContent())?.trim();
   expect(scheduleID).toBeTruthy();
@@ -334,10 +335,11 @@ test('operator can manage schedules without exposing definitions in summaries', 
   const editForm = row.getByRole('form', { name: `Edit schedule ${scheduleID}` });
   await expect(editForm.getByLabel('Task')).toHaveValue(marker);
   await expect.poll(() => requests.filter((request) => request.method === 'GET' && request.path === `/ui/api/v1/schedules/${scheduleID}`).length).toBe(1);
+  await editForm.getByLabel('How often').selectOption('custom');
   await editForm.getByLabel('Cron (UTC)').fill('30 10 * * 1-5');
   await editForm.getByLabel('Task').fill('updated schedule task');
   await editForm.getByRole('button', { name: 'Save schedule' }).click();
-  await expect(row).toContainText('UTC · 30 10 * * 1-5');
+  await expect(row).toContainText('saved as 30 10 * * 1-5 (UTC)');
   await expect(row.getByText('updated schedule task')).toHaveCount(0);
 
   await row.getByRole('button', { name: 'Pause' }).click();
