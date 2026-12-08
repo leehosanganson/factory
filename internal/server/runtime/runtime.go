@@ -187,6 +187,15 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	if logger == nil {
 		logger = log.Default()
 	}
+	var localFront *restweb.LocalFront
+	if config.WebUI.SetupDirectory != "" {
+		localFront = restweb.LocalFrontFromEnvironment()
+		if localFront != nil && localFront.SignInNote != "" {
+			logger.Print(localFront.SignInNote)
+		} else if localFront != nil && localFront.SignInOff {
+			logger.Print("sign-in is off for browsers on this computer (FACTORY_SIGN_IN=off)")
+		}
+	}
 	resultsBase := options.ResultsBase
 	if workersEnabled && resultsBase == "" {
 		resultsBase, err = serverResultsBase()
@@ -430,7 +439,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		}(),
 		RequireWorkerReadiness: config.WebUI.SetupDirectory != "",
 		ExecutionReady: func() bool {
-			if config.WebUI.SetupDirectory == "" {
+			if config.WebUI.SetupDirectory == "" || localFront != nil && localFront.SignInOff {
 				return true
 			}
 			_, err := restserver.LoadPasswordAccounts(filepath.Join(config.WebUI.SetupDirectory, "web-passwords.json"), config.Principals, config.WebUI.OperatorID)
@@ -514,8 +523,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		mux.Handle("/readyz", apiHandler)
 		mux.Handle("/v1/", apiHandler)
 		if config.WebUI.SetupDirectory != "" {
-			mux.Handle("/ui/setup", restweb.NewSetup(config.WebUI.SetupDirectory, config.WebUI.OperatorID, restweb.LocalFrontFromEnvironment()))
-			mux.Handle("/", restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, config.WebUI.SetupDirectory, config.Principals))
+			mux.Handle("/ui/setup", restweb.NewSetup(config.WebUI.SetupDirectory, config.WebUI.OperatorID, localFront))
+			mux.Handle("/", restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, config.WebUI.SetupDirectory, config.Principals, localFront))
 		} else {
 			mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID, passwords))
 		}

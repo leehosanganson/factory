@@ -224,3 +224,4 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .job-changes { grid-column: 1 / -1; }
 .changed-files { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; font-size: .9rem; }
 .changed-files code { overflow-wrap: anywhere; }
+.sign-in-off{font-size:.85rem;color:#5c6370}
