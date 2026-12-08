@@ -174,3 +174,25 @@ button.setup-blocked:disabled { background: #e4e9e6; color: #536159; opacity: 1;
 .topbar a:not(.brand) { color: #d5eddf; text-underline-offset: .2em; }
 .topbar a:not(.brand):hover { color: #fff; }
 .notice.success { color: #176b4b; }
+
+.topbar { gap: 20px; }
+.topbar .brand { margin-right: auto; }
+.topbar a, .topbar button, .brand span { white-space: nowrap; }
+.workbench .topbar a:not(.brand) { color: #394252; font-size: .85rem; font-weight: 600; text-decoration: none; }
+.workbench .topbar a:not(.brand):hover { color: #245ac7; text-decoration: underline; }
+select { display: block; width: 100%; min-height: 44px; font: inherit; border: 1px solid #b9c9bf; border-radius: 8px; padding: 10px 12px; background: #fff; color: var(--ink); }
+select:focus { outline: 3px solid #71bd96; outline-offset: 2px; }
+.harness-form { display: grid; gap: 10px; margin: 18px 0; }
+.harness-form label { margin-top: 4px; }
+.harness-form .actions { margin-top: 4px; }
+@media (max-width: 760px) {
+  .topbar, .workbench .topbar { height: auto; min-height: 56px; padding-block: 8px; gap: 4px 20px; flex-wrap: wrap; }
+  .brand span { display: none; }
+  .workbench .topbar { justify-content: flex-end; }
+  .workbench .topbar .brand { display: none; }
+  .topbar button { padding-inline: 8px; }
+}
+.panel p a { color: var(--green); font-weight: 600; text-underline-offset: .2em; }
+.workbench .panel p a { color: #245ac7; }
+.workbench .readiness { margin-bottom: 24px; }
+.workbench .topbar button { color: #394252; }
