@@ -42,7 +42,7 @@ Score each product from 1 to 10 on each criterion, with one sentence of evidence
 
 ## Verdict
 
-Each reviewer gives a weighted score per product and answers: "For the target user, is Factory better than Orca? Than T3 Code?" with yes or no and the top three reasons.
+Each reviewer gives a weighted score per product, which is the weighted mean of the criterion scores: the sum of score × weight divided by 23, the total weight, so it runs from 1 to 10. The reviewer also answers: "For the target user, is Factory better than Orca? Than T3 Code?" with yes or no and the top three reasons.
 
 The council agrees Factory is better when every reviewer answers yes for both competitors, Factory's weighted score is higher than each competitor's for every reviewer, and no reviewer names an unresolved blocker in Factory (data loss, a misleading outcome, a credential leak, or a core journey that fails). Anything less is a no, and the reasons become the next work items.
 
@@ -51,3 +51,28 @@ Keep the criteria and weights fixed between runs. Do not change them to reach a 
 ## Results
 
 Record each run here: date, Factory commit, reviewer verdicts, weighted scores, and the blocking reasons.
+
+### 2026-12-08, baseline, Factory commit 650916e
+
+Five reviewers, evidence as above. Factory has not yet opened a pull request with the new description format, so reviewers saw a sample body. Verdict: **no**. Two reviewers rated Factory above Orca and none above T3 Code. No reviewer named a blocker.
+
+| Reviewer | Factory | Orca | T3 Code | Better than Orca? | Better than T3 Code? |
+| --- | --- | --- | --- | --- | --- |
+| Non-developer | 4.9 | 4.7 | 5.4 | yes | no |
+| Senior engineer | 4.7 | 4.9 | 4.7 | no | yes |
+| Product manager | 5.6 | 5.7 | 6.0 | no | no |
+| Technology reviewer | 4.9 | 5.6 | 5.7 | no | no |
+| UX and accessibility | 5.0 | 4.8 | 5.7 | yes | no |
+
+The senior engineer answered yes against T3 Code, but both products scored 4.7, so the score condition still fails.
+
+Shared reasons, most cited first, become the next work items:
+
+1. Results do not show what changed: no list of changed files, and checks are not named on the Thread (all five reviewers).
+2. First run needs a terminal: a setup token, and repositories connected outside the UI.
+3. Developer words: a free-text "Repository alias", visible job and Thread IDs, "Submitted specification", "WORK ITEM / THREAD", and "Stages shown here are recorded history".
+4. The Thread does not link its pull request.
+5. No notification when work finishes or needs input.
+6. Model setup shows raw values such as an empty provider ID, and shows advanced fields by default.
+7. Status is not live enough to trust at a glance.
+8. Accessibility: the disabled Queue button gives no reason, the file drop area works only by dragging, and small grey text needs a contrast check.

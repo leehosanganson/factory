@@ -183,6 +183,7 @@ help:
 		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi tests Pi' \
 		e2e-up 'Start the end-to-end stack without running tests (for iterating on a spec)' \
 		e2e-down 'Remove the end-to-end stack and its runtime' \
+		e2e-tour 'Run the end-to-end suite and save screenshots of each step to .local/tour' \
 		test 'Run all Go tests' \
 		fmt 'Format Go source files' \
 		vet 'Run go vet' \
