@@ -45,7 +45,7 @@ up:
 		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))")
 	env -u POSTGRES_PASSWORD $(COMPOSE) up --build --detach --wait
 	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
-	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'First-run setup token: %s\n' "$$(cat .local/factory-runtime/setup/setup-token)"; fi
+	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'Open it to create your account.\n'; fi
 
 watch:
 	$(COMPOSE) -f docker-compose.yaml -f docker-compose.dev.yaml up --build --watch
@@ -94,6 +94,10 @@ e2e-tour:
 	@echo "Screenshots: .local/tour"
 
 e2e-run: e2e-up
+	@# The Worker runs agent code; it must not reach the ui proxy that first-run setup trusts.
+	$(E2E_COMPOSE) exec -T worker sh -c 'getent hosts controller >/dev/null && ! getent hosts ui'
+	ui_ip="$$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(E2E_PROJECT)-ui-1)"; test -n "$$ui_ip" && \
+	docker run --rm --network $(E2E_PROJECT)_default curlimages/curl:8.11.1 sh -c "curl -sf --max-time 3 -o /dev/null http://controller:8080/healthz && ! curl -sk --max-time 3 -o /dev/null https://$$ui_ip/ui"
 	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert @after-restart'
 	$(E2E_COMPOSE) restart controller worker
 	$(E2E_COMPOSE) up --detach --wait
