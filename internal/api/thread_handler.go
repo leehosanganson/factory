@@ -57,7 +57,7 @@ func (h *Handler) listNotifications(w http.ResponseWriter, r *http.Request, prin
 	writeJSON(w, http.StatusOK, page)
 }
 
-func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
 	if r.URL.Query().Has("cursor") {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -80,7 +80,7 @@ func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isDashboardOperator(r) {
-		writeJSON(w, http.StatusOK, dashboardThreadPage{Threads: projectDashboardThreadSummaries(page.Threads), SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
+		writeJSON(w, http.StatusOK, dashboardThreadPage{Threads: projectDashboardThreadSummaries(page.Threads, caller.ID), SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
 		return
 	}
 	writeJSON(w, http.StatusOK, page)
@@ -134,7 +134,7 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, submitterThreadPage{Threads: page.Threads, HasMore: page.HasMore, NextCursor: cursor})
+	writeJSON(w, http.StatusOK, submitterThreadPage{Threads: projectDashboardThreadSummaries(page.Threads, principalID), HasMore: page.HasMore, NextCursor: cursor})
 }
 
 type threadListQuery struct {
@@ -285,7 +285,7 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
-		writeJSON(w, http.StatusAccepted, dashboardThreadAppendResponse{Thread: projectDashboardThread(snapshot.Thread), Job: projectDashboardThreadJob(job), Replayed: replayed})
+		writeJSON(w, http.StatusAccepted, dashboardThreadAppendResponse{Thread: projectDashboardThread(snapshot.Thread, ""), Job: projectDashboardThreadJob(job), Replayed: replayed})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, addThreadJobResponse{Thread: snapshot.Thread, Job: job, Replayed: replayed})

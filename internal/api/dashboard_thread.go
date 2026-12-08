@@ -6,12 +6,16 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
+// dashboardThreadResponse is the Thread projection for dashboard callers. Title is
+// set only when the caller owns the Thread's first Job; every other projection
+// leaves it empty so it is omitted.
 type dashboardThreadResponse struct {
 	ID        string                `json:"id"`
 	Status    restjobs.ThreadStatus `json:"status"`
 	CreatedAt time.Time             `json:"created_at"`
 	UpdatedAt time.Time             `json:"updated_at"`
 	Completed *time.Time            `json:"completed_at,omitempty"`
+	Title     string                `json:"title,omitempty"`
 }
 
 type dashboardThreadPage struct {
@@ -22,9 +26,9 @@ type dashboardThreadPage struct {
 }
 
 type submitterThreadPage struct {
-	Threads    []restjobs.ThreadSummary `json:"threads"`
-	HasMore    bool                     `json:"has_more"`
-	NextCursor string                   `json:"next_cursor,omitempty"`
+	Threads    []dashboardThreadResponse `json:"threads"`
+	HasMore    bool                      `json:"has_more"`
+	NextCursor string                    `json:"next_cursor,omitempty"`
 }
 
 type dashboardThreadJobResponse struct {
@@ -79,18 +83,33 @@ type dashboardThreadAppendResponse struct {
 	Replayed bool                       `json:"replayed"`
 }
 
-func projectDashboardThreadSummaries(threads []restjobs.ThreadSummary) []dashboardThreadResponse {
+// projectDashboardThreadSummaries exposes a Thread title only to ownerID, the
+// principal whose Thread listing this is. Threads submitted by anyone else keep
+// the redacted ID-and-status projection.
+func projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID string) []dashboardThreadResponse {
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		result = append(result, dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt})
+		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt}
+		if ownerID != "" && thread.Submitter == ownerID {
+			row.Title = thread.Title
+		}
+		result = append(result, row)
 	}
 	return result
 }
 
-func projectDashboardThread(thread restjobs.Thread) dashboardThreadResponse {
+// threadTitleFor returns the Thread title when ownerID submitted the Thread.
+func threadTitleFor(snapshot restjobs.ThreadSnapshot, ownerID string) string {
+	if ownerID == "" || snapshot.Thread.Submitter != ownerID {
+		return ""
+	}
+	return restjobs.ThreadTitle(snapshot.Jobs)
+}
+
+func projectDashboardThread(thread restjobs.Thread, title string) dashboardThreadResponse {
 	return dashboardThreadResponse{
 		ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
-		Completed: thread.CompletedAt,
+		Completed: thread.CompletedAt, Title: title,
 	}
 }
 

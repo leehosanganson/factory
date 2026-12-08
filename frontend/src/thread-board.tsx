@@ -1,9 +1,19 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
-export type Thread = { id: string; status: string; created_at: string; updated_at: string; completed_at?: string };
+export type Thread = { id: string; title?: string; status: string; created_at: string; updated_at: string; completed_at?: string };
 export type ThreadRequest = { repository: string; task: string };
 type Draft = { key: string; requestKey: string; request: ThreadRequest; error?: string };
+
+// threadLabel is the card text: the owner-visible title, or the short ID when no title is visible.
+export function threadLabel(thread: Pick<Thread, 'id' | 'title'>) {
+  return thread.title || thread.id.slice(0, 8);
+}
+
+function matchesThreadQuery(thread: Thread, query: string) {
+  const needle = query.trim().toLowerCase();
+  return !needle || thread.id.toLowerCase().includes(needle) || (thread.title ?? '').toLowerCase().includes(needle);
+}
 
 const submittedLanes = [
   { id: 'work', title: 'Work', status: 'in_progress', description: 'Jobs queued or running.' },
@@ -97,9 +107,9 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     }
   }
 
-  const noMatches = query.trim() !== '' && !threads.some((thread) => thread.id.toLowerCase().includes(query.trim().toLowerCase()));
+  const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} Threads</span></div><label className="board-search">Find a Thread<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter by Thread ID"/></label></div>{noMatches && <p role="status">No matching Threads in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} Threads</span></div><label className="board-search">Find a Thread<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter by title or Thread ID"/></label></div>{noMatches && <p role="status">No matching Threads in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Only in this tab. No Job starts until you queue it.</p>
@@ -145,7 +155,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       </div>
     </section>
     {submittedLanes.map(({ id, title, status, description }) => {
-      const rows = threads.filter((thread) => thread.id.toLowerCase().includes(query.trim().toLowerCase()) && (status === null ? !submittedLanes.some((lane) => lane.status === thread.status) : thread.status === status));
+      const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && (status === null ? !submittedLanes.some((lane) => lane.status === thread.status) : thread.status === status));
       if (status === null && !rows.length) return null;
       return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
         <div className="lane-heading">
@@ -169,7 +179,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
         <div className="ticket-stack">
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}`} key={thread.id}>
             <div className="ticket-label"><span>Thread</span><span className="ticket-state">{thread.status}</span></div>
-            <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{thread.id}</button>
+            <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
+            <span className="ticket-meta job-meta"><code>{thread.id}</code></span>
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated {new Date(thread.updated_at).toLocaleString()}</time>
           </article>) : <p className="lane-empty">No Threads here.</p>}
         </div>

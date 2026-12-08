@@ -13,10 +13,12 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
 
   const finished = page.getByRole("region", { name: "Finished" });
   await expect(finished.getByRole("article")).toHaveCount(1, { timeout: 120_000 });
-  await finished.getByRole("article").getByRole("button").click();
+  // The owner sees the task's first line as the Thread's title.
+  await finished.getByRole("button", { name: task }).click();
 
   const review = page.getByRole("region", { name: "Thread review" });
-  await expect(review.getByText(task)).toBeVisible();
+  await expect(review.getByRole("heading", { level: 2, name: task })).toBeVisible();
+  await expect(review.locator(".submitted-specification")).toContainText(task);
   await expect(review.getByText("Created hello.txt.")).toBeVisible();
 });
 

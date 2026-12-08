@@ -82,12 +82,7 @@ func (s *SQLiteStore) listThreads(ctx context.Context, principalID string, befor
 		if err != nil {
 			return ThreadPage{}, err
 		}
-		summary := ThreadSummary{ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt}
-		if snapshot.Thread.CompletedAt != nil {
-			completed := *snapshot.Thread.CompletedAt
-			summary.CompletedAt = &completed
-		}
-		page.Threads = append(page.Threads, summary)
+		page.Threads = append(page.Threads, threadSummary(snapshot))
 		page.NextSequence = item.sequence
 	}
 	if !page.HasMore {
