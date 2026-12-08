@@ -3,7 +3,7 @@ import { addDraft, shot, signIn } from "./helpers";
 
 async function openHarnessSettings(page: Page) {
   await signIn(page);
-  await page.getByRole("banner").getByRole("link", { name: "Harness settings" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "AI model settings" }).click();
 }
 
 // Claude Code offers its tier aliases; Pi lists e2e/pi/models.json. Either way
@@ -12,7 +12,7 @@ const workerModel = process.env.E2E_HARNESS === "pi" ? "fake / scripted" : "anth
 
 const readiness = (page: Page) => page.locator("main").getByRole("status");
 
-test("before a model is set up, new work is blocked with a pointer to Harness settings", async ({ page }) => {
+test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Worker setup required" })).toBeVisible();
   const draft = await addDraft(page, "a task written before setup");
