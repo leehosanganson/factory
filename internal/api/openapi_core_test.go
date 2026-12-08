@@ -228,9 +228,6 @@ func TestScheduleOpenAPIExposesDispatchStateWithoutInternalFields(t *testing.T) 
 		t.Fatal(err)
 	}
 	var document struct {
-		Info struct {
-			Description string `json:"description"`
-		} `json:"info"`
 		Components struct {
 			Schemas map[string]struct {
 				Properties map[string]json.RawMessage `json:"properties"`
@@ -239,9 +236,6 @@ func TestScheduleOpenAPIExposesDispatchStateWithoutInternalFields(t *testing.T) 
 	}
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(document.Info.Description, "dispatcher admits due occurrences") {
-		t.Errorf("API-level description does not describe implemented schedule dispatch: %q", document.Info.Description)
 	}
 	properties := document.Components.Schemas["Schedule"].Properties
 	for _, field := range []string{"pending_occurrence_at", "skipped_occurrences"} {

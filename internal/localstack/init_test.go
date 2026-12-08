@@ -156,8 +156,14 @@ func snapshot(t *testing.T, options Options) string {
 	var builder strings.Builder
 	for _, root := range []string{options.RuntimeDir, options.EnvFile} {
 		err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
-			if err != nil || info.IsDir() || strings.Contains(path, string(filepath.Separator)+".git"+string(filepath.Separator)) {
+			if err != nil {
 				return err
+			}
+			if info.IsDir() && info.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			if info.IsDir() {
+				return nil
 			}
 			data, err := os.ReadFile(path)
 			builder.WriteString(path + "\n" + string(data) + "\n")

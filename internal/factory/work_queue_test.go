@@ -169,7 +169,7 @@ func TestLocalWorkQueueRecoversClaimAfterProcessDeath(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(os.Getenv("FACTORY_WORK_QUEUE_CRASH_READY"), []byte("claimed"), 0o600); err != nil {
+		if err := writeReadyFile(os.Getenv("FACTORY_WORK_QUEUE_CRASH_READY"), []byte("claimed")); err != nil {
 			_ = claim
 			t.Fatal(err)
 		}
@@ -392,4 +392,13 @@ func testWorkRequest(key string) WorkRequest {
 		Repository:       "owner/repo",
 		DeduplicationKey: key,
 	}
+}
+
+// writeReadyFile publishes a helper process's readiness signal by rename, so
+// the waiting test never reads a partly written file.
+func writeReadyFile(path string, data []byte) error {
+	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }

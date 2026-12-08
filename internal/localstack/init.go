@@ -275,7 +275,8 @@ func initCheckout(dir string, report *Report) error {
 		{"add", "README.md"},
 		{"-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--quiet", "-m", "Initial commit"},
 	} {
-		command := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		// No background maintenance: it would outlive init in the user's runtime.
+		command := exec.Command("git", append([]string{"-C", dir, "-c", "gc.auto=0", "-c", "maintenance.auto=false"}, args...)...)
 		if output, err := command.CombinedOutput(); err != nil {
 			return fmt.Errorf("initialize checkout (git %s): %w: %s", args[0], err, strings.TrimSpace(string(output)))
 		}

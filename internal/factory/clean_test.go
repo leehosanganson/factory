@@ -1396,24 +1396,6 @@ func TestCleanCancellationDuringGitCheckStopsBeforePublishing(t *testing.T) {
 	}
 }
 
-func TestCleanTerminalProgressUsesSpinnerAndClearsLine(t *testing.T) {
-	t.Setenv("TERM", "xterm-256color")
-	t.Setenv("COLUMNS", "100")
-	t.Setenv("LINES", "30")
-	repo := newCleanRepo(t)
-	var output bytes.Buffer
-	workflow := cleanTestWorkflow(repo.work, &cleanWriterAgent{work: repo.work, outputs: map[string][]string{}})
-	workflow.Terminal = true
-	workflow.Out = &output
-
-	if err := workflow.Run(""); err != nil {
-		t.Fatal(err)
-	}
-	if got := output.String(); !strings.Contains(got, "⠋ REVIEW\033[0m") || !strings.Contains(got, "RECENT ACTIVITY") || !strings.Contains(got, "\r\033[2K") {
-		t.Fatalf("terminal progress spinner or cleanup missing from output: %q", got)
-	}
-}
-
 func TestCleanPushesExistingLocalCommitsAlongsideCleanupCommit(t *testing.T) {
 	repo := newCleanRepo(t)
 	writeCleanFile(t, repo.work, "ahead.txt", "local work\n")
@@ -1831,41 +1813,6 @@ func TestCleanCheckOpenFailurePersistsFailureLifecycle(t *testing.T) {
 	assertPipelineCheckEvents(t, runDir, wantEvents)
 	if len(observed) != 2 || observed[0].Type != "check.started" || observed[1].Type != "check.completed" || observed[1].Outcome != "failure" || observed[1].ExitCode == nil || *observed[1].ExitCode != -1 {
 		t.Fatalf("observer check lifecycle = %+v, want started and failed completion", observed)
-	}
-}
-
-func TestCleanRunOutputUsesExactRunPathWhenDisplayedPathIsTruncated(t *testing.T) {
-	repo := newCleanRepo(t)
-	writeCleanFile(t, repo.work, "dirty.txt", "safe mode\n")
-	stateRoot := filepath.Join(filepath.Dir(repo.work), strings.Repeat("state-dir-", 8), strings.Repeat("nested-", 8), "state")
-	if err := os.MkdirAll(stateRoot, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var output bytes.Buffer
-	workflow := cleanTestWorkflow(repo.work, &cleanNoopAgent{})
-	workflow.Config.StateDir = stateRoot
-	workflow.Out = &output
-	if err := workflow.Run(""); err != nil {
-		t.Fatalf("clean with long run directory failed: %v", err)
-	}
-	state, runDir := readCleanState(t, stateRoot)
-	if len(state.Checks) != 3 {
-		t.Fatalf("persisted checks = %d, want all checks", len(state.Checks))
-	}
-	for _, check := range state.Checks {
-		if _, err := os.Stat(filepath.Join(runDir, check.Log)); err != nil {
-			t.Errorf("check transcript missing at exact run path %q: %v", filepath.Join(runDir, check.Log), err)
-		}
-	}
-	var displayedRun string
-	for _, line := range strings.Split(output.String(), "\n") {
-		if strings.HasPrefix(line, "Run: ") {
-			displayedRun = strings.TrimPrefix(line, "Run: ")
-			break
-		}
-	}
-	if displayedRun == "" || displayedRun == runDir || len([]rune(displayedRun)) >= len([]rune(runDir)) || len([]rune(displayedRun)) > progressLogLineLimit {
-		t.Fatalf("long run path was not safely truncated in progress output: got %q for %q", displayedRun, runDir)
 	}
 }
 

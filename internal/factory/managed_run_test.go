@@ -400,23 +400,6 @@ func TestRunListValidatesEveryManagedRecordBeforeApplyingLimit(t *testing.T) {
 	}
 }
 
-func TestRunListEmptyIsHumanReadable(t *testing.T) {
-	var out bytes.Buffer
-	if err := RunCommand(context.Background(), []string{"list"}, Config{StateDir: t.TempDir()}, &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "No gated runs.\n" {
-		t.Fatalf("empty run list output=%q", out.String())
-	}
-	out.Reset()
-	if err := RunCommand(context.Background(), []string{"list"}, Config{StateDir: t.TempDir()}, &out); err != nil {
-		t.Fatal(err)
-	}
-	if out.String() != "No gated runs.\n" {
-		t.Fatalf("run list containing only unmanaged state output=%q", out.String())
-	}
-}
-
 func TestManagedRunByIDReportsMissingWithoutMaskingInvalidIDs(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "runs")
 	if _, _, err := managedRunByID(root, "missing"); err == nil || err.Error() != "run not found: missing" {

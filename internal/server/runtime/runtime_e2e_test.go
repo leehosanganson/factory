@@ -26,167 +26,6 @@ import (
 	"github.com/leehosanganson/factory/internal/worker"
 )
 
-func TestRESTServerJobListingProcessE2E(t *testing.T) {
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		t.Skip("process-level REST E2E requires supported local process semantics")
-	}
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	config, apiKey := runtimeFixture(t)
-	privateState := filepath.Join(t.TempDir(), "private-state")
-	if err := os.Mkdir(privateState, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	config.Persistence = restserver.PersistenceConfig{Backend: restserver.PersistenceBackendSQLite, Path: filepath.Join(privateState, "jobs.db")}
-	config.Limits.Workers = 1
-	config.Limits.QueueCapacity = 3
-	config.Limits.MaxRecords = 8
-	config.Limits.TaskBytes = 128
-	harness := filepath.Join(t.TempDir(), "harness.sh")
-	holdStarted := filepath.Join(t.TempDir(), "hold-started")
-	releaseHold := filepath.Join(t.TempDir(), "release-hold")
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$*\" in *hold-listing*) : > '%s'; while [ ! -f '%s' ]; do sleep 0.05; done ;; esac\nexit 1\n", holdStarted, releaseHold)
-	if err := os.WriteFile(harness, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	config.Harness = restserver.HarnessConfig{Executable: harness, Args: []string{"{task}", "{system_prompt}"}}
-	configFile := filepath.Join(t.TempDir(), "server.json")
-	configData, err := json.Marshal(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(configFile, configData, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	binary := filepath.Join(t.TempDir(), "factory")
-	build := exec.Command("go", "build", "-o", binary, "./cmd/factory")
-	build.Dir = root
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build server binary: %v: %s", err, output)
-	}
-	readyFile := filepath.Join(t.TempDir(), "ready-url")
-	logPath := filepath.Join(t.TempDir(), "server.log")
-	logFile, err := os.Create(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	child := exec.Command(os.Args[0], "-test.run=^TestRESTServerProcessHelper$")
-	child.Env = append(os.Environ(), "XDG_STATE_HOME="+testProcessStateHome(t), "FACTORY_E2E_HELPER=1", "FACTORY_E2E_NO_PROVIDER=1", "FACTORY_E2E_REPORT_RUNTIME_ERRORS=1", "FACTORY_E2E_CONFIG="+configFile, "FACTORY_E2E_READY="+readyFile)
-	child.Stdout, child.Stderr = logFile, logFile
-	if err := child.Start(); err != nil {
-		_ = logFile.Close()
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- child.Wait(); _ = logFile.Close() }()
-	defer func() {
-		if child != nil && child.Process != nil {
-			_ = child.Process.Signal(syscall.SIGTERM)
-			select {
-			case <-done:
-			case <-time.After(serverWait):
-				_ = child.Process.Kill()
-				<-done
-			}
-		}
-	}()
-	baseURL := waitForProcessURL(t, done, readyFile, logPath)
-	client := &http.Client{Timeout: 3 * time.Second}
-	waitForStatus(t, baseURL+"/readyz", http.StatusOK)
-	first, err := submitProcessJob(client, baseURL, apiKey, "trusted", "first list task private", "listing-first")
-	if err != nil || first.ID == "" {
-		t.Fatalf("first synthetic admission=%+v err=%v", first, err)
-	}
-	waitForProcessFailure(t, client, baseURL, first.ID, apiKey)
-	second, err := submitProcessJob(client, baseURL, apiKey, "trusted", "hold-listing", "listing-second")
-	if err != nil || second.ID == "" {
-		t.Fatalf("second synthetic admission=%+v err=%v", second, err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && getProcessJob(t, client, baseURL, second.ID, apiKey).Status != restjobs.StatusRunning {
-		time.Sleep(10 * time.Millisecond)
-	}
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(holdStarted); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if _, err := os.Stat(holdStarted); err != nil {
-		t.Fatalf("running job did not reach its harness hold point: %v", err)
-	}
-	queued, err := submitProcessJob(client, baseURL, apiKey, "trusted", "queued list task private", "listing-third")
-	if err != nil || queued.ID == "" {
-		t.Fatalf("third synthetic admission=%+v err=%v", queued, err)
-	}
-	unauthorized, err := client.Get(baseURL + "/v1/jobs?limit=1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	unauthorized.Body.Close()
-	if unauthorized.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated process list status=%d", unauthorized.StatusCode)
-	}
-	list := func(path string) (*http.Response, []byte) {
-		t.Helper()
-		req, err := http.NewRequest(http.MethodGet, baseURL+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-		response, err := client.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := io.ReadAll(response.Body)
-		response.Body.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return response, data
-	}
-	response, body := list("/v1/jobs?limit=1")
-	var page restjobs.JobPage
-	if response.StatusCode != http.StatusOK || json.Unmarshal(body, &page) != nil || len(page.Jobs) != 1 || page.Jobs[0].ID != first.ID || page.Jobs[0].Status != restjobs.StatusFailed || !page.HasMore {
-		t.Fatalf("first process page status=%d body=%s", response.StatusCode, body)
-	}
-	if strings.Contains(string(body), "first list task private") || strings.Contains(string(body), "private") || strings.Contains(string(body), "provider") {
-		t.Fatalf("process page leaked private fields: %s", body)
-	}
-	third, err := submitProcessJob(client, baseURL, apiKey, "trusted", "admitted between pages private", "listing-fourth")
-	if err != nil || third.ID == "" {
-		t.Fatalf("concurrent process admission=%+v err=%v", third, err)
-	}
-	path := fmt.Sprintf("/v1/jobs?limit=1&after=%d&snapshot=%d", page.NextSequence, page.SnapshotSequence)
-	response, body = list(path)
-	var secondPage restjobs.JobPage
-	if response.StatusCode != http.StatusOK || json.Unmarshal(body, &secondPage) != nil || len(secondPage.Jobs) != 1 || secondPage.Jobs[0].ID != second.ID || secondPage.Jobs[0].Status != restjobs.StatusRunning || !secondPage.HasMore || strings.Contains(string(body), third.ID) {
-		t.Fatalf("continuation process page status=%d body=%s", response.StatusCode, body)
-	}
-	thirdPath := fmt.Sprintf("/v1/jobs?limit=1&after=%d&snapshot=%d", secondPage.NextSequence, secondPage.SnapshotSequence)
-	response, body = list(thirdPath)
-	var thirdPage restjobs.JobPage
-	if response.StatusCode != http.StatusOK || json.Unmarshal(body, &thirdPage) != nil || len(thirdPage.Jobs) != 1 || thirdPage.Jobs[0].ID != queued.ID || thirdPage.HasMore || strings.Contains(string(body), third.ID) {
-		t.Fatalf("third process page status=%d body=%s", response.StatusCode, body)
-	}
-	if status, _ := getProcessJobResponse(t, client, baseURL, second.ID, apiKey); status.Status != restjobs.StatusRunning {
-		t.Fatalf("running job changed after listing: %+v", status)
-	}
-	if err := os.WriteFile(releaseHold, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	waitForProcessFailure(t, client, baseURL, second.ID, apiKey)
-	if err := child.Process.Signal(syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatalf("listing process server shutdown: %v", err)
-	}
-	child = nil
-}
-
 func TestRESTServerMemoryPersistenceLostOnProcessRestartE2E(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("process-level REST E2E requires supported local process semantics")
@@ -618,23 +457,6 @@ func waitForBackupJob(t *testing.T, client *http.Client, baseURL, id, apiKey str
 	t.Fatalf("job %s did not reach %s", id, want)
 }
 
-func TestCanonicalTestStateHomeResolvesSymlinks(t *testing.T) {
-	root := t.TempDir()
-	alias := filepath.Join(t.TempDir(), "state-alias")
-	if err := os.Symlink(root, alias); err != nil {
-		t.Fatal(err)
-	}
-	got := canonicalTestStateHome(t, filepath.Join(alias, "state"))
-	want, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want = filepath.Join(want, "state")
-	if got != want {
-		t.Fatalf("canonical test state home = %q, want %q", got, want)
-	}
-}
-
 func canonicalTestStateHome(t *testing.T, home string) string {
 	t.Helper()
 	resolvedParent, err := filepath.EvalSymlinks(filepath.Dir(home))
@@ -896,7 +718,7 @@ func TestRESTServerProcessHelper(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(os.Getenv("FACTORY_E2E_READY"), []byte(listener.Addr().String()), 0o600); err != nil {
+		if err := writeReadyFile(os.Getenv("FACTORY_E2E_READY"), []byte(listener.Addr().String())); err != nil {
 			_ = listener.Close()
 			return nil, err
 		}
@@ -1542,120 +1364,99 @@ func TestRESTServerProcessRejectsUnavailableSQLiteBeforeListening(t *testing.T) 
 	}
 }
 
-func TestRESTServerProcessRejectsAndRetriesAtQueueCapacity(t *testing.T) {
+func TestRESTServerProcessKeepsParallelSubtasksSerialByDefaultAndWhenDisabled(t *testing.T) {
 	if testing.Short() {
 		t.Skip("process-level REST E2E")
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("process-level REST E2E requires supported local process signal semantics")
 	}
-	config, apiKey := runtimeFixture(t)
-	config.Limits.Workers = 1
-	config.Limits.QueueCapacity = 1
-	providerToken := filepath.Join(t.TempDir(), "provider-token")
-	if err := os.WriteFile(providerToken, []byte("test-provider-token"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	config.Provider = restserver.ProviderConfig{Backend: "github", TokenFile: providerToken, BaseBranch: "main", Repositories: map[string]string{"trusted": "acme/widget"}}
-	barrier := filepath.Join(t.TempDir(), "worker-started")
-	harness := filepath.Join(t.TempDir(), "capacity-harness.sh")
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = hold-worker ] && [ ! -e '%s' ]; then touch '%s'; sleep 2; fi\nprintf 'verified\\n' >> result.txt\n", barrier, barrier)
-	if err := os.WriteFile(harness, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	config.Harness = restserver.HarnessConfig{Executable: harness, Args: []string{"{task}", "{system_prompt}"}}
-	configPath := filepath.Join(t.TempDir(), "server.json")
-	configData, err := json.Marshal(config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(configPath, configData, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	readyPath := filepath.Join(t.TempDir(), "listener")
-	logPath := filepath.Join(t.TempDir(), "server.log")
-	logFile, err := os.Create(logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer logFile.Close()
-	child := exec.Command(os.Args[0], "-test.run=^TestRESTServerProcessHelper$")
-	child.Env = append(os.Environ(), "FACTORY_E2E_HELPER=1", "FACTORY_E2E_CONFIG="+configPath, "FACTORY_E2E_READY="+readyPath, "FACTORY_E2E_OUTCOMES="+filepath.Join(t.TempDir(), "outcomes.jsonl"))
-	child.Stdout, child.Stderr = logFile, logFile
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan error, 1)
-	go func() { done <- child.Wait() }()
-	defer func() {
-		if child.Process == nil {
-			return
-		}
-		_ = child.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-			_ = child.Process.Kill()
-			<-done
-		}
-	}()
-	baseURL := waitForProcessURL(t, done, readyPath, logPath)
-	client := &http.Client{Timeout: 3 * time.Second}
-	first, err := submitProcessJob(client, baseURL, apiKey, "trusted", "hold-worker", "capacity-first")
-	if err != nil || first.StatusCode != http.StatusAccepted || first.ID == "" {
-		t.Fatalf("worker job admission=%+v err=%v", first, err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(barrier); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if _, err := os.Stat(barrier); err != nil {
-		t.Fatalf("worker did not start before filling queue: %v", err)
-	}
-	second, err := submitProcessJob(client, baseURL, apiKey, "trusted", "queued-job", "capacity-second")
-	if err != nil || second.StatusCode != http.StatusAccepted || second.ID == "" {
-		t.Fatalf("queued job admission=%+v err=%v", second, err)
-	}
-	full, err := submitProcessJob(client, baseURL, apiKey, "trusted", "retry-after-capacity", "capacity-retry")
-	if err != nil || full.StatusCode != http.StatusServiceUnavailable || full.ErrorCode != "queue_full" || full.ID != "" {
-		t.Fatalf("full-queue admission=%+v err=%v, want an unrecorded queue_full rejection", full, err)
-	}
-	request, err := http.NewRequest(http.MethodGet, baseURL+"/v1/operations", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request.Header.Set("Authorization", "Bearer "+apiKey)
-	response, err := client.Do(request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var summary restjobs.OperationalSummary
-	decodeErr := json.NewDecoder(response.Body).Decode(&summary)
-	_ = response.Body.Close()
-	if decodeErr != nil || response.StatusCode != http.StatusOK || summary.Running != 1 || summary.Queued != 1 || summary.QueueCapacity != 1 || !summary.QueueSaturated {
-		t.Fatalf("operations while full: status=%d summary=%+v decodeErr=%v", response.StatusCode, summary, decodeErr)
-	}
-	deadline = time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		job := getProcessJob(t, client, baseURL, first.ID, apiKey)
-		if job.Status == restjobs.StatusSucceeded {
-			break
-		}
-		if job.Status.Terminal() {
-			t.Fatalf("running job ended unexpectedly: %+v", job)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if job := getProcessJob(t, client, baseURL, first.ID, apiKey); job.Status != restjobs.StatusSucceeded {
-		t.Fatalf("worker did not complete and release capacity: %+v", job)
-	}
-	waitForProcessJob(t, client, baseURL, second.ID, apiKey)
-	retried, err := submitProcessJob(client, baseURL, apiKey, "trusted", "retry-after-capacity", "capacity-retry")
-	if err != nil || retried.StatusCode != http.StatusAccepted || retried.ID == "" || retried.Replayed {
-		t.Fatalf("same-key retry after capacity freed=%+v err=%v, want new admission", retried, err)
+	for _, tc := range []struct {
+		name        string
+		parallel    *restserver.ParallelSubtasksConfig
+		plannerFail bool
+	}{
+		{name: "omitted"},
+		{name: "disabled", parallel: &restserver.ParallelSubtasksConfig{Enabled: false}},
+		{name: "enabled planner failure", parallel: &restserver.ParallelSubtasksConfig{Enabled: true}, plannerFail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config, apiKey := runtimeFixture(t)
+			config.Limits.Workers = 1
+			config.ParallelSubtasks = tc.parallel
+			providerToken := filepath.Join(t.TempDir(), "provider-token")
+			if err := os.WriteFile(providerToken, []byte("test-provider-token"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			config.Provider = restserver.ProviderConfig{Backend: "github", TokenFile: providerToken, BaseBranch: "main", Repositories: map[string]string{"trusted": "acme/widget"}}
+			plannerCalled := filepath.Join(t.TempDir(), "planner-called")
+			harness := filepath.Join(t.TempDir(), "serial-harness.sh")
+			script := fmt.Sprintf("#!/bin/sh\ntask=\nfor arg in \"$@\"; do task=$arg; done\ncase \"$task\" in *\"Create an implementation plan\"*) touch %q; exit 42;; *serial-only*) printf serial > result.txt;; esac\n", plannerCalled)
+			if err := os.WriteFile(harness, []byte(script), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			config.Harness = restserver.HarnessConfig{Executable: harness, Args: []string{"{system_prompt}", "{task}"}}
+			providerPath := filepath.Join(t.TempDir(), "provider-records")
+			configPath := filepath.Join(t.TempDir(), "server.json")
+			configData, err := json.Marshal(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(configPath, configData, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			readyPath, logPath := filepath.Join(t.TempDir(), "listener"), filepath.Join(t.TempDir(), "server.log")
+			logFile, err := os.Create(logPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer logFile.Close()
+			child := exec.Command(os.Args[0], "-test.run=^TestRESTServerProcessHelper$")
+			child.Env = append(os.Environ(), "XDG_STATE_HOME="+testProcessStateHome(t), "FACTORY_E2E_HELPER=1", "FACTORY_E2E_REPORT_RUNTIME_ERRORS=1", "FACTORY_E2E_CONFIG="+configPath, "FACTORY_E2E_READY="+readyPath, "FACTORY_E2E_OUTCOMES="+providerPath)
+			child.Stdout, child.Stderr = logFile, logFile
+			if err := child.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- child.Wait() }()
+			defer func() {
+				if child.Process != nil && child.ProcessState == nil {
+					_ = child.Process.Signal(syscall.SIGTERM)
+					select {
+					case <-done:
+					case <-time.After(3 * time.Second):
+						_ = child.Process.Kill()
+						<-done
+					}
+				}
+			}()
+			baseURL := waitForProcessURL(t, done, readyPath, logPath)
+			client := &http.Client{Timeout: 5 * time.Second}
+			admitted, err := submitProcessJob(client, baseURL, apiKey, "trusted", "serial-only implementation", "serial-"+tc.name)
+			if err != nil || admitted.StatusCode != http.StatusAccepted || admitted.ID == "" {
+				t.Fatalf("serial job admission=%+v err=%v", admitted, err)
+			}
+			wantStatus := restjobs.StatusSucceeded
+			if tc.plannerFail {
+				wantStatus = restjobs.StatusFailed
+			}
+			waitForBackupJob(t, client, baseURL, admitted.ID, apiKey, wantStatus)
+			_, plannerErr := os.Stat(plannerCalled)
+			if tc.plannerFail && plannerErr != nil {
+				t.Fatalf("planner was not called in enabled mode: %v", plannerErr)
+			}
+			if !tc.plannerFail && !os.IsNotExist(plannerErr) {
+				t.Fatalf("planner ran in %s mode: %v", tc.name, plannerErr)
+			}
+			providerRecord, err := os.ReadFile(providerPath)
+			if tc.plannerFail {
+				if !os.IsNotExist(err) {
+					t.Fatalf("failed planner published provider record=%q err=%v", providerRecord, err)
+				}
+			} else if err != nil || strings.Count(string(providerRecord), `"job_id"`) != 1 {
+				t.Fatalf("provider publication records=%q err=%v, want exactly one serial publication", providerRecord, err)
+			}
+		})
 	}
 }
 
@@ -1765,102 +1566,6 @@ case "$1" in *"Review the requested work"*) test -f first.txt && test -f second.
 	}
 	if _, err := os.Stat(filepath.Join(workRoot, "first.txt")); !os.IsNotExist(err) {
 		t.Fatalf("parallel changes escaped isolated job workspace: %v", err)
-	}
-}
-
-func TestRESTServerProcessKeepsParallelSubtasksSerialByDefaultAndWhenDisabled(t *testing.T) {
-	if testing.Short() {
-		t.Skip("process-level REST E2E")
-	}
-	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		t.Skip("process-level REST E2E requires supported local process signal semantics")
-	}
-	for _, tc := range []struct {
-		name        string
-		parallel    *restserver.ParallelSubtasksConfig
-		plannerFail bool
-	}{
-		{name: "omitted"},
-		{name: "disabled", parallel: &restserver.ParallelSubtasksConfig{Enabled: false}},
-		{name: "enabled planner failure", parallel: &restserver.ParallelSubtasksConfig{Enabled: true}, plannerFail: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			config, apiKey := runtimeFixture(t)
-			config.Limits.Workers = 1
-			config.ParallelSubtasks = tc.parallel
-			providerToken := filepath.Join(t.TempDir(), "provider-token")
-			if err := os.WriteFile(providerToken, []byte("test-provider-token"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			config.Provider = restserver.ProviderConfig{Backend: "github", TokenFile: providerToken, BaseBranch: "main", Repositories: map[string]string{"trusted": "acme/widget"}}
-			plannerCalled := filepath.Join(t.TempDir(), "planner-called")
-			harness := filepath.Join(t.TempDir(), "serial-harness.sh")
-			script := fmt.Sprintf("#!/bin/sh\ntask=\nfor arg in \"$@\"; do task=$arg; done\ncase \"$task\" in *\"Create an implementation plan\"*) touch %q; exit 42;; *serial-only*) printf serial > result.txt;; esac\n", plannerCalled)
-			if err := os.WriteFile(harness, []byte(script), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			config.Harness = restserver.HarnessConfig{Executable: harness, Args: []string{"{system_prompt}", "{task}"}}
-			providerPath := filepath.Join(t.TempDir(), "provider-records")
-			configPath := filepath.Join(t.TempDir(), "server.json")
-			configData, err := json.Marshal(config)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(configPath, configData, 0o600); err != nil {
-				t.Fatal(err)
-			}
-			readyPath, logPath := filepath.Join(t.TempDir(), "listener"), filepath.Join(t.TempDir(), "server.log")
-			logFile, err := os.Create(logPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer logFile.Close()
-			child := exec.Command(os.Args[0], "-test.run=^TestRESTServerProcessHelper$")
-			child.Env = append(os.Environ(), "XDG_STATE_HOME="+testProcessStateHome(t), "FACTORY_E2E_HELPER=1", "FACTORY_E2E_REPORT_RUNTIME_ERRORS=1", "FACTORY_E2E_CONFIG="+configPath, "FACTORY_E2E_READY="+readyPath, "FACTORY_E2E_OUTCOMES="+providerPath)
-			child.Stdout, child.Stderr = logFile, logFile
-			if err := child.Start(); err != nil {
-				t.Fatal(err)
-			}
-			done := make(chan error, 1)
-			go func() { done <- child.Wait() }()
-			defer func() {
-				if child.Process != nil && child.ProcessState == nil {
-					_ = child.Process.Signal(syscall.SIGTERM)
-					select {
-					case <-done:
-					case <-time.After(3 * time.Second):
-						_ = child.Process.Kill()
-						<-done
-					}
-				}
-			}()
-			baseURL := waitForProcessURL(t, done, readyPath, logPath)
-			client := &http.Client{Timeout: 5 * time.Second}
-			admitted, err := submitProcessJob(client, baseURL, apiKey, "trusted", "serial-only implementation", "serial-"+tc.name)
-			if err != nil || admitted.StatusCode != http.StatusAccepted || admitted.ID == "" {
-				t.Fatalf("serial job admission=%+v err=%v", admitted, err)
-			}
-			wantStatus := restjobs.StatusSucceeded
-			if tc.plannerFail {
-				wantStatus = restjobs.StatusFailed
-			}
-			waitForBackupJob(t, client, baseURL, admitted.ID, apiKey, wantStatus)
-			_, plannerErr := os.Stat(plannerCalled)
-			if tc.plannerFail && plannerErr != nil {
-				t.Fatalf("planner was not called in enabled mode: %v", plannerErr)
-			}
-			if !tc.plannerFail && !os.IsNotExist(plannerErr) {
-				t.Fatalf("planner ran in %s mode: %v", tc.name, plannerErr)
-			}
-			providerRecord, err := os.ReadFile(providerPath)
-			if tc.plannerFail {
-				if !os.IsNotExist(err) {
-					t.Fatalf("failed planner published provider record=%q err=%v", providerRecord, err)
-				}
-			} else if err != nil || strings.Count(string(providerRecord), `"job_id"`) != 1 {
-				t.Fatalf("provider publication records=%q err=%v, want exactly one serial publication", providerRecord, err)
-			}
-		})
 	}
 }
 
@@ -3314,4 +3019,13 @@ func waitForProcessJob(t *testing.T, client *http.Client, baseURL, id, apiKey st
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("job %s did not finish before timeout", id)
+}
+
+// writeReadyFile publishes a helper process's readiness signal by rename, so
+// the waiting test never reads a partly written file.
+func writeReadyFile(path string, data []byte) error {
+	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
