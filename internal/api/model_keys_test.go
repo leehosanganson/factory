@@ -3,6 +3,7 @@ package restapi
 import (
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -137,5 +138,21 @@ func TestServerWithoutKeyStoreRefusesKeys(t *testing.T) {
 	}
 	if providers := harnessSnapshot(t, h)["api_key_providers"].([]any); len(providers) != 0 {
 		t.Fatalf("server without a store offers keys: %+v", providers)
+	}
+}
+
+func TestFailedKeyWriteSaysTheModelChoiceWasSaved(t *testing.T) {
+	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
+	withModelKeys(t, h, 7)
+	h.harness.keyStore.path = filepath.Join(t.TempDir(), "missing-dir", "model-keys.json")
+	r := httptest.NewRequest("POST", "/v1/harness", strings.NewReader(fmt.Sprintf(`{"action":"save","revision":0,"provider":"anthropic","model":"sonnet","api_key":%q}`, testModelKey)))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.ServeAsDashboardOperator(w, r)
+	if w.Code != 503 || !strings.Contains(w.Body.String(), "model choice was saved") || strings.Contains(w.Body.String(), testModelKey) {
+		t.Fatalf("response %d %s", w.Code, w.Body.String())
+	}
+	if len(h.harness.keys) != 0 || h.harness.settings.Revision != 1 || h.harness.settings.Status != "unvalidated" {
+		t.Fatalf("after failed key write: keys=%d settings=%+v", len(h.harness.keys), h.harness.settings)
 	}
 }

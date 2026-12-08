@@ -344,7 +344,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			}
 			if err := h.harness.keyStore.save(keys); err != nil {
 				h.harness.mu.Unlock()
-				writeError(w, 503, "unavailable", "The API key could not be saved.")
+				writeError(w, 503, "unavailable", "Your model choice was saved, but the API key could not be saved. Try again.")
 				return
 			}
 			h.harness.keys = keys

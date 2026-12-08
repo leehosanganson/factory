@@ -7,7 +7,7 @@ type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: b
 
 const failureMessages: Record<string, (provider: string, model: string) => string> = {
   credentials_unavailable: (provider) => `The Worker has no login or key for ${provider}. If this page shows an API key box, paste your key there and save. Otherwise, for Claude Code, sign in with claude on this computer, then restart the Worker with make up. For Pi, add the key to the Worker's Pi models.json or auth.json file, then restart the Worker with make up.`,
-  authentication_rejected: (provider) => `${provider} did not accept the Worker's login or key. Replace the key (or sign in again and restart the Worker with make up), then test this model again.`,
+  authentication_rejected: (provider) => `${provider} did not accept the Worker's login or key. Replace the API key, or ask whoever runs Factory to sign the Worker in again. Then test this model again.`,
   model_unavailable: (provider, model) => `${provider} does not offer ${model}. Pick a different model from the list, then test it.`,
   provider_unreachable: (provider) => `The Worker could not connect to ${provider}. Check the Worker's internet connection and the AI service address, then test again.`,
   timeout: (provider) => `${provider} took too long to answer. Wait a few minutes, then test again.`,
@@ -21,6 +21,7 @@ function explainFailure(status: number, code: string | undefined, message: strin
   if (status === 409) return 'These settings changed in another window. Reload this page, then try again.';
   if (status === 400 && message?.includes('API key')) return message;
   if (status === 400) return 'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.';
+  if (status === 503 && message?.includes('API key')) return message;
   if (status === 503) return 'Factory could not save your settings. Wait a moment, then try again.';
   return message || 'Something went wrong. Try again.';
 }
@@ -139,7 +140,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
       </>}
       {keyOffered && <>
         <label htmlFor="harness-api-key">API key for {provider}</label>
-        <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'A key is saved. Paste a new one to replace it.' : 'Paste your API key'} aria-describedby="harness-api-key-help" />
+        <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="harness-api-key-help" />
         <p id="harness-api-key-help" className="muted">{savedKey
           ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). It is never shown again. Leave this box empty to keep it.`
           : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.'}</p>
