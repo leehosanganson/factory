@@ -466,7 +466,7 @@ function App() {
     finally { if (mounted.current && scheduleKey.current === key) setSchedulePending(false); }
   }
 
-  const notificationLabel = (threadID: string) => { const match = threads.find((row) => row.id === threadID); return match?.title ? threadLabel(match) : 'Untitled request'; };
+  const notificationLabel = (threadID: string) => { const match = threads.find((row) => row.id === threadID); return match?.title ? threadLabel(match) : `Request ${shortID(threadID)}`; };
   const threadRepository = [...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? '';
   const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Worker setup required</h2><p>Tasks can be queued once the Worker has a working model. <a href="#harness">Choose the Worker's model</a>, check it, and confirm it.</p><p className="muted">Never paste API keys or tokens into a task.</p></section> : null;
 
