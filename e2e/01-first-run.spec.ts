@@ -12,7 +12,7 @@ test("a new installation asks for the setup token and creates the operator accou
   await page.getByRole("button", { name: "Create account" }).click();
 
   // Setup signs the new operator straight in and says so.
-  await expect(page.getByText(`Account created. You are signed in as ${operator.username}.`)).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: `Account created. You are signed in as ${operator.username}.` })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await shot(page, "02-account-created");
 });

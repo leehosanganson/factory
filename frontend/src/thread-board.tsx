@@ -21,9 +21,9 @@ const statusNames: Record<string, string> = { in_progress: 'Working', need_atten
 export const statusWords = (status: string) => statusNames[status] ?? status;
 
 const submittedLanes = [
-  { id: 'work', title: 'Work', status: 'in_progress', description: 'Jobs queued or running.' },
-  { id: 'attention', title: 'Needs Attention', status: 'need_attention', description: 'The server recorded a need for attention.' },
-  { id: 'finished', title: 'Finished', status: 'done', description: 'Jobs reached an outcome. Not an approval.' },
+  { id: 'work', title: 'Work', status: 'in_progress', description: 'Being worked on now.' },
+  { id: 'attention', title: 'Needs attention', status: 'need_attention', description: 'Needs your attention.' },
+  { id: 'finished', title: 'Finished', status: 'done', description: 'Finished. Check the result before you use it.' },
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
 
@@ -115,7 +115,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
 
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'Thread' : 'Threads'}</span></div><label className="board-search">Find a Thread<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{noMatches && <p role="status">No matching Threads in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{noMatches && <p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Kept only in this browser tab. They are lost if you reload or close it. Nothing starts until you queue a draft.</p>
@@ -134,7 +134,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             event.dataTransfer.setData('application/x-factory-draft', draft.key);
             setDragging(draft.key);
           }} onDragEnd={endDrag}>
-          <div className="ticket-label"><span>Local draft</span><span className="drag-grip" aria-hidden="true"/></div>
+          <div className="ticket-label"><span>Draft, not sent yet</span><span className="drag-grip" aria-hidden="true"/></div>
           {editing === draft.key ? <form className="draft-form" onSubmit={(event) => {
             event.preventDefault();
             if (!editTask.trim() || !editRepository.trim()) return;
@@ -182,10 +182,10 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
         </div>}
         <div className="ticket-stack">
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}`} key={thread.id}>
-            <div className="ticket-label"><span>Thread</span><span className="ticket-state">{statusWords(thread.status)}</span></div>
+            <div className="ticket-label"><span>Request</span><span className="ticket-state">{statusWords(thread.status)}</span></div>
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated {new Date(thread.updated_at).toLocaleString()}</time>
-          </article>) : <p className="lane-empty">No Threads here.</p>}
+          </article>) : <p className="lane-empty">No requests here.</p>}
         </div>
       </section>;
     })}
