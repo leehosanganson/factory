@@ -45,7 +45,7 @@ up:
 		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))")
 	env -u POSTGRES_PASSWORD $(COMPOSE) up --build --detach --wait
 	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
-	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'Open it to create your account.\n'; fi
+	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'Open it to start.\n'; fi
 
 watch:
 	$(COMPOSE) -f docker-compose.yaml -f docker-compose.dev.yaml up --build --watch
@@ -76,7 +76,10 @@ compose-check:
 E2E_PROJECT ?= factory-e2e
 E2E_PORT ?= 18444
 E2E_DIR = $(CURDIR)/.local/e2e
-E2E_COMPOSE = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT) $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml
+E2E_ENV = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT)
+E2E_COMPOSE_ARGS = $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml
+# Most specs exercise account setup and sign-in; @sign-in-off runs last with the Compose default.
+E2E_COMPOSE = $(E2E_ENV) FACTORY_SIGN_IN=required $(E2E_COMPOSE_ARGS)
 # Playwright shares the UI container's network, so https://localhost is Caddy
 # on Linux and Docker Desktop alike.
 E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PROJECT)-ui-1 --user "$$(id -u):$$(id -g)" --env HOME=/tmp \
@@ -98,10 +101,12 @@ e2e-run: e2e-up
 	$(E2E_COMPOSE) exec -T worker sh -c 'getent hosts controller >/dev/null && ! getent hosts ui'
 	ui_ip="$$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(E2E_PROJECT)-ui-1)"; test -n "$$ui_ip" && \
 	docker run --rm --network $(E2E_PROJECT)_default curlimages/curl:8.11.1 sh -c "curl -sf --max-time 3 -o /dev/null http://controller:8080/healthz && ! curl -sk --max-time 3 -o /dev/null https://$$ui_ip/ui"
-	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert @after-restart'
+	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert "@after-restart|@sign-in-off"'
 	$(E2E_COMPOSE) restart controller worker
 	$(E2E_COMPOSE) up --detach --wait
 	$(E2E_PLAYWRIGHT) npx playwright test --grep @after-restart
+	$(E2E_ENV) FACTORY_SIGN_IN=off $(E2E_COMPOSE_ARGS) up --detach --wait controller
+	$(E2E_PLAYWRIGHT) npx playwright test --grep @sign-in-off
 
 e2e-up:
 	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
