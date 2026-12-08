@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -36,12 +37,39 @@ type ThreadSnapshot struct {
 }
 
 // ThreadSummary is the safe, compact representation returned by Thread listing.
+// Submitter and Title are owner-scoped projection inputs: they are never
+// serialized here, and the API layer exposes Title only to the owning principal.
 type ThreadSummary struct {
 	ID          string       `json:"id"`
 	Status      ThreadStatus `json:"status"`
 	CreatedAt   time.Time    `json:"created_at"`
 	UpdatedAt   time.Time    `json:"updated_at"`
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
+	Submitter   string       `json:"-"`
+	Title       string       `json:"-"`
+}
+
+// ThreadTitleMaxRunes caps a derived Thread title, including its ellipsis.
+const ThreadTitleMaxRunes = 80
+
+// ThreadTitle derives a human label from the first non-empty line of the first
+// Job's task. It returns "" when there is no Job or no non-empty line.
+func ThreadTitle(jobs []Snapshot) string {
+	if len(jobs) == 0 {
+		return ""
+	}
+	for _, line := range strings.Split(jobs[0].Request.Task, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		runes := []rune(line)
+		if len(runes) > ThreadTitleMaxRunes {
+			return string(runes[:ThreadTitleMaxRunes-1]) + "…"
+		}
+		return line
+	}
+	return ""
 }
 
 // ThreadPage is a bounded page ordered by immutable initial Job admission.
@@ -154,19 +182,27 @@ func (m *LocalManager) listThreads(ctx context.Context, principalID string, befo
 		entries = entries[:limit]
 	}
 	for _, entry := range entries {
-		snapshot := m.threadSnapshotLocked(entry.thread).Thread
-		summary := ThreadSummary{ID: snapshot.ID, Status: snapshot.Status, CreatedAt: snapshot.CreatedAt, UpdatedAt: snapshot.UpdatedAt}
-		if snapshot.CompletedAt != nil {
-			completed := *snapshot.CompletedAt
-			summary.CompletedAt = &completed
-		}
-		page.Threads = append(page.Threads, summary)
+		page.Threads = append(page.Threads, threadSummary(m.threadSnapshotLocked(entry.thread)))
 		page.NextSequence = entry.sequence
 	}
 	if !page.HasMore {
 		page.NextSequence = 0
 	}
 	return page, nil
+}
+
+// threadSummary projects a list row from a snapshot that already carries the
+// Thread's Jobs, so listing needs no extra per-Thread read.
+func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
+	summary := ThreadSummary{
+		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+		Submitter: snapshot.Thread.Submitter, Title: ThreadTitle(snapshot.Jobs),
+	}
+	if snapshot.Thread.CompletedAt != nil {
+		completed := *snapshot.Thread.CompletedAt
+		summary.CompletedAt = &completed
+	}
+	return summary
 }
 
 func validateThreadPageRequest(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) error {

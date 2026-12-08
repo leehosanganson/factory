@@ -894,7 +894,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["thread"], &thread); err != nil {
 				t.Fatalf("decode %s Thread: %v", label, err)
 			}
-			threadFields := assertKeys(label+" Thread", thread, "id", "status", "created_at", "updated_at")
+			threadFields := assertKeys(label+" Thread", thread, "id", "status", "created_at", "updated_at", "title")
 			wantThreadStatus := restjobs.ThreadStatusInProgress
 			if terminal {
 				wantThreadStatus = restjobs.ThreadStatusDone

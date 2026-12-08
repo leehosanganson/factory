@@ -300,9 +300,9 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await page.getByLabel('Task', { exact: true }).fill(sourceEditTask);
   await page.getByRole('button', { name: 'Add draft' }).click();
   await page.getByRole('button', { name: 'Queue', exact: true }).click();
-  const threadHeading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
+  const threadHeading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
   await expect(threadHeading).toBeVisible();
-  const threadID = (await threadHeading.textContent())?.replace('Thread ', '').trim();
+  const threadID = (await page.locator('.thread-result .job-meta code').textContent())?.replace('Thread ', '').trim();
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
   await expect(job.locator('.status')).toHaveText('succeeded', { timeout: 30_000 });
@@ -311,12 +311,12 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(passedCheck).toBeVisible();
   await expect(page.locator('.notification-list').getByRole('button', { name: `Thread ${threadID}` })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
-  await expect(page.locator('.ticket-board').getByText(sourceEditTask)).toHaveCount(0);
+  await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
-  await page.getByRole('region', { name: 'Your Threads' }).getByRole('button', { name: threadID!, exact: true }).click();
-  await expect(page.getByRole('heading', { name: `Thread ${threadID}` })).toBeVisible();
+  await page.getByRole('region', { name: 'Your Threads' }).locator(`[data-thread-id="${threadID!}"]`).click();
+  await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(job.locator('.status')).toHaveText('succeeded');
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
@@ -340,9 +340,9 @@ for (const role of ['submitter', 'operator'] as const) {
     const create = threads.getByRole('button', { name: 'Add draft', exact: true });
     await create.click();
     await threads.getByRole('button', { name: 'Queue', exact: true }).click();
-    const heading = threads.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
+    const heading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
     await expect(heading).toBeVisible();
-    const threadName = (await heading.innerText()).trim();
+    const threadName = (await page.locator('.thread-result .job-meta code').innerText()).trim();
     const threadID = threadName.slice('Thread '.length);
     if (role === 'operator') {
       // Unrelated list updates above Threads can change the page height during this assertion.
@@ -351,8 +351,8 @@ for (const role of ['submitter', 'operator'] as const) {
     }
     await page.reload();
 
-    const select = threads.getByRole('button', { name: threadID, exact: true });
-    const detail = threads.getByRole('heading', { name: threadName, exact: true });
+    const select = threads.locator(`[data-thread-id="${threadID}"]`);
+    const detail = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
     for (let selection = 0; selection < 2; selection++) {
       await select.evaluate((button) => button.scrollIntoView({ block: 'end' }));
       await expect(detail).not.toBeInViewport();
@@ -399,10 +399,10 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
     await threads.getByRole('button', { name: 'Queue', exact: true }).click();
     await expect(threads.locator('.thread-job')).toHaveCount(1);
-    const heading = threads.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
-    const id = (await heading.innerText()).trim().slice('Thread '.length);
+    const heading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
+    const id = (await page.locator('.thread-result .job-meta code').innerText()).trim().slice('Thread '.length);
     const detailURL = `**/ui/api/v1/threads/${id}`;
-    const selection = threads.getByRole('button', { name: id, exact: true });
+    const selection = threads.locator(`[data-thread-id="${id}"]`);
     async function holdNextRequest(url: string) {
       let capture!: (route: Route) => void;
       const request = new Promise<Route>((resolve) => { capture = resolve; });
@@ -544,17 +544,17 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await page.getByLabel('Task', { exact: true }).fill(sourceEditTask);
   await page.getByRole('button', { name: 'Add draft', exact: true }).click();
   await page.getByRole('button', { name: 'Queue', exact: true }).click();
-  const threadHeading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
+  const threadHeading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
   await expect(threadHeading).toBeVisible({ timeout: 10_000 });
-  const threadID = (await threadHeading.textContent())?.replace('Thread ', '').trim();
+  const threadID = (await page.locator('.thread-result .job-meta code').textContent())?.replace('Thread ', '').trim();
   expect(threadID).toBeTruthy();
   const review = page.getByRole('region', { name: 'Thread review' });
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
   await expect(review.locator('.task-reply')).toHaveText(operatorReply);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: threadID! }).click();
-  await expect(page.getByRole('heading', { name: `Thread ${threadID}` })).toBeVisible();
+  await page.locator(`[data-thread-id="${threadID!}"]`).click();
+  await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
   await expect(review.locator('.task-reply')).toHaveText(operatorReply);
 

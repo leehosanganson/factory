@@ -133,9 +133,23 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		if err != nil || len(owned.Threads) != 2 || owned.Threads[0].ID == second.Thread.ID || owned.Threads[1].ID == second.Thread.ID {
 			t.Fatalf("owner-filtered Thread list=(%+v,%v), want alice's Threads and no bob Thread", owned, err)
 		}
+		titles := map[string]string{}
+		for _, summary := range owned.Threads {
+			titles[summary.ID] = summary.Title
+		}
+		if titles[first.Thread.ID] != "private first task" || len(titles) != 2 {
+			t.Fatalf("owner-filtered titles=%v, want alice's first task as the internal title", titles)
+		}
 		encoded, err := json.Marshal(page)
 		if err != nil {
 			t.Fatal(err)
+		}
+		ownedEncoded, err := json.Marshal(owned)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(ownedEncoded), "private first task") {
+			t.Errorf("owner-filtered Thread summary serialized its title: %s", ownedEncoded)
 		}
 		for _, forbidden := range []string{"private", `"submitted_by"`, `"job_ids"`, `"task"`, `"provider"`, `"worker"`, `"progress"`} {
 			if strings.Contains(string(encoded), forbidden) {

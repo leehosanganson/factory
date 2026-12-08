@@ -366,7 +366,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			if caller.Role == "submitter" {
 				h.listThreadsForPrincipal(w, r, caller.ID)
 			} else {
-				h.listThreads(w, r)
+				h.listThreads(w, r, caller)
 			}
 			return
 		}
@@ -942,7 +942,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	id := snapshot.Thread.ID
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
 		writeJSON(w, http.StatusAccepted, dashboardThreadCreateResponse{
-			Thread: projectDashboardThread(snapshot.Thread), Job: projectDashboardThreadJob(snapshot.Jobs[0]), Replayed: replayed,
+			Thread: projectDashboardThread(snapshot.Thread, ""), Job: projectDashboardThreadJob(snapshot.Jobs[0]), Replayed: replayed,
 		})
 		return
 	}
@@ -978,7 +978,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	}
 	if isDashboardOperator(r) {
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: projectDashboardThread(snapshot.Thread), Jobs: projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID),
+			Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID),
 		})
 		return
 	}
@@ -987,7 +987,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		for _, job := range snapshot.Jobs {
 			jobs = append(jobs, projectSubmitterThreadJob(job))
 		}
-		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: projectDashboardThread(snapshot.Thread), Jobs: jobs})
+		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: jobs})
 		return
 	}
 	writeJSON(w, http.StatusOK, snapshot)
