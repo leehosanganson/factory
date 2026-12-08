@@ -953,10 +953,12 @@ func monitorAction(action, root, id string, cfg Config, in io.Reader, out io.Wri
 		if err != nil {
 			return err
 		}
-		if err := store.RequestStop(job.ID); err != nil {
+		// Persist this snapshot before signalling the worker: the worker's own
+		// final "stopped" write must be the last write to the record.
+		if err := monitorEvent(dir, job, "Cooperative stop requested."); err != nil {
 			return err
 		}
-		if err := monitorEvent(dir, job, "Cooperative stop requested."); err != nil {
+		if err := store.RequestStop(job.ID); err != nil {
 			return err
 		}
 		fmt.Fprintf(out, "Stop requested for %s.\n", id)
@@ -1163,6 +1165,9 @@ func runMonitorWorker(id, root string, cfg Config) error {
 		_ = clearMonitorWorker(job.ID, dir)
 	}()
 	watchDone := make(chan struct{})
+	// The watcher gets its own copy: workerCtx is reassigned below, and reading
+	// that variable from this goroutine would be a data race.
+	watchCtx := workerCtx
 	go func() {
 		defer close(watchDone)
 		cancelTicker := time.NewTicker(100 * time.Millisecond)
@@ -1171,7 +1176,7 @@ func runMonitorWorker(id, root string, cfg Config) error {
 		defer heartbeatTicker.Stop()
 		for {
 			select {
-			case <-workerCtx.Done():
+			case <-watchCtx.Done():
 				return
 			case <-cancelTicker.C:
 				if stopped, _ := jobStopped(dir); stopped {
