@@ -131,6 +131,49 @@ test('AI model settings labels every field and says why actions are off', { tag:
   for (const term of ['harness', 'provider', 'revision', 'validation', 'unvalidated']) expect(text).not.toContain(term);
 });
 
+test('AI model settings turns each failed save into a next step', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const settings = { revision: 1, validation: 0, provider: 'local', model: 'safe-model', status: '', confirmed: false };
+  const replies: ((route: import('@playwright/test').Route) => Promise<void>)[] = [
+    (route) => route.fulfill({ status: 400, json: { error: { code: 'invalid_request', message: 'raw server text' } } }),
+    (route) => route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'raw server text' } } }),
+    (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'raw server text' } } }),
+    (route) => route.fulfill({ status: 500, contentType: 'text/plain', body: 'not json' }),
+    (route) => route.abort('connectionfailed'),
+  ];
+  await page.route('**/ui/api/v1/harness', (route) => route.request().method() === 'POST'
+    ? replies.shift()!(route)
+    : route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [] } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  await page.getByLabel('Model name', { exact: true }).fill('other-model');
+  const alert = page.locator('main').getByRole('alert');
+  for (const expected of [
+    'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.',
+    'These settings changed in another window. Reload this page, then try again.',
+    'Factory could not save your settings. Wait a moment, then try again.',
+    'Something went wrong. Try again.',
+    'Could not reach Factory. Check your connection, then try again.',
+  ]) {
+    await page.getByRole('button', { name: 'Save and test this model', exact: true }).click();
+    await expect(alert).toHaveText(expected);
+  }
+  await expect(page.getByText('raw server text')).toHaveCount(0);
+});
+
+test('a confirmed model that is not ready yet says what to check', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const settings = { revision: 1, validation: 1, provider: 'local', model: 'safe-model', status: 'passed', confirmed: true };
+  await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [] } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  await expect(page.getByText(/Confirmed, but new tasks are still blocked\. The Worker may be stopped, or not ready yet/)).toBeVisible();
+});
+
 test('operator returning from confirmed AI model settings sees readiness without reloading', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   let ready = false;

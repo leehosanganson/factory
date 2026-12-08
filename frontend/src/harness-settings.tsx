@@ -18,7 +18,7 @@ const unknownFailure = 'The test failed for an unknown reason. Run make logs, lo
 function explainFailure(status: number, code: string | undefined, message: string | undefined): string {
   if (status === 409 && code === 'not_ready') return 'Test this model first. It can be used only after a passing test, with the Worker connected.';
   if (status === 409) return 'These settings changed in another window. Reload this page, then try again.';
-  if (status === 400) return 'Use a short name for the AI service and the model, such as a name from the list. Web addresses and commands are not allowed.';
+  if (status === 400) return 'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.';
   if (status === 503) return 'Factory could not save your settings. Wait a moment, then try again.';
   return message || 'Something went wrong. Try again.';
 }
@@ -101,7 +101,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
   const status = dirty ? 'You have unsaved changes. Save and test them to check this model.'
     : settings?.confirmed && snapshot?.execution_ready ? 'Ready. New tasks use this model.'
-    : settings?.confirmed ? 'Confirmed, but new tasks are still blocked. Check that the Worker is running, then refresh this page.'
+    : settings?.confirmed ? 'Confirmed, but new tasks are still blocked. The Worker may be stopped, or not ready yet (for example, its login or key is missing). Check that it is running; this page updates on its own.'
     : settings?.status === 'passed' ? 'The test passed. Click "Use this model for new work" to start using it.'
     : settings?.status === 'pending' ? 'Testing this model now. This page updates when the test finishes.'
     : settings?.status === 'failed' ? 'The test failed. Read the reason below, fix it, then test again.'

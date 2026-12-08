@@ -428,7 +428,7 @@ function App() {
         threadMutationGeneration.current++;
         appendAttempt.current = null;
         formElement.reset();
-        setNotice(result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent. It appears below, waiting to start.', 'success');
+        setNotice(result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent. It appears below.', 'success');
         await inspectThread(id);
         void refreshThreads('quiet');
       }
