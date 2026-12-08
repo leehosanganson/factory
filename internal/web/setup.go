@@ -67,10 +67,17 @@ func localFrontFromEnvironment(lookup func(context.Context, string) ([]string, e
 		// host.docker.internal, so the Worker could use the UI as the operator.
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		if _, err := lookup(ctx, "host.docker.internal"); err == nil {
+		// Only a definite "no such host" answer shows this is not Docker
+		// Desktop; a timeout or other DNS failure keeps sign-in required.
+		_, err := lookup(ctx, "host.docker.internal")
+		var dnsErr *net.DNSError
+		switch {
+		case err == nil:
 			front.SignInNote = "FACTORY_SIGN_IN=off ignored: on Docker Desktop, containers can reach this computer's loopback ports"
-		} else {
+		case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
 			front.SignInOff = true
+		default:
+			front.SignInNote = "FACTORY_SIGN_IN=off ignored: could not check for Docker Desktop: " + err.Error()
 		}
 	}
 	return front

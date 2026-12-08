@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -146,9 +147,15 @@ func TestSignInSettingFromEnvironment(t *testing.T) {
 		if host == "host.docker.internal" {
 			return []string{"192.168.65.254"}, nil
 		}
-		return nil, errors.New("unknown host")
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
 	}
-	linux := func(context.Context, string) ([]string, error) { return nil, errors.New("unknown host") }
+	linux := func(_ context.Context, host string) ([]string, error) {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	timeout := func(_ context.Context, host string) ([]string, error) {
+		return nil, &net.DNSError{Err: "i/o timeout", Name: host, IsTimeout: true}
+	}
+	broken := func(context.Context, string) ([]string, error) { return nil, errors.New("resolver unavailable") }
 	for _, tc := range []struct {
 		name, mode, bind string
 		lookup           func(context.Context, string) ([]string, error)
@@ -161,6 +168,8 @@ func TestSignInSettingFromEnvironment(t *testing.T) {
 		{"off but published on the network", "off", "0.0.0.0", linux, false, true},
 		{"off on Docker Desktop", "off", "127.0.0.1", desktop, false, true},
 		{"unknown value", "no", "127.0.0.1", linux, false, true},
+		{"off but the Docker Desktop check timed out", "off", "127.0.0.1", timeout, false, true},
+		{"off but the Docker Desktop check failed", "off", "127.0.0.1", broken, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FACTORY_WEB_FRONT_HOST", "ui")
