@@ -24,7 +24,7 @@ Actionable code-review findings belong in `docs/to-fix.md` only when a code revi
 - Match existing Go style and architecture; avoid unnecessary dependencies and unrelated refactors.
 - Add behavioral tests for changed logic, and integration tests for user-facing behavior when feasible.
 - Standing user authorization: run smoke tests whenever changes are made, including real-model tests using the existing Worker Pi provider/model and credentials; no separate per-run approval is needed. Keep runs bounded (five-minute job limit), use disposable fixtures and native Docker Compose, Bash, curl, and Make targets, verify the result, and clean up owned resources. Keep credentials private and existing stacks unchanged. This does not authorize GitHub writes, publication, production deployment, or unbounded automatic retries.
-- Use the Makefile targets `make test`, `make vet`, and `make build` as relevant. `make fmt` formats Go files; CI also checks formatting and runs build, tests, and vet on Linux and macOS.
+- Use the Makefile targets `make test`, `make vet`, and `make build` as relevant. `make fmt` formats Go files; pull request CI checks formatting and runs build, tests, and vet on Linux; macOS is tested only when a release tag is pushed, before the release is published.
 - Do not stage, commit, push, or merge unless the user explicitly authorizes it.
 
 ## Repository structure
