@@ -564,7 +564,7 @@ for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
     await expect(card.getByRole('alert')).toBeVisible();
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
     if (change === 'task' || change === 'cancel') await card.getByLabel('Edit specification').fill('Changed task');
-    if (change === 'repository') await card.getByLabel('Edit repository').selectOption('other');
+    if (change === 'repository') await card.getByLabel('Edit project').selectOption('other');
     await card.getByRole('button', { name: change === 'cancel' ? 'Cancel edit' : 'Save changes' }).click();
     await expect(card).toHaveAttribute('data-original-card', 'true');
     await card.getByRole('button', { name: 'Queue', exact: true }).click();

@@ -120,7 +120,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Kept only in this browser tab. They are lost if you reload or close it. Nothing starts until you queue a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
-        <RepositoryField id="draft-repository" label="Repository" repositories={repositories}/>
+        <RepositoryField id="draft-repository" label="Project" repositories={repositories}/>
         <label htmlFor="draft-task">Task</label>
         <textarea id="draft-task" name="task" rows={3} maxLength={262144} required onChange={(event) => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a task.')}/>
         <button className="secondary" type="submit">Add draft</button>
@@ -142,13 +142,13 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request: { repository: editRepository.trim(), task: editTask }, error: changed ? undefined : row.error } : row));
             setEditing(null);
           }}>
-            <RepositoryField id={`edit-repo-${draft.key}`} label="Edit repository" repositories={repositories} value={editRepository} onChange={setEditRepository}/>
+            <RepositoryField id={`edit-repo-${draft.key}`} label="Edit project" repositories={repositories} value={editRepository} onChange={setEditRepository}/>
             <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
             <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
             {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
             <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
           </form> : <p className="draft-task">{draft.request.task}</p>}
-          <span className="ticket-meta">Repository: {draft.request.repository}</span>
+          <span className="ticket-meta">Project: {draft.request.repository}</span>
           {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Queue.</p>}
           {editing !== draft.key && <div className="ticket-actions">
             <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); }}>Edit</button>
