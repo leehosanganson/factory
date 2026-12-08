@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
@@ -66,6 +67,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", publisher: publisher}
 	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}, Attempt: remoteWorkerAttempt{JobID: "00000000-0000-4000-8000-000000000002", Generation: 1, OwnerToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", WorkerID: "worker-a", BootID: "boot-a"}}
 	claim.Job.Request.Repository = "widget"
+	claim.Job.Request.Task = "add a verified result file"
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human Operator", CommitEmail: "human@example.test", VerificationChecks: [][]string{{"test", "-f", "verified-result"}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
@@ -90,6 +92,9 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 	}
 	if len(operations) != 2 || filepath.Base(operations[0]) != "provider-intent" || filepath.Base(operations[1]) != "finish" || finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
 		t.Fatalf("wrong execution order/evidence: %+v %+v", operations, finished)
+	}
+	if got := publisher.last; got.Title != "Add a verified result file" || !strings.Contains(got.Summary, "## Summary\n\nchanged") || !strings.Contains(got.Summary, "> add a verified result file") || !strings.Contains(got.Summary, "✅ `check-01` passed") {
+		t.Fatalf("pull request does not describe the change: %q\n%s", got.Title, got.Summary)
 	}
 }
 
@@ -145,11 +150,13 @@ func TestRemoteHarnessCancellationDoesNotInvalidateReadiness(t *testing.T) {
 type remotePublisherFake struct {
 	calls int
 	err   error
+	last  restprovider.PublishRequest
 }
 
 func (p *remotePublisherFake) Ping(context.Context) error { return nil }
 func (p *remotePublisherFake) Publish(_ context.Context, request restprovider.PublishRequest) (restprovider.Outcome, error) {
 	p.calls++
+	p.last = request
 	if p.err != nil {
 		return restprovider.Outcome{}, p.err
 	}
@@ -160,7 +167,7 @@ func TestRemotePublicationRequiresIntentAcknowledgement(t *testing.T) {
 	publisher := &remotePublisherFake{}
 	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
 	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
-	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", func(context.Context, string) error { return errors.New("intent unavailable") })
+	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", restprovider.Change{JobID: claim.Job.ID, Task: "add a widget"}, func(context.Context, string) error { return errors.New("intent unavailable") })
 	if err == nil || publisher.calls != 0 || result.Uncertain || result.Outcome != nil {
 		t.Fatalf("publication before intent: %+v %v calls=%d", result, err, publisher.calls)
 	}
@@ -171,7 +178,7 @@ func TestRemotePublicationReportsMatchingConfirmedOutcome(t *testing.T) {
 	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
 	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
 	acknowledged := false
-	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", func(context.Context, string) error { acknowledged = true; return nil })
+	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", restprovider.Change{JobID: claim.Job.ID, Task: "add a widget"}, func(context.Context, string) error { acknowledged = true; return nil })
 	if err != nil || !acknowledged || publisher.calls != 1 || result.Uncertain || result.Outcome == nil || result.Outcome.Number != 7 {
 		t.Fatalf("confirmed outcome missing: %+v %v", result, err)
 	}
@@ -182,7 +189,7 @@ func TestRemotePublicationCancellationAfterIntentRetainsRecoveryState(t *testing
 	defer cancel()
 	publisher := &remotePublisherFake{}
 	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
-	result, err := publishRemoteChanges(ctx, publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", func(context.Context, string) error {
+	result, err := publishRemoteChanges(ctx, publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", restprovider.Change{JobID: claim.Job.ID, Task: "add a widget"}, func(context.Context, string) error {
 		cancel()
 		return nil
 	})
@@ -195,7 +202,7 @@ func TestRemotePublicationNeverRetriesAmbiguousWrite(t *testing.T) {
 	publisher := &remotePublisherFake{err: errors.New("provider failed after possible push")}
 	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
 	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
-	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", func(context.Context, string) error { return nil })
+	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", restprovider.Change{JobID: claim.Job.ID, Task: "add a widget"}, func(context.Context, string) error { return nil })
 	if err == nil || publisher.calls != 1 || !result.Uncertain || result.Outcome != nil {
 		t.Fatalf("ambiguous write lost: %+v %v calls=%d", result, err, publisher.calls)
 	}

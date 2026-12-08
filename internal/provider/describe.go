@@ -1,0 +1,120 @@
+package restprovider
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	maxTitleRunes   = 72
+	maxTitleBytes   = 256 // validateRequest's limit
+	maxTaskBytes    = 2000
+	maxReplyBytes   = 8000
+	maxSummaryBytes = 16384
+)
+
+// Check is one verification check and its outcome, as shown to reviewers.
+type Check struct {
+	Name    string
+	Outcome string
+}
+
+// Change is what a reviewer needs to judge a job's pull request.
+type Change struct {
+	JobID string
+	Task  string
+	// Reply is the harness's own account of the change. It may be empty.
+	Reply  string
+	Checks []Check
+}
+
+// Title turns the task's first line into a short pull request title.
+func (c Change) Title() string {
+	line := ""
+	for _, candidate := range strings.Split(c.Task, "\n") {
+		if line = strings.Join(strings.Fields(candidate), " "); line != "" {
+			break
+		}
+	}
+	line = strings.TrimRight(line, ".:;, ")
+	if line == "" {
+		return "Factory job " + c.JobID
+	}
+	first, size := utf8.DecodeRuneInString(line)
+	line = string(unicode.ToUpper(first)) + line[size:]
+	if utf8.RuneCountInString(line) <= maxTitleRunes && len(line) <= maxTitleBytes {
+		return line
+	}
+	runes := []rune(line)[:min(maxTitleRunes-1, utf8.RuneCountInString(line))]
+	for len(string(runes))+len("…") > maxTitleBytes {
+		runes = runes[:len(runes)-1]
+	}
+	if cut := strings.LastIndexByte(string(runes), ' '); cut > maxTitleRunes/2 {
+		return strings.TrimRight(string(runes)[:cut], ".:;, ") + "…"
+	}
+	return string(runes) + "…"
+}
+
+// CommitMessage is the job commit's message: the title, then a job trailer.
+func (c Change) CommitMessage() string {
+	return c.Title() + "\n\nFactory-Job: " + c.JobID + "\n"
+}
+
+// Summary is the pull request body, before the provider's job marker.
+func (c Change) Summary() string {
+	var body strings.Builder
+	if reply := strings.TrimSpace(c.Reply); reply != "" {
+		body.WriteString("## Summary\n\n" + clip(neutralize(reply), maxReplyBytes) + "\n\n")
+	}
+	body.WriteString("## Task\n\n")
+	for _, line := range strings.Split(clip(neutralize(strings.TrimSpace(c.Task)), maxTaskBytes), "\n") {
+		body.WriteString(strings.TrimRight("> "+line, " ") + "\n")
+	}
+	body.WriteString("\n## Checks\n\n")
+	if len(c.Checks) == 0 {
+		body.WriteString("No checks are configured for this Worker. Test the change yourself before merging.\n")
+	}
+	for _, check := range c.Checks {
+		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), strings.ReplaceAll(check.Name, "`", "'"), checkWords(check.Outcome))
+	}
+	body.WriteString("\n---\n\nOpened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge.")
+	return clip(body.String(), maxSummaryBytes)
+}
+
+func checkMark(outcome string) string {
+	if outcome == "passed" {
+		return "✅"
+	}
+	if outcome == "failed" {
+		return "❌"
+	}
+	return "⚪"
+}
+
+func checkWords(outcome string) string {
+	switch outcome {
+	case "passed", "failed", "canceled":
+		return outcome
+	}
+	return "did not run"
+}
+
+// neutralize stops untrusted text from opening an HTML comment, which could
+// hide content or forge another job's marker.
+func neutralize(text string) string {
+	return strings.ReplaceAll(text, "<!--", "&lt;!--")
+}
+
+func clip(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	const note = "\n\n…(cut for length)"
+	text = text[:limit-len(note)]
+	for !utf8.ValidString(text) {
+		text = text[:len(text)-1]
+	}
+	return text + note
+}

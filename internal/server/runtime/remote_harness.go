@@ -8,6 +8,7 @@ import (
 
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
@@ -56,9 +57,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var publication *restjobs.RemotePublicationResult
 	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {
 		var commit string
-		commit, err = restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail)
+		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
+		for _, check := range evidence.Checks {
+			change.Checks = append(change.Checks, restprovider.Check{Name: check.Name, Outcome: check.Outcome})
+		}
+		commit, err = restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
 		if err == nil {
-			result, publishErr := publishRemoteChanges(ctx, client.publisher, claim, ws.WorktreePath, commit, func(intentCtx context.Context, commit string) error {
+			result, publishErr := publishRemoteChanges(ctx, client.publisher, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
 			})
 			publication, err = &result, publishErr
