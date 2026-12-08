@@ -534,7 +534,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   const admissionNotice = (await page.locator('.notice').textContent()) || '';
   const jobID = admissionNotice.match(/Job ([0-9a-f-]+) admitted\./)?.[1];
   expect(jobID).toBeTruthy();
-  const jobLink = page.locator('.job-link').filter({ hasText: jobID! });
+  const jobLink = page.locator(`.job-link[title="${jobID!}"]`);
   await expect(jobLink).toBeVisible({ timeout: 10_000 });
   await jobLink.click();
   await expect(page.getByRole('heading', { name: `Job ${jobID}` })).toBeVisible();
