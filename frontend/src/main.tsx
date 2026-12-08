@@ -28,14 +28,14 @@ function FileSummary({ file }: { file: ChangedFile }) {
   return <><code>{file.path}</code> <span className="muted">{file.binary ? 'binary file' : <><span className="added">+{file.added}</span> <span className="deleted">−{file.deleted}</span></>}</span></>;
 }
 
-// DiffPreview shows the recorded diff lines. Each "@@" header becomes "From line N", and
+// DiffPreview shows the recorded diff lines. Each "@@" header becomes "Starting at line N", and
 // the + and − signs stay so the meaning does not depend on colour alone.
 function DiffPreview({ file }: { file: ChangedFile }) {
   const lines = (file.preview ?? '').replace(/\n$/, '').split('\n');
   return <div className="diff-preview" role="group" aria-label={`Change to ${file.path}`}>
     {lines.map((line, index) => {
       const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-      if (hunk) return <div key={index} className="diff-hunk">From line {Math.max(1, Number(hunk[1]))}</div>;
+      if (hunk) return <div key={index} className="diff-hunk">Starting at line {Math.max(1, Number(hunk[1]))}</div>;
       // Git's "\ No newline at end of file" marker; other text after "\" is kept as sent.
       if (line.startsWith('\\')) return <div key={index} className="diff-hunk">{line === '\\ No newline at end of file' ? 'The file has no line break at the end.' : line.slice(1).trim()}</div>;
       const kind = line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-deleted' : 'diff-context';
@@ -51,7 +51,7 @@ function ChangedFiles({ job }: { job: Job }) {
   const previews = job.changes?.some((file) => file.preview);
   return <div className="job-changes"><h3>What changed</h3>
     {job.pull_request && /^https:\/\//.test(job.pull_request.url) && <p><a href={job.pull_request.url} target="_blank" rel="noreferrer noopener">Open pull request #{job.pull_request.number}</a></p>}
-    {previews && <p className="muted">Lines marked + were added and lines marked − were removed.</p>}
+    {previews && <p className="muted diff-intro">Lines marked + were added and lines marked − were removed.</p>}
     {!!job.changes?.length && <ul className="changed-files">{job.changes.map((file, index) => <li key={file.path}>{file.preview
       ? <details open={index < openPreviews}><summary><FileSummary file={file}/></summary><DiffPreview file={file}/></details>
       : <FileSummary file={file}/>}</li>)}</ul>}
