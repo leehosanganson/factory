@@ -5,14 +5,23 @@ type WorkerModel = { provider: string; model: string };
 type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[] };
 
 const failureMessages: Record<string, (provider: string, model: string) => string> = {
-  credentials_unavailable: (provider) => `The Worker has no credentials for ${provider}. For Claude Code, sign in with claude on this machine and run make up again. For Pi, put the key itself in the Worker's Pi models.json or auth.json and run make up again.`,
-  authentication_rejected: () => 'The provider rejected the Worker\'s credentials. Sign in again or replace the key, then run make up.',
-  model_unavailable: (provider, model) => `${provider} does not offer ${model}. Pick a model from the list.`,
-  provider_unreachable: (provider) => `The Worker could not reach ${provider}. Check the provider address and the Worker's network.`,
-  timeout: () => 'The provider did not answer in time.',
-  unknown_provider: (provider) => `The Worker's coding agent has no provider named ${provider}.`,
+  credentials_unavailable: (provider) => `The Worker has no login or key for ${provider}. For Claude Code, sign in with claude on this computer, then restart the Worker with make up. For Pi, add the key to the Worker's Pi models.json or auth.json file, then restart the Worker with make up.`,
+  authentication_rejected: (provider) => `${provider} did not accept the Worker's login or key. Sign in again or replace the key, restart the Worker with make up, then test this model again.`,
+  model_unavailable: (provider, model) => `${provider} does not offer ${model}. Pick a different model from the list, then test it.`,
+  provider_unreachable: (provider) => `The Worker could not connect to ${provider}. Check the Worker's internet connection and the AI service address, then test again.`,
+  timeout: (provider) => `${provider} took too long to answer. Wait a few minutes, then test again.`,
+  unknown_provider: (provider) => `The Worker does not know an AI service named ${provider}. Pick a model from the list.`,
 };
-const unknownFailure = 'Check failed. Run make logs and look at the worker lines.';
+const unknownFailure = 'The test failed for an unknown reason. Run make logs, look at the worker lines, then test again.';
+
+// Turns a failed API response into a sentence that says what to do next.
+function explainFailure(status: number, code: string | undefined, message: string | undefined): string {
+  if (status === 409 && code === 'not_ready') return 'Test this model first. It can be used only after a passing test, with the Worker connected.';
+  if (status === 409) return 'These settings changed in another window. Reload this page, then try again.';
+  if (status === 400) return 'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.';
+  if (status === 503) return 'Factory could not save your settings. Wait a moment, then try again.';
+  return message || 'Something went wrong. Try again.';
+}
 
 export function HarnessSettings({ csrf }: { csrf: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -28,7 +37,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     const refresh = async () => {
       try {
         const response = await fetch('/ui/api/v1/harness', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error(`Settings unavailable (${response.status}).`);
+        if (!response.ok) throw new Error(`Could not load AI model settings (error ${response.status}). Refresh the page to try again.`);
         const value: Snapshot = await response.json();
         if (!controller.signal.aborted) {
           setSnapshot(value);
@@ -40,7 +49,9 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
             preselected = true;
           }
         }
-      } catch (cause) { if (!controller.signal.aborted) setError((cause as Error).message); }
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then refresh the page.' : (cause as Error).message);
+      }
     };
     void refresh();
     const timer = window.setInterval(() => void refresh(), 3000);
@@ -52,22 +63,24 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   const listIndex = workerModels.findIndex((item) => item.provider === provider && item.model === model);
   const showInputs = workerModels.length === 0 || listIndex < 0 || manual;
   const canCheck = !pending && Boolean(settings) && provider.trim() !== '' && model.trim() !== '';
-  const confirmReason = pending ? 'Working...' : !snapshot?.worker_online ? 'The Worker is not reporting.'
-    : dirty ? 'Save and check the new configuration first.'
-    : settings?.confirmed ? 'Already confirmed for new work.'
-    : settings?.status !== 'passed' ? 'Run a passing check first.'
+  const confirmReason = pending ? 'Saving or testing. Please wait.' : !snapshot?.worker_online ? 'The Worker is not connected, so this model cannot be used yet. Check that the Worker is running.'
+    : dirty ? 'You have unsaved changes. Save and test them first.'
+    : settings?.confirmed ? 'This model is already in use for new tasks.'
+    : settings?.status === 'pending' ? 'Testing this model. Wait for the test to finish.'
+    : settings?.status !== 'passed' ? 'Test this model first. The button turns on after a test passes.'
     : '';
+  const checkReason = pending ? 'Saving or testing. Please wait.' : !settings ? 'Loading settings.' : 'Choose an AI service and a model to test.';
 
   const send = async (body: Record<string, unknown>): Promise<Settings> => {
     const response = await fetch('/ui/api/v1/harness', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) });
-    const value = await response.json();
-    if (!response.ok) throw new Error(value.error?.message || 'Settings could not be updated.');
+    const value = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(explainFailure(response.status, value.error?.code, value.error?.message));
     return value as Settings;
   };
   const update = (next: Settings) => setSnapshot((previous) => previous ? { ...previous, settings: next, execution_ready: false } : previous);
   const run = async (task: () => Promise<void>) => {
     setPending(true); setError('');
-    try { await task(); } catch (cause) { setError((cause as Error).message); } finally { setPending(false); }
+    try { await task(); } catch (cause) { setError(cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then try again.' : (cause as Error).message); } finally { setPending(false); }
   };
   const saveAndCheck = () => void run(async () => {
     if (!settings) return;
@@ -86,32 +99,39 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     setManual(false); setProvider(item.provider); setModel(item.model);
   };
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
+  const status = dirty ? 'You have unsaved changes. Save and test them to check this model.'
+    : settings?.confirmed && snapshot?.execution_ready ? 'Ready. New tasks use this model.'
+    : settings?.confirmed ? 'Confirmed, but new tasks are still blocked. The Worker may be stopped, or not ready yet (for example, its login or key is missing). Check that it is running; this page updates on its own.'
+    : settings?.status === 'passed' ? 'The test passed. Click "Use this model for new work" to start using it.'
+    : settings?.status === 'pending' ? 'Testing this model now. This page updates when the test finishes.'
+    : settings?.status === 'failed' ? 'The test failed. Read the reason below, fix it, then test again.'
+    : 'Not tested yet. Test this model before using it for tasks.';
   return <section className="panel narrow" aria-labelledby="harness-title">
-    <p className="eyebrow">WORKER CONFIGURATION</p><h1 id="harness-title">Harness settings</h1>
-    <p>Choose the model the Worker's coding agent uses. Credentials stay in the Worker's private configuration. Do not enter keys here.</p>
+    <p className="eyebrow">WORKER SETUP</p><h1 id="harness-title">AI model settings</h1>
+    <p>Choose the AI model that Factory's Worker uses to carry out your tasks. The Worker's logins and keys stay on its own computer, so never paste them here.</p>
     {!snapshot && !error && <p role="status">Loading settings...</p>}
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       {workerModels.length > 0 && <>
         <label htmlFor="harness-choice">Model</label>
         <select id="harness-choice" value={manual || listIndex < 0 ? 'other' : String(listIndex)} onChange={(event) => chooseModel(event.target.value)}>
           {workerModels.map((item, index) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{`${item.provider} / ${item.model}`}</option>)}
-          <option value="other">Other…</option>
+          <option value="other">Type a different model…</option>
         </select>
       </>}
       {showInputs && <>
-        <label htmlFor="harness-provider">Provider ID</label><input id="harness-provider" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="Provider ID installed on the Worker" />
-        <label htmlFor="harness-model">Model ID</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="Model ID the Worker's coding agent accepts" />
+        <label htmlFor="harness-provider">AI service name</label><input id="harness-provider" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" />
+        <label htmlFor="harness-model">Model name</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="For example: safe-model" />
       </>}
-      <p className="muted">Changing the model pauses new tasks until the new model passes a check and you confirm it. Running tasks keep their model.</p>
-      {!canCheck && <p className="muted">{!settings ? 'Loading settings.' : pending ? 'Working...' : 'Enter a provider and model to check.'}</p>}
-      <div className="actions"><button type="submit" disabled={!canCheck}>Save and check</button></div>
-      <p className="muted">{dirty ? 'Saves your changes, then checks the Worker.' : 'No changes to save. The check runs against the saved configuration.'}</p>
+      <p className="muted">Changing the model pauses new tasks until you test the new model and confirm it. Tasks already running keep the model they started with.</p>
+      {!canCheck && <p className="muted">{checkReason}</p>}
+      <div className="actions"><button type="submit" disabled={!canCheck}>Save and test this model</button></div>
+      <p className="muted">{dirty ? 'Saves your changes, then tests the model.' : 'No changes to save. The test uses the saved model.'}</p>
     </form>
-    <h2>Connection readiness</h2>
-    <p role="status">{dirty ? 'Unsaved changes. Save and check to test this configuration.' : settings?.confirmed && snapshot?.execution_ready ? 'Confirmed for new work' : settings?.status === 'passed' ? 'Connection validated. Use this model for new work to allow jobs.' : settings?.status === 'pending' ? 'Waiting for the Worker to validate the connection...' : settings?.status === 'failed' ? 'Connection check failed.' : 'Not validated'}</p>
+    <h2>Status</h2>
+    <p role="status">{status}</p>
     {failure && <p className="error">{failure}</p>}
-    <p>Worker: {snapshot?.worker_online ? 'online' : 'not reporting'}. {settings?.checked_at && `Last check: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
-    <p className="muted">A check sends the model one short request with no tools, which may use a little quota. It does not run a task or change files, and it shows the model was reachable at that moment, not that later work will succeed.</p>
+    <p>Worker: {snapshot?.worker_online ? 'connected' : 'not connected'}. {settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
+    <p className="muted">A test sends the model one short message with no tools turned on. It may use a small amount of your AI account's usage. It does not run a task or change any files. A passing test shows the model answered at that moment; it does not guarantee that later tasks will succeed.</p>
     <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
     {confirmReason && <p className="muted">{confirmReason}</p>}
     <p className="error" role="alert">{error}</p>
