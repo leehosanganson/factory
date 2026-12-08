@@ -76,3 +76,26 @@ Shared reasons, most cited first, become the next work items:
 6. Model setup shows raw values such as an empty provider ID, and shows advanced fields by default.
 7. Status is not live enough to trust at a glance.
 8. Accessibility: the disabled Queue button gives no reason, the file drop area works only by dragging, and small grey text needs a contrast check.
+
+### 2026-12-08, run 2, Factory commit 1bd0a3b
+
+Five new reviewers, the same evidence rules, 14 tour screenshots, and a sample pull request body, because the tour has no GitHub connection. Verdict: **no**. Factory scored higher than T3 Code for every reviewer and higher than Orca for three of five. No reviewer named a blocker.
+
+| Reviewer | Factory | Orca | T3 Code | Better than Orca? | Better than T3 Code? |
+| --- | --- | --- | --- | --- | --- |
+| Product manager | 6.1 | 6.0 | 5.5 | yes | yes |
+| Non-developer | 5.3 | 5.7 | 4.4 | no | yes |
+| Senior engineer | 6.2 | 5.5 | 4.5 | yes | yes |
+| UX and accessibility | 5.7 | 6.4 | 4.8 | no | yes |
+| Technology reviewer | 6.3 | 5.0 | 5.3 | yes | yes |
+
+Since the baseline, the changed-file list and named checks, the pull request link, plain words, model setup in the browser, the Queue reason, and browser setup without a token shipped. Shared reasons, most cited first, become the next work items:
+
+1. No notification when work finishes or needs input (all five reviewers).
+2. Results list changed files and line counts but not the change itself (four reviewers).
+3. The finished card does not say whether a pull request was opened, or why not, and shows no named checks there.
+4. "No steps recorded yet" says nothing useful while work runs.
+5. First run still needs a terminal to start Docker.
+6. A "Queued" notice stays after the request finishes.
+7. Schedules are hidden from submitters and use UTC cron syntax.
+8. Breadth: only two agents, Claude Code and Pi.
