@@ -474,7 +474,7 @@ func TestOperatorSessionUsesHttpOnlyCookieAndCSRFProtectedProxy(t *testing.T) {
 	inspect.AddCookie(cookie)
 	inspectResponse := httptest.NewRecorder()
 	handler.ServeHTTP(inspectResponse, inspect)
-	if inspectResponse.Code != http.StatusOK || !strings.Contains(inspectResponse.Body.String(), created.Job.ID) || strings.Contains(inspectResponse.Body.String(), "safe thread task") {
+	if inspectResponse.Code != http.StatusOK || !strings.Contains(inspectResponse.Body.String(), created.Job.ID) || !strings.Contains(inspectResponse.Body.String(), "safe thread task") || strings.Contains(inspectResponse.Body.String(), `"provider"`) {
 		t.Fatalf("Thread inspect status=%d body=%s", inspectResponse.Code, inspectResponse.Body.String())
 	}
 	appendRequest := httptest.NewRequest(http.MethodPost, "/ui/api/v1/threads/"+created.Thread.ID+"/jobs", strings.NewReader(`{"repository":"widget","task":"private follow-up task"}`))

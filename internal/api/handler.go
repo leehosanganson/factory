@@ -978,17 +978,14 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	}
 	if isDashboardOperator(r) {
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: projectDashboardThread(snapshot.Thread), Jobs: projectDashboardThreadJobs(snapshot.Jobs),
+			Thread: projectDashboardThread(snapshot.Thread), Jobs: projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID),
 		})
 		return
 	}
 	if isDashboardSubmitter(r) {
 		jobs := make([]submitterThreadJobResponse, 0, len(snapshot.Jobs))
 		for _, job := range snapshot.Jobs {
-			jobs = append(jobs, submitterThreadJobResponse{
-				submitterDashboardJobResponse: projectSubmitterDashboardJob(job),
-				Specification:                 ownerSpecification{Repository: job.Request.Repository, Task: job.Request.Task},
-			})
+			jobs = append(jobs, projectSubmitterThreadJob(job))
 		}
 		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: projectDashboardThread(snapshot.Thread), Jobs: jobs})
 		return

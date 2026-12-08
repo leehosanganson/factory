@@ -180,9 +180,9 @@ test('a replaced account session does not retain the old tab draft', async ({ pa
   await otherTab.goto(url);
   await otherTab.getByRole('button', { name: 'Sign out' }).click();
   await signIn(otherTab, token);
-  await expect(otherTab.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+  await expect(otherTab.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
   await page.bringToFront();
-  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(draftTask)).toHaveCount(0);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);

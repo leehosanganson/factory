@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
 
 const sourceEditTask = 'Change RELEASE_LABEL in release.py from draft to ready.';
+const operatorReply = 'Fixture reply: the operator Thread reply is shown for the owned Job.';
 
 async function runtime(): Promise<Runtime> {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
@@ -20,17 +21,20 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Worker setup required' })).toBeVisible();
+  await page.getByLabel('Repository alias', { exact: true }).fill('local');
+  await page.getByLabel('Task', { exact: true }).fill('Keep this draft');
+  await page.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Queue', exact: true })).toBeDisabled();
+  await page.getByRole('link', { name: 'Operations', exact: true }).click();
   await page.locator('#repository').fill('local');
   await page.locator('#task').fill('Keep this draft');
-  for (const name of ['Queue job', 'Create Thread']) {
-    const button = page.getByRole('button', { name, exact: true });
-    await expect(button).toBeDisabled();
-    await expect(button).toHaveClass('setup-blocked');
-    await expect(button).toHaveAccessibleDescription(/Submission is unavailable/);
-  }
+  const queueJob = page.getByRole('button', { name: 'Queue job', exact: true });
+  await expect(queueJob).toBeDisabled();
+  await expect(queueJob).toHaveClass('setup-blocked');
+  await expect(queueJob).toHaveAccessibleDescription(/Submission is unavailable/);
   await expect(page.locator('#task')).toHaveValue('Keep this draft');
   await page.getByRole('link', { name: 'Open Harness settings' }).first().click();
   await expect(page.getByRole('heading', { name: 'Harness settings', exact: true })).toBeVisible();
@@ -73,6 +77,39 @@ test('operator picks a Worker model, saves and checks, then confirms new work', 
   expect(actions).toEqual(['save', 'validate', 'confirm']);
 });
 
+test('operator returning from confirmed Harness settings sees readiness without reloading', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  let ready = false;
+  let settings = { revision: 1, validation: 1, provider: 'local', model: 'safe-model', status: 'passed', confirmed: false, failure_reason: '', checked_at: new Date().toISOString() };
+  const withReadiness = (route: Route) => route.fetch().then(async (response) => route.fulfill({ response, json: { ...(await response.json()), execution_ready: ready } }));
+  await page.route('**/ui/login', (route) => withReadiness(route));
+  await page.route('**/ui/session', (route) => withReadiness(route));
+  await page.route('**/ui/api/v1/harness', async (route) => {
+    if (route.request().method() === 'POST') {
+      if (route.request().postDataJSON().action === 'confirm') { settings = { ...settings, confirmed: true }; ready = true; }
+      await route.fulfill({ json: settings });
+    } else {
+      await route.fulfill({ json: { settings, worker_online: true, execution_ready: ready, worker_models: [{ provider: 'local', model: 'safe-model' }] } });
+    }
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Worker setup required' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Harness settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Harness settings' })).toBeVisible();
+  await page.getByRole('button', { name: 'Use this model for new work', exact: true }).click();
+  await expect(page.getByText('Confirmed for new work', { exact: true })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Back to workbench', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Worker setup required' })).toHaveCount(0);
+  await page.getByLabel('Repository alias', { exact: true }).fill('local');
+  await page.getByLabel('Task', { exact: true }).fill('Ready after confirming the model.');
+  await page.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Queue', exact: true })).toBeEnabled();
+});
+
 test('operator sees a specific message for a failed Worker check', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const settings = { revision: 1, validation: 1, provider: 'litellm', model: 'chatgpt/gpt-6-astra', status: 'failed', confirmed: false, failure_reason: 'credentials_unavailable' };
@@ -99,6 +136,7 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Operations', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules' })).toBeVisible();
 
   await page.getByLabel('Cron (UTC)').fill('0 9 * * 1-5');
@@ -156,6 +194,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
+  await page.getByRole('link', { name: 'Operations', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Jobs needing recovery' });
   const count = panel.getByRole('status');
   await expect(count).toHaveText('0');
@@ -191,6 +230,7 @@ test('signing out cancels a pending recovery count before entering the submitter
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
+  await page.getByRole('link', { name: 'Operations', exact: true }).click();
   const route = await pending;
   const panel = page.getByRole('region', { name: 'Jobs needing recovery' });
   await expect(panel.getByRole('status')).toHaveText('Loading…');
@@ -219,6 +259,7 @@ test('operator can inspect worker session summaries through the read-only dashbo
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
+  await page.getByRole('link', { name: 'Operations', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Worker sessions' });
   await expect(panel.getByRole('row')).toHaveCount(51);
   await expect(panel.getByText('worker-zeta')).toBeVisible();
@@ -293,12 +334,12 @@ for (const role of ['submitter', 'operator'] as const) {
     await page.getByLabel('Access token').fill(role === 'submitter' ? fixture.submitterToken : fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
 
-    const threads = page.getByRole('region', { name: role === 'submitter' ? 'Your Threads' : 'Threads', exact: true });
+    const threads = page.getByRole('region', { name: 'Your Threads', exact: true });
     await threads.getByLabel('Repository alias').fill('fixture');
     await threads.getByLabel('Task', { exact: true }).fill('Create a Thread to reopen on mobile.');
-    const create = threads.getByRole('button', { name: role === 'submitter' ? 'Add draft' : 'Create Thread', exact: true });
+    const create = threads.getByRole('button', { name: 'Add draft', exact: true });
     await create.click();
-    if (role === 'submitter') await threads.getByRole('button', { name: 'Queue', exact: true }).click();
+    await threads.getByRole('button', { name: 'Queue', exact: true }).click();
     const heading = threads.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
     await expect(heading).toBeVisible();
     const threadName = (await heading.innerText()).trim();
@@ -335,7 +376,7 @@ for (const role of ['submitter', 'operator'] as const) {
       body.thread.status = 'need_attention';
       await route.fulfill({ response, json: body });
     }, { times: 1 });
-    await expect(threads.locator('.thread-result').getByText(role === 'submitter' ? 'Thread status: need_attention' : 'need_attention', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(threads.locator('.thread-result').getByText('Thread status: need_attention', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(create).toBeFocused();
     await expect(detail).not.toBeInViewport();
     expect(Math.abs((await create.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
@@ -352,10 +393,11 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     await page.getByLabel('Access token').fill(fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
 
-    const threads = page.getByRole('region', { name: 'Threads', exact: true });
+    const threads = page.getByRole('region', { name: 'Your Threads', exact: true });
     await threads.getByLabel('Repository alias').fill('fixture');
     await threads.getByLabel('Task', { exact: true }).fill('Create a Thread for the completion race.');
-    await threads.getByRole('button', { name: 'Create Thread', exact: true }).click();
+    await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+    await threads.getByRole('button', { name: 'Queue', exact: true }).click();
     await expect(threads.locator('.thread-job')).toHaveCount(1);
     const heading = threads.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
     const id = (await heading.innerText()).trim().slice('Thread '.length);
@@ -427,7 +469,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
       await route.fulfill({ response, json: body });
     }, { times: 1 });
     await page.clock.runFor(6000);
-    await expect(threads.locator('.thread-result').getByText('need_attention', { exact: true })).toBeVisible();
+    await expect(threads.locator('.thread-result').getByText('Thread status: need_attention', { exact: true })).toBeVisible();
     await expect(selection).toBeFocused();
   });
 }
@@ -446,7 +488,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
 
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
   const cookies = await context.cookies(origin);
   const session = cookies.find((cookie) => cookie.name === 'factory_operator_session');
   expect(session, 'dashboard session cookie').toBeDefined();
@@ -455,6 +497,8 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   expect(session?.sameSite).toBe('Strict');
   expect(session?.value).not.toBe(fixture.token);
 
+  await page.getByRole('link', { name: 'Operations', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Operations', exact: true })).toBeVisible();
   await page.getByLabel('Repository alias').first().fill('fixture');
   await page.getByLabel('Task').first().fill(sourceEditTask);
   await page.getByRole('button', { name: 'Queue job' }).click();
@@ -486,19 +530,33 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
     await page.unroute(jobURL);
   }
 
-  await page.getByLabel('Repository alias').nth(1).fill('fixture');
-  await page.getByLabel('Task').nth(1).fill(sourceEditTask);
-  await page.getByRole('button', { name: 'Create Thread' }).click();
+  // The Worker reply is mocked here: the fixture does not guarantee a live model reply, so only the reply projection is checked.
+  await page.route(/\/ui\/api\/v1\/threads\/[^/?]+$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json() as { jobs?: { specification?: { task?: string }; reply?: string }[] };
+    for (const job of body.jobs ?? []) if (job.specification?.task === sourceEditTask) job.reply = operatorReply;
+    await route.fulfill({ response, json: body });
+  });
+  await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
+  await page.getByLabel('Repository alias', { exact: true }).fill('fixture');
+  await page.getByLabel('Task', { exact: true }).fill(sourceEditTask);
+  await page.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
   const threadHeading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
   await expect(threadHeading).toBeVisible({ timeout: 10_000 });
   const threadID = (await threadHeading.textContent())?.replace('Thread ', '').trim();
   expect(threadID).toBeTruthy();
-  await expect(page.getByText(sourceEditTask)).toHaveCount(0);
+  const review = page.getByRole('region', { name: 'Thread review' });
+  await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
+  await expect(review.locator('.task-reply')).toHaveText(operatorReply);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Jobs', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
   await page.getByRole('button', { name: threadID! }).click();
   await expect(page.getByRole('heading', { name: `Thread ${threadID}` })).toBeVisible();
-  await expect(page.getByText(sourceEditTask)).toHaveCount(0);
+  await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
+  await expect(review.locator('.task-reply')).toHaveText(operatorReply);
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
