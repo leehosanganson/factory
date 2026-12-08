@@ -868,7 +868,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 	jobKeys := func(terminal bool) []string {
 		keys := []string{"id", "status", "created_at", "updated_at", "recorded_progress"}
 		if terminal {
-			keys = append(keys, "verification")
+			keys = append(keys, "verification", "pull_request")
 		}
 		return keys
 	}
@@ -879,11 +879,17 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 		if response.Code != http.StatusOK {
 			t.Fatalf("%s status=%d body=%s", label, response.Code, response.Body.String())
 		}
+		// The owner's succeeded Job links its pull request; nothing else from the provider outcome is shown.
+		const pullRequest = `"pull_request":{"url":"https://github.com/private/provider-repository/pull/17","number":17}`
+		if got := strings.Contains(response.Body.String(), pullRequest); got != terminal {
+			t.Errorf("%s pull request link shown=%t, want %t: %s", label, got, terminal, response.Body.String())
+		}
+		scanned := strings.Replace(response.Body.String(), pullRequest, "", 1)
 		for _, forbidden := range []string{
 			"private/provider-repository", "private/provider-branch", "private-provider-commit",
 			"private-worker", "private-boot", "private raw command output", `"request"`, `"provider"`, `"worker"`, `"progress"`, `"output"`,
 		} {
-			if strings.Contains(response.Body.String(), forbidden) {
+			if strings.Contains(scanned, forbidden) {
 				t.Errorf("%s exposed %q: %s", label, forbidden, response.Body.String())
 			}
 		}

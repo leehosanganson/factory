@@ -62,6 +62,13 @@ type submitterDashboardJobResponse struct {
 	ReplyTruncated   bool                           `json:"reply_truncated,omitempty"`
 	Changes          []restjobs.ChangedFile         `json:"changes,omitempty"`
 	ChangesTruncated bool                           `json:"changes_truncated,omitempty"`
+	PullRequest      *ownerPullRequest              `json:"pull_request,omitempty"`
+}
+
+// ownerPullRequest is the published pull request a Job's owner can open.
+type ownerPullRequest struct {
+	URL    string `json:"url"`
+	Number int    `json:"number"`
 }
 
 type ownerSpecification struct {
@@ -156,6 +163,10 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot) submitterDashboardJobRe
 	}
 	if job.Status.Terminal() && job.Verification != nil {
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
+	}
+	// Like the reply, the published pull request is shown to the owner only once the Job succeeded.
+	if job.Status == restjobs.StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
+		result.PullRequest = &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 	}
 	return result
 }

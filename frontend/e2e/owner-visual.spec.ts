@@ -16,6 +16,9 @@ for (const width of [1440, 1024, 390]) {
     await page.route('**/ui/api/v1/threads/visual-owner-thread', (route) => route.fulfill({ json: {
       thread, jobs: [{ id: 'visual-owner-job', status: 'succeeded', created_at: thread.created_at, updated_at: thread.updated_at,
         specification: { repository: 'fixture', task }, reply,
+        pull_request: { url: 'https://github.com/example/fixture/pull/7', number: 7 },
+        changes: [{ path: 'config/release.yaml', added: 1, deleted: 1 }, { path: 'docs/a/very/long/directory/name/that/keeps/going/release-notes-for-the-next-version.md', added: 12, deleted: 0 }, { path: 'assets/logo.png', added: 0, deleted: 0, binary: true }],
+        changes_truncated: true,
         verification: { checks: [{ name: 'exact-content', outcome: 'passed' }], limitations: ['Synthetic response; not evidence of model execution.'] },
       }],
     } }));
@@ -33,7 +36,13 @@ for (const width of [1440, 1024, 390]) {
     await expect(page.getByRole('region', { name: 'Thread review', exact: true })).toBeVisible();
     await expect(page.locator('.submitted-specification')).toContainText(task);
     await expect(page.locator('.task-reply')).toHaveText(reply);
-    await expect(page.getByText('exact-content: passed', { exact: true })).toBeVisible();
+    await expect(page.getByText('exact-content passed.', { exact: true })).toBeVisible();
+    const changes = page.locator('.job-changes');
+    await expect(changes.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
+    await expect(changes.getByRole('link', { name: 'Open pull request #7' })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
+    await expect(changes.locator('li').first()).toContainText('config/release.yaml +1 −1');
+    await expect(changes.locator('li').nth(2)).toContainText('assets/logo.png binary file');
+    await expect(changes.getByText('Only the first 3 files are listed.')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Continue this Thread', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`owner-${width}-full.png`), fullPage: true });
