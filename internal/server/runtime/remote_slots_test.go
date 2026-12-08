@@ -236,7 +236,7 @@ printf 'reply for %s\n' "$task"
 	if gotClaims != slots || !retried {
 		t.Fatalf("active slots got %d claim IDs and retried=%t, want %d and true", gotClaims, retried, slots)
 	}
-	if lock, err := lockPiWorker(); err == nil {
+	if lock, err := lockNativeWorker(); err == nil {
 		lock.Close()
 		t.Fatal("a second Worker could lock active Pi state")
 	}
@@ -279,7 +279,7 @@ printf 'reply for %s\n' "$task"
 			t.Errorf("Pi child %d did not stop before Worker returned: %v", pid, err)
 		}
 	}
-	lock, err := lockPiWorker()
+	lock, err := lockNativeWorker()
 	if err != nil {
 		t.Fatalf("Worker did not release the lifetime lock: %v", err)
 	}

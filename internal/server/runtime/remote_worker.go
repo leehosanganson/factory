@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -24,9 +23,6 @@ import (
 	"unicode/utf8"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
-	"github.com/leehosanganson/factory/internal/harness"
-	"github.com/leehosanganson/factory/internal/harness/a2api"
-	"github.com/leehosanganson/factory/internal/harness/pi"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -52,6 +48,7 @@ type remoteWorkerClient struct {
 	secret             string
 	client             *http.Client
 	requireCredentials bool
+	native             nativeHarness
 	publisher          restprovider.Publisher
 	publicationConfig  restserver.ProviderConfig
 }
@@ -138,7 +135,7 @@ func newRemoteWorkerClient(config restserver.RemoteWorkerConfig, secret []byte) 
 	allowed := make(map[string]struct{})
 	var threadSessions bool
 	for _, profile := range config.HarnessProfiles {
-		threadSessions = threadSessions || profile.Adapter == "pi" || profile.Adapter == "a2a-pi"
+		threadSessions = threadSessions || isNativeAdapter(profile.Adapter)
 		for _, alias := range profile.Repositories {
 			allowed[alias] = struct{}{}
 		}
@@ -215,14 +212,7 @@ func (c *remoteWorkerClient) credentialReadiness() *bool {
 	if !c.requireCredentials {
 		return nil
 	}
-	ready := false
-	path := filepath.Join(os.Getenv("PI_CODING_AGENT_DIR"), "auth.json")
-	info, err := os.Lstat(path)
-	if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0077 == 0 && info.Size() > 2 && info.Size() <= 1<<20 {
-		data, err := os.ReadFile(path)
-		var credentials map[string]json.RawMessage
-		ready = err == nil && json.Unmarshal(data, &credentials) == nil && len(credentials) > 0
-	}
+	ready := c.native.credentialsReady()
 	return &ready
 }
 
@@ -389,17 +379,15 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	if err := config.Validate(); err != nil {
 		return fmt.Errorf("invalid remote Worker config: %w", err)
 	}
-	for _, profile := range config.HarnessProfiles {
-		if profile.Adapter == "pi" || profile.Adapter == "a2a-pi" {
-			if _, err := exec.LookPath(profile.Executable); err != nil {
-				return errors.New("configured Pi executable is unavailable")
-			}
-			lock, err := lockPiWorker()
-			if err != nil {
-				return err
-			}
-			defer lock.Close()
+	if native, ok := configuredNativeHarness(config); ok {
+		if _, err := exec.LookPath(native.executable); err != nil {
+			return fmt.Errorf("configured %s executable is unavailable", native.name())
 		}
+		lock, err := lockNativeWorker()
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
 	}
 	secret, err := restserver.LoadRemoteWorkerSecret(config.SharedSecretFile)
 	if err != nil {
@@ -415,7 +403,8 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 			transport.CloseIdleConnections()
 		}
 	}()
-	client.requireCredentials = config.RequirePiCredentials
+	client.requireCredentials = config.RequireHarnessCredentials()
+	client.native, _ = configuredNativeHarness(config)
 	client.publicationConfig = config.Provider
 	if config.Provider.Backend == "github" {
 		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
@@ -435,7 +424,7 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 	client.bootID = bootID
 	controlCtx, stopControl := context.WithCancel(ctx)
 	defer stopControl()
-	if config.RequirePiCredentials {
+	if config.RequireHarnessCredentials() {
 		go client.runHarnessControl(controlCtx, config)
 	}
 	if config.MaxConcurrentJobs <= 1 {
@@ -635,16 +624,13 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
-	if profile.Adapter == "pi" || profile.Adapter == "a2a-pi" {
+	if isNativeAdapter(profile.Adapter) {
 		settings := restapi.HarnessSettings{}
 		if claim.Harness != nil {
 			settings = *claim.Harness
 		}
-		var runner harness.Runner = pi.Runner{Executable: profile.Executable, Provider: settings.Provider, Model: settings.Model}
-		if profile.Adapter == "a2a-pi" {
-			runner = a2api.Runner{Native: runner}
-		}
-		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim, runner, root, resultsBase)
+		native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable}
+		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim, native.runner(settings), root, resultsBase)
 	}
 	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(claim.Job.Request.Repository), "results")})
 	if err != nil {

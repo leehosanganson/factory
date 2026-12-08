@@ -243,7 +243,7 @@ func TestInitKeepsRuntimeDirectoriesPrivate(t *testing.T) {
 	if _, err := Init(options); err != nil {
 		t.Fatal(err)
 	}
-	for _, dir := range []string{"", "controller", "worker", "shared", "setup", "checkout", "state", "pi"} {
+	for _, dir := range []string{"", "controller", "worker", "shared", "setup", "checkout", "state", "pi", "claude"} {
 		info, err := os.Stat(filepath.Join(options.RuntimeDir, dir))
 		if err != nil {
 			t.Fatal(err)
@@ -288,5 +288,122 @@ func TestInitFailsLoudlyOnUnusablePiInput(t *testing.T) {
 				t.Fatal("Init accepted Pi input the Worker cannot use")
 			}
 		})
+	}
+}
+
+func workerAdapter(t *testing.T, options Options) (string, map[string]any) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(options.RuntimeDir, "worker", "remote-worker.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config map[string]any
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	profile := config["harness_profiles"].(map[string]any)["compose"].(map[string]any)
+	return profile["adapter"].(string), config
+}
+
+func TestInitUsesClaudeCodeByDefaultAndSwitchesHarnessOnRequest(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	if adapter, _ := workerAdapter(t, options); adapter != "claude" {
+		t.Fatalf("default adapter = %s, want claude", adapter)
+	}
+
+	// An operator's own edit must survive a harness switch.
+	path := filepath.Join(options.RuntimeDir, "worker", "remote-worker.json")
+	data, _ := os.ReadFile(path)
+	edited := strings.Replace(string(data), `"job_timeout": "5m0s"`, `"job_timeout": "9m0s"`, 1)
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	options.Harness = "pi"
+	report, err := Init(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, config := workerAdapter(t, options)
+	if adapter != "a2a-pi" || len(report.Updated) != 1 {
+		t.Fatalf("after switching: adapter = %s, updated = %v", adapter, report.Updated)
+	}
+	if config["limits"].(map[string]any)["job_timeout"] != "9m0s" {
+		t.Fatal("switching harness discarded the operator's job timeout")
+	}
+	if report, _ := Init(options); len(report.Updated) != 0 {
+		t.Fatalf("repeating the same harness updated %v", report.Updated)
+	}
+	options.Harness = "codex"
+	if _, err := Init(options); err == nil {
+		t.Fatal("an unknown harness was accepted")
+	}
+}
+
+func TestInitRecordsTheClaudeLoginPathWithoutReadingIt(t *testing.T) {
+	options := testOptions(t)
+	options.ClaudeCredentials = "/home/someone/.claude/.credentials.json" // does not exist; only recorded
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	env, err := readEnvFile(options.EnvFile)
+	if err != nil || env["CLAUDE_CREDENTIALS_FILE"] != options.ClaudeCredentials {
+		t.Fatalf("CLAUDE_CREDENTIALS_FILE = %q (%v)", env["CLAUDE_CREDENTIALS_FILE"], err)
+	}
+	if report, _ := Init(options); len(report.Updated) != 0 {
+		t.Fatalf("repeating with the same login updated %v", report.Updated)
+	}
+	placeholder, err := os.ReadFile(filepath.Join(options.RuntimeDir, "claude", "no-credentials.json"))
+	if err != nil || strings.TrimSpace(string(placeholder)) != "{}" {
+		t.Fatal("the no-login placeholder Compose mounts is missing")
+	}
+	options.ClaudeCredentials = "relative/path"
+	if _, err := Init(options); err == nil {
+		t.Fatal("a relative credentials path was accepted")
+	}
+}
+
+func TestInitStopsMountingTheClaudeLoginWhenItNoLongerApplies(t *testing.T) {
+	for name, change := range map[string]func(*Options){
+		"switched to Pi":     func(o *Options) { o.Harness = "pi" },
+		"login file is gone": func(o *Options) { o.ClaudeCredentials = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			options := testOptions(t)
+			options.ClaudeCredentials = "/home/someone/.claude/.credentials.json"
+			if _, err := Init(options); err != nil {
+				t.Fatal(err)
+			}
+			change(&options)
+			if _, err := Init(options); err != nil {
+				t.Fatal(err)
+			}
+			env, err := readEnvFile(options.EnvFile)
+			if err != nil || env["CLAUDE_CREDENTIALS_FILE"] != "" || env["POSTGRES_PASSWORD"] == "" {
+				t.Fatalf("env after change: login %q (%v), want it removed and the rest kept", env["CLAUDE_CREDENTIALS_FILE"], err)
+			}
+		})
+	}
+}
+
+func TestInitWillNotReplaceHarnessProfilesItDidNotCreate(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(options.RuntimeDir, "worker", "remote-worker.json")
+	data, _ := os.ReadFile(path)
+	renamed := strings.Replace(string(data), `"compose":`, `"mine":`, 1)
+	if err := os.WriteFile(path, []byte(renamed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	options.Harness = "pi"
+	if _, err := Init(options); err == nil {
+		t.Fatal("init replaced an operator's own harness profile")
+	}
+	if after, _ := os.ReadFile(path); string(after) != renamed {
+		t.Fatal("the refused switch still changed remote-worker.json")
 	}
 }

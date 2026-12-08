@@ -5,12 +5,12 @@ type WorkerModel = { provider: string; model: string };
 type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[] };
 
 const failureMessages: Record<string, (provider: string, model: string) => string> = {
-  credentials_unavailable: (provider) => `The Worker could not get an API key for ${provider}. If the key comes from a shell command or environment variable on your machine, put the key itself in the Worker's Pi models.json or auth.json and run make up again.`,
-  authentication_rejected: () => 'The provider rejected the API key.',
+  credentials_unavailable: (provider) => `The Worker has no credentials for ${provider}. For Claude Code, sign in with claude on this machine and run make up again. For Pi, put the key itself in the Worker's Pi models.json or auth.json and run make up again.`,
+  authentication_rejected: () => 'The provider rejected the Worker\'s credentials. Sign in again or replace the key, then run make up.',
   model_unavailable: (provider, model) => `${provider} does not offer ${model}. Pick a model from the list.`,
   provider_unreachable: (provider) => `The Worker could not reach ${provider}. Check the provider address and the Worker's network.`,
-  timeout: () => 'The provider did not answer within 15 seconds.',
-  unknown_provider: (provider) => `The Worker's Pi has no provider named ${provider}.`,
+  timeout: () => 'The provider did not answer in time.',
+  unknown_provider: (provider) => `The Worker's coding agent has no provider named ${provider}.`,
 };
 const unknownFailure = 'Check failed. Run make logs and look at the worker lines.';
 
@@ -81,7 +81,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
   return <section className="panel narrow" aria-labelledby="harness-title">
     <p className="eyebrow">WORKER CONFIGURATION</p><h1 id="harness-title">Harness settings</h1>
-    <p>Choose the provider and model for Pi through A2A. Credentials and custom endpoints stay in the Worker's private Pi configuration. Do not enter keys here.</p>
+    <p>Choose the model the Worker's coding agent uses. Credentials stay in the Worker's private configuration. Do not enter keys here.</p>
     {!snapshot && !error && <p role="status">Loading settings...</p>}
     <form onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       {workerModels.length > 0 && <>
@@ -93,7 +93,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
       </>}
       {showInputs && <>
         <label htmlFor="harness-provider">Provider ID</label><input id="harness-provider" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="Provider ID installed on the Worker" />
-        <label htmlFor="harness-model">Model ID</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="Model ID from the Worker's Pi configuration" />
+        <label htmlFor="harness-model">Model ID</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="Model ID the Worker's coding agent accepts" />
       </>}
       <p className="muted">Saving blocks new work until this revision passes validation and you confirm readiness. Running jobs keep their original settings.</p>
       {!canCheck && <p className="muted">{!settings ? 'Loading settings.' : pending ? 'Working...' : 'Enter a provider and model to check.'}</p>}

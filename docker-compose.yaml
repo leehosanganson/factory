@@ -15,10 +15,10 @@ services:
     restart: unless-stopped
 
   worker:
-    image: factory-pi-worker:local
+    image: factory-agent-worker:local
     build:
       context: .
-      target: pi-worker
+      target: agent-worker
     entrypoint: ["/factory", "worker", "remote", "--config", "/etc/factory/remote-worker.json"]
     user: "${FACTORY_UID:-65532}:${FACTORY_GID:-65532}"
     depends_on:
@@ -28,6 +28,7 @@ services:
       XDG_STATE_HOME: /var/lib/factory/state
       HOME: /var/lib/factory/state
       PI_CODING_AGENT_DIR: /var/lib/factory/pi
+      CLAUDE_CONFIG_DIR: /var/lib/factory/claude
     volumes:
       - type: bind
         source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/worker
@@ -56,6 +57,20 @@ services:
       - type: bind
         source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/pi
         target: /var/lib/factory/pi
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/claude
+        target: /var/lib/factory/claude
+        read_only: false
+        bind:
+          create_host_path: false
+      # Claude Code's login. `make up` points this at ~/.claude/.credentials.json
+      # when it exists; read-write so a token refresh reaches the host's copy.
+      - type: bind
+        source: ${CLAUDE_CREDENTIALS_FILE:-${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/claude/no-credentials.json}
+        target: /var/lib/factory/claude/.credentials.json
         read_only: false
         bind:
           create_host_path: false

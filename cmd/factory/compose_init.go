@@ -6,11 +6,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/leehosanganson/factory/internal/localstack"
 )
 
-const composeInitUsage = "usage: factory compose init [--runtime-dir DIR] [--env-file FILE] [--pi-dir DIR]"
+const composeInitUsage = "usage: factory compose init [--runtime-dir DIR] [--env-file FILE] [--harness claude|pi] [--claude-credentials FILE] [--pi-dir DIR]"
 
 func runCompose(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "init" {
@@ -21,6 +22,8 @@ func runCompose(args []string, out io.Writer) error {
 	runtimeDir := flags.String("runtime-dir", ".local/factory-runtime", "private runtime directory")
 	envFile := flags.String("env-file", ".env", "Compose environment file")
 	piDir := flags.String("pi-dir", "", "Pi agent directory to copy auth.json and models.json from")
+	harness := flags.String("harness", "claude", "Worker coding agent: claude or pi")
+	claudeCredentials := flags.String("claude-credentials", "", "host path of a Claude Code credentials file to mount into the Worker")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 {
 		return fmt.Errorf("%s", composeInitUsage)
 	}
@@ -29,11 +32,13 @@ func runCompose(args []string, out io.Writer) error {
 		return err
 	}
 	report, err := localstack.Init(localstack.Options{
-		RuntimeDir: absolute,
-		EnvFile:    *envFile,
-		PiDir:      *piDir,
-		UID:        os.Getuid(),
-		GID:        os.Getgid(),
+		RuntimeDir:        absolute,
+		EnvFile:           *envFile,
+		PiDir:             *piDir,
+		Harness:           *harness,
+		ClaudeCredentials: *claudeCredentials,
+		UID:               os.Getuid(),
+		GID:               os.Getgid(),
 	})
 	if err != nil {
 		return err
@@ -41,12 +46,22 @@ func runCompose(args []string, out io.Writer) error {
 	for _, path := range report.Created {
 		fmt.Fprintf(out, "created %s\n", path)
 	}
+	for _, path := range report.Updated {
+		fmt.Fprintf(out, "updated %s\n", path)
+	}
 	fmt.Fprintf(out, "kept %d existing file(s)\n", len(report.Kept))
 	for _, warning := range report.Warnings {
 		fmt.Fprintf(out, "warning: %s\n", warning)
 	}
-	if _, err := os.Stat(filepath.Join(absolute, "pi", "auth.json")); err != nil {
-		fmt.Fprintln(out, "note: no Pi credentials yet; rerun with --pi-dir to let the Worker run tasks")
+	switch *harness {
+	case "pi":
+		if _, err := os.Stat(filepath.Join(absolute, "pi", "auth.json")); err != nil {
+			fmt.Fprintln(out, "note: no Pi credentials yet; rerun with --pi-dir to let the Worker run tasks")
+		}
+	case "claude":
+		if env, _ := os.ReadFile(*envFile); *claudeCredentials == "" && !strings.Contains(string(env), "CLAUDE_CREDENTIALS_FILE=") {
+			fmt.Fprintln(out, "note: no Claude Code login yet; rerun with --claude-credentials (make up does this when ~/.claude/.credentials.json exists)")
+		}
 	}
 	return nil
 }
