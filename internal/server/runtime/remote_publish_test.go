@@ -75,7 +75,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 		config.VerificationChecks = [][]string{{"test", "-f", "missing-result"}}
 	}
 	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, resolvedTempDir(t))
-	if len(finished.Evidence.Changes) != 1 || finished.Evidence.Changes[0] != (restjobs.ChangedFile{Path: "verified-result", Added: 1}) || finished.Evidence.ChangesTruncated {
+	if len(finished.Evidence.Changes) != 1 || finished.Evidence.Changes[0] != (restjobs.ChangedFile{Path: "verified-result", Added: 1, Preview: "@@ -0,0 +1 @@\n+actual change\n\\ No newline at end of file\n"}) || finished.Evidence.ChangesTruncated {
 		t.Fatalf("finished evidence does not list verified-result: %+v", finished.Evidence)
 	}
 	if !checkPasses {

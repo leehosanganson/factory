@@ -11,7 +11,7 @@ import type { Thread, ThreadRequest } from './thread-board';
 import './style.css';
 
 type Session = { repositories?: string[]; execution_ready?: boolean; password_login?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
-type Job = { recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: { path: string; added: number; deleted: number; binary?: boolean }[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string }[]; limitations?: string[] } };
+type Job = { recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const limitationWords: Record<string, string> = {
   'Agent-reported completion is not an independent correctness verdict.': 'The agent says it finished, but nobody has checked its work yet. Review the change before you use it.',
@@ -20,11 +20,41 @@ const limitationWords: Record<string, string> = {
 const checkWords: Record<string, string> = { passed: 'passed', failed: 'failed', not_completed: 'did not finish', canceled: 'was canceled' };
 // Generated check names (check-01) become "Check 1"; the commands themselves are listed in the pull request.
 const checkLabel = (name: string) => /^check-\d+$/.test(name) ? `Check ${Number(name.slice(6))}` : name;
+type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
+// The first few files open by default so the change itself is visible without a click.
+const openPreviews = 3;
+
+function FileSummary({ file }: { file: ChangedFile }) {
+  return <><code>{file.path}</code> <span className="muted">{file.binary ? 'binary file' : <><span className="added">+{file.added}</span> <span className="deleted">−{file.deleted}</span></>}</span></>;
+}
+
+// DiffPreview shows the recorded diff lines. Each "@@" header becomes "From line N", and
+// the + and − signs stay so the meaning does not depend on colour alone.
+function DiffPreview({ file }: { file: ChangedFile }) {
+  const lines = (file.preview ?? '').replace(/\n$/, '').split('\n');
+  return <div className="diff-preview" role="group" aria-label={`Change to ${file.path}`}>
+    {lines.map((line, index) => {
+      const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
+      if (hunk) return <div key={index} className="diff-hunk">From line {Math.max(1, Number(hunk[1]))}</div>;
+      // Git's "\ No newline at end of file" marker; other text after "\" is kept as sent.
+      if (line.startsWith('\\')) return <div key={index} className="diff-hunk">{line === '\\ No newline at end of file' ? 'The file has no line break at the end.' : line.slice(1).trim()}</div>;
+      const kind = line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-deleted' : 'diff-context';
+      const sign = kind === 'diff-added' ? '+' : kind === 'diff-deleted' ? '−' : ' ';
+      return <div key={index} className={`diff-line ${kind}`}><span className="diff-sign" aria-hidden="true">{sign}</span><span className="visually-hidden">{kind === 'diff-added' ? 'Added: ' : kind === 'diff-deleted' ? 'Removed: ' : ''}</span>{line.slice(1) || ' '}</div>;
+    })}
+    {file.preview_truncated && <div className="diff-hunk">The rest of this file's change is not shown here.</div>}
+  </div>;
+}
+
 function ChangedFiles({ job }: { job: Job }) {
   if (!job.changes?.length && !job.pull_request) return null;
+  const previews = job.changes?.some((file) => file.preview);
   return <div className="job-changes"><h3>What changed</h3>
     {job.pull_request && /^https:\/\//.test(job.pull_request.url) && <p><a href={job.pull_request.url} target="_blank" rel="noreferrer noopener">Open pull request #{job.pull_request.number}</a></p>}
-    {!!job.changes?.length && <ul className="changed-files">{job.changes.map((file) => <li key={file.path}><code>{file.path}</code> <span className="muted">{file.binary ? 'binary file' : <><span className="added">+{file.added}</span> <span className="deleted">−{file.deleted}</span></>}</span></li>)}</ul>}
+    {previews && <p className="muted">Lines marked + were added and lines marked − were removed.</p>}
+    {!!job.changes?.length && <ul className="changed-files">{job.changes.map((file, index) => <li key={file.path}>{file.preview
+      ? <details open={index < openPreviews}><summary><FileSummary file={file}/></summary><DiffPreview file={file}/></details>
+      : <FileSummary file={file}/>}</li>)}</ul>}
     {job.changes_truncated && <p className="muted">Only the first {job.changes?.length} files are listed.</p>}
   </div>;
 }

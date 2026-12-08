@@ -17,7 +17,7 @@ for (const width of [1440, 1024, 390]) {
       thread, jobs: [{ id: 'visual-owner-job', status: 'succeeded', created_at: thread.created_at, updated_at: thread.updated_at,
         specification: { repository: 'fixture', task }, reply,
         pull_request: { url: 'https://github.com/example/fixture/pull/7', number: 7 },
-        changes: [{ path: 'config/release.yaml', added: 1, deleted: 1 }, { path: 'docs/a/very/long/directory/name/that/keeps/going/release-notes-for-the-next-version.md', added: 12, deleted: 0 }, { path: 'assets/logo.png', added: 0, deleted: 0, binary: true }],
+        changes: [{ path: 'config/release.yaml', added: 1, deleted: 1, preview: '@@ -1,3 +1,3 @@\n name: fixture\n-label: draft\n+label: ready\n channel: stable\n\\ No newline at end of file\n' }, { path: 'docs/a/very/long/directory/name/that/keeps/going/release-notes-for-the-next-version.md', added: 12, deleted: 0, preview: `@@ -0,0 +1,12 @@\n+${'A very long release note line that never wraps on its own. '.repeat(4)}\n+Second line\n`, preview_truncated: true }, { path: 'assets/logo.png', added: 0, deleted: 0, binary: true }],
         changes_truncated: true,
         verification: { checks: [{ name: 'exact-content', outcome: 'passed' }], limitations: ['Synthetic response; not evidence of model execution.'] },
       }],
@@ -41,6 +41,15 @@ for (const width of [1440, 1024, 390]) {
     await expect(changes.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
     await expect(changes.getByRole('link', { name: 'Open pull request #7' })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
     await expect(changes.locator('li').first()).toContainText('config/release.yaml +1 −1');
+    await expect(changes.getByText('Lines marked + were added and lines marked − were removed.')).toBeVisible();
+    const releaseDiff = changes.getByRole('group', { name: 'Change to config/release.yaml' });
+    await expect(releaseDiff).toBeVisible();
+    await expect(releaseDiff.locator('.diff-hunk')).toHaveText(['From line 1', 'The file has no line break at the end.']);
+    await expect(releaseDiff.locator('.diff-deleted')).toHaveText('−Removed: label: draft');
+    await expect(releaseDiff.locator('.diff-added')).toHaveText('+Added: label: ready');
+    await expect(changes.getByRole('group', { name: /^Change to docs\// })).toContainText("The rest of this file's change is not shown here.");
+    await changes.locator('li').first().locator('summary').click();
+    await expect(releaseDiff).toBeHidden();
     await expect(changes.locator('li').nth(2)).toContainText('assets/logo.png binary file');
     await expect(changes.getByText('Only the first 3 files are listed.')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -60,9 +61,10 @@ func TestRemoteChangedFilesListsEveryChangeKindWithoutTouchingWorktree(t *testin
 	}
 	want := []restjobs.ChangedFile{
 		{Path: "blob.bin", Binary: true},
-		{Path: "gone.txt", Deleted: 2},
-		{Path: "keep.txt", Added: 2},
-		{Path: "new.txt", Added: 3},
+		{Path: "gone.txt", Deleted: 2, Preview: "@@ -1,2 +0,0 @@\n-x\n-y\n"},
+		{Path: "keep.txt", Added: 2, Preview: "@@ -1,2 +1,4 @@\n one\n two\n+three\n+four\n"},
+		{Path: "new.txt", Added: 3, Preview: "@@ -0,0 +1,3 @@\n+a\n+b\n+c\n"},
+		// A pure rename changes no lines, so it has no preview.
 		{Path: "renamed.txt"},
 	}
 	if truncated || !reflect.DeepEqual(changes, want) {
@@ -195,9 +197,9 @@ func TestRemoteChangedFilesIgnoresRepositoryLocalExecutableConfig(t *testing.T) 
 	}
 	want := []restjobs.ChangedFile{
 		{Path: "blob.bin", Binary: true},
-		{Path: "gone.txt", Deleted: 2},
-		{Path: "keep.txt", Added: 2},
-		{Path: "new.txt", Added: 3},
+		{Path: "gone.txt", Deleted: 2, Preview: "@@ -1,2 +0,0 @@\n-x\n-y\n"},
+		{Path: "keep.txt", Added: 2, Preview: "@@ -1,2 +1,4 @@\n one\n two\n+three\n+four\n"},
+		{Path: "new.txt", Added: 3, Preview: "@@ -0,0 +1,3 @@\n+a\n+b\n+c\n"},
 	}
 	if truncated || !reflect.DeepEqual(changes, want) {
 		t.Fatalf("changes=%+v truncated=%t, want %+v", changes, truncated, want)
@@ -236,7 +238,7 @@ func TestRemoteChangedFilesDropsOnlyInvalidEntries(t *testing.T) {
 		t.Fatal(err)
 	}
 	changes, truncated, err := remoteChangedFiles(context.Background(), root)
-	if err != nil || truncated || !reflect.DeepEqual(changes, []restjobs.ChangedFile{{Path: "ok.txt", Added: 1}}) {
+	if err != nil || truncated || !reflect.DeepEqual(changes, []restjobs.ChangedFile{{Path: "ok.txt", Added: 1, Preview: "@@ -0,0 +1 @@\n+a\n"}}) {
 		t.Fatalf("invalid entry not dropped alone: %+v truncated=%t err=%v", changes, truncated, err)
 	}
 	for i := 0; i < restjobs.MaxChangedFiles+1; i++ {
@@ -247,5 +249,57 @@ func TestRemoteChangedFilesDropsOnlyInvalidEntries(t *testing.T) {
 	changes, truncated, err = remoteChangedFiles(context.Background(), root)
 	if err != nil || !truncated || len(changes) != restjobs.MaxChangedFiles || !restjobs.ValidChangedFiles(changes, truncated) {
 		t.Fatalf("truncation not computed over valid entries: len=%d truncated=%t err=%v", len(changes), truncated, err)
+	}
+}
+
+func TestRemoteChangedFilesPreviewsAreBoundedAndHonest(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.test"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	write("moved.txt", "first\nsecond\nthird\nfourth\nfifth\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	if err := os.Rename(filepath.Join(root, "moved.txt"), filepath.Join(root, "moved-and-edited.txt")); err != nil {
+		t.Fatal(err)
+	}
+	write("moved-and-edited.txt", "first\nsecond\nthird\nfourth\nfifth\nsixth\n")
+	write("big.txt", strings.Repeat("a line of the new file\n", 400))
+	write("escape.txt", "colour \x1b[31mred\n")
+
+	changes, _, err := remoteChangedFiles(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byPath := map[string]restjobs.ChangedFile{}
+	for _, change := range changes {
+		byPath[change.Path] = change
+	}
+	big := byPath["big.txt"]
+	if !big.PreviewTruncated || len(big.Preview) > restjobs.MaxChangedFilePreviewBytes || !strings.HasSuffix(big.Preview, "\n") || !strings.HasPrefix(big.Preview, "@@ -0,0 +1,400 @@\n") {
+		t.Fatalf("big preview not cut at a line within the limit: truncated=%t len=%d", big.PreviewTruncated, len(big.Preview))
+	}
+	if moved := byPath["moved-and-edited.txt"]; moved.Added != 1 || moved.Preview != "" {
+		t.Fatalf("renamed file preview disagrees with its counts: %+v", moved)
+	}
+	if escape := byPath["escape.txt"]; escape.Added != 1 || escape.Preview != "" {
+		t.Fatalf("control characters reached a preview: %+v", escape)
+	}
+	if !restjobs.ValidChangedFiles(changes, false) {
+		t.Fatalf("previews are not valid evidence: %+v", changes)
 	}
 }

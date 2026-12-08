@@ -223,12 +223,21 @@ const MaxChangedFiles = 50
 // MaxChangedFilePathBytes bounds one repository-relative changed path.
 const MaxChangedFilePathBytes = 512
 
+// MaxChangedFilePreviewBytes bounds the diff text kept for one changed file.
+const MaxChangedFilePreviewBytes = 4 << 10
+
+// MaxChangesPreviewBytes bounds the diff text kept for all changed files together.
+const MaxChangesPreviewBytes = 32 << 10
+
 // ChangedFile describes one path the attempt changed relative to its base commit.
+// Preview holds the start of its unified diff hunks so the owner can read the change.
 type ChangedFile struct {
-	Path    string `json:"path"`
-	Added   int    `json:"added"`
-	Deleted int    `json:"deleted"`
-	Binary  bool   `json:"binary,omitempty"`
+	Path             string `json:"path"`
+	Added            int    `json:"added"`
+	Deleted          int    `json:"deleted"`
+	Binary           bool   `json:"binary,omitempty"`
+	Preview          string `json:"preview,omitempty"`
+	PreviewTruncated bool   `json:"preview_truncated,omitempty"`
 }
 
 // VerificationEvidence carries check results, an optional private task reply, and
@@ -252,17 +261,25 @@ func ValidChangedFiles(changes []ChangedFile, truncated bool) bool {
 	if len(changes) > MaxChangedFiles || truncated && len(changes) != MaxChangedFiles {
 		return false
 	}
+	previewBytes := 0
 	for _, change := range changes {
 		if !ValidChangedFile(change) {
 			return false
 		}
+		previewBytes += len(change.Preview)
 	}
-	return true
+	return previewBytes <= MaxChangesPreviewBytes
 }
 
 // ValidChangedFile reports whether one entry has a safe relative path and valid counts.
 func ValidChangedFile(change ChangedFile) bool {
-	return validChangedFilePath(change.Path) && change.Added >= 0 && change.Deleted >= 0 && !(change.Binary && (change.Added != 0 || change.Deleted != 0))
+	if !validChangedFilePath(change.Path) || change.Added < 0 || change.Deleted < 0 || change.Binary && (change.Added != 0 || change.Deleted != 0) {
+		return false
+	}
+	if change.Binary && change.Preview != "" || change.PreviewTruncated && change.Preview == "" {
+		return false
+	}
+	return validText(change.Preview, 0, MaxChangedFilePreviewBytes, true)
 }
 
 func validChangedFilePath(path string) bool {

@@ -21,7 +21,7 @@ import (
 const maxRemoteWorkerRequestBytes = 512 << 10
 
 // JSON can use six bytes per reply byte, plus the attempt and evidence metadata.
-const maxRemoteFinishRequestBytes = 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + (4 << 10)
+const maxRemoteFinishRequestBytes = 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + 6*restjobs.MaxChangesPreviewBytes + (4 << 10)
 
 var remoteWorkerIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 var remoteRepositoryAliasPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
