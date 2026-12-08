@@ -216,3 +216,8 @@ button:disabled { background: #c9d0dc; color: #394252; opacity: 1; }
   /* Operators navigate with the page nav; the rail's section links would repeat it. */
   .workbench:has(.page-nav) .workspace-rail .rail-link { display: none; }
 }
+select { width: 100%; font: inherit; border: 1px solid #818a9a; border-radius: 8px; padding: 11px 12px; background: #fff; color: var(--ink); }
+select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
+.technical-details { grid-column: 1 / -1; font-size: .82rem; color: var(--muted); }
+.technical-details summary { cursor: pointer; width: fit-content; }
+.technical-details p { margin: 4px 0 0; }
