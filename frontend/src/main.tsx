@@ -65,9 +65,35 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
   return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
 }
 
+type Route = 'workbench' | 'operations' | 'harness';
+
+function routeFromHash(hash: string): Route {
+  if (hash === '#harness') return 'harness';
+  if (hash === '#operations') return 'operations';
+  return 'workbench';
+}
+
 function App() {
-  const [settingsOpen, setSettingsOpen] = useState(window.location.hash === '#harness');
-  useEffect(() => { const changed = () => setSettingsOpen(window.location.hash === '#harness'); window.addEventListener('hashchange', changed); return () => window.removeEventListener('hashchange', changed); }, []);
+  const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
+  // Execution readiness changes in Harness settings, so operators re-read it instead of keeping the sign-in snapshot.
+  const refreshReadiness = useCallback(async () => {
+    try {
+      const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok || !mounted.current) return;
+      const current: Session = await response.json();
+      if (!current.authenticated || current.role !== 'operator' || typeof current.execution_ready !== 'boolean') return;
+      setSession((previous) => previous.authenticated && previous.role === 'operator' && previous.csrf === current.csrf && previous.execution_ready !== current.execution_ready ? { ...previous, execution_ready: current.execution_ready } : previous);
+    } catch { /* Keep the last known readiness when the check cannot complete. */ }
+  }, []);
+  useEffect(() => {
+    const changed = () => {
+      const next = routeFromHash(window.location.hash);
+      setRoute(next);
+      if (next === 'workbench') void refreshReadiness();
+    };
+    window.addEventListener('hashchange', changed);
+    return () => window.removeEventListener('hashchange', changed);
+  }, [refreshReadiness]);
   const [session, setSession] = useState<Session>({ authenticated: false });
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
@@ -102,7 +128,6 @@ function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [threadPending, setThreadPending] = useState(false);
   const threadMutationGeneration = useRef(0);
-  const threadCreationGeneration = useRef(0);
   const mounted = useRef(true);
   const activeThreadID = useRef('');
   const threadHeading = useRef<HTMLHeadingElement>(null);
@@ -112,7 +137,6 @@ function App() {
   const scheduleKey = useRef('');
   const stream = useRef<EventSource | null>(null);
   const refreshTimer = useRef<number | undefined>(undefined);
-  const threadAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const appendAttempt = useRef<{ thread: string; fingerprint: string; key: string } | null>(null);
   const scheduleAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const admissionAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -260,11 +284,12 @@ function App() {
     }
     const checkOnFocus = () => { void checkSubmitterSession(); };
     if (session.role === 'submitter') window.addEventListener('focus', checkOnFocus);
+    else if (session.role === 'operator') window.addEventListener('focus', refreshReadiness);
     const timer = window.setInterval(async () => {
       if (session.role === 'submitter') {
         if (!await checkSubmitterSession()) return;
         void refreshThreads('quiet');
-      } else if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); void refreshThreads('quiet'); }
+      } else if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); void refreshThreads('quiet'); void refreshReadiness(); }
       void refreshInbox();
       if (activeThreadID.current) void inspectThread(activeThreadID.current, undefined, true);
     }, 5000);
@@ -274,9 +299,10 @@ function App() {
       threadListRead.current = null;
       read?.controller.abort();
       window.removeEventListener('focus', checkOnFocus);
+      window.removeEventListener('focus', refreshReadiness);
       window.clearInterval(timer);
     };
-  }, [session.authenticated, session.role, session.csrf, refreshJobs, refreshSchedules, refreshThreads]);
+  }, [session.authenticated, session.role, session.csrf, refreshJobs, refreshSchedules, refreshThreads, refreshReadiness]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -303,10 +329,10 @@ function App() {
     read?.controller.abort();
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
-      stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; threadCreationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
+      stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
       setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login }); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice('');
       threadSelection.current = null;
-      threadAttempt.current = null; appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
+      appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
   }
   async function admit(event: FormEvent<HTMLFormElement>) {
@@ -319,18 +345,6 @@ function App() {
       admissionAttempt.current = null; formElement.reset(); setNotice(`Job ${response.job.id} admitted.`, 'success'); await refreshJobs(); await inspect(response.job.id);
     } catch (error) { if (mounted.current) setNotice((error as Error).message); }
     finally { if (mounted.current) setAdmissionPending(false); }
-  }
-  async function createThread(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (session.execution_ready === false) return; threadCreationGeneration.current++; setNotice(''); const formElement = event.currentTarget; const form = new FormData(formElement); const input = { repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || '') };
-    const fingerprint = JSON.stringify(input);
-    if (!threadAttempt.current || threadAttempt.current.fingerprint !== fingerprint) threadAttempt.current = { fingerprint, key: idempotency() };
-    try {
-      const result = await api<{ thread: Thread; job: Job }>('/v1/threads', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': threadAttempt.current.key }, body: fingerprint }, session.csrf);
-      if (!mounted.current) return;
-      threadCreationGeneration.current++;
-      threadSelection.current = null;
-      threadMutationGeneration.current++; activeThreadID.current = result.thread.id; setThreadJobs([]); setThread(result.thread); setThreadPending(false); appendAttempt.current = null; threadAttempt.current = null; formElement.reset(); setNotice(`Thread ${result.thread.id} created with Job ${result.job.id}.`, 'success'); await refreshThreads(); await inspectThread(result.thread.id);
-    } catch (error) { if (mounted.current) { setNotice((error as Error).message); setThreadPending(false); } }
   }
   async function queueDraft(request: ThreadRequest, key: string) {
     const generation = loginGeneration.current;
@@ -399,7 +413,7 @@ function App() {
         formElement.reset();
         setNotice(result.replayed ? `Job ${result.job.id} was already appended to Thread ${id}.` : `Job ${result.job.id} appended to Thread ${id}.`, 'success');
         await inspectThread(id);
-        if (session.role === 'submitter') void refreshThreads('quiet');
+        void refreshThreads('quiet');
       }
     } catch (error) {
       if (activeThreadID.current === id && mounted.current) {
@@ -439,16 +453,16 @@ function App() {
 
   if (!session.authenticated) return <><header className="topbar"><a className="brand" href="/ui">Factory <span>Control Plane</span></a></header><main><section className="panel narrow" aria-labelledby="login-title"><p className="eyebrow">FACTORY ACCESS</p><h1 id="login-title">Sign in</h1><p className="muted">{session.password_login ? 'Use your Factory username and password.' : 'Use your enabled account token. It is held only in this form and is not saved.'}</p><form onSubmit={login}>{session.password_login && <><label htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" required maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} /></>}<label htmlFor="token">{session.password_login ? 'Password' : 'Access token'}</label><input id="token" name={session.password_login ? 'password' : 'token'} type="password" autoComplete="current-password" maxLength={1024} required value={token} onChange={(e) => setToken(e.target.value)} /><button type="submit" disabled={loginPending}>Sign in</button></form><p className="error" role="alert">{loginError}</p></section></main></>;
 
-  if (session.role === 'submitter') return <div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a><p className="rail-caption">WORKSPACE</p><a className="rail-link is-current" href="#threads-title">Threads <span>01</span></a><a className="rail-link" href="#inbox-title">Inbox <span>02</span></a><div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Work with intent.<br/>Keep the outcome.</p></div></aside><header className="topbar"><a className="brand" href="/ui">Factory <span>Workbench</span></a><button className="quiet" type="button" onClick={() => void logout()}>Sign out</button></header><main>
+  if (session.role === 'submitter' || route === 'workbench') return <div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a><p className="rail-caption">WORKSPACE</p><a className="rail-link is-current" href="#threads-title">Threads <span>01</span></a>{session.role === 'submitter' && <a className="rail-link" href="#inbox-title">Inbox <span>02</span></a>}<div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Work with intent.<br/>Keep the outcome.</p></div></aside><header className="topbar"><a className="brand" href="/ui">Factory <span>Workbench</span></a>{session.role === 'operator' && <><a href="#operations">Operations</a><a href="#harness">Harness settings</a></>}<button className="quiet" type="button" onClick={() => void logout()}>Sign out</button></header><main>{session.role === 'operator' && readiness}
     <div className="welcome"><div><p className="eyebrow">WORKSPACE / OVERVIEW</p><h1>Threads</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p></div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
     <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
       <div className="section-heading"><h2 id="threads-title">Your Threads</h2></div>
       <div className={`board-review-layout${thread ? ' has-selection' : ''}`}><div className="board-surface">
-      <ThreadBoard key={session.csrf} threads={threads} selectedID={thread?.id} onSelect={selectThread} onQueue={queueDraft}/>
+      <ThreadBoard key={session.csrf} threads={threads} selectedID={thread?.id} onSelect={selectThread} onQueue={queueDraft} queueBlocked={session.role === 'operator' && session.execution_ready === false}/>
       <div className="thread-pagination">
-        {(threadPagination.page.next_cursor || threadPagination.extended) && <button className="secondary" type="button"
-          aria-disabled={Boolean(threadLoading || threadPagination.expired || !threadPagination.page.next_cursor)}
+        {(threadPagination.page.has_more || threadPagination.extended) && <button className="secondary" type="button"
+          aria-disabled={Boolean(threadLoading || threadPagination.expired || !threadPagination.page.has_more)}
           onClick={() => { if (!threadLoading) void refreshThreads('older'); }}>Load older Threads</button>}
         <span role="status" className="muted">{threadLoading || threadPageError || (threadPagination.expired
           ? 'This page link expired. Select Refresh to restart from the newest Threads.'
@@ -458,22 +472,20 @@ function App() {
       </div><section className="thread-review" aria-label="Thread review">
       <div className="thread-result" aria-live="polite">{thread && <><div className="review-header"><p className="review-kicker">WORK ITEM / THREAD</p><button type="button" className="secondary review-close" aria-label="Close Thread review" onClick={() => { const id = thread.id; activeThreadID.current = ''; threadSelection.current = null; setThreadFocus(null); setThread(null); setThreadJobs([]); window.requestAnimationFrame(() => { document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus(); }); }}>Back to board</button></div><h2 ref={threadHeading} tabIndex={-1}>Thread {thread.id}</h2><p className="status">Thread status: {thread.status}</p><p className="muted">Recorded workflow stages are not live harness presence.</p>{threadJobs.map((job) => <article className="thread-job" key={job.id}><strong>Job {job.id}</strong><span className={`status ${job.status}`}>{job.status}</span><span className="job-meta">Created {date(job.created_at)} · Updated {date(job.updated_at)}</span><p className="muted">{job.recorded_progress ? `Last recorded stage: ${job.recorded_progress.stage} / ${job.recorded_progress.state}` : 'No stage activity recorded.'}</p>{job.specification && <section className="submitted-specification"><h3>Submitted specification</h3><p className="muted">Repository / {job.specification.repository} · Read-only record of the submitted request.</p><p className="specification-text">{job.specification.task}</p></section>}{job.reply && <div className="safe-outcome"><h3>Reply</h3><p className="task-reply">{job.reply}</p>{job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}{job.verification && <div className="safe-outcome"><h3>Safe outcome</h3><p>Factory recorded the Job as {job.status}.</p>{job.verification.checks?.map((check) => <p key={check.name}>{check.name}: {check.outcome}</p>)}{job.verification.limitations?.map((limitation) => <p className="muted" key={limitation}>{limitation}</p>)}</div>}</article>)}</>}</div>
       {thread && !thread.completed_at && <section className="thread-controls" aria-label="Current Thread actions"><h3>Continue this Thread</h3><form key={thread.id} className="thread-form" onSubmit={appendThread}><label htmlFor="thread-append-repository">Follow-up repository alias</label><input id="thread-append-repository" name="repository" maxLength={64} required autoComplete="off"/><label htmlFor="thread-append-task">Follow-up task</label><textarea id="thread-append-task" name="task" rows={3} maxLength={262144} required/><button type="submit" disabled={threadPending}>Send follow-up</button></form></section>}
+      {session.role === 'operator' && thread && !thread.completed_at && <section className="thread-controls" aria-label="Operator Thread actions"><h3>Complete this Thread</h3><p className="muted">Marks this Thread complete. Jobs are not changed.</p><button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>Complete Thread</button></section>}
       {!thread && <div className="review-placeholder"><p className="review-kicker">YOUR NEXT CHAPTER</p><h3>Every task has a story.</h3><p>Select a work item to review its specification, recorded activity, and results.</p></div>}
       </section></div>
 
     </section>
-    <section className="panel threads-panel" aria-labelledby="inbox-title"><div className="section-heading"><h2 id="inbox-title">Inbox</h2></div><div className="notification-list" aria-live="polite">{notifications.length ? notifications.map((item) => <article className="thread-row" key={item.id}><button className="thread-select" type="button" onClick={() => selectThread(item.thread_id)}>Thread {item.thread_id}</button><span className={`status ${item.status}`}>{item.status}</span><span className="job-meta">Completed {date(item.created_at)}</span></article>) : <p className="empty">No completed Threads yet. A notice appears here when all Jobs in a Thread reach a terminal outcome.</p>}</div></section>
+    {session.role === 'submitter' && <section className="panel threads-panel" aria-labelledby="inbox-title"><div className="section-heading"><h2 id="inbox-title">Inbox</h2></div><div className="notification-list" aria-live="polite">{notifications.length ? notifications.map((item) => <article className="thread-row" key={item.id}><button className="thread-select" type="button" onClick={() => selectThread(item.thread_id)}>Thread {item.thread_id}</button><span className={`status ${item.status}`}>{item.status}</span><span className="job-meta">Completed {date(item.created_at)}</span></article>) : <p className="empty">No completed Threads yet. A notice appears here when all Jobs in a Thread reach a terminal outcome.</p>}</div></section>}
   </main></div>;
 
-  if (settingsOpen) return <><header className="topbar"><a className="brand" href="#dashboard">Factory <span>Control Plane</span></a><a href="#dashboard">Back to dashboard</a><button className="quiet" type="button" onClick={() => void logout()}>Sign out</button></header><main><HarnessSettings key={session.csrf} csrf={session.csrf || ''} /></main></>;
-  return <><header className="topbar"><a className="brand" href="/ui">Factory <span>Control Plane</span></a><a href="#harness">Harness settings</a><button className="quiet" type="button" onClick={() => void logout()}>Sign out</button></header><main>{readiness}
-    <div className="welcome"><div><p className="eyebrow">LOCAL JOB SERVICE</p><h1>Jobs</h1><p className="muted">Admit work, monitor safe lifecycle progress, and inspect outcomes.</p></div><button className="secondary" type="button" onClick={() => { void refreshJobs(); void refreshSchedules(); void refreshThreads(); setRecoveryRefresh((current) => current + 1); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
+  if (route === 'harness') return <><header className="topbar"><a className="brand" href="#workbench">Factory <span>Control Plane</span></a><a href="#workbench">Back to workbench</a><button className="quiet" type="button" onClick={() => void logout()}>Sign out</button></header><main><HarnessSettings key={session.csrf} csrf={session.csrf || ''} /></main></>;
+  return <><header className="topbar"><a className="brand" href="/ui">Factory <span>Control Plane</span></a><a href="#workbench">Workbench</a><a href="#harness">Harness settings</a><button className="quiet" type="button" onClick={() => void logout()}>Sign out</button></header><main>{readiness}
+    <div className="welcome"><div><p className="eyebrow">OPERATIONS</p><h1>Operations</h1><p className="muted">Admit work, monitor safe lifecycle progress, and inspect outcomes.</p></div><button className="secondary" type="button" onClick={() => { void refreshJobs(); void refreshSchedules(); setRecoveryRefresh((current) => current + 1); }}>Refresh</button></div>
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
     <div className="layout"><section className="panel admission" aria-labelledby="admit-title"><h2 id="admit-title">Admit a job</h2><form onSubmit={admit}><label htmlFor="repository">Repository alias</label><input id="repository" name="repository" maxLength={64} required autoComplete="off"/><label htmlFor="task">Task</label><textarea id="task" name="task" rows={6} maxLength={262144} required/><button type="submit" disabled={admissionPending || session.execution_ready === false} className={session.execution_ready === false ? 'setup-blocked' : undefined} aria-describedby={session.execution_ready === false ? 'job-setup-help' : undefined}>{admissionPending ? 'Queueing…' : 'Queue job'}</button>{session.execution_ready === false && <p id="job-setup-help" className="muted">Submission is unavailable until Worker setup is complete. <a href="#harness">Open Harness settings</a>.</p>}</form></section>
     <section className="panel jobs-panel" aria-labelledby="jobs-title"><div className="section-heading"><h2 id="jobs-title">Recent jobs</h2><span className="muted" role="status">{loading}</span></div><div className="job-list" aria-live="polite">{jobs.length ? jobs.map((job) => <article className="job-row" key={job.id}><a className="job-link" href={`#job-${encodeURIComponent(job.id)}`} onClick={(e) => { e.preventDefault(); void inspect(job.id); }}>{job.id}</a><span className={`status ${job.status}`}>{job.status}</span><span className="job-meta">{date(job.created_at)} · Updated {date(job.updated_at)}</span></article>) : <p className="empty">No jobs yet. Submit a task to create the first job.</p>}</div></section></div>
-    <section className="panel threads-panel" aria-labelledby="threads-title"><div className="section-heading"><h2 id="threads-title">Threads</h2><span className="muted" role="status">{threadLoading}</span></div><p className="muted">Browse recent Threads and select one to reopen its safe job summary.</p><div className="thread-list" aria-live="polite">{threads.length ? threads.map((item) => <article className="thread-row" key={item.id}><button className="thread-select" type="button" onClick={() => selectThread(item.id)}>{item.id}</button><span className={`status ${item.status}`}>{item.status}</span><span className="job-meta">{date(item.created_at)} · Updated {date(item.updated_at)}{item.completed_at ? ` · Completed ${date(item.completed_at)}` : ''}</span></article>) : <p className={threadPageError ? 'error' : 'empty'} role={threadPageError ? 'alert' : undefined}>{threadPageError || (threadLoading ? 'Loading Threads...' : 'No retained Threads yet.')}</p>}</div>{threadPagination.page.has_more && <button className="secondary" type="button" onClick={() => void refreshThreads('older')}>Load older Threads</button>}<h3>Start a Thread</h3><form className="thread-form" onSubmit={createThread}><label htmlFor="thread-repository">Repository alias</label><input id="thread-repository" name="repository" maxLength={64} required autoComplete="off"/><label htmlFor="thread-task">Task</label><textarea id="thread-task" name="task" rows={4} maxLength={262144} required/><button type="submit" disabled={session.execution_ready === false} className={session.execution_ready === false ? 'setup-blocked' : undefined} aria-describedby={session.execution_ready === false ? 'thread-setup-help' : undefined}>Create Thread</button>{session.execution_ready === false && <p id="thread-setup-help" className="muted">Submission is unavailable until Worker setup is complete. <a href="#harness">Open Harness settings</a>.</p>}</form>
-      <div className="thread-result" aria-live="polite">{thread && <><h3 ref={threadHeading} tabIndex={-1}>Thread {thread.id}</h3><span className={`status ${thread.status}`}>{thread.status}</span>{thread.completed_at && <p className="job-meta">Completed {date(thread.completed_at)}</p>}{threadJobs.map((job) => <article className="thread-job" key={job.id}><strong>Job {job.id}</strong><span className={`status ${job.status}`}>{job.status}</span><span className="job-meta">Created {date(job.created_at)} · Updated {date(job.updated_at)}</span></article>)}</>}</div>
-      {thread && !thread.completed_at && <section className="thread-controls" aria-label="Current Thread actions"><h3>Continue this Thread</h3><form className="thread-form" onSubmit={appendThread}><label htmlFor="thread-append-repository">Repository alias</label><input id="thread-append-repository" name="repository" maxLength={64} required autoComplete="off"/><label htmlFor="thread-append-task">Follow-up task</label><textarea id="thread-append-task" name="task" rows={3} maxLength={262144} required/><button type="submit" disabled={threadPending}>Append Job</button></form><button className="danger" type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete Thread</button></section>}</section>
     <RecoveryCount refresh={recoveryRefresh} />
     <WorkerSessions csrf={session.csrf || ''} />
     <section className="panel schedules-panel" aria-labelledby="schedules-title"><div className="section-heading"><h2 id="schedules-title">Schedules</h2><span className="muted" role="status">{scheduleLoading}</span></div><p className="muted">Schedule tasks run on their cron times. Cron uses UTC and supports one-minute minimum recurrence.</p><form className="schedule-form" onSubmit={createSchedule}><label htmlFor="schedule-cron">Cron (UTC)</label><input id="schedule-cron" name="cron" maxLength={128} required autoComplete="off" placeholder="0 9 * * 1-5"/><span className="muted">Five fields; UTC; one-minute minimum recurrence.</span><label htmlFor="schedule-repository">Repository alias</label><input id="schedule-repository" name="repository" maxLength={64} required autoComplete="off"/><label htmlFor="schedule-task">Task</label><textarea id="schedule-task" name="task" rows={4} maxLength={262144} required/><button id="schedule-submit" type="submit" disabled={schedulePending}>Create schedule</button></form>

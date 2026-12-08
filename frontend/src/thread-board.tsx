@@ -12,11 +12,12 @@ const submittedLanes = [
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
 
-export function ThreadBoard({ threads, selectedID, onSelect, onQueue }: {
+export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false }: {
   threads: Thread[];
   selectedID?: string;
   onSelect: (id: string) => void;
   onQueue: (request: ThreadRequest, key: string) => Promise<void>;
+  queueBlocked?: boolean;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [query, setQuery] = useState('');
@@ -137,7 +138,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue }: {
           {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Queue.</p>}
           {editing !== draft.key && <div className="ticket-actions">
             <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); }}>Edit</button>
-            <button type="button" aria-disabled={pending !== null} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Queueing…' : 'Queue'}</button>
+            <button type="button" aria-disabled={pending !== null} disabled={queueBlocked} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Queueing…' : 'Queue'}</button>
             <button type="button" className="secondary" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}>Discard</button>
           </div>}
         </article>)}

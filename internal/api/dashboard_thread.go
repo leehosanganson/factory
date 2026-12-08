@@ -40,9 +40,11 @@ type dashboardThreadCreateResponse struct {
 	Replayed bool                       `json:"replayed"`
 }
 
+// dashboardThreadDetailResponse carries either the redacted dashboardThreadJobResponse
+// or, for Jobs the calling operator owns, the submitterThreadJobResponse projection.
 type dashboardThreadDetailResponse struct {
-	Thread dashboardThreadResponse      `json:"thread"`
-	Jobs   []dashboardThreadJobResponse `json:"jobs"`
+	Thread dashboardThreadResponse `json:"thread"`
+	Jobs   []any                   `json:"jobs"`
 }
 
 type submitterDashboardJobResponse struct {
@@ -96,12 +98,26 @@ func projectDashboardThreadJob(job restjobs.Snapshot) dashboardThreadJobResponse
 	return dashboardThreadJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
 }
 
-func projectDashboardThreadJobs(jobs []restjobs.Snapshot) []dashboardThreadJobResponse {
-	result := make([]dashboardThreadJobResponse, 0, len(jobs))
+// projectDashboardOperatorThreadJobs redacts Jobs that another principal submitted.
+// Jobs owned by operatorID get the same specification and reply projection that
+// a submitter receives for their own Thread.
+func projectDashboardOperatorThreadJobs(jobs []restjobs.Snapshot, operatorID string) []any {
+	result := make([]any, 0, len(jobs))
 	for _, job := range jobs {
+		if operatorID != "" && job.Submitter == operatorID {
+			result = append(result, projectSubmitterThreadJob(job))
+			continue
+		}
 		result = append(result, projectDashboardThreadJob(job))
 	}
 	return result
+}
+
+func projectSubmitterThreadJob(job restjobs.Snapshot) submitterThreadJobResponse {
+	return submitterThreadJobResponse{
+		submitterDashboardJobResponse: projectSubmitterDashboardJob(job),
+		Specification:                 ownerSpecification{Repository: job.Request.Repository, Task: job.Request.Task},
+	}
 }
 
 func projectSubmitterDashboardJob(job restjobs.Snapshot) submitterDashboardJobResponse {

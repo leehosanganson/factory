@@ -61,6 +61,55 @@ func TestTaskBoardReplyIsOwnerOnly(t *testing.T) {
 	}
 }
 
+func TestDashboardOperatorSeesOnlyOwnedSpecificationAndReply(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	own, _, err := manager.AdmitThreadAs("operator-own", "admin", restjobs.Request{Repository: "widget", Task: "operator own prompt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := manager.AdmitThreadAs("operator-other", "alice", restjobs.Request{Repository: "widget", Task: "alice private prompt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := manager.ClaimNext()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.ID != own.Jobs[0].ID {
+		t.Fatalf("claimed job %s, want operator job %s", claimed.ID, own.Jobs[0].ID)
+	}
+	if err := manager.RecordVerificationEvidence(claimed.ID, restjobs.VerificationEvidence{Reply: "operator reply text"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Finish(claimed.ID, restjobs.StatusSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	handler := newTestHandler(t, manager, nil)
+	handler.config.DashboardOperatorID = "admin"
+
+	ownResponse := httptest.NewRecorder()
+	handler.ServeAsDashboardOperator(ownResponse, httptest.NewRequest(http.MethodGet, "/v1/threads/"+own.Thread.ID, nil))
+	if ownResponse.Code != http.StatusOK {
+		t.Fatalf("own Thread status=%d body=%s", ownResponse.Code, ownResponse.Body.String())
+	}
+	for _, want := range []string{"operator own prompt", `"specification"`, "operator reply text", `"reply"`} {
+		if !strings.Contains(ownResponse.Body.String(), want) {
+			t.Errorf("own Thread omitted %q: %s", want, ownResponse.Body.String())
+		}
+	}
+
+	otherResponse := httptest.NewRecorder()
+	handler.ServeAsDashboardOperator(otherResponse, httptest.NewRequest(http.MethodGet, "/v1/threads/"+other.Thread.ID, nil))
+	if otherResponse.Code != http.StatusOK || !strings.Contains(otherResponse.Body.String(), other.Jobs[0].ID) {
+		t.Fatalf("other Thread status=%d body=%s", otherResponse.Code, otherResponse.Body.String())
+	}
+	for _, forbidden := range []string{"alice private prompt", "specification", `"reply"`, "reply_truncated"} {
+		if strings.Contains(otherResponse.Body.String(), forbidden) {
+			t.Errorf("operator saw %q on another principal's Job: %s", forbidden, otherResponse.Body.String())
+		}
+	}
+}
+
 func TestOwnerSpecificationDoesNotReachOperatorOrLists(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	thread, _, err := manager.AdmitThreadAs("specification", "alice", restjobs.Request{Repository: "widget", Task: "private specification sentinel"})

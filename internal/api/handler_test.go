@@ -1150,7 +1150,7 @@ func TestDashboardPrincipalIsBoundToConfiguredOperatorAndSafeRoutes(t *testing.T
 	request = httptest.NewRequest(http.MethodGet, "/v1/threads/"+created.Thread.ID, nil)
 	response = httptest.NewRecorder()
 	handler.ServeAsDashboardOperator(response, request)
-	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "private append seed") || strings.Contains(response.Body.String(), "private append task") || strings.Contains(response.Body.String(), `"provider"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "private append task") || !strings.Contains(response.Body.String(), `"specification"`) || strings.Contains(response.Body.String(), `"provider"`) {
 		t.Fatalf("dashboard Thread detail status=%d body=%s", response.Code, response.Body.String())
 	}
 	request = httptest.NewRequest(http.MethodGet, "/v1/schedules", nil)
@@ -1236,7 +1236,7 @@ func TestDashboardThreadCreateAndInspectUseSafeProjection(t *testing.T) {
 	if inspect.Code != http.StatusOK || !strings.Contains(inspect.Body.String(), created.Job.ID) {
 		t.Fatalf("dashboard Thread inspect status=%d body=%s", inspect.Code, inspect.Body.String())
 	}
-	for _, forbidden := range []string{"sentinel private task", "request", "provider", "submitted_by", "job_ids", "completed_by"} {
+	for _, forbidden := range []string{"request", "provider", "submitted_by", "job_ids", "completed_by"} {
 		if strings.Contains(inspect.Body.String(), forbidden) {
 			t.Errorf("dashboard Thread inspect exposed %q: %s", forbidden, inspect.Body.String())
 		}
@@ -1245,6 +1245,9 @@ func TestDashboardThreadCreateAndInspectUseSafeProjection(t *testing.T) {
 		if !strings.Contains(inspect.Body.String(), allowed) {
 			t.Errorf("dashboard Thread inspect omitted allowlisted field %s: %s", allowed, inspect.Body.String())
 		}
+	}
+	if !strings.Contains(inspect.Body.String(), "sentinel private task") {
+		t.Errorf("dashboard operator did not receive its own Thread specification: %s", inspect.Body.String())
 	}
 	other, _, err := manager.AdmitThreadAs("submitted-thread", "alice", restjobs.Request{Repository: "widget", Task: "another private sentinel"})
 	if err != nil {
