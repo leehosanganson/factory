@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -30,20 +31,55 @@ var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 type LocalFront struct {
 	Host     string
 	Loopback bool
-	lookup   func(context.Context, string) ([]string, error)
+	// SignInOff lets requests from this computer through the proxy use the
+	// UI as the operator without an account or password.
+	SignInOff bool
+	// SignInNote says why FACTORY_SIGN_IN=off was not applied, for the log.
+	SignInNote string
+	lookup     func(context.Context, string) ([]string, error)
 }
 
 // LocalFrontFromEnvironment reads the Compose web proxy's service name
-// (FACTORY_WEB_FRONT_HOST) and the host address it is published on
-// (FACTORY_UI_BIND). Without a service name there is no trusted proxy.
+// (FACTORY_WEB_FRONT_HOST), the host address it is published on
+// (FACTORY_UI_BIND), and FACTORY_SIGN_IN. Without a service name there is no
+// trusted proxy.
 func LocalFrontFromEnvironment() *LocalFront {
+	return localFrontFromEnvironment(net.DefaultResolver.LookupHost)
+}
+
+func localFrontFromEnvironment(lookup func(context.Context, string) ([]string, error)) *LocalFront {
 	host := os.Getenv("FACTORY_WEB_FRONT_HOST")
 	if host == "" {
 		return nil
 	}
 	bind := os.Getenv("FACTORY_UI_BIND")
 	ip := net.ParseIP(bind)
-	return &LocalFront{Host: host, Loopback: bind == "localhost" || ip != nil && ip.IsLoopback()}
+	front := &LocalFront{Host: host, Loopback: bind == "localhost" || ip != nil && ip.IsLoopback()}
+	switch mode := os.Getenv("FACTORY_SIGN_IN"); {
+	case mode == "" || mode == "required":
+	case mode != "off":
+		front.SignInNote = "FACTORY_SIGN_IN must be off or required; sign-in stays required"
+	case !front.Loopback:
+		front.SignInNote = "FACTORY_SIGN_IN=off ignored: the UI is published beyond this computer (FACTORY_UI_BIND)"
+	default:
+		// Docker Desktop lets containers, including the Worker that runs agent
+		// code, reach this computer's loopback ports through
+		// host.docker.internal, so the Worker could use the UI as the operator.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if _, err := lookup(ctx, "host.docker.internal"); err == nil {
+			front.SignInNote = "FACTORY_SIGN_IN=off ignored: on Docker Desktop, containers can reach this computer's loopback ports"
+		} else {
+			front.SignInOff = true
+		}
+	}
+	return front
+}
+
+// opensWithoutSignIn reports whether the request may use the UI as the
+// operator without signing in.
+func (f *LocalFront) opensWithoutSignIn(r *http.Request) bool {
+	return f != nil && f.SignInOff && f.allowsBrowserSetup(r)
 }
 
 // allowsBrowserSetup reports whether the request came through the proxy from
@@ -111,6 +147,10 @@ func (h *setupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	browser := h.front.allowsBrowserSetup(r)
+	if r.Method == http.MethodGet && h.front.opensWithoutSignIn(r) {
+		writeJSON(w, http.StatusOK, map[string]any{"required": false, "sign_in_off": true})
+		return
+	}
 	if r.Method == http.MethodGet {
 		_, tokenErr := os.Stat(filepath.Join(h.directory, "setup-token"))
 		writeJSON(w, http.StatusOK, map[string]any{"required": !complete, "token_required": !browser, "token_available": !browser && tokenErr == nil})

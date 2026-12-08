@@ -6,6 +6,7 @@ import (
 	"embed"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -43,6 +44,7 @@ type Handler struct {
 	passwords       *restserver.PasswordAccounts
 	setupDirectory  string
 	setupPrincipals []restserver.PrincipalConfig
+	front           *LocalFront
 	loginSlots      chan struct{}
 	loginAttempts   int
 	loginWindow     time.Time
@@ -56,9 +58,11 @@ func New(api *restapi.Handler, operatorID string, passwords ...*restserver.Passw
 	return h
 }
 
-func NewWithSetup(api *restapi.Handler, operatorID, directory string, principals []restserver.PrincipalConfig) http.Handler {
+// NewWithSetup serves the UI for an installation that creates its account at
+// first run. front, when not nil, is the trusted local web proxy.
+func NewWithSetup(api *restapi.Handler, operatorID, directory string, principals []restserver.PrincipalConfig, front *LocalFront) http.Handler {
 	h := New(api, operatorID).(*Handler)
-	h.setupDirectory, h.setupPrincipals = directory, principals
+	h.setupDirectory, h.setupPrincipals, h.front = directory, principals, front
 	return h
 }
 
@@ -69,7 +73,21 @@ func (h *Handler) passwordAccounts() *restserver.PasswordAccounts {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.setupDirectory != "" {
+	open := h.front.opensWithoutSignIn(r)
+	if open && r.URL.Path == "/ui/session" && r.Method == http.MethodGet && r.URL.RawQuery == "" {
+		secureHeaders(w)
+		current, ok := h.getSession(r)
+		if !ok {
+			var err error
+			if current, err = h.startSession(w, restserver.Principal{ID: h.operatorID, Role: "operator"}); err != nil {
+				http.Error(w, err.Error(), http.StatusServiceUnavailable)
+				return
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories()})
+		return
+	}
+	if h.setupDirectory != "" && !open {
 		h.mu.Lock()
 		if h.passwords == nil {
 			h.passwords, _ = restserver.LoadPasswordAccounts(filepath.Join(h.setupDirectory, "web-passwords.json"), h.setupPrincipals, h.operatorID)
@@ -224,27 +242,35 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	current, err := h.startSession(w, principal)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories()})
+}
+
+// startSession records a new session for principal and sets its cookie.
+func (h *Handler) startSession(w http.ResponseWriter, principal restserver.Principal) (session, error) {
 	id, err := randomValue()
 	if err != nil {
-		http.Error(w, "session unavailable", http.StatusInternalServerError)
-		return
+		return session{}, errors.New("session unavailable")
 	}
 	csrf, err := randomValue()
 	if err != nil {
-		http.Error(w, "session unavailable", http.StatusInternalServerError)
-		return
+		return session{}, errors.New("session unavailable")
 	}
+	current := session{principal: principal, csrf: csrf, expires: h.now().Add(sessionTTL)}
 	h.mu.Lock()
 	h.purgeExpiredLocked()
 	if len(h.sessions) >= maxLiveSessions {
 		h.mu.Unlock()
-		http.Error(w, "session capacity full", http.StatusServiceUnavailable)
-		return
+		return session{}, errors.New("session capacity full")
 	}
-	h.sessions[id] = session{principal: principal, csrf: csrf, expires: h.now().Add(sessionTTL)}
+	h.sessions[id] = current
 	h.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, Expires: h.now().Add(sessionTTL), MaxAge: int(sessionTTL.Seconds())})
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": csrf, "role": principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories()})
+	return current, nil
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {
