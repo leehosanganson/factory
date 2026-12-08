@@ -24,11 +24,11 @@ for (const width of [1440, 1024, 390]) {
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
     await page.reload();
-    const card = page.getByRole('region', { name: 'Your Threads' }).getByRole('button', { name: thread.id, exact: true });
+    const card = page.getByRole('region', { name: 'Your Threads' }).locator(`[data-thread-id="${thread.id}"]`);
     await expect(card).toHaveAttribute('aria-pressed', 'false');
     await card.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: `Thread ${thread.id}`, exact: true })).toBeFocused();
+    await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
     await expect(card).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('region', { name: 'Thread review', exact: true })).toBeVisible();
     await expect(page.locator('.submitted-specification')).toContainText(task);
@@ -44,6 +44,6 @@ for (const width of [1440, 1024, 390]) {
     await expect(card).toBeFocused();
     await expect(card).toHaveAttribute('aria-pressed', 'false');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(page.getByRole('heading', { name: `Thread ${thread.id}`, exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toHaveCount(0);
   });
 }

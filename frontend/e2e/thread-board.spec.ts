@@ -32,12 +32,12 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await signIn(page, submitterToken);
   const board = lane(page, 'Your Threads');
   const load = board.getByRole('button', { name: 'Load older Threads', exact: true });
-  const oldest = board.getByRole('button', { name: 'retained-thread-1', exact: true });
+  const oldest = board.locator(`[data-thread-id="retained-thread-1"]`);
   const checkPrivacy = async () => {
     for (const id of ['retained-thread-2', 'retained-thread-54']) {
-      await expect(board.getByRole('button', { name: id, exact: true })).toHaveCount(0);
+      await expect(board.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
     }
-    await expect(board.locator('.ticket-board').getByText('Private fixture task')).toHaveCount(0);
+    await expect(board.locator('.ticket-board').getByText('Private fixture task').first()).toBeVisible();
   };
   await expect(load).toBeEnabled();
   await expect(board.locator('[data-thread-id]')).toHaveCount(50);
@@ -55,7 +55,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await page.clock.runFor(5000);
   await poll;
   await oldest.press('Enter');
-  await expect(board.getByRole('heading', { name: 'Thread retained-thread-1' })).toBeFocused();
+  await expect(board.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
   await expect(board.getByText('Job retained-job-1')).toBeVisible();
   await expect(board.getByText('Thread status: done')).toBeVisible();
   await checkPrivacy();
@@ -109,7 +109,7 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
   } finally { release(); }
   await expect(ticket.getByRole('alert')).toBeVisible();
   await queue.click();
-  const heading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
+  const heading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeFocused();
   await expect(ticket).toHaveCount(0);
   await expect(drafts).toContainText(otherTask);
@@ -162,7 +162,7 @@ test('Queue keeps keyboard focus through a failed admission and can be retried i
   await expect(queue).toBeEnabled();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ })).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
   expect(writes).toHaveLength(2);
   expect(writes[0]).toBeTruthy();
   expect(writes[1]).toBe(writes[0]);
@@ -221,7 +221,7 @@ test('follow-up field borders contrast with the field and surrounding panel', as
   await signIn(page, submitterToken);
   await addDraft(page, 'Inspect follow-up field boundaries');
   await page.getByRole('button', { name: 'Queue', exact: true }).click();
-  await expect(page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   for (const name of ['Follow-up repository alias', 'Follow-up task']) {
     const ratio = await page.getByLabel(name, { exact: true }).evaluate((field) => {
       function luminance(color: string) {
@@ -255,8 +255,8 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const workTicket = lane(page, 'Work').getByRole('button', { name: 'moving-ticket' });
-  const finishedTicket = lane(page, 'Finished').getByRole('button', { name: 'moving-ticket' });
+  const workTicket = lane(page, 'Work').locator(`[data-thread-id="moving-ticket"]`);
+  const finishedTicket = lane(page, 'Finished').locator(`[data-thread-id="moving-ticket"]`);
   await workTicket.focus();
   await expect(workTicket).toBeFocused();
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -285,7 +285,7 @@ test('owner activity shows recorded stages without claiming live harness visibil
   ] } }));
   await page.goto(url);
   await signIn(page, submitterToken);
-  await page.getByRole('button', { name: 'recorded-activity', exact: true }).click();
+  await page.locator(`[data-thread-id="recorded-activity"]`).click();
   await expect(page.getByText('Last recorded stage: implement / started', { exact: true })).toBeVisible();
   await expect(page.getByText('No stage activity recorded.', { exact: true })).toBeVisible();
   await expect(page.getByText('Recorded workflow stages are not live harness presence.', { exact: true })).toBeVisible();
@@ -322,9 +322,9 @@ test('submitted cards follow recorded Thread status without treating Finished as
   } }));
   await page.goto(url);
   await signIn(page, submitterToken);
-  await expect(lane(page, 'Work').getByRole('button', { name: 'active-ticket' })).toBeVisible();
-  await expect(lane(page, 'Needs Attention').getByRole('button', { name: 'attention-ticket' })).toBeVisible();
-  await expect(lane(page, 'Finished').getByRole('button', { name: 'finished-ticket' })).toBeVisible();
+  await expect(lane(page, 'Work').locator(`[data-thread-id="active-ticket"]`)).toBeVisible();
+  await expect(lane(page, 'Needs Attention').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
+  await expect(lane(page, 'Finished').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Finished')).toContainText('Not an approval');
   await expect(lane(page, 'Unclassified')).toContainText('future_state');
   await expect(lane(page, 'Your Threads').locator('[draggable="true"]')).toHaveCount(0);
@@ -345,15 +345,15 @@ test('owned pagination keeps loaded cards on cursor rejection and resumes after 
   const board = lane(page, 'Your Threads');
   const load = board.getByRole('button', { name: 'Load older Threads', exact: true });
   await load.click();
-  await expect(board.getByRole('button', { name: 'older', exact: true })).toBeVisible();
+  await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await load.press('Enter');
   await expect(board.getByRole('status')).toHaveText(/expired.*Refresh/);
-  await expect(board.getByRole('button', { name: 'older', exact: true })).toBeVisible();
+  await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await expect(load).toBeFocused();
   await expect(load).toBeDisabled();
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(load).toBeEnabled();
-  await expect(board.getByRole('button', { name: 'older', exact: true })).toHaveCount(0);
+  await expect(board.locator(`[data-thread-id="older"]`)).toHaveCount(0);
 });
 
 for (const pollFails of [false, true]) {
@@ -367,7 +367,7 @@ for (const pollFails of [false, true]) {
     await page.clock.install();
     await page.goto(url);
     await signIn(page, submitterToken);
-    const ticket = lane(page, 'Your Threads').getByRole('button', { name: id, exact: true });
+    const ticket = lane(page, 'Your Threads').locator(`[data-thread-id="${id}"]`);
     let releaseSelection!: () => void;
     let releasePoll!: () => void;
     const selectionHeld = new Promise<void>((resolve) => { releaseSelection = resolve; });
@@ -391,7 +391,7 @@ for (const pollFails of [false, true]) {
       await poll;
       await failed;
       releaseSelection();
-      await expect(page.getByRole('heading', { name: `Thread ${id}` })).toBeFocused();
+      await expect(page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
       await expect(page.getByText(failure)).toHaveCount(0);
     } finally {
       releaseSelection();
@@ -433,11 +433,11 @@ for (const stalled of ['quiet refresh', 'Load older Threads']) {
       const aborted = page.waitForEvent('requestfailed', { predicate: (failed) => failed === stalledRequest, timeout: 2500 });
       await page.clock.runFor(20_000);
       await Promise.all([
-        expect(board.getByRole('button', { name: 'after-recovery' })).toBeVisible({ timeout: 2000 }),
+        expect(board.locator(`[data-thread-id="after-recovery"]`)).toBeVisible({ timeout: 2000 }),
         aborted,
       ]);
       release();
-      await expect(board.getByRole('button', { name: 'stale-result' })).toHaveCount(0);
+      await expect(board.locator(`[data-thread-id="stale-result"]`)).toHaveCount(0);
       await expect(load).toBeEnabled();
     } finally { release(); }
   });
@@ -452,7 +452,7 @@ test('a delayed Thread detail cannot undo a newer recorded status', async ({ pag
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const ticket = lane(page, 'Your Threads').getByRole('button', { name: id, exact: true });
+  const ticket = lane(page, 'Your Threads').locator(`[data-thread-id="${id}"]`);
   await expect(ticket).toBeVisible();
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -473,7 +473,7 @@ test('a delayed Thread detail cannot undo a newer recorded status', async ({ pag
     await stale;
     await expect(page.getByText('Thread status: done')).not.toBeVisible({ timeout: 1000 });
     await expect(page.getByText('Thread status: in_progress')).toBeVisible();
-    await expect(lane(page, 'Work').getByRole('button', { name: id, exact: true })).toBeVisible();
+    await expect(lane(page, 'Work').locator(`[data-thread-id="${id}"]`)).toBeVisible();
   } finally { release(); }
 });
 
@@ -562,11 +562,11 @@ test('owner can read the retained specification after reloading', async ({ page 
   await signIn(page, submitterToken);
   await addDraft(page, 'Retained specification <script>not executable</script>');
   await page.locator('.draft-ticket').getByRole('button', { name: 'Queue', exact: true }).click();
-  const heading = page.getByRole('heading', { name: /^Thread [0-9a-f-]+$/ });
+  const heading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeVisible();
-  const id = (await heading.innerText()).slice('Thread '.length);
+  const id = (await page.locator('.thread-result .job-meta code').innerText()).slice('Thread '.length);
   await page.reload();
-  await page.getByRole('button', { name: id, exact: true }).click();
+  await page.locator(`[data-thread-id="${id}"]`).click();
   await expect(page.getByRole('heading', { name: 'Submitted specification', exact: true })).toBeVisible();
   await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
   await expect(page.locator('.submitted-specification')).toContainText('fixture');

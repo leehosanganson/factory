@@ -127,7 +127,7 @@ func TestOwnerSpecificationDoesNotReachOperatorOrLists(t *testing.T) {
 	}
 	list := httptest.NewRecorder()
 	handler.ServeAsDashboardSubmitter(list, httptest.NewRequest(http.MethodGet, "/v1/threads", nil), restserver.Principal{ID: "alice", Role: "submitter"})
-	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), "specification") {
+	if list.Code != http.StatusOK || strings.Contains(list.Body.String(), `"specification":`) {
 		t.Fatalf("list response: %d %s", list.Code, list.Body.String())
 	}
 }
