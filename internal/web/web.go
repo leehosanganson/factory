@@ -131,7 +131,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if current, ok := h.getSession(r); ok {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute()})
+			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories()})
 		} else {
 			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute()})
 		}
@@ -244,7 +244,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	h.sessions[id] = session{principal: principal, csrf: csrf, expires: h.now().Add(sessionTTL)}
 	h.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: id, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, Expires: h.now().Add(sessionTTL), MaxAge: int(sessionTTL.Seconds())})
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": csrf, "role": principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute()})
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": csrf, "role": principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories()})
 }
 
 func (h *Handler) logout(w http.ResponseWriter, r *http.Request) {

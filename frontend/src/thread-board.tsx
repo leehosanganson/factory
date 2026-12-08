@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { RepositoryField } from './repository-field';
 
 export type Thread = { id: string; title?: string; status: string; created_at: string; updated_at: string; completed_at?: string };
 export type ThreadRequest = { repository: string; task: string };
@@ -15,6 +16,10 @@ function matchesThreadQuery(thread: Thread, query: string) {
   return !needle || thread.id.toLowerCase().includes(needle) || (thread.title ?? '').toLowerCase().includes(needle);
 }
 
+const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', done: 'Finished', queued: 'Waiting to start', running: 'Running', succeeded: 'Succeeded', failed: 'Failed', canceled: 'Canceled' };
+// statusWords turns a server status code into words; unknown codes stay as sent.
+export const statusWords = (status: string) => statusNames[status] ?? status;
+
 const submittedLanes = [
   { id: 'work', title: 'Work', status: 'in_progress', description: 'Jobs queued or running.' },
   { id: 'attention', title: 'Needs Attention', status: 'need_attention', description: 'The server recorded a need for attention.' },
@@ -22,12 +27,13 @@ const submittedLanes = [
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
 
-export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false }: {
+export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false, repositories }: {
   threads: Thread[];
   selectedID?: string;
   onSelect: (id: string) => void;
   onQueue: (request: ThreadRequest, key: string) => Promise<void>;
   queueBlocked?: boolean;
+  repositories?: string[];
 }) {
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [query, setQuery] = useState('');
@@ -109,13 +115,12 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
 
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} Threads</span></div><label className="board-search">Find a Thread<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title or Thread ID"/></label></div>{noMatches && <p role="status">No matching Threads in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'Thread' : 'Threads'}</span></div><label className="board-search">Find a Thread<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{noMatches && <p role="status">No matching Threads in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Only in this tab. No Job starts until you queue it.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
-        <label htmlFor="draft-repository">Repository alias</label>
-        <input id="draft-repository" name="repository" maxLength={64} required onChange={(event) => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a repository alias.')}/>
+        <RepositoryField id="draft-repository" label="Repository" repositories={repositories}/>
         <label htmlFor="draft-task">Task</label>
         <textarea id="draft-task" name="task" rows={3} maxLength={262144} required onChange={(event) => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a task.')}/>
         <button className="secondary" type="submit">Add draft</button>
@@ -137,8 +142,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request: { repository: editRepository.trim(), task: editTask }, error: changed ? undefined : row.error } : row));
             setEditing(null);
           }}>
-            <label htmlFor={`edit-repo-${draft.key}`}>Edit repository alias</label>
-            <input id={`edit-repo-${draft.key}`} value={editRepository} maxLength={64} required onChange={(event) => setEditRepository(event.target.value)}/>
+            <RepositoryField id={`edit-repo-${draft.key}`} label="Edit repository" repositories={repositories} value={editRepository} onChange={setEditRepository}/>
             <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
             <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
             {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
@@ -178,9 +182,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
         </div>}
         <div className="ticket-stack">
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}`} key={thread.id}>
-            <div className="ticket-label"><span>Thread</span><span className="ticket-state">{thread.status}</span></div>
+            <div className="ticket-label"><span>Thread</span><span className="ticket-state">{statusWords(thread.status)}</span></div>
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
-            <span className="ticket-meta job-meta"><code>{thread.id}</code></span>
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated {new Date(thread.updated_at).toLocaleString()}</time>
           </article>) : <p className="lane-empty">No Threads here.</p>}
         </div>
