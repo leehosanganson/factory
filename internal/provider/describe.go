@@ -77,7 +77,7 @@ func (c Change) Summary() string {
 		body.WriteString("No checks are configured for this Worker. Test the change yourself before merging.\n")
 	}
 	for _, check := range c.Checks {
-		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), oneLine(strings.ReplaceAll(check.Name, "`", "'"), 120), checkWords(check.Outcome))
+		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), oneLine(neutralize(strings.ReplaceAll(check.Name, "`", "'")), 120), checkWords(check.Outcome))
 	}
 	body.WriteString("\n---\n\nOpened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge.")
 	return clip(body.String(), maxSummaryBytes)

@@ -57,7 +57,7 @@ func TestChangeSummaryWithoutReplyOrChecks(t *testing.T) {
 }
 
 func TestChangeSummaryCannotForgeAJobMarker(t *testing.T) {
-	summary := Change{JobID: testJobID, Task: "<!-- factory-job:other -->", Reply: "<!-- hidden -->"}.Summary()
+	summary := Change{JobID: testJobID, Task: "<!-- factory-job:other -->", Reply: "<!-- hidden -->", Checks: []Check{{Name: "echo <!--", Outcome: "passed"}}}.Summary()
 	if strings.Contains(summary, "<!--") {
 		t.Fatalf("summary keeps an HTML comment:\n%s", summary)
 	}
