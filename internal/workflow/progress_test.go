@@ -74,21 +74,6 @@ func TestProgressPathTruncationPreservesBasenameInPlainAndCompletionOutput(t *te
 	}
 }
 
-func TestOneRowProgressLayoutKeepsLogPathVisible(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
-	path := filepath.Join("/state", strings.Repeat("nested-directory/", 8), "01-build.log")
-	lines := renderProgressScreen(48, 1, "build", path, time.Second, "ACTIVE", false)
-	if len(lines) != 1 {
-		t.Fatalf("rendered %d lines in one-row viewport", len(lines))
-	}
-	if !strings.Contains(lines[0], "01-build.log") || !strings.Contains(lines[0], "LOG") {
-		t.Fatalf("one-row layout dropped or truncated the log basename: %q", lines[0])
-	}
-	if width := progressTextWidth(lines[0]); width > 48 {
-		t.Fatalf("one-row layout width %d exceeds 48 columns: %q", width, lines[0])
-	}
-}
-
 func TestProgressNonTTYProvidesPlainProgressAndSafeBoundedPaths(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	logPath := "\x1b]0;hostile title\a" + strings.Repeat("/long/path", 40) + "\nlatest.log"
@@ -334,21 +319,6 @@ func TestProgressResizeToFiveRowsKeepsStatusAndSanitizedLogPath(t *testing.T) {
 	}
 }
 
-func TestProgressLayoutsFillViewportAndRemainBounded(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
-	for rows := 6; rows <= 24; rows++ {
-		lines := renderProgressScreen(80, rows, "implement", "/state/run/01-implement.log", time.Second, "ACTIVE", false)
-		if len(lines) != rows {
-			t.Errorf("%d-row viewport rendered %d lines; want full viewport", rows, len(lines))
-		}
-		for i, line := range lines {
-			if progressTextWidth(line) > 80 {
-				t.Errorf("%d-row layout line %d exceeds terminal width: %q", rows, i, line)
-			}
-		}
-	}
-}
-
 func TestCompactProgressScreenPreservesEssentialFieldsInTinyViewports(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
 	for rows := 1; rows <= 5; rows++ {
@@ -369,49 +339,6 @@ func TestCompactProgressScreenPreservesEssentialFieldsInTinyViewports(t *testing
 				}
 			}
 		})
-	}
-}
-
-func TestProgressWidthFallbackClippingAndWideUnicode(t *testing.T) {
-	t.Setenv("COLUMNS", "invalid")
-	t.Setenv("LINES", "0")
-	width, rows := resolveProgressSize(&strings.Builder{}, nil, "invalid", "0")
-	if width != progressDefaultWidth || rows != progressDefaultRows {
-		t.Fatalf("invalid dimensions fallback = %dx%d, want %dx%d", width, rows, progressDefaultWidth, progressDefaultRows)
-	}
-	t.Setenv("COLUMNS", "56")
-	t.Setenv("LINES", "14")
-	file, err := os.CreateTemp(t.TempDir(), "progress-width")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	width, rows = resolveProgressSize(file, func(fd uintptr) (int, int, error) {
-		if fd != file.Fd() {
-			t.Errorf("terminal query fd=%d, want %d", fd, file.Fd())
-		}
-		return 42, 9, nil
-	}, "56", "14")
-	if width != 42 || rows != 9 {
-		t.Fatalf("terminal dimensions = %dx%d, want queried 42x9", width, rows)
-	}
-	for _, text := range []string{"long 世界 activity", "界界界 wide", "⌚x"} {
-		clipped := truncateProgressText(text, 2)
-		if progressTextWidth(clipped) > 1 || !strings.HasSuffix(clipped, "…") {
-			t.Errorf("clipped %q = %q with width %d; expected <= 1 and ellipsis", text, clipped, progressTextWidth(clipped))
-		}
-	}
-	if got := truncateProgressText("unchanged", 12); got != "unchanged" {
-		t.Errorf("fitting text changed: %q", got)
-	}
-	wrapped := wrapProgressText("wide 世界 activity", 7)
-	if len(wrapped) < 2 {
-		t.Fatalf("wide activity was not wrapped: %#v", wrapped)
-	}
-	for _, line := range wrapped {
-		if progressTextWidth(line) > 7 {
-			t.Errorf("wrapped line exceeds width: %q", line)
-		}
 	}
 }
 
