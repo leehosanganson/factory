@@ -1,0 +1,15 @@
+# Adds a deterministic fake model next to the normal stack. Used by `make e2e`.
+services:
+  model:
+    image: node:24-alpine
+    command: ["node", "/fake-model.mjs"]
+    volumes:
+      - ./e2e/fake-model.mjs:/fake-model.mjs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 2s
+      retries: 15
+  worker:
+    depends_on:
+      model:
+        condition: service_healthy

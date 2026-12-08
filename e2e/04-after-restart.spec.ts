@@ -1,0 +1,24 @@
+import { expect, test } from "@playwright/test";
+import { addDraft, signIn } from "./helpers";
+
+// `make e2e` restarts Controller and Worker before running these.
+test.describe("@after-restart", () => {
+  test("earlier Threads, tasks and replies are still there", async ({ page }) => {
+    await signIn(page);
+    await page.getByRole("region", { name: "Finished" }).getByRole("article").first().getByRole("button").click();
+
+    const review = page.getByRole("region", { name: "Thread review" });
+    await expect(review.getByText("Created hello.txt.", { exact: true })).toBeVisible();
+    await expect(review.getByText("Earlier in this Thread: Created hello.txt.")).toBeVisible();
+  });
+
+  test("the confirmed model still runs new work", async ({ page }) => {
+    await signIn(page);
+    await expect(page.getByRole("heading", { name: "Worker setup required" })).toHaveCount(0);
+    const draft = await addDraft(page, 'create after-restart.txt containing "still works"');
+    await draft.getByRole("button", { name: "Queue" }).click();
+
+    const finished = page.getByRole("region", { name: "Finished" });
+    await expect(finished.getByRole("article")).toHaveCount(2, { timeout: 120_000 });
+  });
+});

@@ -74,9 +74,6 @@ jobs:
       - name: Build
         run: make build
 
-      - name: Check Compose configuration
-        run: python3 scripts/test_compose_contract.py
-
       - name: Test coverage gate
         run: make test-coverage
 
@@ -136,7 +133,7 @@ jobs:
         run: make vet
 
   container-image:
-    name: Compose service images
+    name: Compose images and end-to-end suite
     runs-on: ubuntu-latest
     env:
       POSTGRES_PASSWORD: ci-config-validation-only
@@ -146,13 +143,25 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Validate production and watch configuration
-        run: |
-          docker compose -f docker-compose.yaml config --quiet
-          docker compose -f docker-compose.yaml -f docker-compose.dev.yaml config --quiet
+      - name: Check Compose contract
+        run: make compose-check
 
       - name: Build images
         run: make container-build
+
+      - name: End-to-end suite
+        run: make e2e
+
+      - name: Collect end-to-end service logs
+        if: failure()
+        run: mkdir -p e2e/report && docker compose -p factory-e2e logs --no-color > e2e/report/services.log 2>&1 || true
+
+      - name: Upload end-to-end report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: e2e/report
 
   postgres-store-integration:
     name: PostgreSQL 18 Store and separate worker integration

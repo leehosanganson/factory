@@ -1,0 +1,33 @@
+import { expect, test } from "@playwright/test";
+import { addDraft, signIn } from "./helpers";
+
+// The fake model (e2e/fake-model.mjs) answers `create FILE containing "TEXT"`
+// by calling Pi's write tool, and answers "what did you create?" from the
+// earlier messages in the same Thread.
+const task = 'create hello.txt containing "hello from e2e"';
+
+test("a queued draft runs on the Worker and the Thread shows the task and reply", async ({ page }) => {
+  await signIn(page);
+  const draft = await addDraft(page, task);
+  await draft.getByRole("button", { name: "Queue" }).click();
+
+  const finished = page.getByRole("region", { name: "Finished" });
+  await expect(finished.getByRole("article")).toHaveCount(1, { timeout: 120_000 });
+  await finished.getByRole("article").getByRole("button").click();
+
+  const review = page.getByRole("region", { name: "Thread review" });
+  await expect(review.getByText(task)).toBeVisible();
+  await expect(review.getByText("Created hello.txt.")).toBeVisible();
+});
+
+test("a follow-up in the same Thread builds on the earlier work", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("region", { name: "Finished" }).getByRole("article").getByRole("button").click();
+
+  const review = page.getByRole("region", { name: "Thread review" });
+  await review.getByLabel("Follow-up repository alias").fill("local");
+  await review.getByLabel("Follow-up task").fill("what did you create?");
+  await review.getByRole("button", { name: "Send follow-up" }).click();
+
+  await expect(review.getByText("Earlier in this Thread: Created hello.txt.")).toBeVisible({ timeout: 120_000 });
+});

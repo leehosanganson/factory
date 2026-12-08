@@ -1,0 +1,21 @@
+import { defineConfig } from '@playwright/test';
+
+// The specs are one user's story, in file order, against a real stack that
+// `make e2e` starts. They share the account and the Threads they create.
+export default defineConfig({
+  testDir: '.',
+  testMatch: /\d\d-.*\.spec\.ts/,
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
+  reporter: [['list'], ['html', { open: 'never', outputFolder: 'report' }]],
+  use: {
+    baseURL: process.env.E2E_BASE_URL ?? 'https://localhost:18444',
+    ignoreHTTPSErrors: true,
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  outputDir: 'results',
+});

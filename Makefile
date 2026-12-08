@@ -23,6 +23,8 @@ test-dashboard-e2e: build
 	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
 
 # Local three-service stack. `make up PI_DIR=~/.pi/agent` also copies Pi credentials.
+# Recipes that use the generated .env unset POSTGRES_PASSWORD first: an
+# exported value would override the generated one and lock the Controller out.
 COMPOSE ?= docker compose
 PI_DIR ?=
 PI_SOURCE := $(if $(PI_DIR),$(shell cd "$(patsubst ~%,$(HOME)%,$(PI_DIR))" 2>/dev/null && pwd))
@@ -34,7 +36,7 @@ up:
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
 		--entrypoint /factory factory-pi-worker:local compose init $(if $(PI_SOURCE),--pi-dir /pi-source)
-	$(COMPOSE) up --build --detach --wait
+	env -u POSTGRES_PASSWORD $(COMPOSE) up --build --detach --wait
 	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
 	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'First-run setup token: %s\n' "$$(cat .local/factory-runtime/setup/setup-token)"; fi
 
@@ -51,23 +53,49 @@ container-build:
 	version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev); \
 	docker compose -f docker-compose.yaml build --build-arg VERSION=$$version controller worker ui
 
-.PHONY: test-compose-persistence test-compose-smoke test-compose-journey test-ui-recovery
+# Compose contract: the database password is required, and only the UI
+# publishes a port. Needs Docker and jq; no containers are started.
+.PHONY: compose-check
+compose-check:
+	@! POSTGRES_PASSWORD= $(COMPOSE) --env-file /dev/null -f docker-compose.yaml config --quiet 2>/dev/null || { echo 'Compose accepts an empty POSTGRES_PASSWORD' >&2; exit 1; }
+	@POSTGRES_PASSWORD=check $(COMPOSE) --env-file /dev/null -f docker-compose.yaml config --format json \
+		| jq -e '[.services | to_entries[] | select(.value.ports) | .key] == ["ui"]' >/dev/null || { echo 'A service other than ui publishes a port' >&2; exit 1; }
+	@POSTGRES_PASSWORD=check $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.dev.yaml config --quiet
 
-test-ui-recovery:
-	@test -n "$(FACTORY_TEST_BROWSER_SECCOMP)" || { echo 'Set FACTORY_TEST_BROWSER_SECCOMP to an absolute sandbox profile path'; exit 2; }
-	docker run --rm --pull never --network none --security-opt "seccomp=$(FACTORY_TEST_BROWSER_SECCOMP)" --security-opt label=disable --shm-size=256m \
-		--mount "type=bind,src=$(CURDIR)/frontend/live/thread-status.spec.ts,dst=/app/live/thread-status.spec.ts,readonly" \
-		--mount "type=bind,src=$(CURDIR)/internal/web/assets,dst=/run/test-assets,readonly" \
-		$(if $(FACTORY_TEST_BROWSER_IMAGE),$(FACTORY_TEST_BROWSER_IMAGE),factory-browser:local) thread-status.spec.ts
+# End-to-end suite: a disposable stack with a fake model, driven by Playwright
+# in Docker. See e2e/README.md. A failed run leaves the stack up for
+# inspection; `make e2e-down` removes it.
+.PHONY: e2e e2e-run e2e-up e2e-down
+E2E_PROJECT ?= factory-e2e
+E2E_PORT ?= 18444
+E2E_DIR = $(CURDIR)/.local/e2e
+E2E_COMPOSE = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT) $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml
+# Playwright shares the UI container's network, so https://localhost is Caddy
+# on Linux and Docker Desktop alike.
+E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PROJECT)-ui-1 --user "$$(id -u):$$(id -g)" --env HOME=/tmp \
+	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime \
+	--volume "$(CURDIR):/work" --workdir /work/e2e mcr.microsoft.com/playwright:v1.58.2-noble
 
-test-compose-journey:
-	bash scripts/test-compose.sh journey
+e2e:
+	@$(MAKE) --no-print-directory e2e-run || { echo 'E2E failed; stack left running at https://localhost:$(E2E_PORT). Report: e2e/report. Logs: $(COMPOSE) -p $(E2E_PROJECT) logs. Clean up: make e2e-down' >&2; exit 1; }
+	@$(MAKE) --no-print-directory e2e-down
 
-test-compose-persistence:
-	bash scripts/test-compose.sh persistence
+e2e-run: e2e-up
+	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert @after-restart'
+	$(E2E_COMPOSE) restart controller worker
+	$(E2E_COMPOSE) up --detach --wait
+	$(E2E_PLAYWRIGHT) npx playwright test --grep @after-restart
 
-test-compose-smoke:
-	bash scripts/test-compose.sh smoke
+e2e-up:
+	docker build --quiet --target pi-worker --tag factory-pi-worker:local . >/dev/null
+	docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
+		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" --entrypoint /factory factory-pi-worker:local \
+		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --pi-dir e2e/pi >/dev/null
+	$(E2E_COMPOSE) up --build --detach --wait
+
+e2e-down:
+	if [ -f "$(E2E_DIR)/.env" ]; then $(E2E_COMPOSE) down --volumes --remove-orphans; fi
+	rm -rf "$(E2E_DIR)"
 
 test:
 	go test ./...
@@ -119,7 +147,7 @@ clean:
 	rm -rf bin
 
 help:
-	@printf '%-8s %s\n' \
+	@printf '%-20s %s\n' \
 		up 'Build and start Factory locally; PI_DIR=~/.pi/agent copies Pi credentials' \
 		watch 'Run the stack with rebuild-on-change (after make up)' \
 		down 'Stop the stack and keep its data' \
@@ -130,10 +158,10 @@ help:
 		frontend-check 'Build React dashboard assets and verify the checked-in assets are current' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
-		test-ui-recovery 'Run offline browser status/recovery regression against built assets' \
-		test-compose-journey 'Run real-model browser Thread and follow-up checks (provider charges apply)' \
-		test-compose-persistence 'Run disposable browser persistence checks (prebuilt images required)' \
-		test-compose-smoke 'Run disposable real-model smoke with file and DB checks (provider charges apply)' \
+		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port' \
+		e2e 'Run the end-to-end suite against a disposable stack with a fake model' \
+		e2e-up 'Start the end-to-end stack without running tests (for iterating on a spec)' \
+		e2e-down 'Remove the end-to-end stack and its runtime' \
 		test 'Run all Go tests' \
 		fmt 'Format Go source files' \
 		vet 'Run go vet' \
