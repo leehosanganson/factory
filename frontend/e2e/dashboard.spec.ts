@@ -127,7 +127,7 @@ test('operator returning from confirmed Harness settings sees readiness without 
   await page.getByRole('button', { name: 'Use this model for new work', exact: true }).click();
   await expect(page.getByText('Confirmed for new work', { exact: true })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Back to workbench', exact: true }).click();
+  await page.getByRole('link', { name: 'Workbench', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Worker setup required' })).toHaveCount(0);
   await page.getByLabel('Repository alias', { exact: true }).fill('local');
   await page.getByLabel('Task', { exact: true }).fill('Ready after confirming the model.');
@@ -317,7 +317,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const submitterCookie = (await page.context().cookies(new URL(fixture.url).origin)).find((cookie) => cookie.name === 'factory_operator_session');
   expect(submitterCookie?.httpOnly).toBe(true);
   expect(submitterCookie?.secure).toBe(true);
-  for (const forbidden of ['Schedules', 'Worker sessions', 'Jobs needing recovery', 'Recent jobs', 'Admit a job']) {
+  for (const forbidden of ['Schedules', 'Worker sessions', 'Jobs needing recovery', 'Recent jobs', 'Queue a job']) {
     await expect(page.getByRole('heading', { name: forbidden, exact: true })).toHaveCount(0);
   }
 
@@ -331,7 +331,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
   await expect(job.locator('.status')).toHaveText('succeeded', { timeout: 30_000 });
-  await expect(job.getByRole('heading', { name: 'Safe outcome' })).toBeVisible();
+  await expect(job.getByRole('heading', { name: 'Outcome', exact: true })).toBeVisible();
   const passedCheck = job.locator('.safe-outcome').getByText('check-01: passed', { exact: true });
   await expect(passedCheck).toBeVisible();
   await expect(page.locator('.notification-list').getByRole('button', { name: `Thread ${threadID}` })).toBeVisible({ timeout: 10_000 });
@@ -530,7 +530,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await expect(page.locator('.notice')).toContainText(' admitted.');
   await expect(page.locator('.notice')).toHaveClass(/success/);
   await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(23, 107, 75)');
-  await expect(page.getByRole('link', { name: 'Harness settings' })).toHaveCSS('color', 'rgb(213, 237, 223)');
+  await expect(page.getByRole('link', { name: 'Harness settings' })).toHaveCSS('color', 'rgb(57, 66, 82)');
   const admissionNotice = (await page.locator('.notice').textContent()) || '';
   const jobID = admissionNotice.match(/Job ([0-9a-f-]+) admitted\./)?.[1];
   expect(jobID).toBeTruthy();
