@@ -464,7 +464,7 @@ func TestRunDashboardRoutesAreIntegratedWithoutChangingAPIListener(t *testing.T)
 	case listener = <-listenerReady:
 	case err := <-done:
 		t.Fatalf("server exited before listener startup: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("server did not start a listener")
 	}
 	defer listener.Close()
@@ -486,7 +486,7 @@ func TestRunDashboardRoutesAreIntegratedWithoutChangingAPIListener(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("server did not shut down")
 	}
 }
@@ -515,7 +515,7 @@ func TestRunLocalReadOnlyPreviewDoesNotGrantAPIAccess(t *testing.T) {
 			case err := <-done:
 				cancel()
 				t.Fatalf("server exited before startup: %v", err)
-			case <-time.After(5 * time.Second):
+			case <-time.After(serverWait):
 				cancel()
 				t.Fatal("server did not start")
 			}
@@ -526,7 +526,7 @@ func TestRunLocalReadOnlyPreviewDoesNotGrantAPIAccess(t *testing.T) {
 					if err != nil {
 						t.Error(err)
 					}
-				case <-time.After(5 * time.Second):
+				case <-time.After(serverWait):
 					t.Error("server did not shut down")
 				}
 			}()
@@ -1032,7 +1032,7 @@ func TestRunReadinessRecoversAfterProviderOutageAndBlocksAdmission(t *testing.T)
 		if err != nil {
 			t.Fatalf("server shutdown error: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("server did not shut down")
 	}
 }
@@ -1078,7 +1078,7 @@ func TestRunMemoryModeRejectsInterruptedDispositionEndpoint(t *testing.T) {
 		if err != nil {
 			t.Fatalf("server shutdown: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("server did not shut down")
 	}
 }
@@ -1172,7 +1172,7 @@ func TestRunLogsSelectedPersistenceAfterListenerReadiness(t *testing.T) {
 				if err != nil {
 					t.Fatalf("server shutdown error: %v", err)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(serverWait):
 				t.Fatal("server did not shut down")
 			}
 
@@ -1226,7 +1226,7 @@ func TestRunGracefulShutdownDrainsRunningJobBeforeDeadline(t *testing.T) {
 	case listener = <-listenerReady:
 	case err := <-done:
 		t.Fatalf("server exited before listener startup: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("server did not start a listener")
 	}
 	baseURL := "http://" + listener.Addr().String()
@@ -1286,7 +1286,7 @@ func TestRunCancelsDrainingJobAtSharedShutdownDeadline(t *testing.T) {
 	case listener = <-listenerReady:
 	case err := <-done:
 		t.Fatalf("server exited before listener startup: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("server did not start a listener")
 	}
 	baseURL := "http://" + listener.Addr().String()
@@ -1488,7 +1488,7 @@ func TestRunAuthenticatedSubmissionLifecycleAndShutdown(t *testing.T) {
 		if err != nil {
 			t.Fatalf("server shutdown error: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("server did not shut down")
 	}
 	if calls.Load() != 1 {
@@ -1622,7 +1622,7 @@ func TestRunExecutesFactoryStagesInPrivateWorkspace(t *testing.T) {
 		if err != nil {
 			t.Fatalf("server shutdown: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("server did not shut down")
 	}
 }
@@ -1808,7 +1808,7 @@ func TestRunRecordsExecutorFailureWithoutExposingDetails(t *testing.T) {
 		if err != nil {
 			t.Fatalf("server shutdown: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("server did not shut down")
 	}
 }
@@ -2029,3 +2029,8 @@ func waitForStatus(t *testing.T, url string, status int) {
 	}
 	t.Fatalf("server did not return status %d at %s", status, url)
 }
+
+// serverWait bounds how long a test waits for a server to start or stop.
+// http.Server.Shutdown may wait up to five seconds for a keep-alive
+// connection that never sent a request, so the bound must exceed that.
+const serverWait = 15 * time.Second

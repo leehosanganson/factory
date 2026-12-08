@@ -489,7 +489,7 @@ func TestRemoteWorkerHeartbeatCancellationFinishesAfterHarnessStops(t *testing.T
 		if err != nil {
 			t.Fatalf("remote Worker shutdown: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("remote Worker did not stop after cancellation")
 	}
 	requestMu.Lock()
@@ -686,7 +686,7 @@ func TestRemoteWorkerCompletesControllerClaimWithLocalHarnessAndChecks(t *testin
 	case err := <-done:
 		cancel()
 		t.Fatalf("remote Worker exited after finish with an error: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		cancel()
 		t.Fatal("remote Worker did not request another claim after successful finish")
 	}
@@ -696,7 +696,7 @@ func TestRemoteWorkerCompletesControllerClaimWithLocalHarnessAndChecks(t *testin
 		if err != nil {
 			t.Fatalf("remote Worker shutdown after cancellation: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("remote Worker did not return after cancellation")
 	}
 
@@ -817,7 +817,7 @@ func TestRemoteWorkerStopsOnClaimAttemptJobIDMismatch(t *testing.T) {
 		if errors.As(err, &retryable) {
 			t.Fatalf("claim validation error=%v, want non-retryable error", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("remote Worker did not stop after receiving the mismatched claim")
 	}
 
@@ -921,7 +921,7 @@ func TestRemoteWorkerFailsUnsupportedRepositoryWithoutRunningHarnessAndContinues
 	case err := <-done:
 		cancel()
 		t.Fatalf("remote Worker exited before reporting unsupported-repository failure: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		cancel()
 		t.Fatal("remote Worker did not report unsupported-repository failure")
 	}
@@ -930,7 +930,7 @@ func TestRemoteWorkerFailsUnsupportedRepositoryWithoutRunningHarnessAndContinues
 	case err := <-done:
 		cancel()
 		t.Fatalf("remote Worker exited after failure instead of polling again: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		cancel()
 		t.Fatal("remote Worker did not request another claim after reporting failure")
 	}
@@ -940,7 +940,7 @@ func TestRemoteWorkerFailsUnsupportedRepositoryWithoutRunningHarnessAndContinues
 		if err != nil {
 			t.Fatalf("remote Worker shutdown after cancellation: %v", err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("remote Worker did not return after cancellation")
 	}
 
@@ -1113,7 +1113,7 @@ func TestRemoteWorkerFailsInvalidAssignedTaskWithoutRunningHarnessAndContinuesPo
 			case err := <-done:
 				cancel()
 				t.Fatalf("remote Worker exited after failure instead of polling again: %v", err)
-			case <-time.After(5 * time.Second):
+			case <-time.After(serverWait):
 				cancel()
 				t.Fatal("remote Worker did not request another claim after reporting failure")
 			}
@@ -1140,7 +1140,7 @@ func TestRemoteWorkerFailsInvalidAssignedTaskWithoutRunningHarnessAndContinuesPo
 				if err != nil {
 					t.Fatalf("remote Worker shutdown after cancellation: %v", err)
 				}
-			case <-time.After(5 * time.Second):
+			case <-time.After(serverWait):
 				t.Fatal("remote Worker did not return after cancellation")
 			}
 			requestMu.Lock()

@@ -141,14 +141,14 @@ func TestRunStartsIndependentMutualTLSWorkerListenerAndDrainsBoth(t *testing.T) 
 	case apiListener = <-apiListenerReady:
 	case err := <-done:
 		t.Fatalf("runtime failed before API listener: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("API listener did not start")
 	}
 	select {
 	case workerListener = <-workerListenerReady:
 	case err := <-done:
 		t.Fatalf("runtime failed before worker listener: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("worker listener did not start")
 	}
 	defer apiListener.Close()
@@ -194,7 +194,7 @@ func TestRunStartsIndependentMutualTLSWorkerListenerAndDrainsBoth(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(serverWait):
 		t.Fatal("runtime failed to shut down both listeners")
 	}
 	for _, listener := range []net.Listener{apiListener, workerListener} {
