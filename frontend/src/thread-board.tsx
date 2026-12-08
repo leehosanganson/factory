@@ -109,7 +109,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
 
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} Threads</span></div><label className="board-search">Find a Thread<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Filter by title or Thread ID"/></label></div>{noMatches && <p role="status">No matching Threads in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} Threads</span></div><label className="board-search">Find a Thread<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Title or Thread ID"/></label></div>{noMatches && <p role="status">No matching Threads in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Only in this tab. No Job starts until you queue it.</p>

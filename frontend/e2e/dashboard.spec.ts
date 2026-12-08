@@ -12,6 +12,32 @@ async function runtime(): Promise<Runtime> {
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
+test('setup that cannot sign in says so on the Sign in page and clears after signing in', async ({ page }) => {
+  const fixture = await runtime();
+  let setupDone = false;
+  await page.route('**/ui/setup', (route) => {
+    if (route.request().method() === 'POST') { setupDone = true; return route.fulfill({ status: 204 }); }
+    return route.fulfill({ json: { required: !setupDone } });
+  });
+  let firstLogin = true;
+  await page.route('**/ui/login', (route) => {
+    if (!firstLogin) return route.continue();
+    firstLogin = false;
+    return route.fulfill({ status: 401, json: {} });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Setup token').fill('setup-token');
+  await page.getByLabel('Username').fill('operator');
+  await page.getByLabel(/^Password/).fill('a-long-enough-password');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByText('Account created. Sign in to continue.', { exact: true })).toBeVisible();
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Threads', exact: true })).toBeVisible();
+  await expect(page.getByText('Account created. Sign in to continue.', { exact: true })).toHaveCount(0);
+});
+
 test('blocked submissions explain setup and preserve input', async ({ page }) => {
   const fixture = await runtime();
   await page.route('**/ui/session', async (route) => {
@@ -63,9 +89,8 @@ test('operator picks a Worker model, saves and checks, then confirms new work', 
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'Harness settings' }).click();
   await expect(page.getByRole('heading', { name: 'Harness settings' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save and check', exact: true })).toBeDisabled();
-  await expect(page.getByText('Enter a provider and model to check.', { exact: true })).toBeVisible();
-  await page.getByLabel('Model', { exact: true }).selectOption('local / safe-model');
+  // With nothing saved, the Worker's first model is preselected and ready to save.
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('0');
   await expect(page.getByText('Saves your changes, then checks the Worker.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save and check', exact: true }).click();
   await expect(page.getByText('Waiting for the Worker to validate the connection...', { exact: true })).toBeVisible();
