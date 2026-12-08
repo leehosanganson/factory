@@ -17,6 +17,8 @@
   min-width: 0;
   display: flow-root;
   padding-left: 184px;
+  /* Paints the rail's colour down the whole page, so long pages and full-page captures show one unbroken rail. */
+  box-shadow: inset 184px 0 0 #24272e;
   font-family: var(--display);
   color: var(--ink);
   background: radial-gradient(ellipse at 85% 0, #e9edf5 0, transparent 45%), var(--paper);
@@ -143,7 +145,7 @@ button.setup-blocked:disabled { background: #e6e9ee; color: #5c6370; opacity: 1;
   .workbench .ticket-board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  .workbench { padding-left: 0; }
+  .workbench { padding-left: 0; box-shadow: none; }
   .workbench .workspace-rail { position: static; width: auto; padding: 10px 12px; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px; }
   .workbench .workspace-logo { font-size: 1.8rem; margin-right: auto; padding-inline: 4px; }
   .workbench .workspace-logo span { font-size: 1rem; }
@@ -225,3 +227,6 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .changed-files { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 2px; font-size: .9rem; }
 .changed-files code { overflow-wrap: anywhere; }
 .sign-in-off{font-size:.85rem;color:#5c6370}
+.alerts-control { margin: 8px 0 0; }
+.alerts-control .quiet { margin-left: 4px; padding: 2px 4px; color: var(--green); text-decoration: underline; }
+.alerts-control .quiet:hover { background: transparent; color: var(--green-dark); }

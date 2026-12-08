@@ -621,3 +621,66 @@ test('owner can read the retained specification after reloading', async ({ page 
   await expect(page.locator('.submitted-specification')).toContainText('fixture');
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
 });
+
+test('opted-in owners get a notification and a tab count when a request finishes while the page is hidden', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  let status = 'in_progress';
+  await page.route(firstPage, (route) => route.fulfill({ json: {
+    threads: [{ id: 'alert-ticket', title: 'Fix the opening hours', status, created_at: now, updated_at: now }],
+  } }));
+  await page.addInitScript(() => {
+    const shown: { title: string; body?: string }[] = [];
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    Object.assign(window, { shown, setHidden: (value: boolean) => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); } });
+    class FakeNotification {
+      // A real browser remembers the answer across reloads.
+      static permission = (sessionStorage.getItem('fake-permission') ?? 'default') as NotificationPermission;
+      static async requestPermission() { FakeNotification.permission = 'granted'; sessionStorage.setItem('fake-permission', 'granted'); return FakeNotification.permission; }
+      onclick: (() => void) | null = null;
+      constructor(title: string, options?: NotificationOptions) { shown.push({ title, body: options?.body }); }
+      close() {}
+    }
+    Object.defineProperty(window, 'Notification', { configurable: true, value: FakeNotification });
+  });
+  await page.clock.install();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await expect(lane(page, 'Work').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
+  await expect(page.getByText('You will get a notification when a request finishes or needs you.')).toBeVisible();
+
+  await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(true));
+  status = 'done';
+  await page.clock.runFor(5000);
+  await expect(lane(page, 'Finished').locator('[data-thread-id="alert-ticket"]')).toHaveCount(1);
+  await expect(page).toHaveTitle(/^\(1\) /);
+  const shown = await page.evaluate(() => (window as unknown as { shown: { title: string; body?: string }[] }).shown);
+  expect(shown).toEqual([{ title: '"Fix the opening hours" is finished', body: 'Check the result before you use it.' }]);
+
+  await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(false));
+  await expect(page).not.toHaveTitle(/^\(/);
+  await page.reload();
+  await expect(page.getByText('You will get a notification when a request finishes or needs you.')).toBeVisible();
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+});
+
+test('a browser that blocks notifications is explained only after the owner asks', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.addInitScript(() => {
+    class BlockedNotification {
+      static permission: NotificationPermission = 'denied';
+      static async requestPermission() { return BlockedNotification.permission; }
+    }
+    Object.defineProperty(window, 'Notification', { configurable: true, value: BlockedNotification });
+  });
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  const blocked = page.getByText('This browser blocks notifications from Factory.');
+  await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+  await expect(blocked).toHaveCount(0);
+  await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
+  await expect(blocked).toBeVisible();
+});
