@@ -56,7 +56,8 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await poll;
   await oldest.press('Enter');
   await expect(board.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
-  await expect(board.getByText('Job retained-job-1')).toBeAttached();
+  await board.locator('.thread-job').filter({ hasText: 'Job retained-job-1' }).getByText('Technical details', { exact: true }).click();
+  await expect(board.getByText('Job retained-job-1')).toBeVisible();
   await expect(board.getByText('Thread status: Finished')).toBeVisible();
   await checkPrivacy();
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -304,8 +305,8 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   const search = page.getByRole('searchbox', { name: 'Find a Thread' });
   await search.fill('SHARED');
   await expect(page.locator('[data-thread-id]')).toHaveCount(2);
-  await expect(lane(page, 'Work')).toContainText('shared-work');
-  await expect(lane(page, 'Finished')).toContainText('shared-done');
+  await expect(lane(page, 'Work').locator('[data-thread-id="shared-work"]')).toHaveCount(1);
+  await expect(lane(page, 'Finished').locator('[data-thread-id="shared-done"]')).toHaveCount(1);
   await search.fill('missing');
   await expect(page.locator('[data-thread-id]')).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'No matching Threads' })).toBeVisible();

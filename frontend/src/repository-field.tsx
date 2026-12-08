@@ -16,7 +16,7 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
     return <><label htmlFor={id}>{label}</label><input id={id} name="repository" maxLength={64} required autoComplete="off" value={value} defaultValue={defaultValue} onChange={change}/></>;
   }
   const options = value && !repositories.includes(value) ? [value, ...repositories] : defaultValue && !repositories.includes(defaultValue) ? [defaultValue, ...repositories] : repositories;
-  return <><label htmlFor={id}>{label}</label><select id={id} name="repository" required value={value} defaultValue={value === undefined ? defaultValue ?? only ?? '' : undefined} onChange={change}>
+  return <><label htmlFor={id}>{label}</label><select id={id} name="repository" required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
     {!only && <option value="" disabled>Choose a repository</option>}
     {options.map((name) => <option key={name} value={name}>{name}</option>)}
   </select></>;
