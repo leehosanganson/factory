@@ -130,6 +130,34 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
   expect(writes).toHaveLength(2);
 });
 
+test('a draft moves to Work from its card with the keyboard alone, the same way a drag does', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const writes: { path: string; key: string }[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().includes('/ui/api/')) {
+      writes.push({ path: new URL(request.url()).pathname, key: request.headers()['idempotency-key'] });
+    }
+  });
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  const task = 'Move this draft to Work with the keyboard.';
+  await addDraft(page, task);
+  const drafts = lane(page, 'Drafts');
+  const ticket = drafts.getByRole('article').filter({ hasText: task });
+  await expect(lane(page, 'Work drop zone')).toContainText('press Queue on its card');
+  const queue = ticket.getByRole('button', { name: 'Queue', exact: true });
+  await queue.focus();
+  await expect(queue).toBeFocused();
+  await page.keyboard.press('Enter');
+  const heading = page.getByRole('region', { name: 'Thread review', exact: true }).getByRole('heading', { level: 2 });
+  await expect(heading).toBeVisible();
+  await expect(ticket).toHaveCount(0);
+  await expect(page.locator('.thread-job')).toHaveCount(1);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ path: '/ui/api/v1/threads' });
+  expect(writes[0].key).toBeTruthy();
+});
+
 test('Queue keeps keyboard focus through a failed admission and can be retried in place', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const writes: string[] = [];

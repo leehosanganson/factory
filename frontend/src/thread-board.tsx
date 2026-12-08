@@ -118,7 +118,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'Thread' : 'Threads'}</span></div><label className="board-search">Find a Thread<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{noMatches && <p role="status">No matching Threads in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
-      <p className="lane-caption">Only in this tab. No Job starts until you queue it.</p>
+      <p className="lane-caption">Kept only in this browser tab. They are lost if you reload or close it. Nothing starts until you queue a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
         <RepositoryField id="draft-repository" label="Repository" repositories={repositories}/>
         <label htmlFor="draft-task">Task</label>
@@ -148,7 +148,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
             <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
           </form> : <p className="draft-task">{draft.request.task}</p>}
-          <span className="ticket-meta">Repo / {draft.request.repository}</span>
+          <span className="ticket-meta">Repository: {draft.request.repository}</span>
           {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Queue.</p>}
           {editing !== draft.key && <div className="ticket-actions">
             <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); }}>Edit</button>
@@ -178,7 +178,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             event.preventDefault();
             void queue(draggedKey.current);
           }}>
-          <span aria-hidden="true">+</span> Drop a draft here to queue it
+          <span aria-hidden="true">+</span> Drag a draft here, or press Queue on its card, to queue it
         </div>}
         <div className="ticket-stack">
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}`} key={thread.id}>
