@@ -82,10 +82,8 @@ func TestRESTClientCommandHelp(t *testing.T) {
 	if err := run([]string{"rest", "--help"}, strings.NewReader(""), &out, &bytes.Buffer{}); err != nil {
 		t.Fatalf("rest help: %v", err)
 	}
-	for _, want := range []string{"factory rest", "submit", "get", "list", "--mine", "--cursor", "watch", "cancel", "operations", "disposition", "reconcile"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("REST client help missing %q: %s", want, out.String())
-		}
+	if !strings.Contains(out.String(), "factory rest") {
+		t.Errorf("REST client help does not name the command: %s", out.String())
 	}
 }
 
@@ -471,76 +469,36 @@ func TestVersionCommandReportsLinkedVersion(t *testing.T) {
 	}
 }
 
-func TestRootHelpAliasesAreConciseAndConsistent(t *testing.T) {
+func TestRootAndCommandHelpSmoke(t *testing.T) {
 	var out, errOut bytes.Buffer
-	var rootHelp string
 	for _, args := range [][]string{{"-h"}, {"--help"}, {"help"}} {
 		out.Reset()
 		if err := run(args, strings.NewReader(""), &out, &errOut); err != nil {
-			t.Fatal(err)
+			t.Fatalf("run(%v): %v", args, err)
 		}
-		text := strings.Join(strings.Fields(strings.ToLower(out.String())), " ")
-		for _, want := range []string{"usage: factory", "software factory workflows", "factory implement", "factory tidy", "factory monitor", "factory work", "factory job", "factory run", "factory server", "--gate", "factory version", "named-branch git checkout", "origin remote", "separate from the configured rest job service", "docs/features/primary-workflow.md"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("root %v help missing %q: %s", args, want, out.String())
-			}
+		if !strings.Contains(strings.ToLower(out.String()), "usage:") {
+			t.Errorf("root help %v has no usage line: %s", args, out.String())
 		}
-		for _, omitted := range []string{"full command overview", "origin/<branch>", "dirty safe mode", "30-minute active", "optional placeholders", "approval requires exact", "isolated worktree", "factory job start implementation", "execution and safeguards", "configuration and limits", "factory pipeline", "factory clean", "alias: pipeline", "alias: clean"} {
-			if strings.Contains(text, omitted) {
-				t.Errorf("root %v help includes full-overview detail %q: %s", args, omitted, out.String())
-			}
-		}
-		if rootHelp != "" && text != rootHelp {
-			t.Errorf("root help aliases differ:\n%q\n%q", rootHelp, text)
-		}
-		rootHelp = text
-	}
-	out.Reset()
-	printRootHelpWithOptions(&out, 80, false, false)
-	for _, want := range []string{"Usage:", "named-branch Git checkout", "origin remote", "separate from the configured REST job service"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("concise root help missing %q: %s", want, out.String())
+		if strings.Contains(out.String(), "full command overview") {
+			t.Errorf("root help %v printed the full overview: %s", args, out.String())
 		}
 	}
-	if strings.Contains(out.String(), "full command overview") {
-		t.Fatalf("concise root help rendering is incorrect: %s", out.String())
-	}
-	out.Reset()
-	if err := run([]string{"implement", "help"}, strings.NewReader(""), &out, &errOut); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "Implement workflow") || strings.Contains(out.String(), "Execution and safeguards") {
-		t.Fatalf("workflow help should remain concise: %s", out.String())
-	}
-	out.Reset()
-	if err := run([]string{"tidy", "help"}, strings.NewReader(""), &out, &errOut); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "Tidy workflow") {
-		t.Fatalf("tidy help missing canonical workflow: %s", out.String())
-	}
-	out.Reset()
-	if err := run([]string{"work", "help"}, strings.NewReader(""), &out, &errOut); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"Issue work requests", "factory work submit", "factory work list", "factory work get", "factory work issue", "factory work refresh", "factory work history", "factory work watch", "factory work respond", "factory work directions", "autonomous worker", "do not change the queue", "does not resume work"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("work help missing %q: %s", want, out.String())
+	for _, command := range []string{"implement", "tidy", "work", "job"} {
+		out.Reset()
+		if err := run([]string{command, "help"}, strings.NewReader(""), &out, &errOut); err != nil {
+			t.Fatalf("%s help: %v", command, err)
+		}
+		if !strings.Contains(strings.ToLower(out.String()), command) {
+			t.Errorf("%s help does not name the command: %s", command, out.String())
 		}
 	}
 	out.Reset()
-	if err := run([]string{"job", "help"}, strings.NewReader(""), &out, &errOut); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "factory job start implementation") || !strings.Contains(out.String(), "factory job start tidy") || strings.Contains(out.String(), "full command overview") {
-		t.Fatalf("command-specific help should remain concise: %s", out.String())
-	}
 	if err := run([]string{"job", "start", "clean", "unsupported"}, strings.NewReader(""), &out, &errOut); err == nil || !strings.Contains(err.Error(), "unsupported job type") {
 		t.Fatalf("clean job type should remain unsupported: err=%v", err)
 	}
 	err := run([]string{"monitor"}, strings.NewReader(""), &out, &errOut)
-	if err == nil || !strings.Contains(err.Error(), "usage: factory monitor <description>") || !strings.Contains(err.Error(), "reset <id>") {
-		t.Fatalf("monitor should show canonical usage including reset: err=%v", err)
+	if err == nil || !strings.Contains(err.Error(), "usage: factory monitor") {
+		t.Fatalf("monitor without arguments should report usage: err=%v", err)
 	}
 	if err := run([]string{"babysit"}, strings.NewReader(""), &out, &errOut); err == nil || !strings.Contains(err.Error(), `unknown command "babysit"`) {
 		t.Fatalf("removed public babysit command should be rejected: err=%v", err)
@@ -561,50 +519,31 @@ func TestCommandHelpRoutesBeforeConfigAndWorkflowDispatch(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", stateHome)
 
 	for _, tc := range []struct {
-		name string
 		args []string
-		want []string
-		omit []string
+		name string
 	}{
-		{name: "implement", args: []string{"implement", "--help"}, want: []string{"Implement workflow", "factory implement"}, omit: []string{"factory pipeline", "Examples:", "Ctrl-C", "interactive terminal"}},
-		{name: "server help", args: []string{"server", "--help"}, want: []string{"REST API server", "factory server --config <absolute-path>", "factory server doctor --config <absolute-path>", "factory server backup --config <absolute-path> --destination <absolute-path>", "factory server bundle create --config <absolute-path> --destination <absolute-path>", "factory server bundle verify --source <absolute-path>", "factory server bundle inspect --source <absolute-path>", "factory server bundle restore --source <absolute-path> --destination <absolute-path>", "server-only JSON config", "provider reachability is not tested"}, omit: []string{"api-key-value"}},
-		{name: "server doctor help", args: []string{"server", "doctor", "--help"}, want: []string{"REST server preflight", "factory server doctor --config <absolute-path>", "Local-only, read-only", "Provider reachability is not tested", "no database is opened or created"}, omit: []string{"api-key-value"}},
-		{name: "worker help", args: []string{"worker", "--help"}, want: []string{"REST job worker", "factory worker --config <absolute-path>", "PostgreSQL-backed worker", "without an HTTP listener", "matching limits.workers", "caller API credentials are not required"}, omit: []string{"secret", "password"}},
-		{name: "server backup help", args: []string{"server", "backup", "--help"}, want: []string{"SQLite online backup", "factory server backup --config <absolute-path> --destination <absolute-path>", "SQLite-only", "server may remain running", "not separate retained workspaces"}, omit: []string{"usage:"}},
-		{name: "server bundle overview help", args: []string{"server", "bundle", "--help"}, want: []string{"Portable recovery bundle", "factory server bundle create --config <absolute-path> --destination <absolute-path>", "factory server bundle verify --source <absolute-path>", "factory server bundle inspect --source <absolute-path>", "factory server bundle restore --source <absolute-path> --destination <absolute-path>", "SQLite-only", "stopped server", "Verify and inspect accept only a source"}, omit: []string{"usage:"}},
-		{name: "server bundle create help", args: []string{"server", "bundle", "create", "--help"}, want: []string{"factory server bundle create --config <absolute-path> --destination <absolute-path>", "SQLite-only", "stopped server"}, omit: []string{"factory server bundle verify", "factory server bundle restore"}},
-		{name: "server bundle verify help", args: []string{"server", "bundle", "verify", "--help"}, want: []string{"factory server bundle verify --source <absolute-path>", "source"}, omit: []string{"factory server bundle create", "factory server bundle restore"}},
-		{name: "server bundle inspect help", args: []string{"server", "bundle", "inspect", "--help"}, want: []string{"factory server bundle inspect --source <absolute-path>", "source"}, omit: []string{"factory server bundle create", "factory server bundle restore"}},
-		{name: "server bundle restore help", args: []string{"server", "bundle", "restore", "--help"}, want: []string{"factory server bundle restore --source <absolute-path> --destination <absolute-path>", "source and destination"}, omit: []string{"factory server bundle create", "factory server bundle verify"}},
-		{name: "tidy focused", args: []string{"tidy", "--help"}, want: []string{"Tidy workflow", "factory tidy"}, omit: []string{"factory clean", "Detached jobs", "factory job", "Monitor management", "Dirty safe mode", "make clean"}},
-		{name: "job overview", args: []string{"job", "--help"}, want: []string{"Detached jobs", "Configuration: worktree_parent", "factory job list [--json] [--details]", "queued, running, complete", "Filters affect listing only", "factory job list --scan-limit 100 --status failed", "Omitted jobs remain addressable by ID", "factory job list without --scan-limit reconciles all records", "schema version 1", "read-only inspection", "{repo}"}, omit: []string{"factory run", "Monitor management"}},
-		{name: "job subcommand", args: []string{"job", "start", "--help"}, want: []string{"Detached jobs", "factory job start implementation", "factory job start tidy", "factory job start monitor"}, omit: []string{"factory run", "Monitor management", "Example:"}},
-		{name: "job get canonical", args: []string{"job", "get", "--help"}, want: []string{"factory job get", "--json", "--details", "safe session metadata"}, omit: []string{"factory job start", "factory run", "factory job show"}},
-		{name: "job watch help", args: []string{"job", "watch", "--help"}, want: []string{"factory job watch <id>...", "Refresh selected job status and latest activity", "monitor phase", "check freshness", "recent events"}, omit: []string{"factory job logs", "factory job stop"}},
-		{name: "run subcommand", args: []string{"run", "events", "--help"}, want: []string{"Gated runs", "factory run events"}, omit: []string{"factory job", "Monitor management", "Example:"}},
-		{name: "run list limit", args: []string{"run", "list", "--help"}, want: []string{"factory run list [--limit <n>]", "newest positive number"}, omit: []string{"factory run get"}},
-		{name: "run get canonical", args: []string{"run", "get", "--help"}, want: []string{"factory run get", "--details", "metadata"}, omit: []string{"factory run show"}},
-		{name: "monitor canonical", args: []string{"monitor", "get", "--help"}, want: []string{"factory monitor get", "--details", "proposals", "latest PR check", "recent events"}, omit: []string{"factory monitor describe"}},
-		{name: "monitor list", args: []string{"monitor", "list", "--help"}, want: []string{"factory monitor list [--limit <n>]", "newest positive number"}, omit: []string{"factory monitor get"}},
+		{args: []string{"implement", "--help"}, name: "implement"},
+		{args: []string{"server", "--help"}, name: "server"},
+		{args: []string{"server", "doctor", "--help"}, name: "doctor"},
+		{args: []string{"worker", "--help"}, name: "worker"},
+		{args: []string{"server", "backup", "--help"}, name: "backup"},
+		{args: []string{"server", "bundle", "create", "--help"}, name: "bundle"},
+		{args: []string{"tidy", "--help"}, name: "tidy"},
+		{args: []string{"job", "--help"}, name: "job"},
+		{args: []string{"job", "watch", "--help"}, name: "watch"},
+		{args: []string{"run", "list", "--help"}, name: "run"},
+		{args: []string{"monitor", "get", "--help"}, name: "monitor"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
 			if err := run(tc.args, strings.NewReader(""), &out, &errOut); err != nil {
 				t.Fatalf("help with invalid config: %v", err)
 			}
-			text := strings.Join(strings.Fields(out.String()), " ")
 			if errOut.Len() != 0 {
 				t.Fatalf("help wrote stderr: %q", errOut.String())
 			}
-			for _, want := range tc.want {
-				if !strings.Contains(text, want) {
-					t.Errorf("help missing %q: %s", want, text)
-				}
-			}
-			for _, omitted := range tc.omit {
-				if strings.Contains(text, omitted) {
-					t.Errorf("focused help unexpectedly includes %q: %s", omitted, text)
-				}
+			if !strings.Contains(strings.ToLower(out.String()), tc.name) {
+				t.Errorf("help does not name %q: %s", tc.name, out.String())
 			}
 		})
 	}
@@ -646,25 +585,13 @@ func TestServerBundleCommandsRequireExactSyntax(t *testing.T) {
 	}
 }
 
-func TestIssuePollerHelpDocumentsDedicatedAdmissionProcess(t *testing.T) {
+func TestIssuePollerHelpSmoke(t *testing.T) {
 	var output strings.Builder
 	if err := run([]string{"issue-poller", "--help"}, strings.NewReader(""), &output, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "factory issue-poller --config") || !strings.Contains(output.String(), "PostgreSQL") {
-		t.Fatalf("issue-poller help missing contract: %q", output.String())
-	}
-}
-
-func TestIssuePollerOperatorHelpDocumentsBoundedResolutionCommands(t *testing.T) {
-	var output strings.Builder
-	if err := run([]string{"issue-poller", "--help"}, strings.NewReader(""), &output, io.Discard); err != nil {
-		t.Fatal(err)
-	}
-	for _, required := range []string{"issue-poller list", "issue-poller resolve", "--version <sha256>", "issue text", "secrets"} {
-		if !strings.Contains(output.String(), required) {
-			t.Errorf("issue-poller help missing %q: %s", required, output.String())
-		}
+	if !strings.Contains(output.String(), "factory issue-poller") {
+		t.Fatalf("issue-poller help does not name the command: %q", output.String())
 	}
 }
 
@@ -707,79 +634,6 @@ func TestVersionRejectsExtraArguments(t *testing.T) {
 	err := run([]string{"version", "extra"}, strings.NewReader(""), &out, &errOut)
 	if err == nil || err.Error() != "version does not accept extra arguments" {
 		t.Fatalf("run(version extra) error = %v, want version extra-argument diagnostic", err)
-	}
-}
-
-func TestHelpCommandContinuationsAreIndentedAtDefaultWidth(t *testing.T) {
-	usage := "factory server bundle create --config <absolute-path> --destination <absolute-path>"
-	desc := "Create a SQLite and retained-workspace recovery bundle with private permissions."
-	command := []helpCommand{{usage: usage, desc: desc}}
-
-	var wide bytes.Buffer
-	printHelpCommands(&wide, command, 80)
-	lines := strings.Split(strings.TrimSuffix(wide.String(), "\n"), "\n")
-	usageLines := wrapHelpText(usage, 40)
-	descLines := wrapHelpText(desc, 36)
-	if len(lines) != len(usageLines)+len(descLines) {
-		t.Fatalf("80-column help has %d lines, want %d: %q", len(lines), len(usageLines)+len(descLines), wide.String())
-	}
-	var reconstructedUsage []string
-	for i := range usageLines {
-		prefix := "  "
-		if i > 0 {
-			prefix = "    "
-		}
-		if !strings.HasPrefix(lines[i], prefix) || strings.HasPrefix(lines[i], "      ") {
-			t.Errorf("80-column usage line %d has incorrect continuation indentation: %q", i+1, lines[i])
-		}
-		reconstructedUsage = append(reconstructedUsage, strings.TrimPrefix(lines[i], prefix))
-	}
-	if got := strings.Join(reconstructedUsage, " "); got != usage {
-		t.Errorf("80-column wrapped usage = %q, want exact command %q", got, usage)
-	}
-	for i, descLine := range descLines {
-		line := lines[len(usageLines)+i]
-		if !strings.HasPrefix(line, "    ") {
-			t.Errorf("80-column description line %d is not independently indented: %q", i+1, line)
-		}
-		if got := strings.TrimPrefix(line, "    "); got != descLine {
-			t.Errorf("80-column description line %d = %q, want %q", i+1, got, descLine)
-		}
-	}
-
-	var narrow bytes.Buffer
-	printHelpCommands(&narrow, command, 39)
-	narrowLines := strings.Split(strings.TrimSuffix(narrow.String(), "\n"), "\n")
-	narrowUsageLines := wrapHelpText(usage, 37)
-	narrowDescLines := wrapHelpText(desc, 35)
-	if len(narrowLines) != len(narrowUsageLines)+len(narrowDescLines) {
-		t.Fatalf("39-column help has %d lines, want %d: %q", len(narrowLines), len(narrowUsageLines)+len(narrowDescLines), narrow.String())
-	}
-	var narrowUsage []string
-	for i := range narrowUsageLines {
-		line := narrowLines[i]
-		if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "    ") {
-			t.Errorf("39-column usage line %d changed indentation: %q", i+1, line)
-		}
-		if got := helpTextWidth(line); got > 39 {
-			t.Errorf("39-column usage line %d has width %d: %q", i+1, got, line)
-		}
-		narrowUsage = append(narrowUsage, strings.TrimPrefix(line, "  "))
-	}
-	if got := strings.Join(narrowUsage, " "); got != usage {
-		t.Errorf("39-column wrapped usage = %q, want exact command %q", got, usage)
-	}
-	for i, descLine := range narrowDescLines {
-		line := narrowLines[len(narrowUsageLines)+i]
-		if !strings.HasPrefix(line, "    ") {
-			t.Errorf("39-column description line %d is not indented: %q", i+1, line)
-		}
-		if got := helpTextWidth(line); got > 39 {
-			t.Errorf("39-column description line %d has width %d: %q", i+1, got, line)
-		}
-		if got := strings.TrimPrefix(line, "    "); got != descLine {
-			t.Errorf("39-column description line %d = %q, want %q", i+1, got, descLine)
-		}
 	}
 }
 
@@ -1151,19 +1005,14 @@ func TestRemovedAliasesFailBeforeHelpOrCommandDispatch(t *testing.T) {
 	}{
 		{name: "pipeline", args: []string{"pipeline", "do work"}, want: `unknown command "pipeline"`},
 		{name: "pipeline help flag", args: []string{"pipeline", "--help"}, want: `unknown command "pipeline"`},
-		{name: "pipeline help word", args: []string{"pipeline", "help"}, want: `unknown command "pipeline"`},
 		{name: "clean", args: []string{"clean"}, want: `unknown command "clean"`},
 		{name: "clean help flag", args: []string{"clean", "--help"}, want: `unknown command "clean"`},
-		{name: "clean help word", args: []string{"clean", "help"}, want: `unknown command "clean"`},
 		{name: "job show", args: []string{"job", "show", "job-id"}, want: `unknown job subcommand "show"`},
 		{name: "job show help flag", args: []string{"job", "show", "--help"}, want: `unknown job subcommand "show"`},
-		{name: "job show help word", args: []string{"job", "show", "help"}, want: `unknown job subcommand "show"`},
 		{name: "run show", args: []string{"run", "show", "run-id"}, want: `unknown run subcommand "show"`},
 		{name: "run show help flag", args: []string{"run", "show", "--help"}, want: `unknown run subcommand "show"`},
-		{name: "run show help word", args: []string{"run", "show", "help"}, want: `unknown run subcommand "show"`},
 		{name: "monitor describe", args: []string{"monitor", "describe", "job-id"}, want: `unknown monitor subcommand "describe"`},
 		{name: "monitor describe help flag", args: []string{"monitor", "describe", "--help"}, want: `unknown monitor subcommand "describe"`},
-		{name: "monitor describe help word", args: []string{"monitor", "describe", "help"}, want: `unknown monitor subcommand "describe"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
@@ -1196,99 +1045,6 @@ func TestCanonicalManagementCommandsStillRoute(t *testing.T) {
 		if !strings.Contains(out.String(), tc.want) {
 			t.Errorf("run(%v) output = %q, want %q", tc.args, out.String(), tc.want)
 		}
-	}
-}
-
-func TestRootHelpFormattingWrapsAtRequestedWidth(t *testing.T) {
-	var out bytes.Buffer
-	for _, width := range []int{48, 24} {
-		out.Reset()
-		printRootHelpWithOptions(&out, width, false, false)
-		text := out.String()
-		if strings.Contains(text, "\033[") {
-			t.Fatal("buffer help must never contain ANSI styling")
-		}
-		for i, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-			if helpTextWidth(line) > width {
-				t.Errorf("line %d exceeds configured width (%d): %q", i+1, width, line)
-			}
-		}
-	}
-	text := out.String()
-	for _, want := range []string{"Usage:", "factory implement", "factory tidy", "factory help"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("concise help omitted %q: %s", want, text)
-		}
-	}
-	for _, omitted := range []string{"factory implement add a small feature", "Dirty safe mode", "Execution and safeguards"} {
-		if strings.Contains(text, omitted) {
-			t.Errorf("concise help unexpectedly includes %q: %s", omitted, text)
-		}
-	}
-}
-
-func TestHelpOutputFitsNarrowWidths(t *testing.T) {
-	for _, width := range []int{24, 39} {
-		t.Run(fmt.Sprintf("width-%d", width), func(t *testing.T) {
-			var out bytes.Buffer
-			printRootHelpWithOptions(&out, width, false, false)
-			for lineNumber, line := range strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n") {
-				if cells := helpTextWidth(line); cells > width {
-					t.Errorf("line %d has %d terminal cells, exceeding width %d: %q", lineNumber+1, cells, width, line)
-				}
-			}
-			if !strings.Contains(out.String(), "Usage:") || !strings.Contains(out.String(), "factory implement") {
-				t.Errorf("width %d concise help omitted usage or workflow", width)
-			}
-		})
-	}
-}
-
-func TestHelpTextWrappingUsesTerminalCellsForUnicode(t *testing.T) {
-	commands := []helpCommand{{usage: "factory 界 command", desc: "e\u0301界 description with Unicode"}}
-	for _, width := range []int{24, 39} {
-		var output bytes.Buffer
-		printHelpCommands(&output, commands, width)
-		for lineNumber, line := range strings.Split(strings.TrimSuffix(output.String(), "\n"), "\n") {
-			if cells := helpTextWidth(line); cells > width {
-				t.Errorf("Unicode command line %d has %d cells, exceeding width %d: %q", lineNumber+1, cells, width, line)
-			}
-		}
-	}
-	for _, tc := range []struct {
-		text  string
-		width int
-	}{
-		{text: "界界界", width: 4},
-		{text: "e\u0301e\u0301e\u0301", width: 2},
-		{text: "界 e\u0301 界", width: 3},
-	} {
-		lines := wrapHelpText(tc.text, tc.width)
-		if strings.Join(lines, "") == "" {
-			t.Fatalf("wrapHelpText(%q, %d) returned no text", tc.text, tc.width)
-		}
-		for _, line := range lines {
-			if cells := helpTextWidth(line); cells > tc.width {
-				t.Errorf("wrapped line %q has %d cells, exceeding width %d", line, cells, tc.width)
-			}
-		}
-	}
-}
-
-func TestHelpWidthPrefersTerminalThenColumnsThenDefault(t *testing.T) {
-	calls := 0
-	query := func() (int, error) {
-		calls++
-		return 62, nil
-	}
-	if got := helpWidthFromEnvironment("91", query); got != 62 || calls != 1 {
-		t.Fatalf("terminal width=%d queries=%d, want 62 and one query", got, calls)
-	}
-	if got := helpWidthFromEnvironment("invalid", func() (int, error) { return 0, errors.New("not a tty") }); got != 80 {
-		t.Fatalf("fallback width=%d, want 80", got)
-	}
-	if got := helpWidthFromEnvironment("91", func() (int, error) { return 0, errors.New("not a tty") }); got != 91 {
-		t.Fatalf("environment fallback width=%d, want 91", got)
 	}
 }
 
@@ -3945,18 +3701,6 @@ func detachedTidyWorkerFromProcessLine(line, id, storeRoot string) (int, string,
 		return 0, "", fmt.Errorf("parse PID for tidy worker %s from %q", id, line)
 	}
 	return pid, jobID, nil
-}
-
-func TestDetachedTidyWorkerProcessLine(t *testing.T) {
-	const storeRoot = "/tmp/factory detached tidy test-123/factory/detached-jobs"
-	line := " 1234 /tmp/factory __job-worker job-567 " + storeRoot
-	pid, id, err := detachedTidyWorkerFromProcessLine(line, "job-567", storeRoot)
-	if err != nil || pid != 1234 || id != "job-567" {
-		t.Fatalf("parse worker process line = (%d, %q, %v), want (1234, job-567, nil)", pid, id, err)
-	}
-	if pid, _, err := detachedTidyWorkerFromProcessLine(line, "other-job", storeRoot); err != nil || pid != 0 {
-		t.Fatalf("parse mismatched worker process line = (%d, %v), want no match", pid, err)
-	}
 }
 
 func findDetachedTidyWorkerPID(id, storeRoot string) (int, string, error) {

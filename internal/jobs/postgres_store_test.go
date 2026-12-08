@@ -465,7 +465,7 @@ func TestPostgresProviderRecoveryReadUsesOneConsistentSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close()
+	t.Cleanup(func() { _ = admin.Close() }) // after scopedPostgresDB drops its schema
 	db := scopedPostgresDB(t, admin, dsn)
 	store, err := NewPostgresStore(db, testConfig())
 	if err != nil {
