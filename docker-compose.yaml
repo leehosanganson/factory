@@ -105,6 +105,10 @@ services:
       # while the proxy is published on loopback (see the ui service).
       FACTORY_WEB_FRONT_HOST: ui
       FACTORY_UI_BIND: ${FACTORY_UI_BIND:-127.0.0.1}
+      # off: browsers on this computer use Factory without signing in. The
+      # Controller ignores it unless the UI is published on loopback, and on
+      # Docker Desktop. Set FACTORY_SIGN_IN=required to always ask for a password.
+      FACTORY_SIGN_IN: ${FACTORY_SIGN_IN:-off}
       # Optional: create the first account at start instead. The password file
       # path is inside the container, e.g. /var/lib/factory/setup/admin-password.
       FACTORY_ADMIN_USERNAME: ${FACTORY_ADMIN_USERNAME:-}

@@ -688,3 +688,15 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   expect(protectedResponse.status()).toBe(401);
   await expect.poll(async () => (await context.cookies(origin)).some((cookie) => cookie.name === 'factory_operator_session')).toBe(false);
 });
+
+test('with sign-in off the header says so instead of offering Sign out', async ({ page }) => {
+  const fixture = await runtime();
+  const signInOff = (route: Route) => route.fetch().then(async (response) => route.fulfill({ response, json: { ...(await response.json()), sign_in_off: true } }));
+  await page.route('**/ui/login', (route) => signInOff(route));
+  await page.route('**/ui/session', (route) => signInOff(route));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Sign-in is off on this computer', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+});
