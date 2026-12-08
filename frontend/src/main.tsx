@@ -63,6 +63,9 @@ function ChangedFiles({ job }: { job: Job }) {
   const previews = job.changes?.some((file) => file.preview);
   return <div className="job-changes"><h3>What changed</h3>
     {job.pull_request && /^https:\/\//.test(job.pull_request.url) && <p><a href={job.pull_request.url} target="_blank" rel="noreferrer noopener">Open pull request #{job.pull_request.number}</a></p>}
+    {/* With GitHub connected, a Job succeeds only once its pull request is published, so a
+        succeeded Job with changes and no pull request ran on a project without GitHub. */}
+    {job.status === 'succeeded' && !job.pull_request && !!job.changes?.length && <p className="delivery-note">No pull request was opened, because this project is not connected to GitHub. Follow-ups you send in this request build on this change.</p>}
     {previews && <p className="muted diff-intro">Lines marked + were added and lines marked − were removed.</p>}
     {!!job.changes?.length && <ul className="changed-files">{job.changes.map((file, index) => <li key={file.path}>{file.preview
       ? <details open={index < openPreviews}><summary><FileSummary file={file}/></summary><DiffPreview file={file}/></details>

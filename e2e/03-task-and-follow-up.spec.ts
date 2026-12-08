@@ -25,6 +25,8 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   // The Worker records the change itself, so the owner can read it without opening git.
   const diff = review.getByRole("group", { name: "Change to hello.txt" });
   await expect(diff.locator(".diff-added")).toContainText("hello from e2e");
+  // The tour's project has no GitHub connection, and the page says so.
+  await expect(review.getByText("No pull request was opened, because this project is not connected to GitHub.", { exact: false })).toBeVisible();
   await shot(page, "10-thread-reply");
 });
 
