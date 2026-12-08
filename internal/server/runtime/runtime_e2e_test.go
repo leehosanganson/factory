@@ -718,7 +718,7 @@ func TestRESTServerProcessHelper(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(os.Getenv("FACTORY_E2E_READY"), []byte(listener.Addr().String()), 0o600); err != nil {
+		if err := writeReadyFile(os.Getenv("FACTORY_E2E_READY"), []byte(listener.Addr().String())); err != nil {
 			_ = listener.Close()
 			return nil, err
 		}
@@ -2923,4 +2923,13 @@ func waitForProcessJob(t *testing.T, client *http.Client, baseURL, id, apiKey st
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("job %s did not finish before timeout", id)
+}
+
+// writeReadyFile publishes a helper process's readiness signal by rename, so
+// the waiting test never reads a partly written file.
+func writeReadyFile(path string, data []byte) error {
+	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }

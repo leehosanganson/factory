@@ -1654,12 +1654,7 @@ func TestSQLiteServerRejectsPathReplacementWhileOwnerLive(t *testing.T) {
 		if _, err := store.ClaimNext(); err != nil {
 			t.Fatalf("claim live owner job: %v", err)
 		}
-		// Rename so the parent never reads a half-written job ID.
-		ready := os.Getenv("FACTORY_SQLITE_PATH_REPLACEMENT_READY")
-		if err := os.WriteFile(ready+".tmp", []byte(job.ID), 0o600); err != nil {
-			t.Fatalf("signal live owner readiness: %v", err)
-		}
-		if err := os.Rename(ready+".tmp", ready); err != nil {
+		if err := writeReadyFile(os.Getenv("FACTORY_SQLITE_PATH_REPLACEMENT_READY"), []byte(job.ID)); err != nil {
 			t.Fatalf("signal live owner readiness: %v", err)
 		}
 		select {}
@@ -1842,7 +1837,7 @@ func TestSQLiteStoreRejectsConcurrentProcessAndRecoversAfterUncleanExit(t *testi
 		if _, err := store.ClaimNext(); err != nil {
 			t.Fatalf("owner claim job: %v", err)
 		}
-		if err := os.WriteFile(os.Getenv("FACTORY_SQLITE_LOCK_READY"), []byte(job.ID), 0o600); err != nil {
+		if err := writeReadyFile(os.Getenv("FACTORY_SQLITE_LOCK_READY"), []byte(job.ID)); err != nil {
 			t.Fatalf("owner signal readiness: %v", err)
 		}
 		select {}
@@ -1928,4 +1923,13 @@ func TestSQLiteStoreRejectsConcurrentProcessAndRecoversAfterUncleanExit(t *testi
 	if err != nil || len(report.NeedsOperator) != 1 || report.NeedsOperator[0].ID != string(jobID) || len(report.Resume) != 0 {
 		t.Fatalf("unclean-exit recovery = (%+v, %v), want live job held for operator", report, err)
 	}
+}
+
+// writeReadyFile publishes a helper process's readiness signal by rename, so
+// the waiting test never reads a partly written file.
+func writeReadyFile(path string, data []byte) error {
+	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
