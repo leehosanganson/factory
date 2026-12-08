@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
@@ -56,9 +58,19 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var publication *restjobs.RemotePublicationResult
 	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {
 		var commit string
-		commit, err = restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail)
+		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
+		// The Worker names checks by their configured command in the pull
+		// request only; Controller evidence keeps the anonymous check-NN names.
+		for i, check := range evidence.Checks {
+			name := check.Name
+			if i < len(config.VerificationChecks) {
+				name = strings.Join(config.VerificationChecks[i], " ")
+			}
+			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
+		}
+		commit, err = restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
 		if err == nil {
-			result, publishErr := publishRemoteChanges(ctx, client.publisher, claim, ws.WorktreePath, commit, func(intentCtx context.Context, commit string) error {
+			result, publishErr := publishRemoteChanges(ctx, client.publisher, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
 			})
 			publication, err = &result, publishErr
