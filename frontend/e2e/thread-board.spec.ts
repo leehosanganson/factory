@@ -317,7 +317,7 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await expect(task).toBeFocused();
 });
 
-test('owner activity shows recorded stages without claiming live harness visibility', async ({ page }) => {
+test('owner activity shows recorded stages without claiming live harness visibility', async ({ page }, testInfo) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
   const thread = { id: 'recorded-activity', status: 'in_progress', created_at: now, updated_at: now };
@@ -325,13 +325,21 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await page.route('**/ui/api/v1/threads/recorded-activity', (route) => route.fulfill({ json: { thread, jobs: [
     { id: 'recorded-job', status: 'running', created_at: now, updated_at: now, recorded_progress: { stage: 'implement', state: 'started' } },
     { id: 'quiet-job', status: 'queued', created_at: now, updated_at: now },
+    { id: 'silent-job', status: 'running', created_at: now, updated_at: now },
+    { id: 'done-job', status: 'succeeded', created_at: now, updated_at: now, recorded_progress: { stage: 'document', state: 'completed' } },
   ] } }));
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator(`[data-thread-id="recorded-activity"]`).click();
-  await expect(page.getByText('Last step: implement (started)', { exact: true })).toBeVisible();
-  await expect(page.getByText('No steps recorded yet.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Shows the last step Factory recorded for this request.', { exact: true })).toBeVisible();
+  const jobs = page.locator('.thread-job');
+  await expect(jobs.nth(0)).toContainText('A Worker is working on this now. The result appears here when it finishes. Last recorded step: making the change, started.');
+  await expect(jobs.nth(1)).toContainText('Waiting for a Worker to start this.');
+  await expect(jobs.nth(2)).toContainText('A Worker is working on this now. The result appears here when it finishes.');
+  await expect(jobs.nth(2)).not.toContainText('Last recorded step');
+  await expect(jobs.nth(3)).not.toContainText('Worker');
+  await expect(jobs.nth(3)).not.toContainText('writing up');
+  await expect(page.getByText('No steps recorded yet.')).toHaveCount(0);
+  await page.locator('.thread-result').screenshot({ path: testInfo.outputPath('request-progress.png') });
 });
 
 test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {
@@ -683,4 +691,70 @@ test('a browser that blocks notifications is explained only after the owner asks
   await expect(blocked).toHaveCount(0);
   await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
   await expect(blocked).toBeVisible();
+});
+
+test('the Queued notice clears once that request leaves Work', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  const task = 'Update the opening hours on the contact page.';
+  let listed = false;
+  let status = 'in_progress';
+  const thread = () => ({ id: 'queued-ticket', title: task, status, created_at: now, updated_at: now });
+  const job = () => ({ id: 'queued-job', status: status === 'done' ? 'succeeded' : 'queued', created_at: now, updated_at: now });
+  await page.route(firstPage, (route) => route.fulfill({ json: { threads: listed ? [thread()] : [] } }));
+  await page.route('**/ui/api/v1/threads', (route) => {
+    listed = true;
+    return route.fulfill({ status: 201, json: { thread: thread(), job: job() } });
+  });
+  await page.route('**/ui/api/v1/threads/queued-ticket', (route) => route.fulfill({ json: { thread: thread(), jobs: [job()] } }));
+  await page.clock.install();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await addDraft(page, task);
+  await lane(page, 'Drafts').getByRole('button', { name: 'Queue', exact: true }).click();
+  const notice = page.getByText(`Queued: ${task}`);
+  await expect(notice).toBeVisible();
+  await expect(page.locator('.thread-job')).toContainText('Waiting for a Worker to start this.');
+  await page.clock.runFor(5000);
+  await expect(notice).toBeVisible();
+  status = 'done';
+  await page.clock.runFor(5000);
+  await expect(lane(page, 'Finished').locator('[data-thread-id="queued-ticket"]')).toHaveCount(1);
+  await expect(notice).toHaveCount(0);
+});
+
+test('the Follow-up sent notice clears once the follow-up finishes, not before', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const before = '2026-01-01T12:00:00Z';
+  let status = 'done';
+  let updated = before;
+  const thread = () => ({ id: 'follow-ticket', title: 'Fix the footer', status, created_at: before, updated_at: updated });
+  const first = { id: 'first-job', status: 'succeeded', created_at: before, updated_at: before };
+  let jobs: object[] = [first];
+  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread()] } }));
+  await page.route('**/ui/api/v1/threads/follow-ticket', (route) => route.fulfill({ json: { thread: thread(), jobs } }));
+  await page.route('**/ui/api/v1/threads/follow-ticket/jobs', (route) => {
+    const job = { id: 'second-job', status: 'queued', created_at: before, updated_at: before };
+    jobs = [first, job];
+    return route.fulfill({ status: 201, json: { job, replayed: false } });
+  });
+  await page.clock.install();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await page.locator('[data-thread-id="follow-ticket"]').click();
+  await page.getByLabel('Follow-up task', { exact: true }).fill('Also fix the header');
+  await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
+  const notice = page.getByText('Follow-up sent. It appears below.', { exact: true });
+  await expect(notice).toBeVisible();
+  // The board still shows the request's earlier finished state: keep the notice.
+  await page.clock.runFor(5000);
+  await expect(notice).toBeVisible();
+  status = 'in_progress';
+  updated = '2026-01-01T12:05:00Z';
+  await page.clock.runFor(5000);
+  await expect(notice).toBeVisible();
+  status = 'done';
+  updated = '2026-01-01T12:06:00Z';
+  await page.clock.runFor(5000);
+  await expect(notice).toHaveCount(0);
 });

@@ -17,6 +17,18 @@ const limitationWords: Record<string, string> = {
   'Agent-reported completion is not an independent correctness verdict.': 'The agent says it finished, but nobody has checked its work yet. Review the change before you use it.',
   'No operator-configured verification checks were run.': 'No automatic checks are set up for this project.',
 };
+const stageWords: Record<string, string> = { requirements: 'reading your request', implement: 'making the change', review: 'checking the change', document: 'writing up the change' };
+const stateWords: Record<string, string> = { started: 'started', completed: 'done', failed: 'failed' };
+// progressLine says where a job stands in plain words. Factory does not watch the agent
+// live, so a running job only names a step the Worker recorded, if any. Finished jobs
+// need no line: their status already says it.
+function progressLine(job: Job) {
+  if (job.status === 'queued') return 'Waiting for a Worker to start this.';
+  if (job.status !== 'running') return null;
+  const step = job.recorded_progress;
+  const recorded = step ? ` Last recorded step: ${stageWords[step.stage] ?? step.stage}, ${stateWords[step.state] ?? step.state}.` : '';
+  return `A Worker is working on this now. The result appears here when it finishes.${recorded}`;
+}
 const checkWords: Record<string, string> = { passed: 'passed', failed: 'failed', not_completed: 'did not finish', canceled: 'was canceled' };
 // Generated check names (check-01) become "Check 1"; the commands themselves are listed in the pull request.
 const checkLabel = (name: string) => /^check-\d+$/.test(name) ? `Check ${Number(name.slice(6))}` : name;
@@ -201,6 +213,23 @@ function App() {
   const jobRefreshGeneration = useRef(0);
   const scheduleRefreshGeneration = useRef(0);
   const alerts = useDoneAlerts(threads, (id) => selectThread(id));
+  // "Queued: …" and "Follow-up sent." describe the moment of sending; drop them once that
+  // request has moved on and left Work. `since` is the request's update time when the notice
+  // appeared, so a request still showing its old finished state does not clear it at once.
+  const sentNotice = useRef<{ id: string; text: string; since?: string; working: boolean } | null>(null);
+  const noteSent = (id: string, text: string) => {
+    setNotice(text, 'success');
+    sentNotice.current = { id, text, since: threads.find((item) => item.id === id)?.updated_at, working: false };
+  };
+  useEffect(() => {
+    const sent = sentNotice.current;
+    const row = sent && threads.find((item) => item.id === sent.id);
+    if (!sent || !row) return;
+    if (row.status === 'in_progress') { sent.working = true; return; }
+    if (!sent.working && row.updated_at === sent.since) return;
+    sentNotice.current = null;
+    setNoticeText((text) => text === sent.text ? '' : text);
+  });
 
   const refreshJobs = useCallback(async () => {
     const generation = ++jobRefreshGeneration.current;
@@ -413,7 +442,7 @@ function App() {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(request),
     }, session.csrf);
     if (!mounted.current || loginGeneration.current !== generation) return;
-    setNotice(`Queued: ${shorten(request.task)}`, 'success');
+    noteSent(result.thread.id, `Queued: ${shorten(request.task)}`);
     selectThread(result.thread.id);
     void refreshThreads('quiet');
   }
@@ -472,7 +501,7 @@ function App() {
         threadMutationGeneration.current++;
         appendAttempt.current = null;
         formElement.reset();
-        setNotice(result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent. It appears below.', 'success');
+        noteSent(id, result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent. It appears below.');
         await inspectThread(id);
         void refreshThreads('quiet');
       }
@@ -537,7 +566,7 @@ function App() {
           : threadPagination.extended ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.` : '')}</span>
       </div>
       </div><section className="thread-review" aria-label="Request review">
-      <div className="thread-result" aria-live="polite">{thread && <><div className="review-header"><p className="review-kicker">Request</p><button type="button" className="secondary review-close" aria-label="Close request review" onClick={() => { const id = thread.id; activeThreadID.current = ''; threadSelection.current = null; setThreadFocus(null); setThread(null); setThreadJobs([]); window.requestAnimationFrame(() => { document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus(); }); }}>Back to board</button></div><h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>{threadLabel(thread)}</h2><p className="status">Request status: {statusWords(thread.status)}</p><p className="muted">Shows the last step Factory recorded for this request.</p>{threadJobs.map((job, index) => <article className="thread-job" key={job.id}><strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong><span className={`status ${job.status}`}>{statusWords(job.status)}</span><span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span><p className="muted">{job.recorded_progress ? `Last step: ${job.recorded_progress.stage} (${job.recorded_progress.state})` : 'No steps recorded yet.'}</p>{job.specification && <section className="submitted-specification"><h3>What you asked for</h3><p className="muted">Project: {job.specification.repository}</p><p className="specification-text">{job.specification.task}</p></section>}{job.reply && <div className="safe-outcome"><h3>Agent's reply</h3><p className="task-reply">{job.reply}</p>{job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}{job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p>Result: {statusWords(job.status)}.</p>{job.verification.checks?.map((check) => <p key={check.name}>{checkLabel(check.name)} {checkWords[check.outcome] ?? check.outcome}.</p>)}{job.verification.limitations?.map((limitation) => <p className="muted" key={limitation}>{limitationWords[limitation] ?? limitation}</p>)}</div>}<ChangedFiles job={job}/><details className="technical-details"><summary>Technical details</summary><p className="job-meta"><span className="job-id">Job {job.id}</span>{index === 0 && <> · Request <code>{thread.id}</code></>}</p></details></article>)}</>}</div>
+      <div className="thread-result" aria-live="polite">{thread && <><div className="review-header"><p className="review-kicker">Request</p><button type="button" className="secondary review-close" aria-label="Close request review" onClick={() => { const id = thread.id; activeThreadID.current = ''; threadSelection.current = null; setThreadFocus(null); setThread(null); setThreadJobs([]); window.requestAnimationFrame(() => { document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus(); }); }}>Back to board</button></div><h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>{threadLabel(thread)}</h2><p className="status">Request status: {statusWords(thread.status)}</p>{threadJobs.map((job, index) => <article className="thread-job" key={job.id}><strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong><span className={`status ${job.status}`}>{statusWords(job.status)}</span><span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span>{progressLine(job) && <p className="muted">{progressLine(job)}</p>}{job.specification && <section className="submitted-specification"><h3>What you asked for</h3><p className="muted">Project: {job.specification.repository}</p><p className="specification-text">{job.specification.task}</p></section>}{job.reply && <div className="safe-outcome"><h3>Agent's reply</h3><p className="task-reply">{job.reply}</p>{job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}{job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p>Result: {statusWords(job.status)}.</p>{job.verification.checks?.map((check) => <p key={check.name}>{checkLabel(check.name)} {checkWords[check.outcome] ?? check.outcome}.</p>)}{job.verification.limitations?.map((limitation) => <p className="muted" key={limitation}>{limitationWords[limitation] ?? limitation}</p>)}</div>}<ChangedFiles job={job}/><details className="technical-details"><summary>Technical details</summary><p className="job-meta"><span className="job-id">Job {job.id}</span>{index === 0 && <> · Request <code>{thread.id}</code></>}</p></details></article>)}</>}</div>
       {thread && !thread.completed_at && <section className="thread-controls" aria-label="Current request actions"><h3>Continue this request</h3><form key={`${thread.id}/${threadRepository}`} className="thread-form" onSubmit={appendThread}><RepositoryField id="thread-append-repository" label="Follow-up project" repositories={session.repositories} defaultValue={threadRepository}/><label htmlFor="thread-append-task">Follow-up task</label><textarea id="thread-append-task" name="task" rows={3} maxLength={262144} required/><button type="submit" disabled={threadPending}>Send follow-up</button></form></section>}
       {session.role === 'operator' && thread && !thread.completed_at && <section className="thread-controls" aria-label="Operator request actions"><h3>Complete this request</h3><p className="muted">Marks this request complete. Work already done is kept.</p><button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>Mark request complete</button></section>}
       {!thread && <div className="review-placeholder"><p className="review-kicker">Request review</p><h3>No request selected</h3><p>Select a card on the board to see its task, replies, and outcome, and to send a follow-up.</p></div>}
