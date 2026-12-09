@@ -142,6 +142,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"GET /v1/schedules/{id}":                  "getSchedule",
 		"GET /v1/schedules/{id}/runs":             "listScheduleRuns",
 		"GET /v1/schedules/{id}/history":          "getScheduleHistory",
+		"POST /v1/schedules/{id}/run":             "runScheduleNow",
 		"PATCH /v1/schedules/{id}":                "mutateSchedule",
 		"DELETE /v1/schedules/{id}":               "removeSchedule",
 		"GET /v1/threads/{id}":                    "getThread",
@@ -507,7 +508,7 @@ func TestOpenAPIRoleDependentListingContract(t *testing.T) {
 			t.Errorf("worker session page schema omits %q", field)
 		}
 	}
-	for _, route := range []string{"/v1/schedules", "/v1/schedules/{id}", "/v1/schedules/{id}/history", "/v1/schedules/{id}/runs"} {
+	for _, route := range []string{"/v1/schedules", "/v1/schedules/{id}", "/v1/schedules/{id}/history", "/v1/schedules/{id}/runs", "/v1/schedules/{id}/run"} {
 		if _, ok := document.Paths[route]; !ok {
 			t.Errorf("OpenAPI spec is missing %s", route)
 		}

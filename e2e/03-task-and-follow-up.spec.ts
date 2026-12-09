@@ -15,14 +15,16 @@ async function receivedAlerts(page: Page) {
 }
 
 test("phone alerts are saved and a test alert arrives", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.getByRole("button", { name: "Send alerts to my phone" }).click();
+  // The setup steps, as a person sees them on a phone before saving a link.
+  await shot(page, "15-phone-alerts");
   await page.getByLabel("Alert link").fill(alertLink);
   await page.getByRole("button", { name: "Save and send a test" }).click();
   await expect(page.getByText("Saved. A test alert was sent. Check your phone or chat.")).toBeVisible();
   await expect(page.getByText("Phone alerts are on:", { exact: false })).toBeVisible();
   expect((await receivedAlerts(page)).map((alert) => alert.title)).toEqual(["Factory test alert"]);
-  await shot(page, "15-phone-alerts");
 });
 
 test("a queued draft runs on the Worker and the Thread shows the task and reply", async ({ page }) => {
