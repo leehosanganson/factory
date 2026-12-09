@@ -19,9 +19,9 @@ export async function signIn(page: Page) {
 }
 
 // Drafts live only in the browser tab; queueing one starts a Thread.
-export async function addDraft(page: Page, task: string) {
+export async function addDraft(page: Page, task: string, project = "local") {
   const drafts = page.getByRole("region", { name: "Drafts" });
-  await drafts.getByLabel("Project", { exact: true }).selectOption("local");
+  await drafts.getByLabel("Project", { exact: true }).selectOption(project);
   await drafts.getByLabel("Task").fill(task);
   await drafts.getByRole("button", { name: "Add draft" }).click();
   return drafts.getByRole("article").filter({ hasText: task });

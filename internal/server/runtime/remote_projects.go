@@ -20,8 +20,8 @@ import (
 // connected projects. Production never changes them; tests point them at a
 // local bare repository and an httptest server.
 var (
-	githubProjectGitBase = "https://github.com"
-	githubProjectAPIBase = "https://api.github.com"
+	githubProjectGitBase = restprovider.GitHubWebOrigin
+	githubProjectAPIBase = restprovider.GitHubAPIOrigin
 )
 
 var remoteProjectAliasPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}$`)

@@ -4,7 +4,7 @@
 
 1. `make e2e-up` initializes a disposable runtime under `.local/e2e` and starts the normal `docker-compose.yaml` stack as Compose project `factory-e2e` on `https://localhost:18444`. `e2e/compose.yaml` adds a `model` service.
 2. Playwright runs in the official Playwright image inside the UI container's network, so nothing is installed on the host and it works the same on Linux and Docker Desktop. The numbered specs run in order against the same stack, and each builds on the state the previous one left behind.
-3. Controller and Worker are restarted. The specs tagged `@after-restart` then check that work survived. Steps 1–3 run with `FACTORY_SIGN_IN=required`, so they exercise the account and sign-in.
+3. Controller and Worker are restarted. The specs tagged `@after-restart` then check that work survived, and the spec tagged `@github` connects GitHub to a fake one. Steps 1–3 run with `FACTORY_SIGN_IN=required`, so they exercise the account and sign-in.
 4. The Controller is restarted with `FACTORY_SIGN_IN=off`, the Compose default. The spec tagged `@sign-in-off` then checks that a browser on this computer opens Factory without signing in.
 5. The stack and its runtime are removed. A failed run leaves them in place for inspection, still reachable at `https://localhost:18444`; `make e2e-down` removes them.
 
@@ -15,6 +15,7 @@
 | `03-task-and-follow-up` | Starts a Thread, reads the reply, and sends a follow-up that builds on the first task. |
 | `04-after-restart` | After Controller and Worker restart, finds the earlier Thread and its replies, and runs new work. |
 | `05-sign-in-off` | With sign-in off (the Compose default), opens Factory from this computer without a password. |
+| `06-github-pull-request` (`@github`) | Connects GitHub in Settings, adds a repository, and sees a finished task open a pull request. |
 
 ## The fake model
 
@@ -26,6 +27,14 @@
 - "what did you create?" answers from the earlier messages in the Thread.
 
 The model logs one JSON line per request: `docker compose -p factory-e2e logs model`.
+
+## The fake GitHub
+
+`fake-github/main.go` stands in for GitHub, using only the Go standard library.
+It accepts one token, `e2e-fake-github-token-0123456789`, and serves one seeded repository, `e2e-owner/sample-app`.
+Controller and Worker reach it only in the `e2efake` build, which `e2e/compose.yaml` sets with `GO_TAGS`.
+Production builds compile in `https://api.github.com` and `https://github.com` only (`internal/provider/github_origins.go`).
+The fake records pushed branches and pull requests, and counts requests that carry a wrong token, at `/inspect`.
 
 ## Options
 
