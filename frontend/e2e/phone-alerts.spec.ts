@@ -37,12 +37,14 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
   await page.getByRole('button', { name: 'Send alerts to my phone' }).click();
   const form = page.getByRole('form', { name: 'Send alerts to your phone or chat' });
   await expect(form.getByLabel('Alert link')).toBeFocused();
+  await expect(form).toContainText('ntfy is a free app that shows Factory\'s messages on your phone.');
+  await expect(form.getByRole('listitem')).toHaveCount(3);
   await expect(form).toContainText('Keep the link private.');
   await page.screenshot({ path: testInfo.outputPath('phone-alerts-form.png'), fullPage: false });
   await form.getByLabel('Alert link').fill('https://ntfy.sh/my-hard-to-guess-topic');
   await form.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
-  await expect(page.getByText('Phone alerts are on: when one of your requests finishes, Factory sends a message to your ntfy topic, even when no Factory tab is open.')).toBeVisible();
+  await expect(page.getByText('Phone alerts are on: when one of your requests finishes, Factory sends a message to the ntfy app on your phone, even when no Factory tab is open.')).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin });
   expect(posted[1]).toEqual({ action: 'test' });
   await page.screenshot({ path: testInfo.outputPath('phone-alerts-on.png'), fullPage: false });

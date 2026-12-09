@@ -8,5 +8,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["../playwright.config.ts", "./dashboard.spec.ts", "./live-reload.spec.ts", "./schedule-run.spec.ts", "./schedule-words.spec.ts", "./thread-board.spec.ts", "./owner-visual.spec.ts", "./global-teardown.ts", "./runtime.ts"]
+  "include": ["../playwright.config.ts", "./dashboard.spec.ts", "./live-reload.spec.ts", "./schedule-run.spec.ts", "./schedule-words.spec.ts", "./thread-board.spec.ts", "./phone-layout.spec.ts","./owner-visual.spec.ts", "./global-teardown.ts", "./runtime.ts"]
 }

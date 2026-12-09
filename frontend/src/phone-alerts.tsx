@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
-const destinations: Record<string, string> = { slack: 'your Slack channel', discord: 'your Discord channel', ntfy: 'your ntfy topic' };
+const destinations: Record<string, string> = { slack: 'your Slack channel', discord: 'your Discord channel', ntfy: 'the ntfy app on your phone' };
 
 async function call(csrf: string, body?: Record<string, string>): Promise<Status> {
   const response = await fetch('/ui/api/v1/phone-alerts', body ? { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) } : { credentials: 'same-origin', cache: 'no-store' });
@@ -72,9 +72,11 @@ export function PhoneAlerts({ csrf }: { csrf: string }) {
     {open && <form className="phone-alerts-form" onSubmit={(event) => void save(event)} aria-labelledby="phone-alerts-title">
       <h2 id="phone-alerts-title">Send alerts to your phone or chat</h2>
       <p>Factory sends a short message when one of your requests finishes or stops with a problem. It works even when no Factory tab is open.</p>
+      <p><a href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy</a> is a free app that shows Factory's messages on your phone. Setup takes three steps:</p>
       <ol>
-        <li>Install the free <a href="https://ntfy.sh" target="_blank" rel="noreferrer">ntfy</a> app on your phone. In the app, subscribe to a new topic and give it a name that is hard to guess, like a password.</li>
-        <li>Paste the link to your topic below: <code>https://ntfy.sh/</code> followed by the name you chose.</li>
+        <li>Install the free ntfy app on your phone from the App Store or Google Play.</li>
+        <li>Open the app, tap the + button, and subscribe to a new topic. Give it a name that is hard to guess, like a password, and write the name down.</li>
+        <li>Paste the link below. It is <code>https://ntfy.sh/</code> followed by that name.</li>
       </ol>
       <p className="phone-alerts-privacy"><strong>Keep the link private.</strong> Anyone who knows it can read the messages, and each message includes the request's title. Factory stores the link encrypted and does not show it again.</p>
       <label htmlFor="phone-alert-link">Alert link</label>
