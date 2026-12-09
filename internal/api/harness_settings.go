@@ -3,6 +3,7 @@ package restapi
 import (
 	"encoding/json"
 	"errors"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -388,10 +389,15 @@ func (h *Handler) adoptLegacyAgentLocked(reports []harnessAgentReport) {
 		}
 	}
 	if target == "" {
-		return
-	}
-	if _, exists := h.harness.agents[target]; !exists {
+		log.Printf("harness: settings stored without an agent name match no reported agent, so they were dropped")
+	} else if _, exists := h.harness.agents[target]; exists {
+		log.Printf("harness: settings stored without an agent name were dropped because agent %q already has settings", target)
+	} else {
 		h.harness.agents[target] = legacy
+	}
+	// Persist the adoption, so a restart does not bring the unnamed entry back.
+	if err := h.saveHarnessLocked(); err != nil {
+		log.Printf("harness: could not save adopted agent settings: %v", err)
 	}
 }
 
@@ -512,7 +518,12 @@ func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
 		if agent == nil {
 			agent = &agentHarness{}
 		}
-		reply = WorkerHarnessReply{HarnessSettings: agent.settings, APIKey: h.harness.keys[agent.settings.Provider].value}
+		// The key goes only when the Worker reported that its agent can use the provider.
+		var key string
+		if slices.Contains(agent.keyProviders, agent.settings.Provider) {
+			key = h.harness.keys[agent.settings.Provider].value
+		}
+		reply = WorkerHarnessReply{HarnessSettings: agent.settings, APIKey: key}
 	} else {
 		reply.Agents = make(map[string]WorkerAgentReply, len(report.Agents))
 		for _, r := range report.Agents {

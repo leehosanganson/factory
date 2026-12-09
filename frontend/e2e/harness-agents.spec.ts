@@ -26,7 +26,9 @@ const snapshot = {
   api_key_providers: ['anthropic'],
   agents: [
     { name: 'claude', label: 'Claude Code', adapter: 'claude', ready: false, settings: { ...idle, provider: 'anthropic', model: 'sonnet' }, worker_models: [{ provider: 'anthropic', model: 'sonnet' }], api_key_providers: ['anthropic'] },
-    { name: 'pi', label: 'Pi', adapter: 'a2a-pi', ready: false, settings: { ...idle, provider: 'openai', model: 'gpt-5' }, worker_models: [{ provider: 'openai', model: 'gpt-5' }], api_key_providers: ['anthropic', 'openai'] },
+    { name: 'opencode', label: 'OpenCode', adapter: 'opencode', ready: false, settings: { ...idle, provider: 'anthropic', model: 'opus' }, worker_models: [{ provider: 'anthropic', model: 'opus' }], api_key_providers: ['anthropic'] },
+    // Pi reads its own sign-in and reports no API key providers, as the Worker does.
+    { name: 'pi', label: 'Pi', adapter: 'a2a-pi', ready: false, settings: { ...idle, provider: 'openai', model: 'gpt-5' }, worker_models: [{ provider: 'openai', model: 'gpt-5' }], api_key_providers: [] },
   ],
 };
 
@@ -55,15 +57,22 @@ test('two agents show an Agent select and keep their forms separate', { tag: '@c
   const region = aiRegion(page);
   const agent = region.getByLabel('Agent', { exact: true });
   await expect(agent).toBeVisible();
-  await expect(agent.locator('option')).toHaveText(['Claude Code', 'Pi']);
+  await expect(agent.locator('option')).toHaveText(['Claude Code', 'OpenCode', 'Pi']);
+  await expect(region.getByText('Each agent has its own settings.')).toBeVisible();
+  await expect(region.getByRole('button', { name: 'Save, test and use this model for Claude Code', exact: true })).toBeVisible();
 
   // Claude Code uses Anthropic, so its form asks for an Anthropic key.
   await expect(region.getByLabel('API key for anthropic', { exact: true })).toBeVisible();
   await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('anthropic / sonnet');
 
-  // Pi has its own model and key box; nothing from Claude Code carries over.
+  // OpenCode has its own model, and its key is the same Anthropic key.
+  await agent.selectOption('opencode');
+  await expect(region.getByRole('button', { name: 'Save, test and use this model for OpenCode', exact: true })).toBeVisible();
+  await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('anthropic / opus');
+
+  // Pi reports no API key providers, so its form has no key box and nothing from Claude Code carries over.
   await agent.selectOption('pi');
-  await expect(region.getByLabel('API key for openai', { exact: true })).toBeVisible();
+  await expect(region.getByRole('button', { name: 'Save, test and use this model for Pi', exact: true })).toBeVisible();
   await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('openai / gpt-5');
   await expect(region.getByLabel('API key for anthropic', { exact: true })).toHaveCount(0);
 
@@ -77,9 +86,14 @@ test('a key that another agent also uses is noted on its form', { tag: '@core' }
   await stubHarness(page);
   await signInAsOperator(page, fixture);
   const region = aiRegion(page);
-  await expect(region.getByText('This key is also used by Pi.')).toBeVisible();
-  await region.getByLabel('Agent', { exact: true }).selectOption('pi');
-  // Pi's key is for OpenAI, which Claude Code does not use, so no key is shared.
+  const agent = region.getByLabel('Agent', { exact: true });
+  // Claude Code and OpenCode both use the Anthropic key, so each names the other.
+  await expect(region.getByText('This key is also used by OpenCode.')).toBeVisible();
+  await expect(region.getByText('Removing or replacing this key also affects OpenCode.')).toBeVisible();
+  await agent.selectOption('opencode');
+  await expect(region.getByText('This key is also used by Claude Code.')).toBeVisible();
+  // Pi reports no key providers, so no key is shared with it.
+  await agent.selectOption('pi');
   await expect(region.getByText('This key is also used by')).toHaveCount(0);
 });
 
@@ -92,6 +106,8 @@ test('the two-agent settings page for review', async ({ page }) => {
   await signInAsOperator(page, fixture);
   for (const [label, viewport] of viewports) {
     await page.setViewportSize(viewport);
+    await aiRegion(page).getByLabel('Agent', { exact: true }).selectOption('claude');
+    await expect(aiRegion(page).getByText('This key is also used by OpenCode.')).toBeVisible();
     await page.screenshot({ path: join(screenshotDir as string, `${label}-agent-claude.png`), fullPage: true });
     await aiRegion(page).getByLabel('Agent', { exact: true }).selectOption('pi');
     await expect(aiRegion(page).getByText('This key is also used by')).toHaveCount(0);

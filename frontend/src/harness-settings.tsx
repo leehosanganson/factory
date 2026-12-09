@@ -7,6 +7,15 @@ type SavedKey = { provider: string; saved_at: string };
 type AgentView = { name: string; label: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[] };
 type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; agents?: AgentView[] };
 
+// withLinks turns web addresses in plain text, such as platform.openai.com, into links.
+function withLinks(text: string) {
+  return text.split(/((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com|org|io|net|dev)(?:\/[^\s.,;)]*)?)/i).map((part, index) => {
+    if (index % 2 === 0) return part;
+    const href = /^https?:\/\//i.test(part) ? part : `https://${part}`;
+    return <a key={index} href={href} target="_blank" rel="noopener noreferrer">{part}</a>;
+  });
+}
+
 const failureMessages: Record<string, (provider: string, model: string) => string> = {
   credentials_unavailable: (provider) => provider === 'openai' ? 'The Worker has no OpenAI key. Create a key at platform.openai.com, paste it in the API key box, and save.' : `The Worker has no login or key for ${provider}. If this page shows an API key box, paste your key there and save. Otherwise, for Claude Code, sign in with claude on this computer, then restart the Worker with make up. For Pi, add the key to the Worker's Pi models.json or auth.json file, then restart the Worker with make up.`,
   authentication_rejected: (provider) => `${provider} did not accept the Worker's login or key. Replace the API key, or ask whoever runs Factory to sign the Worker in again. Then test this model again.`,
@@ -44,7 +53,7 @@ function mergeView(snapshot: Snapshot, agentName: string | undefined, view: Snap
 export function HarnessSettings({ csrf }: { csrf: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [chosen, setChosen] = useState('');
-  const [error, setError] = useState('');
+  const [pollError, setPollError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     const refresh = async () => {
@@ -52,11 +61,11 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
         const response = await fetch('/ui/api/v1/harness', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
         if (!response.ok) throw new Error(`Could not load AI model settings (error ${response.status}). Refresh the page to try again.`);
         const value: Snapshot = await response.json();
-        if (!controller.signal.aborted) setSnapshot(value);
+        if (!controller.signal.aborted) { setSnapshot(value); setPollError(''); }
       } catch (cause) {
-        // A background refresh never replaces a more specific message, such as a check's result.
+        // A failed refresh keeps the last known status and says so, instead of showing it as current.
         const message = cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then refresh the page.' : (cause as Error).message;
-        if (!controller.signal.aborted) setError((current) => current || message);
+        if (!controller.signal.aborted) setPollError(message);
       }
     };
     void refresh();
@@ -69,15 +78,17 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
     {/* One agent keeps the single-agent wording; the per-agent wording appears only when there are several. */}
     <p>{agents.length > 1 ? 'Choose the AI model each agent uses to carry out your requests.' : "Choose the AI model that Factory's Worker uses to carry out your tasks."}</p>
-    {!snapshot && !error && <p role="status">Loading settings...</p>}
+    {!snapshot && !pollError && <p role="status">Loading settings...</p>}
     {agents.length > 1 && <div className="harness-form">
       <label htmlFor="harness-agent">Agent</label>
       <select id="harness-agent" value={agentName} onChange={(event) => setChosen(event.target.value)}>
         {agents.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
       </select>
     </div>}
+    {agents.length > 1 && <p className="muted">Each agent has its own settings.</p>}
     {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} agents={agents} setSnapshot={setSnapshot} />}
-    {error && !snapshot && <p className="error" role="alert">{error}</p>}
+    {pollError && !snapshot && <p className="error" role="alert">{pollError}</p>}
+    {pollError && snapshot && <p className="muted" aria-live="polite">Can't reach Factory right now; showing the last known status.</p>}
   </section>;
 }
 
@@ -207,6 +218,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     if (!item) return;
     setManual(false); setProvider(item.provider); setModel(item.model);
   };
+  const agentLabel = agents.length > 1 ? agents.find((item) => item.name === agentName)?.label : undefined;
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
   const status = dirty ? 'You have unsaved changes. Save and test them to check this model.'
     : settings?.confirmed && snapshot.execution_ready ? `Ready. New tasks use ${settings.provider} / ${settings.model}.`
@@ -233,21 +245,22 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       {keyOffered && <>
         <label htmlFor="harness-api-key">API key for {provider}</label>
         <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="harness-api-key-help" />
-        <p id="harness-api-key-help" className="muted">{savedKey
+        <p className="muted">An API key is a password-like code from your AI service. Factory stores it encrypted and gives it only to the Worker.</p>
+        <p id="harness-api-key-help" className="muted">{withLinks(savedKey
           ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). It is never shown again. Leave this box empty to keep it.`
-          : provider === 'openai' ? 'No key saved. The Worker needs one: create a key at platform.openai.com.' : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.'}
-          {sharedWith.length > 0 && ` This key is also used by ${sharedWith.join(', ')}.`}</p>
+          : provider === 'openai' ? 'No key saved. The Worker needs one: create a key at platform.openai.com.' : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.')}</p>
+        {sharedWith.length > 0 && <p className="muted">This key is also used by {sharedWith.join(', ')}. Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
         {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={pending} onClick={removeKey}>Remove saved key</button></div>}
       </>}
       <p className="muted">Changing the model pauses new tasks until the new model passes a test and is in use. Tasks already running keep the model they started with.</p>
       {!canCheck && <p className="muted">{checkReason}</p>}
-      <div className="actions"><button type="submit" disabled={!canCheck}>Save, test and use this model</button></div>
+      <div className="actions"><button type="submit" disabled={!canCheck}>Save, test and use this model{agentLabel ? ` for ${agentLabel}` : ''}</button></div>
       <p className="muted">{dirty ? 'Saves your changes, tests the model, and uses it for new work if the test passes.' : 'Tests the saved model again, and uses it for new work if the test passes.'}</p>
     </form>
     <h2>Status</h2>
-    <p role="status" className={settings?.confirmed && snapshot.execution_ready && !dirty ? 'harness-ready' : undefined}>{status}</p>
+    <p role="status" className={settings?.confirmed && snapshot.execution_ready && !dirty ? 'harness-ready' : undefined}>{agentLabel ? `${agentLabel}: ${status || 'Not tested yet.'}` : status}</p>
     {noneReady && <p className="error">Factory cannot take new tasks yet. Choose an AI model for at least one agent, then test and use it.</p>}
-    {failure && <p className="error">{failure}</p>}
+    {failure && <p className="error">{withLinks(failure)}</p>}
     {failure && <p className="muted">{wasInUse ? 'The model that was in use before this test is paused too. New tasks wait until a model passes its test and is in use again.' : 'New tasks wait until a model passes its test and is in use.'}</p>}
     <p>Worker: {snapshot.worker_online ? 'connected' : 'not connected'}. {settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
     <p className="muted">A test sends the model one short message and allows no tools. It may use a small amount of your AI account's usage. It does not run a task or change any files. A passing test shows the model answered at that moment; it does not guarantee that later tasks will succeed.</p>
