@@ -36,8 +36,8 @@ const (
 type intakeStore interface {
 	restjobs.IntakeSourceStore
 	poller.Store
+	EnablePollerIntakeSource(ctx context.Context, source, label, owner string) (restjobs.IntakeSource, error)
 	GetIntakeOwner(ctx context.Context, source, label string) (restjobs.IntakeOwner, error)
-	RegisterIntakeOwner(ctx context.Context, source, label string, kind restjobs.IntakeOwnerKind) (restjobs.IntakeOwner, error)
 	AcquireIssuePollerGuard(ctx context.Context) (*restjobs.IssuePollerGuard, error)
 }
 
@@ -163,87 +163,43 @@ func (h *Handler) putIntake(w http.ResponseWriter, r *http.Request, store intake
 	}
 	ctx := r.Context()
 	if !input.Enabled {
-		h.setIntake(w, ctx, store, project, input.Label, false)
+		h.disableIntake(w, ctx, store, project, input.Label)
 		return
 	}
 	if _, connected := h.github.currentToken(); !connected {
 		writeError(w, http.StatusConflict, "github_not_connected", "Connect GitHub before turning on issue intake.")
 		return
 	}
-	if err := h.claimIntakeOwner(ctx, store, project.Repository, input.Label); err != nil {
-		if errors.Is(err, restjobs.ErrIntakeOwnerConflict) || errors.Is(err, errIntakeOwnedElsewhere) {
+	row, err := store.EnablePollerIntakeSource(ctx, project.Repository, input.Label, h.config.DashboardOperatorID)
+	if err != nil {
+		if errors.Is(err, restjobs.ErrIntakeOwnerConflict) {
 			writeError(w, http.StatusConflict, "intake_owner_conflict", intakeConflictText)
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "intake_failed", "Factory could not turn on issue intake.")
 		return
 	}
-	h.setIntake(w, ctx, store, project, input.Label, true)
-}
-
-var errIntakeOwnedElsewhere = errors.New("intake-owner pair is owned by another adapter or process")
-
-// claimIntakeOwner registers the poller owner only for a pair nobody owns yet,
-// or for a pair this dashboard already manages. Anything else fails closed.
-func (h *Handler) claimIntakeOwner(ctx context.Context, store intakeStore, source, label string) error {
-	_, rowErr := store.GetIntakeSource(ctx, source, label)
-	managed := rowErr == nil
-	if rowErr != nil && !errors.Is(rowErr, restjobs.ErrNotFound) {
-		return rowErr
-	}
-	owner, err := store.GetIntakeOwner(ctx, source, label)
-	if errors.Is(err, restjobs.ErrIntakeOwnerNotRegistered) {
-		_, err := store.RegisterIntakeOwner(ctx, source, label, restjobs.IntakeOwnerPoller)
-		return err
-	}
-	if err != nil {
-		return err
-	}
-	if owner.Kind != restjobs.IntakeOwnerPoller || !managed {
-		return errIntakeOwnedElsewhere
-	}
-	return nil
-}
-
-func (h *Handler) setIntake(w http.ResponseWriter, ctx context.Context, store intakeStore, project GitHubProject, label string, enabled bool) {
-	if !enabled {
-		_, err := store.GetIntakeSource(ctx, project.Repository, label)
-		if errors.Is(err, restjobs.ErrNotFound) {
-			writeJSON(w, http.StatusOK, intakeSourceView{Alias: project.Alias, Repository: project.Repository, Label: label})
-			return
-		}
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "intake_failed", "Factory could not turn off issue intake.")
-			return
-		}
-		saved, err := store.SaveIntakeSource(ctx, project.Repository, label, h.config.DashboardOperatorID, false)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "intake_failed", "Factory could not turn off issue intake.")
-			return
-		}
-		writeJSON(w, http.StatusOK, intakeView(project.Alias, saved))
-		return
-	}
-	// Only one label per repository is active; the previous one is turned off first.
-	sources, err := store.ListIntakeSources(ctx)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "intake_failed", "Factory could not turn on issue intake.")
-		return
-	}
-	for _, other := range sources {
-		if other.SourceRepository == project.Repository && other.TriggerLabel != label && other.Enabled {
-			if _, err := store.SaveIntakeSource(ctx, other.SourceRepository, other.TriggerLabel, other.Owner, false); err != nil {
-				writeError(w, http.StatusInternalServerError, "intake_failed", "Factory could not turn on issue intake.")
-				return
-			}
-		}
-	}
-	row, err := store.SaveIntakeSource(ctx, project.Repository, label, h.config.DashboardOperatorID, true)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "intake_failed", "Factory could not turn on issue intake.")
-		return
-	}
 	writeJSON(w, http.StatusOK, intakeView(project.Alias, row))
+}
+
+// disableIntake turns one exact source/label off. Turning it on is done by
+// EnablePollerIntakeSource, which owns the ownership check and the transaction.
+func (h *Handler) disableIntake(w http.ResponseWriter, ctx context.Context, store intakeStore, project GitHubProject, label string) {
+	_, err := store.GetIntakeSource(ctx, project.Repository, label)
+	if errors.Is(err, restjobs.ErrNotFound) {
+		writeJSON(w, http.StatusOK, intakeSourceView{Alias: project.Alias, Repository: project.Repository, Label: label})
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "intake_failed", "Factory could not turn off issue intake.")
+		return
+	}
+	saved, err := store.SaveIntakeSource(ctx, project.Repository, label, h.config.DashboardOperatorID, false)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "intake_failed", "Factory could not turn off issue intake.")
+		return
+	}
+	writeJSON(w, http.StatusOK, intakeView(project.Alias, saved))
 }
 
 func validIntakeLabel(label string) bool {

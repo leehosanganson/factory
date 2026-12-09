@@ -3,7 +3,9 @@ package restapi
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -103,6 +105,13 @@ func TestIssueIntakeSubmitterGetsNotFound(t *testing.T) {
 
 func newPostgresIntakeFixture(t *testing.T) (*restjobs.PostgresStore, *Handler) {
 	t.Helper()
+	store, h, _ := newPostgresIntakeFixtureDB(t)
+	return store, h
+}
+
+// newPostgresIntakeFixtureDB also returns the raw connection, so a test can inject a database fault.
+func newPostgresIntakeFixtureDB(t *testing.T) (*restjobs.PostgresStore, *Handler, *sql.DB) {
+	t.Helper()
 	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
 	if dsn == "" {
 		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
@@ -169,7 +178,7 @@ func newPostgresIntakeFixture(t *testing.T) (*restjobs.PostgresStore, *Handler) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return store, h
+	return store, h, db
 }
 
 func TestPostgresIssueIntakeAdmitsLabelledIssueOnceAsOperator(t *testing.T) {
@@ -241,6 +250,47 @@ func TestPostgresIssueIntakeFailsClosedWhenOtherAdapterOwnsLabel(t *testing.T) {
 	}
 	if got := threadCount(t, store); got != 0 {
 		t.Fatalf("threads = %d, want 0", got)
+	}
+}
+
+// A failure after the owner row is written must roll the owner back too, so no
+// owner is left registered without its dashboard setting; a retry then converges.
+func TestPostgresIssueIntakeRollsBackOwnerWhenSettingWriteFails(t *testing.T) {
+	newIntakeFakeGH(t)
+	store, h, db := newPostgresIntakeFixtureDB(t)
+	fake := newFakeGitHub(t)
+	h.github.apiBase = fake.URL
+	h.github.client = &http.Client{Timeout: time.Second}
+	connectGitHub(t, h, githubTestToken)
+	if response := addGitHubProject(h, "octo/gadgets"); response.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", response.Code, response.Body.String())
+	}
+	if _, err := db.Exec(`CREATE FUNCTION fail_intake_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected write failure'; END $$`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TRIGGER fail_intake_write BEFORE INSERT ON factory_intake_sources FOR EACH ROW EXECUTE FUNCTION fail_intake_write()`); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	response := intakeCall(h, http.MethodPut, "/v1/intake/gadgets", `{"enabled":true,"label":"factory"}`)
+	if response.Code != http.StatusInternalServerError {
+		t.Fatalf("enable with failing write: %d %s", response.Code, response.Body.String())
+	}
+	if _, err := store.GetIntakeOwner(ctx, "octo/gadgets", "factory"); !errors.Is(err, restjobs.ErrIntakeOwnerNotRegistered) {
+		t.Fatalf("owner after failed enable = %v, want not registered", err)
+	}
+	if rows, err := store.ListIntakeSources(ctx); err != nil || len(rows) != 0 {
+		t.Fatalf("setting after failed enable: %v %+v", err, rows)
+	}
+	if _, err := db.Exec(`DROP TRIGGER fail_intake_write ON factory_intake_sources`); err != nil {
+		t.Fatal(err)
+	}
+	if response := intakeCall(h, http.MethodPut, "/v1/intake/gadgets", `{"enabled":true,"label":"factory"}`); response.Code != http.StatusOK {
+		t.Fatalf("retry after the fault clears: %d %s", response.Code, response.Body.String())
+	}
+	owner, err := store.GetIntakeOwner(ctx, "octo/gadgets", "factory")
+	if err != nil || owner.Kind != restjobs.IntakeOwnerPoller || owner.Generation != 1 {
+		t.Fatalf("owner after retry = %+v, %v; want one poller registration", owner, err)
 	}
 }
 

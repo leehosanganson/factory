@@ -13,8 +13,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -138,6 +140,8 @@ func route(w http.ResponseWriter, r *http.Request) {
 		}
 	case strings.HasPrefix(r.URL.Path, "/repos/"):
 		repos(w, r)
+	case strings.HasPrefix(r.URL.Path, "/control/issues"):
+		controlIssues(w, r)
 	case strings.HasPrefix(r.URL.Path, gitPath):
 		if authorized(w, r) {
 			gitBackend(w, r)
@@ -164,6 +168,8 @@ func repos(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, matchingPulls(head))
 	case r.URL.Path == prefix+"/pulls" && r.Method == http.MethodPost:
 		createPull(w, r)
+	case strings.HasPrefix(r.URL.Path, prefix+"/issues"):
+		issues(w, r, prefix+"/issues")
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
 	}
@@ -228,6 +234,192 @@ func refSHA(branch string) (string, error) {
 
 func bareRepo() string {
 	return filepath.Join(dataRoot, "git", owner, repoName+".git")
+}
+
+// fakeIssue is one issue in the seeded repository. Labels are the exact names on it.
+type fakeIssue struct {
+	Number    int
+	Title     string
+	Body      string
+	State     string
+	Labels    []string
+	UpdatedAt time.Time
+}
+
+var issueList []fakeIssue
+
+func issueJSON(item fakeIssue) map[string]any {
+	labels := []map[string]string{}
+	for _, name := range item.Labels {
+		labels = append(labels, map[string]string{"name": name})
+	}
+	return map[string]any{
+		"id":         1000 + item.Number,
+		"number":     item.Number,
+		"title":      item.Title,
+		"body":       item.Body,
+		"state":      item.State,
+		"html_url":   fmt.Sprintf("https://github.com/%s/%s/issues/%d", owner, repoName, item.Number),
+		"updated_at": item.UpdatedAt.UTC().Format(time.RFC3339),
+		"labels":     labels,
+	}
+}
+
+// issues serves the issue calls the Controller's poller makes: list by label, read one,
+// and remove one label. The caller has already been authorized by repos.
+func issues(w http.ResponseWriter, r *http.Request, base string) {
+	rest := strings.TrimPrefix(r.URL.Path, base)
+	if rest == "" && r.Method == http.MethodGet {
+		listIssues(w, r)
+		return
+	}
+	parts := strings.Split(strings.TrimPrefix(rest, "/"), "/")
+	number, err := strconv.Atoi(parts[0])
+	if strings.HasPrefix(rest, "/") && err == nil && number >= 1 {
+		if len(parts) == 1 && r.Method == http.MethodGet {
+			getIssue(w, number)
+			return
+		}
+		if len(parts) == 3 && parts[1] == "labels" && r.Method == http.MethodDelete {
+			removeLabel(w, number, parts[2])
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+}
+
+func listIssues(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	if page := query.Get("page"); page != "" && page != "1" {
+		writeJSON(w, http.StatusOK, []any{})
+		return
+	}
+	state := query.Get("state")
+	if state == "" {
+		state = "open"
+	}
+	var wanted []string
+	for _, name := range strings.Split(query.Get("labels"), ",") {
+		if name != "" {
+			wanted = append(wanted, name)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	result := []map[string]any{}
+	for _, item := range issueList {
+		if state != "all" && item.State != state {
+			continue
+		}
+		if !hasAllLabels(item.Labels, wanted) {
+			continue
+		}
+		result = append(result, issueJSON(item))
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func hasAllLabels(labels, wanted []string) bool {
+	for _, name := range wanted {
+		found := false
+		for _, label := range labels {
+			if label == name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func findIssue(number int) (int, bool) {
+	for index, item := range issueList {
+		if item.Number == number {
+			return index, true
+		}
+	}
+	return 0, false
+}
+
+func getIssue(w http.ResponseWriter, number int) {
+	mu.Lock()
+	defer mu.Unlock()
+	index, ok := findIssue(number)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	writeJSON(w, http.StatusOK, issueJSON(issueList[index]))
+}
+
+// removeLabel takes one label off an issue, as GitHub's DELETE does. A label the issue
+// does not carry answers 404, the same as GitHub.
+func removeLabel(w http.ResponseWriter, number int, name string) {
+	mu.Lock()
+	defer mu.Unlock()
+	index, ok := findIssue(number)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	item := &issueList[index]
+	kept := []string{}
+	found := false
+	for _, label := range item.Labels {
+		if label == name {
+			found = true
+			continue
+		}
+		kept = append(kept, label)
+	}
+	if !found {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Label does not exist"})
+		return
+	}
+	item.Labels = kept
+	item.UpdatedAt = time.Now()
+	result := []map[string]string{}
+	for _, label := range kept {
+		result = append(result, map[string]string{"name": label})
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+// controlIssues lets the browser spec open an issue and read the fake's issue state.
+// It is test-only and needs no token; the production image never reaches this fake.
+func controlIssues(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/control/issues" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	switch r.Method {
+	case http.MethodPost:
+		var request struct {
+			Title  string   `json:"title"`
+			Body   string   `json:"body"`
+			Labels []string `json:"labels"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Title == "" {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"message": "Invalid request"})
+			return
+		}
+		item := fakeIssue{Number: len(issueList) + 1, Title: request.Title, Body: request.Body, State: "open", Labels: request.Labels, UpdatedAt: time.Now()}
+		issueList = append(issueList, item)
+		writeJSON(w, http.StatusCreated, issueJSON(item))
+	case http.MethodGet:
+		result := []map[string]any{}
+		for _, item := range issueList {
+			result = append(result, issueJSON(item))
+		}
+		writeJSON(w, http.StatusOK, result)
+	default:
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+	}
 }
 
 // inspect reports what reached the fake. It needs no token, so the browser spec can read it.
