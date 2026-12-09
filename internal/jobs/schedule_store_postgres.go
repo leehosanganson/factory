@@ -485,7 +485,8 @@ func (s *PostgresStore) RunScheduleNow(id, actor string, operator bool) (Schedul
 	if schedule.Status == ScheduleRemoved {
 		return ScheduleRun{}, ErrScheduleTransition
 	}
-	now := time.Now().UTC()
+	// Truncate to microseconds, the precision PostgreSQL stores, so the 201 response matches the runs listing.
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	key := scheduleRunNowKey(schedule.ID, schedule.Revision, now)
 	jobID, err := admitPostgresScheduleJob(context.Background(), tx, s.config, schedule, now, key)
 	if err != nil {

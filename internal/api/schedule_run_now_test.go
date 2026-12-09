@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -187,4 +188,41 @@ func httptestRequestWithIfMatch(handler http.Handler, method, path, body, token,
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, r)
 	return w
+}
+
+func TestScheduleRunNowReturnsCapacityErrorsWithNothingAdmitted(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		config restjobs.Config
+		code   string
+	}{
+		{"queue", restjobs.Config{QueueCapacity: 1, MaxConcurrentJobs: 1, MaxRecords: 8, MaxEventsPerJob: 8, MaxTaskBytes: 128}, "queue_full"},
+		{"registry", restjobs.Config{QueueCapacity: 2, MaxConcurrentJobs: 1, MaxRecords: 2, MaxEventsPerJob: 8, MaxTaskBytes: 128}, "registry_full"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Chmod(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			store, err := restjobs.OpenSQLiteStore(filepath.Join(dir, "capacity.db"), tc.config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.CloseStore()
+			handler := newPrincipalTestHandler(t, store, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
+			id := createRunNowSchedule(t, handler, namedPrincipalToken("alice"), "run-now-capacity")
+			// Fill the queue or the retained-record registry with Jobs that no dispatcher runs.
+			for index := range 2 {
+				if _, _, err := store.Admit("filler-"+strconv.Itoa(index), restjobs.Request{Repository: "widget", Task: "filler"}); err != nil {
+					t.Fatalf("filler %d admission: %v", index, err)
+				}
+			}
+			response := principalRequest(handler, http.MethodPost, "/v1/schedules/"+id+"/run", "", namedPrincipalToken("alice"))
+			assertError(t, response, http.StatusServiceUnavailable, tc.code)
+			runs := principalRequest(handler, http.MethodGet, "/v1/schedules/"+id+"/runs", "", namedPrincipalToken("alice"))
+			if !strings.Contains(runs.Body.String(), `"runs":[]`) {
+				t.Fatalf("refused run was admitted: %s", runs.Body.String())
+			}
+		})
+	}
 }
