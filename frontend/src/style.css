@@ -229,8 +229,19 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .changed-files li, .changed-files details { min-width: 0; }
 .sign-in-off{font-size:.85rem;color:#5c6370}
 .alerts-control { margin: 8px 0 0; }
-.alerts-control .quiet { margin-left: 4px; padding: 2px 4px; color: var(--green); text-decoration: underline; }
+.alerts-control { max-width: 720px; font-size: .92rem; }
+.alerts-control p { margin: 6px 0 0; }
+.alerts-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
+.alerts-control .quiet { padding: 6px 0; color: var(--green); text-decoration: underline; }
 .alerts-control .quiet:hover { background: transparent; color: var(--green-dark); }
+.alerts-panel { margin-top: 20px; max-width: 640px; padding: 14px 18px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.alerts-panel .alerts-title { display: block; font-size: .95rem; }
+.alerts-panel p { margin: 4px 0 0; }
+.alerts-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.alerts-actions button { padding: 7px 14px; font-size: .9rem; }
+.alerts-control .alerts-off { color: var(--red); border-color: var(--red); }
+.alerts-control .alerts-off:hover { color: #832428; }
+.alerts-panel .alerts-note { margin-top: 8px; font-size: .88rem; }
 .phone-alerts { margin-top: 6px; max-width: 720px; font-size: .92rem; }
 .phone-alerts p { margin: 6px 0 0; }
 .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }

@@ -135,6 +135,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.asset(w, "assets/index.html")
 		return
 	}
+	// The service worker lives at /ui/ so it can show notifications for the
+	// whole dashboard, also when no Factory tab is open.
+	if r.URL.Path == "/ui/sw.js" {
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		h.asset(w, "assets/sw.js")
+		return
+	}
 	if strings.HasPrefix(r.URL.Path, "/ui/assets/") {
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)
@@ -177,6 +187,10 @@ func (h *Handler) asset(w http.ResponseWriter, name string) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	} else if strings.HasSuffix(name, ".js") {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	} else if strings.HasSuffix(name, ".png") {
+		w.Header().Set("Content-Type", "image/png")
+	} else if strings.HasSuffix(name, ".webmanifest") {
+		w.Header().Set("Content-Type", "application/manifest+json")
 	} else {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	}
@@ -351,7 +365,7 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func dashboardProxyAllowed(path, method string) bool {
-	if path == "/ui/api/v1/harness" || path == "/ui/api/v1/phone-alerts" {
+	if path == "/ui/api/v1/harness" || path == "/ui/api/v1/phone-alerts" || path == "/ui/api/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
 	if path == "/ui/api/v1/threads" {
@@ -403,6 +417,9 @@ func submitterProxyAllowed(path, method string) bool {
 	}
 	if path == "/ui/api/v1/notifications" {
 		return method == http.MethodGet
+	}
+	if path == "/ui/api/v1/browser-push" {
+		return method == http.MethodGet || method == http.MethodPost
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")

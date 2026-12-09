@@ -46,7 +46,10 @@ type Config struct {
 	ModelKeysFile  string
 	ModelKeySecret restserver.ModelKeySecret
 	// PhoneAlertsFile stores the operator's alert link, sealed with ModelKeySecret.
-	PhoneAlertsFile        string
+	PhoneAlertsFile string
+	// BrowserPushFile stores browser push subscriptions and the server's push
+	// signing key, sealed with ModelKeySecret.
+	BrowserPushFile        string
 	MaxRequestBodyBytes    int
 	MaxTaskBytes           int
 	RepositoryAliases      map[string]struct{}
@@ -84,6 +87,7 @@ type RemoteWorkerAPIConfig struct {
 type Handler struct {
 	harness          harnessState
 	alerts           *phoneAlerts
+	push             *browserPush
 	manager          restjobs.Manager
 	key              restserver.APIKey
 	config           Config
@@ -173,6 +177,17 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		}
 		h.alerts = alerts
 	}
+	if config.BrowserPushFile != "" {
+		secret, ok := config.ModelKeySecret.Key()
+		if !ok {
+			return nil, errors.New("browser notifications need a model key secret")
+		}
+		push, err := newBrowserPush(config.BrowserPushFile, secret)
+		if err != nil {
+			return nil, err
+		}
+		h.push = push
+	}
 	return h, nil
 }
 
@@ -246,6 +261,9 @@ func dashboardSubmitterRoute(path, method string) bool {
 	if path == "/v1/notifications" {
 		return method == http.MethodGet
 	}
+	if path == "/v1/browser-push" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
 	if strings.HasPrefix(path, "/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
@@ -266,7 +284,7 @@ func isDashboardOperator(r *http.Request) bool {
 }
 
 func dashboardRoute(path, method string) bool {
-	if path == "/v1/harness" || path == "/v1/phone-alerts" {
+	if path == "/v1/harness" || path == "/v1/phone-alerts" || path == "/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
 	if path == "/v1/worker-sessions" || path == "/v1/operations" {
@@ -339,7 +357,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -381,6 +399,13 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		h.servePhoneAlerts(w, r, caller.ID)
+	case path == "/v1/browser-push":
+		// Push subscriptions belong to the dashboard; API tokens have no browser.
+		if !isDashboardOperator(r) && !isDashboardSubmitter(r) {
+			writeError(w, 404, "not_found", "Resource not found.")
+			return
+		}
+		h.serveBrowserPush(w, r, caller.ID)
 	case path == "/v1/worker-sessions":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)
@@ -592,6 +617,9 @@ func submitterRoute(path, method string) bool {
 	}
 	if path == "/v1/notifications" {
 		return method == http.MethodGet
+	}
+	if path == "/v1/browser-push" {
+		return method == http.MethodGet || method == http.MethodPost
 	}
 	if path == "/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost

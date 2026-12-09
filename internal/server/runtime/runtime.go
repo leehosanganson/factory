@@ -448,6 +448,12 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			}
 			return ""
 		}(),
+		BrowserPushFile: func() string {
+			if modelKeysFile != "" {
+				return filepath.Join(config.WebUI.SetupDirectory, "browser-push.json")
+			}
+			return ""
+		}(),
 		HarnessSettingsFile: func() string {
 			if config.WebUI.SetupDirectory != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "harness-settings.json")

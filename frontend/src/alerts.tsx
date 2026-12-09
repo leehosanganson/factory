@@ -20,13 +20,86 @@ function storedOn() {
   try { return window.localStorage.getItem(storageKey) === 'on'; } catch { return false; }
 }
 
+// Push lets the browser show a notification while no Factory tab is open.
+type Push = 'unsupported' | 'off' | 'on' | 'failed';
+const pushApi = '/ui/api/v1/browser-push';
+
+function pushSupported() {
+  return window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window;
+}
+
+// iPhone and iPad offer notifications only to sites added to the Home Screen.
+export function needsHomeScreen() {
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return apple && !(navigator as Navigator & { standalone?: boolean }).standalone && !pushSupported();
+}
+
+function keyBytes(key: string) {
+  const padded = (key + '='.repeat((4 - key.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+}
+
+function sameKey(subscription: PushSubscription, key: Uint8Array) {
+  const current = subscription.options.applicationServerKey;
+  if (!current) return false;
+  const bytes = new Uint8Array(current);
+  return bytes.length === key.length && bytes.every((value, i) => value === key[i]);
+}
+
+async function pushCall(csrf: string, body?: Record<string, unknown>) {
+  const response = await fetch(pushApi, body ? { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) } : { credentials: 'same-origin', cache: 'no-store' });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error?.message || `Request failed (${response.status}).`);
+  return data as { available?: boolean; public_key?: string };
+}
+
+// activeRegistration registers the service worker and waits until it runs.
+// It does not use navigator.serviceWorker.ready, which never settles on a
+// page outside /ui/, such as the dashboard served at /.
+async function activeRegistration() {
+  const registration = await navigator.serviceWorker.register('/ui/sw.js', { scope: '/ui/' });
+  const pending = registration.installing || registration.waiting;
+  if (!registration.active && pending) {
+    await new Promise<void>((resolve) => {
+      const check = () => { if (pending.state === 'activated') resolve(); };
+      pending.addEventListener('statechange', check);
+      check();
+    });
+  }
+  return registration;
+}
+
+// subscribePush registers Factory's service worker and gives the server this
+// browser's push address. Doing it again is safe: the server keeps its place.
+async function subscribePush(csrf: string) {
+  const status = await pushCall(csrf);
+  if (!status.available || !status.public_key) return false;
+  const key = keyBytes(status.public_key);
+  const registration = await activeRegistration();
+  let subscription = await registration.pushManager.getSubscription();
+  if (subscription && !sameKey(subscription, key)) {
+    await subscription.unsubscribe();
+    subscription = null;
+  }
+  subscription ??= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  await pushCall(csrf, { action: 'subscribe', subscription: subscription.toJSON(), origin: window.location.origin });
+  return true;
+}
+
+async function currentSubscription() {
+  const registration = await navigator.serviceWorker.getRegistration('/ui/');
+  return registration ? registration.pushManager.getSubscription() : null;
+}
+
 // useDoneAlerts tells the person when a request moves to Finished or Needs attention.
 // The tab title counts unseen changes while the page is hidden, and a browser
 // notification is shown when the person turned alerts on and the browser allows them.
-export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void) {
+export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, csrf: string) {
   const [enabled, setEnabled] = useState(storedOn);
   const [allowed, setAllowed] = useState<Permission>(permission);
   const [asked, setAsked] = useState(false);
+  const [push, setPush] = useState<Push>(() => pushSupported() ? 'off' : 'unsupported');
+  const [pushNote, setPushNote] = useState('');
   const seen = useRef<Map<string, string> | null>(null);
   const unseen = useRef(0);
   const open = useRef(onOpen);
@@ -38,6 +111,23 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void) {
     window.addEventListener('focus', clear);
     return () => { document.removeEventListener('visibilitychange', clear); window.removeEventListener('focus', clear); document.title = baseTitle; };
   }, []);
+
+  async function startPush() {
+    if (!pushSupported() || !csrf) return;
+    try {
+      setPush(await subscribePush(csrf) ? 'on' : 'unsupported');
+      setPushNote('');
+    } catch (failure) {
+      setPush('failed');
+      setPushNote((failure as Error).message);
+    }
+  }
+
+  // A browser that turned alerts on earlier renews its push address on each
+  // visit, so the server still has it after a restart or a key change.
+  useEffect(() => {
+    if (enabled && permission() === 'granted') void startPush();
+  }, [csrf]);
 
   useEffect(() => {
     const previous = seen.current;
@@ -54,12 +144,13 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void) {
         unseen.current += 1;
         document.title = `(${unseen.current}) ${baseTitle}`;
       }
-      if (enabled && permission() === 'granted' && document.hidden) {
+      // With push on, the Controller already sends a finished request to this browser.
+      if (enabled && permission() === 'granted' && document.hidden && !(push === 'on' && thread.status === 'done')) {
         const note = new window.Notification(`"${threadLabel(thread)}" ${words.title}`, { body: words.body, tag: thread.id });
         note.onclick = () => { window.focus(); open.current(thread.id); note.close(); };
       }
     }
-  }, [threads, enabled]);
+  }, [threads, enabled, push]);
 
   async function turnOn() {
     if (!('Notification' in window)) return;
@@ -69,19 +160,59 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void) {
     if (result !== 'granted') return;
     try { window.localStorage.setItem(storageKey, 'on'); } catch { /* the setting lasts for this page only */ }
     setEnabled(true);
+    await startPush();
   }
 
-  function turnOff() {
+  async function turnOff() {
     try { window.localStorage.removeItem(storageKey); } catch { /* nothing stored */ }
     setEnabled(false);
+    setPushNote('');
+    if (push === 'unsupported') return;
+    setPush('off');
+    // The browser drops its push address first, so nothing more arrives even
+    // when the server cannot be told. The server forgets an address that the
+    // push service reports as gone the next time it sends.
+    let subscription: PushSubscription | null = null;
+    try {
+      subscription = await currentSubscription();
+      if (!subscription) return;
+      await subscription.unsubscribe();
+    } catch { /* the address is already gone */ }
+    if (!subscription) return;
+    try { await pushCall(csrf, { action: 'unsubscribe', endpoint: subscription.endpoint }); } catch { /* see above */ }
   }
 
-  return { enabled: enabled && allowed === 'granted', allowed, asked, turnOn, turnOff };
+  async function sendTest() {
+    setPushNote('');
+    try {
+      const subscription = await currentSubscription();
+      if (!subscription) throw new Error('Turn notifications off, then on again.');
+      await pushCall(csrf, { action: 'test', endpoint: subscription.endpoint });
+      setPushNote('A test notification was sent to this browser.');
+    } catch (failure) {
+      setPushNote(`The test notification was not sent: ${(failure as Error).message}`);
+    }
+  }
+
+  return { enabled: enabled && allowed === 'granted', allowed, asked, push, pushNote, turnOn, turnOff, sendTest };
 }
 
+const homeScreenHint = 'On iPhone or iPad, add Factory to your Home Screen first: tap Share, then Add to Home Screen. Open Factory from there and turn notifications on.';
+
 export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> }) {
-  if (alerts.allowed === 'unsupported') return null;
-  if (alerts.enabled) return <p className="alerts-control muted">You will get a notification when a request finishes or needs you. <button className="quiet" type="button" onClick={alerts.turnOff}>Turn off</button></p>;
+  if (alerts.allowed === 'unsupported') return needsHomeScreen() ? <p className="alerts-control muted">{homeScreenHint}</p> : null;
+  if (alerts.enabled && alerts.push === 'on') return <section className="alerts-control alerts-panel" aria-label="Notifications">
+    <strong className="alerts-title">Notifications</strong>
+    <p className="muted">Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.</p>
+    <div className="alerts-actions"><button className="secondary" type="button" onClick={() => void alerts.sendTest()}>Send a test</button><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
+    {alerts.pushNote && <p className="alerts-note muted" role="status">{alerts.pushNote}</p>}
+  </section>;
+  if (alerts.enabled) return <section className="alerts-control alerts-panel" aria-label="Notifications">
+    <strong className="alerts-title">Notifications</strong>
+    <p className="muted">You will get a notification when a request finishes or needs you, while Factory is open in a tab.{needsHomeScreen() ? ` ${homeScreenHint}` : ''}</p>
+    <div className="alerts-actions"><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
+    {alerts.push === 'failed' && <p className="alerts-note phone-alerts-failure" role="alert">Notifications when Factory is closed could not be turned on: {alerts.pushNote}</p>}
+  </section>;
   // Explain a block only after the person asks, so the page does not open with a warning.
   if (alerts.allowed === 'denied' && alerts.asked) return <p className="alerts-control muted">This browser blocks notifications from Factory. To get them, allow notifications for this site in the browser's settings.</p>;
   return <p className="alerts-control"><button className="secondary" type="button" onClick={() => void alerts.turnOn()}>Notify me when work finishes</button></p>;
