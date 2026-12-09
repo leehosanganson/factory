@@ -4,41 +4,298 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	restworkflow "github.com/leehosanganson/factory/internal/workflow"
 	"io"
+	"io/fs"
+	"log"
 	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+	restworkflow "github.com/leehosanganson/factory/internal/workflow"
 )
 
-func remoteCheckEvidence(checks [][]string) restjobs.VerificationEvidence {
-	evidence := restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(checks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}}
-	if len(checks) == 0 {
-		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNoChecksConfigured)
+// remoteCheckTimeout bounds one check. It is a variable so tests can shorten it.
+var remoteCheckTimeout = 2 * time.Minute
+
+// remoteCheckBudgetPercent bounds all checks together as a share of the job
+// time remaining when the checks start.
+const remoteCheckBudgetPercent = 40
+
+// remoteCheck is one command the Worker runs after the harness succeeds.
+// Advisory checks never fail the job; configured checks do.
+type remoteCheck struct {
+	Name     string
+	Argv     []string
+	Advisory bool
+}
+
+// remoteCheckPlan lists the checks to run. When it has none, limitation
+// explains why, so the evidence never reports a missing check as a pass.
+type remoteCheckPlan struct {
+	checks     []remoteCheck
+	limitation string
+}
+
+func configuredCheckPlan(checks [][]string) remoteCheckPlan {
+	plan := remoteCheckPlan{}
+	for i, argv := range checks {
+		plan.checks = append(plan.checks, remoteCheck{Name: fmt.Sprintf("check-%02d", i+1), Argv: argv})
 	}
-	for i := range checks {
-		evidence.Checks[i] = restjobs.VerificationCheck{Name: fmt.Sprintf("check-%02d", i+1), Outcome: restjobs.VerificationNotCompleted}
+	if len(checks) == 0 {
+		plan.limitation = restjobs.LimitationNoChecksConfigured
+	}
+	return plan
+}
+
+// planRemoteChecks chooses operator-configured checks, then advisory project
+// checks detected in worktree, unless auto_checks is disabled.
+func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree string) remoteCheckPlan {
+	if len(config.VerificationChecks) > 0 {
+		return configuredCheckPlan(config.VerificationChecks)
+	}
+	if !config.AutoChecksEnabled() {
+		return configuredCheckPlan(nil)
+	}
+	plan := remoteCheckPlan{limitation: restjobs.LimitationNoProjectChecksFound}
+	for _, detected := range detectChecks(worktree) {
+		plan.checks = append(plan.checks, remoteCheck{Name: detected.ID, Argv: detected.Argv, Advisory: true})
+	}
+	if len(plan.checks) > 0 {
+		plan.limitation = ""
+	}
+	return plan
+}
+
+func (p remoteCheckPlan) evidence() restjobs.VerificationEvidence {
+	evidence := restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(p.checks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}}
+	if p.limitation != "" {
+		evidence.Limitations = append(evidence.Limitations, p.limitation)
+	}
+	for i, check := range p.checks {
+		evidence.Checks[i] = restjobs.VerificationCheck{Name: check.Name, Outcome: restjobs.VerificationNotCompleted}
 	}
 	return evidence
 }
 
+func remoteCheckEvidence(checks [][]string) restjobs.VerificationEvidence {
+	return configuredCheckPlan(checks).evidence()
+}
+
 func runRemoteChecks(ctx context.Context, workdir string, checks [][]string) (restjobs.VerificationEvidence, error) {
-	evidence := remoteCheckEvidence(checks)
-	runner := restworkflow.ProcessPipelineCheckRunner{}
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + workdir, "PWD=" + workdir}
-	for i, args := range checks {
-		if len(args) == 0 {
+	return runRemoteCheckPlan(ctx, workdir, configuredCheckPlan(checks), "")
+}
+
+// runRemoteCheckPlan runs plan in workdir. cacheRoot holds the persistent,
+// Worker-owned tool caches for advisory checks; it must lie outside workdir.
+func runRemoteCheckPlan(ctx context.Context, workdir string, plan remoteCheckPlan, cacheRoot string) (restjobs.VerificationEvidence, error) {
+	evidence := plan.evidence()
+	if len(plan.checks) == 0 {
+		return evidence, nil
+	}
+	var env []string
+	if plan.checks[0].Advisory {
+		scratch, err := os.MkdirTemp("", "factory-checks-")
+		if err != nil {
+			return evidence, nil
+		}
+		defer os.RemoveAll(scratch)
+		caches, err := prepareCheckCaches(cacheRoot, workdir)
+		if err != nil {
+			return evidence, nil
+		}
+		before, err := snapshotWorktreePaths(workdir)
+		if err != nil {
+			return evidence, nil
+		}
+		// Advisory checks must not leave build outputs, coverage files, or
+		// caches in the worktree, where they would reach the changes evidence,
+		// the commit, or the download. Configured checks keep their effects.
+		defer func() {
+			if err := removeCreatedWorktreePaths(workdir, before); err != nil {
+				// Only a generic line: leftovers may be in the worktree, but
+				// file names and contents are not logged.
+				log.Print("advisory check cleanup incomplete; leftover files may appear in the job changes")
+			}
+		}()
+		env = advisoryCheckEnvironment(workdir, scratch, caches)
+	} else {
+		env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + workdir, "PWD=" + workdir}
+	}
+	budgetEnd := remoteCheckBudgetEnd(ctx, len(plan.checks))
+	for i, check := range plan.checks {
+		if len(check.Argv) == 0 {
 			return evidence, errors.New("invalid configured check")
 		}
-		_, err := runner.Run(ctx, workdir, args, io.Discard, env)
-		if err != nil {
-			evidence.Checks[i].Outcome = restjobs.VerificationFailed
-			if ctx.Err() != nil {
-				evidence.Checks[i].Outcome = restjobs.VerificationCanceled
-				return evidence, ctx.Err()
-			}
-			return evidence, errors.New("configured Worker check did not pass")
+		outcome := runRemoteCheck(ctx, workdir, check.Argv, env, budgetEnd)
+		evidence.Checks[i].Outcome = outcome
+		if outcome == restjobs.VerificationPassed {
+			continue
 		}
-		evidence.Checks[i].Outcome = restjobs.VerificationPassed
+		if outcome == restjobs.VerificationCanceled {
+			return evidence, ctx.Err()
+		}
+		if check.Advisory {
+			continue
+		}
+		return evidence, errors.New("configured Worker check did not pass")
 	}
 	return evidence, nil
+}
+
+// runRemoteCheck runs one check under the per-check timeout and the remaining
+// budget. The process group is killed on timeout or cancellation.
+func runRemoteCheck(ctx context.Context, workdir string, argv, env []string, budgetEnd time.Time) string {
+	if ctx.Err() != nil {
+		return restjobs.VerificationCanceled
+	}
+	limit := min(remoteCheckTimeout, time.Until(budgetEnd))
+	if limit <= 0 {
+		return restjobs.VerificationNotCompleted
+	}
+	checkCtx, stop := context.WithTimeout(ctx, limit)
+	defer stop()
+	runner := restworkflow.ProcessPipelineCheckRunner{}
+	_, err := runner.Run(checkCtx, workdir, argv, io.Discard, env)
+	switch {
+	case err == nil:
+		return restjobs.VerificationPassed
+	case ctx.Err() != nil:
+		return restjobs.VerificationCanceled
+	case checkCtx.Err() != nil:
+		return restjobs.VerificationNotCompleted
+	default:
+		return restjobs.VerificationFailed
+	}
+}
+
+func remoteCheckBudgetEnd(ctx context.Context, count int) time.Time {
+	now := time.Now()
+	if deadline, ok := ctx.Deadline(); ok {
+		return now.Add(time.Until(deadline) * remoteCheckBudgetPercent / 100)
+	}
+	return now.Add(remoteCheckTimeout * time.Duration(count))
+}
+
+// checkCaches are persistent tool caches shared by advisory checks across jobs.
+type checkCaches struct {
+	goModules, goBuild, npm, xdg string
+}
+
+// prepareCheckCaches creates the shared cache directories under root, which
+// must not be inside workdir so that cache writes never reach the snapshot.
+func prepareCheckCaches(root, workdir string) (checkCaches, error) {
+	if root == "" {
+		return checkCaches{}, errors.New("check cache root is required")
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil || pathWithin(absRoot, workdir) {
+		return checkCaches{}, errors.New("check cache root must be outside the worktree")
+	}
+	caches := checkCaches{
+		goModules: filepath.Join(absRoot, "go-mod"),
+		goBuild:   filepath.Join(absRoot, "go-build"),
+		npm:       filepath.Join(absRoot, "npm"),
+		xdg:       filepath.Join(absRoot, "xdg"),
+	}
+	for _, dir := range []string{absRoot, caches.goModules, caches.goBuild, caches.npm, caches.xdg} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return checkCaches{}, err
+		}
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return checkCaches{}, err
+		}
+	}
+	return caches, nil
+}
+
+// pathWithin reports whether path is dir or lies beneath it.
+func pathWithin(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+// advisoryCheckEnvironment gives detected checks no inherited secrets. HOME
+// and TMPDIR are per run and removed afterwards; tool caches are shared.
+func advisoryCheckEnvironment(workdir, scratch string, caches checkCaches) []string {
+	return []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + scratch,
+		"PWD=" + workdir,
+		"TMPDIR=" + scratch,
+		"XDG_CACHE_HOME=" + caches.xdg,
+		"GOCACHE=" + caches.goBuild,
+		"GOMODCACHE=" + caches.goModules,
+		"GOPATH=" + filepath.Join(scratch, "go"),
+		"npm_config_cache=" + caches.npm,
+	}
+}
+
+// snapshotWorktreePaths records every path under root except Git metadata.
+func snapshotWorktreePaths(root string) (map[string]bool, error) {
+	paths := make(map[string]bool)
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == root {
+			return nil
+		}
+		if entry.Name() == ".git" {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		paths[rel] = true
+		return nil
+	})
+	return paths, err
+}
+
+// removeCreatedWorktreePaths removes paths that are absent from before. Paths
+// that existed before, including files the harness wrote, are left alone.
+func removeCreatedWorktreePaths(root string, before map[string]bool) error {
+	var created []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == root {
+			return nil
+		}
+		if entry.Name() == ".git" {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if before[rel] {
+			return nil
+		}
+		created = append(created, path)
+		if entry.IsDir() {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	for _, path := range created {
+		if removeErr := os.RemoveAll(path); removeErr != nil && err == nil {
+			err = removeErr
+		}
+	}
+	return err
 }

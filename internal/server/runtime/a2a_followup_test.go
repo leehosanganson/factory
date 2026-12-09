@@ -266,7 +266,13 @@ esac
 				if i == 1 {
 					status, reply = expectedStatus, expectedReply
 				}
-				if finish.Status != status || finish.Evidence.Reply != reply || finish.Evidence.ReplyTruncated || len(finish.Evidence.Checks) != 0 || !reflect.DeepEqual(finish.Evidence.Limitations, []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationNoChecksConfigured}) {
+				// A harness failure never reaches check detection, so only a
+				// finished harness run reports the no-project-checks limitation.
+				noChecksLimitation := restjobs.LimitationNoProjectChecksFound
+				if status != restjobs.StatusSucceeded {
+					noChecksLimitation = restjobs.LimitationNoChecksConfigured
+				}
+				if finish.Status != status || finish.Evidence.Reply != reply || finish.Evidence.ReplyTruncated || len(finish.Evidence.Checks) != 0 || !reflect.DeepEqual(finish.Evidence.Limitations, []string{restjobs.LimitationAgentNotVerdict, noChecksLimitation}) {
 					t.Errorf("job %d finish=%+v, want status=%s reply=%q with no verification claims", i+1, finish, status, reply)
 				}
 			}
