@@ -378,8 +378,12 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var harnessSettings *WorkerHarnessReply
 	if claim.Harness.Revision != 0 || claim.Harness.Agent != "" {
+		// A key goes only to an agent that reported it can use the key's provider.
 		h.harness.mu.Lock()
-		apiKey := h.harness.keys[claim.Harness.Provider].value
+		apiKey := ""
+		if agent := h.harness.agents[claim.Harness.Agent]; agent != nil && slices.Contains(agent.keyProviders, claim.Harness.Provider) {
+			apiKey = h.harness.keys[claim.Harness.Provider].value
+		}
 		h.harness.mu.Unlock()
 		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey, Agent: claim.Harness.Agent}
 	}

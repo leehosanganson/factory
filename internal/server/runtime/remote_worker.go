@@ -231,14 +231,14 @@ func (c *remoteWorkerClient) credentialReadiness() *bool {
 func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorkerClaim, error) {
 	var claim remoteWorkerClaim
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
-		ClaimID        string   `json:"claim_id"`
-		WorkerID       string   `json:"worker_id"`
-		BootID         string   `json:"boot_id"`
-		Repositories   []string `json:"repositories"`
-		ThreadSessions bool     `json:"thread_sessions,omitempty"`
-		ExecutionReady *bool    `json:"execution_ready,omitempty"`
-		GitHubProjects bool     `json:"github_projects,omitempty"`
-		ReadyAgents    []string `json:"ready_agents,omitempty"`
+		ClaimID        string    `json:"claim_id"`
+		WorkerID       string    `json:"worker_id"`
+		BootID         string    `json:"boot_id"`
+		Repositories   []string  `json:"repositories"`
+		ThreadSessions bool      `json:"thread_sessions,omitempty"`
+		ExecutionReady *bool     `json:"execution_ready,omitempty"`
+		GitHubProjects bool      `json:"github_projects,omitempty"`
+		ReadyAgents    *[]string `json:"ready_agents,omitempty"`
 	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.claimReadyAgents()}, &claim)
 	if err != nil {
 		return nil, err
@@ -388,9 +388,20 @@ func retryRemoteFinishAfterStop(ctx context.Context, client *remoteWorkerClient,
 	}
 }
 
+// keyForNative returns the Controller's API key only for a provider the
+// native agent's adapter can use; any other key is dropped.
+func keyForNative(native nativeHarness, provider, apiKey string) string {
+	if !slices.Contains(native.apiKeyProviders(), provider) {
+		return ""
+	}
+	return apiKey
+}
+
 // claimReadyAgents lists the named native agents a claim may use. Workers
 // without native agents send nothing, so Controllers keep the single-agent path.
-func (c *remoteWorkerClient) claimReadyAgents() []string {
+// A native Worker with no ready agent sends an empty list, which the
+// Controller reads as named agents, not as an old Worker.
+func (c *remoteWorkerClient) claimReadyAgents() *[]string {
 	if !c.hasNativeRuns() {
 		return nil
 	}
@@ -398,7 +409,7 @@ func (c *remoteWorkerClient) claimReadyAgents() []string {
 	if ready == nil {
 		ready = []string{}
 	}
-	return ready
+	return &ready
 }
 
 // selectClaimedHarness returns the profile a claim names, or the job's
@@ -740,6 +751,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 			settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
 		}
 		native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable}
+		apiKey = keyForNative(native, settings.Provider, apiKey)
 		attemptConfig := config
 		if project != nil {
 			// Project commits belong to the person who connected GitHub, not to the Worker operator.

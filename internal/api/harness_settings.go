@@ -258,8 +258,7 @@ func (h *Handler) loadHarnessSettings() error {
 		return errors.New("invalid harness settings")
 	}
 	entries := file.Agents
-	legacy := entries == nil
-	if legacy {
+	if entries == nil {
 		entries = map[string]harnessFileAgent{"": {Revision: file.Revision, Provider: file.Provider, Model: file.Model, Confirmed: file.Confirmed}}
 	}
 	for name, entry := range entries {
@@ -270,7 +269,9 @@ func (h *Handler) loadHarnessSettings() error {
 	if h.harness.agents == nil {
 		h.harness.agents = map[string]*agentHarness{}
 	}
-	h.harness.legacy = legacy
+	// The "" entry stays pending until a named Worker report adopts or drops it.
+	_, pending := entries[""]
+	h.harness.legacy = pending
 	for name, entry := range entries {
 		agent := &agentHarness{settings: HarnessSettings{Revision: entry.Revision, Provider: entry.Provider, Model: entry.Model, Status: "unvalidated"}}
 		h.harness.agents[name] = agent
@@ -349,17 +350,26 @@ func (h *Handler) confirmHarness(agentName string, revision, validation uint64) 
 	return true
 }
 
-// adoptLegacyAgentLocked gives a loaded or pre-report "" entry its agent name.
-// A single reported agent takes it; otherwise the one agent whose models include its choice does.
+// adoptLegacyAgentLocked moves the "" settings to the named agent they belong to.
+// It stays pending while the Worker reports only the single-agent shape, which
+// a Worker running named agents never sends, so the settings survive until one arrives.
 func (h *Handler) adoptLegacyAgentLocked(reports []harnessAgentReport) {
 	if !h.harness.legacy {
 		return
 	}
-	h.harness.legacy = false
-	legacy, ok := h.harness.agents[""]
-	if !ok || (len(reports) == 1 && reports[0].Name == "") {
+	named := false
+	for _, report := range reports {
+		named = named || report.Name != ""
+	}
+	if !named {
 		return
 	}
+	h.harness.legacy = false
+	legacy, ok := h.harness.agents[""]
+	if !ok {
+		return
+	}
+	delete(h.harness.agents, "")
 	target := ""
 	if len(reports) == 1 {
 		target = reports[0].Name
@@ -377,7 +387,6 @@ func (h *Handler) adoptLegacyAgentLocked(reports []harnessAgentReport) {
 			target = matches[0]
 		}
 	}
-	delete(h.harness.agents, "")
 	if target == "" {
 		return
 	}
@@ -416,9 +425,14 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 		agent.models = r.Models
 		agent.keyProviders = r.APIKeyProviders
 	}
+	// Agents the Worker no longer reports are dropped once they were never configured, so the map stays bounded.
 	for name, agent := range h.harness.agents {
-		if !named[name] {
-			agent.present = false
+		if named[name] {
+			continue
+		}
+		agent.present = false
+		if agent.settings.Revision == 0 && !h.harness.legacy {
+			delete(h.harness.agents, name)
 		}
 	}
 	bootChanged := h.harness.boot != "" && (h.harness.boot != report.BootID || h.harness.worker != report.WorkerID)

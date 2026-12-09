@@ -310,9 +310,6 @@ func remoteWorkerConfig(agents []string) map[string]any {
 	}
 }
 
-// selectHarness switches an existing Worker configuration to the requested
-// harness, leaving every other setting as the operator left it. It refuses to
-// replace profiles it did not create.
 const modelKeySecretFile = "/etc/factory/model-key-secret"
 
 // addModelKeySecret lets a Controller config written before API keys could be
@@ -347,6 +344,9 @@ func addModelKeySecret(path string, report *Report) error {
 	return nil
 }
 
+// selectHarness switches an existing Worker configuration to the requested
+// agents, leaving every other setting as the operator left it. It refuses to
+// replace profiles it did not create.
 func selectHarness(path string, agents []string, report *Report) error {
 	data, err := os.ReadFile(path)
 	if err != nil {

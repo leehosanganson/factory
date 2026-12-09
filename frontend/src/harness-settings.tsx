@@ -67,7 +67,8 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
   return <section className="panel narrow" aria-labelledby="harness-title">
     <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
-    <p>Choose the AI model each agent uses to carry out your requests.</p>
+    {/* One agent keeps the single-agent wording; the per-agent wording appears only when there are several. */}
+    <p>{agents.length > 1 ? 'Choose the AI model each agent uses to carry out your requests.' : "Choose the AI model that Factory's Worker uses to carry out your tasks."}</p>
     {!snapshot && !error && <p role="status">Loading settings...</p>}
     {agents.length > 1 && <div className="harness-form">
       <label htmlFor="harness-agent">Agent</label>
@@ -76,7 +77,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
       </select>
     </div>}
     {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} agents={agents} setSnapshot={setSnapshot} />}
-    <p className="error" role="alert">{error}</p>
+    {error && <p className="error" role="alert">{error}</p>}
   </section>;
 }
 
