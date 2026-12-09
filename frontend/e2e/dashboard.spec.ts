@@ -87,7 +87,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await page.locator('#repository').selectOption('fixture');
   await page.locator('#task').fill('Keep this draft');
-  const queueJob = page.getByRole('button', { name: 'Queue job', exact: true });
+  const queueJob = page.getByRole('button', { name: 'Queue request', exact: true });
   await expect(queueJob).toBeDisabled();
   await expect(queueJob).toHaveClass('setup-blocked');
   await expect(queueJob).toHaveAccessibleDescription(/Submission is unavailable/);
@@ -391,7 +391,7 @@ test('operator can manage schedules without exposing definitions in summaries', 
   });
   await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).first().fill('No Job is created by this intercepted request.');
-  await page.getByRole('button', { name: 'Queue job' }).click();
+  await page.getByRole('button', { name: 'Queue request' }).click();
   await expect(page.locator('.notice')).toHaveText('Fixture admission unavailable.');
   await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(166, 47, 50)');
   await page.waitForTimeout(500);
@@ -429,7 +429,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await page.getByRole('button', { name: 'Sign in' }).click();
 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'Jobs needing recovery' });
+  const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const count = panel.getByRole('status');
   await expect(count).toHaveText('0');
   await expect(panel.getByText('This count does not show whether a Worker has stopped.')).toBeVisible();
@@ -466,7 +466,7 @@ test('signing out cancels a pending recovery count before entering the submitter
 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const route = await pending;
-  const panel = page.getByRole('region', { name: 'Jobs needing recovery' });
+  const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   await expect(panel.getByRole('status')).toHaveText('Loading…');
   const canceled = page.waitForEvent('requestfailed', (request) => request === route.request());
   await page.getByRole('button', { name: 'Sign out' }).click();
@@ -618,7 +618,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const submitterCookie = (await page.context().cookies(new URL(fixture.url).origin)).find((cookie) => cookie.name === 'factory_operator_session');
   expect(submitterCookie?.httpOnly).toBe(true);
   expect(submitterCookie?.secure).toBe(true);
-  for (const forbidden of ['Schedules', 'Worker sessions', 'Jobs needing recovery', 'Recent jobs', 'Queue a job']) {
+  for (const forbidden of ['Schedules', 'Worker sessions', 'Requests needing recovery', 'Recent requests', 'Queue a request']) {
     await expect(page.getByRole('heading', { name: forbidden, exact: true })).toHaveCount(0);
   }
 
@@ -806,7 +806,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   const origin = new URL(fixture.url).origin;
   await page.goto(fixture.url);
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Queue job' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Queue request' })).toHaveCount(0);
 
   await page.getByLabel('Access token').fill('not-the-operator-token');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -828,21 +828,21 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
   await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
   await page.getByLabel('Task').first().fill(sourceEditTask);
-  await page.getByRole('button', { name: 'Queue job' }).click();
-  await expect(page.locator('.notice')).toContainText(' admitted.');
+  const admission = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/ui/api/v1/jobs');
+  await page.getByRole('button', { name: 'Queue request' }).click();
+  await expect(page.locator('.notice')).toContainText('Request queued.');
   await expect(page.locator('.notice')).toHaveClass(/success/);
   await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(23, 107, 75)');
   await expect(page.locator('a[href="#harness"]').first()).toHaveCSS('color', 'rgb(57, 66, 82)');
-  const admissionNotice = (await page.locator('.notice').textContent()) || '';
-  const jobID = admissionNotice.match(/Job ([0-9a-f-]+) admitted\./)?.[1];
+  const jobID = (await (await admission).json() as { job: { id: string } }).job.id;
   expect(jobID).toBeTruthy();
-  const jobLink = page.locator(`.job-link[title="${jobID!}"]`);
+  const jobLink = page.locator(`.job-link[title="${jobID}"]`);
   await expect(jobLink).toBeVisible({ timeout: 10_000 });
   await jobLink.click();
-  await expect(page.getByRole('heading', { name: `Job ${jobID}` })).toBeVisible();
-  await expect(page.getByText('succeeded', { exact: true }).last()).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('#detail-title')).toBeVisible();
+  await expect(page.getByText('Finished', { exact: true }).last()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Pull request')).toHaveCount(0);
-  const detail = page.getByRole('region', { name: `Job ${jobID}` });
+  const detail = page.locator('#detail');
   await expect(detail.getByText('Not needed', { exact: true })).toBeVisible();
   const jobURL = `**/ui/api/v1/jobs/${jobID}`;
   for (const [state, label] of [['needs_operator', 'Needs operator attention'], ['unavailable', 'Unavailable']]) {
@@ -852,7 +852,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
     });
     await jobLink.click();
     await expect(detail.getByText(label, { exact: true })).toBeVisible();
-    await expect(detail.getByText('running', { exact: true })).toBeVisible();
+    await expect(detail.getByText('Running', { exact: true })).toBeVisible();
     if (state === 'needs_operator') await expect(detail.getByText(/does not prove the process stopped/)).toBeVisible();
     await page.unroute(jobURL);
   }
