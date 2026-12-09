@@ -3,14 +3,14 @@ import { addDraft, shot, signIn } from "./helpers";
 
 async function openAiModelSettings(page: Page) {
   await signIn(page);
-  await page.getByRole("banner").getByRole("link", { name: "AI model settings" }).click();
+  await page.getByRole("banner").getByRole("link", { name: "Settings", exact: true }).click();
 }
 
 // Claude Code offers its tier aliases; Pi lists e2e/pi/models.json. Either way
 // the fake model answers.
 const workerModel = process.env.E2E_HARNESS === "pi" ? "fake / scripted" : "anthropic / sonnet";
 
-const readiness = (page: Page) => page.locator("main").getByRole("status");
+const readiness = (page: Page) => page.getByRole("region", { name: "AI model settings", exact: true }).getByRole("status");
 
 test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
   await signIn(page);
