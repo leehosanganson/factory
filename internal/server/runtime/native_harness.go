@@ -9,6 +9,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness/a2api"
 	"github.com/leehosanganson/factory/internal/harness/claude"
 	"github.com/leehosanganson/factory/internal/harness/codex"
+	"github.com/leehosanganson/factory/internal/harness/opencode"
 	"github.com/leehosanganson/factory/internal/harness/pi"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
@@ -23,7 +24,7 @@ type nativeHarness struct {
 
 func isNativeAdapter(adapter string) bool {
 	switch adapter {
-	case "pi", "a2a-pi", "claude", "codex":
+	case "pi", "a2a-pi", "claude", "codex", "opencode":
 		return true
 	}
 	return false
@@ -46,18 +47,22 @@ func (h nativeHarness) name() string {
 		return "Claude Code"
 	case "codex":
 		return "Codex"
+	case "opencode":
+		return "OpenCode"
 	}
 	return "Pi"
 }
 
-// runner builds the adapter for one job. The Codex base URL is operator-only:
-// it comes from the Worker's own environment, never from the browser or Controller.
+// runner builds the adapter for one job. The Codex and OpenCode base URLs are
+// operator-only: they come from the Worker's own environment, never from the browser or Controller.
 func (h nativeHarness) runner(settings restapi.HarnessSettings, apiKey string) harness.Runner {
 	switch h.adapter {
 	case "claude":
 		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey}
 	case "codex":
 		return codex.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("CODEX_BASE_URL")}
+	case "opencode":
+		return opencode.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("OPENCODE_BASE_URL")}
 	case "a2a-pi":
 		return a2api.Runner{Native: pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model}}
 	default:
@@ -71,13 +76,16 @@ func (h nativeHarness) validate(ctx context.Context, settings restapi.HarnessSet
 		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey}.Validate(ctx, settings.Provider)
 	case "codex":
 		return codex.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("CODEX_BASE_URL")}.Validate(ctx, settings.Provider)
+	case "opencode":
+		return opencode.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("OPENCODE_BASE_URL")}.Validate(ctx, settings.Provider)
 	}
 	return pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model}.Validate(ctx)
 }
 
 // models lists the choices offered in Harness settings. Pi reads its local
 // catalog; Claude Code's tier aliases always resolve to current models; Codex
-// offers the models its pinned CLI lists as API-supported.
+// offers the models its pinned CLI lists as API-supported; OpenCode offers the
+// models its pinned CLI bundles for Anthropic and OpenAI.
 func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 	models := []restapi.HarnessModel{}
 	switch h.adapter {
@@ -88,6 +96,10 @@ func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 	case "codex":
 		for _, model := range codex.Models {
 			models = append(models, restapi.HarnessModel{Provider: codex.Provider, Model: model})
+		}
+	case "opencode":
+		for _, choice := range opencode.Models {
+			models = append(models, restapi.HarnessModel{Provider: choice.Provider, Model: choice.Model})
 		}
 	default:
 		if output, err := pi.ListModels(ctx, h.executable); err == nil {
@@ -105,6 +117,8 @@ func (h nativeHarness) apiKeyProviders() []string {
 		return []string{claude.Provider}
 	case "codex":
 		return []string{codex.Provider}
+	case "opencode":
+		return opencode.Providers
 	}
 	return nil
 }
@@ -115,6 +129,8 @@ func (h nativeHarness) credentialsReady() bool {
 		return claude.CredentialsReady()
 	case "codex":
 		return codex.CredentialsReady()
+	case "opencode":
+		return opencode.CredentialsReady()
 	}
 	return pi.CredentialsReady()
 }

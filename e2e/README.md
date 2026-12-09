@@ -16,11 +16,11 @@
 | `04-after-restart` | After Controller and Worker restart, finds the earlier Thread and its replies, and runs new work. |
 | `05-sign-in-off` | With sign-in off (the Compose default), opens Factory from this computer without a password. |
 | `06-github-pull-request` (`@github`) | Connects GitHub in Settings, adds a repository, and sees a finished task open a pull request. |
-| `07-schedules` | Sets up a weekday task under Tasks and schedules in plain words, sees it in the list, and pauses it. |
+| `07-schedules` | Sets up a weekday task under Tasks and schedules in plain words, runs it now, waits for the run to finish, and pauses it. |
 
 ## The fake model
 
-`fake-model.mjs` is a small server that speaks the Anthropic Messages API, the OpenAI chat-completions API (Pi), and the OpenAI Responses API (Codex). By default the Worker's real Claude Code talks to it through `ANTHROPIC_BASE_URL` (set in `e2e/compose.yaml`); with `make e2e HARNESS=pi`, the real Pi agent talks to it through `e2e/pi/models.json`; with `make e2e HARNESS=codex`, the real Codex CLI posts to `/v1/responses` at `CODEX_BASE_URL` (set in `e2e/compose.yaml`) and must present `Bearer fake-key`. The whole path is real except the model's answers. It needs no credentials or network access, and it gives the same answers every run:
+`fake-model.mjs` is a small server that speaks the Anthropic Messages API (Claude Code and OpenCode), the OpenAI chat-completions API (Pi), and the OpenAI Responses API (Codex). By default the Worker's real Claude Code talks to it through `ANTHROPIC_BASE_URL` (set in `e2e/compose.yaml`); with `make e2e HARNESS=pi`, the real Pi agent talks to it through `e2e/pi/models.json`; with `make e2e HARNESS=codex`, the real Codex CLI posts to `/v1/responses` at `CODEX_BASE_URL` (set in `e2e/compose.yaml`) and must present `Bearer fake-key`; with `make e2e HARNESS=opencode`, the real OpenCode CLI posts to `/v1/messages` under `OPENCODE_BASE_URL` (set in `e2e/compose.yaml`) with the `fake-key` Anthropic key. The whole path is real except the model's answers. It needs no credentials or network access, and it gives the same answers every run:
 
 - "Reply only OK." (the readiness check) gets "OK".
 - `create FILE containing "TEXT"` makes the agent call its write tool, then replies "Created FILE.".
