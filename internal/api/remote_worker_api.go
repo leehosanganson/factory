@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -506,20 +505,7 @@ var remoteJobIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{
 var remoteWorkerTokenPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func validRemoteEvidence(evidence restjobs.VerificationEvidence) bool {
-	if !restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !restjobs.ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) || evidence.Checks == nil || evidence.Limitations == nil || len(evidence.Checks) > 16 || len(evidence.Limitations) > 4 {
-		return false
-	}
-	for index, check := range evidence.Checks {
-		if check.Name != fmt.Sprintf("check-%02d", index+1) || (check.Outcome != restjobs.VerificationNotCompleted && check.Outcome != restjobs.VerificationPassed && check.Outcome != restjobs.VerificationFailed && check.Outcome != restjobs.VerificationCanceled) {
-			return false
-		}
-	}
-	for _, limitation := range evidence.Limitations {
-		if len(limitation) > 128 || (limitation != restjobs.LimitationNoChecksConfigured && limitation != restjobs.LimitationAgentNotVerdict) {
-			return false
-		}
-	}
-	return true
+	return restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) && restjobs.ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) && evidence.Checks != nil && evidence.Limitations != nil && restjobs.ValidVerificationChecks(evidence.Checks) && restjobs.ValidVerificationLimitations(evidence.Limitations)
 }
 
 func writeRemoteWorkerStoreError(w http.ResponseWriter, err error) {

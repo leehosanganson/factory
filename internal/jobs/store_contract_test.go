@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -704,6 +705,31 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		report, err := store.Recover(context.Background())
 		if err != nil || len(report.Terminal) != 1 || report.Terminal[0].ID != job.ID || len(report.Resume) != 0 || len(report.NeedsOperator) != 0 {
 			t.Fatalf("Recover() = (%+v, %v), want terminal job retained without replay", report, err)
+		}
+	})
+
+	t.Run("named checks and the no-project-checks limitation round-trip", func(t *testing.T) {
+		store := newStore(t)
+		job, _, err := store.Admit("named-checks-key", Request{Repository: "widget", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.ClaimNext(); err != nil {
+			t.Fatal(err)
+		}
+		want := VerificationEvidence{
+			Checks:      []VerificationCheck{{Name: VerificationCheckTests, Outcome: VerificationPassed}, {Name: VerificationCheckBuild, Outcome: VerificationFailed}},
+			Limitations: []string{LimitationNoProjectChecksFound},
+		}
+		if err := store.RecordVerificationEvidence(job.ID, want); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Finish(job.ID, StatusSucceeded); err != nil {
+			t.Fatal(err)
+		}
+		got, err := store.Get(job.ID)
+		if err != nil || got.Verification == nil || !reflect.DeepEqual(got.Verification.Checks, want.Checks) || !reflect.DeepEqual(got.Verification.Limitations, want.Limitations) {
+			t.Fatalf("Get() verification = (%+v, %v), want named checks and limitation %+v", got.Verification, err, want)
 		}
 	})
 

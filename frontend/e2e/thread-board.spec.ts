@@ -342,6 +342,33 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await page.locator('.thread-result').screenshot({ path: testInfo.outputPath('request-progress.png') });
 });
 
+test('finished project checks name the checks in plain words and say when none were found', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  const thread = { id: 'named-checks', status: 'done', created_at: now, updated_at: now };
+  await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route('**/ui/api/v1/threads/named-checks', (route) => route.fulfill({ json: { thread, jobs: [
+    { id: 'named-job', status: 'succeeded', created_at: now, updated_at: now, verification: {
+      checks: [{ name: 'tests', outcome: 'passed' }, { name: 'lint', outcome: 'failed' }, { name: 'vet', outcome: 'not_completed' }, { name: 'build', outcome: 'canceled' }],
+      limitations: [],
+    } },
+    { id: 'empty-job', status: 'succeeded', created_at: now, updated_at: now, verification: {
+      checks: [],
+      limitations: ['Factory found no tests or checks to run in this project.'],
+    } },
+  ] } }));
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await page.locator('[data-thread-id="named-checks"]').click();
+  const jobs = page.locator('.thread-job');
+  const outcome = jobs.nth(0).locator('.safe-outcome');
+  await expect(outcome.getByText('Project tests passed.', { exact: true })).toBeVisible();
+  await expect(outcome.getByText('Project lint check failed.', { exact: true })).toBeVisible();
+  await expect(outcome.getByText('Go code check did not finish.', { exact: true })).toBeVisible();
+  await expect(outcome.getByText('Project build was canceled.', { exact: true })).toBeVisible();
+  await expect(jobs.nth(1).locator('.safe-outcome').getByText('Factory found no tests or checks to run in this project.', { exact: true })).toBeVisible();
+});
+
 test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();

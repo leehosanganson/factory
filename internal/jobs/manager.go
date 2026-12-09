@@ -214,8 +214,16 @@ const (
 	VerificationFailed       = "failed"
 	VerificationCanceled     = "canceled"
 
-	LimitationNoChecksConfigured = "No operator-configured verification checks were run."
-	LimitationAgentNotVerdict    = "Agent-reported completion is not an independent correctness verdict."
+	// Named checks are project checks the Worker detected when the operator configured none.
+	// They are reported as plain IDs, not check-NN labels.
+	VerificationCheckTests = "tests"
+	VerificationCheckLint  = "lint"
+	VerificationCheckVet   = "vet"
+	VerificationCheckBuild = "build"
+
+	LimitationNoChecksConfigured   = "No operator-configured verification checks were run."
+	LimitationNoProjectChecksFound = "Factory found no tests or checks to run in this project."
+	LimitationAgentNotVerdict      = "Agent-reported completion is not an independent correctness verdict."
 )
 
 const MaxTaskReplyBytes = 8 << 10
@@ -301,20 +309,72 @@ func validateVerificationEvidence(evidence VerificationEvidence) error {
 	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) {
 		return ErrInvalidInput
 	}
-	if len(evidence.Checks) > maxVerificationChecks || len(evidence.Limitations) > maxVerificationLimitations {
+	if !ValidVerificationChecks(evidence.Checks) || !ValidVerificationLimitations(evidence.Limitations) {
 		return ErrInvalidInput
 	}
-	for index, check := range evidence.Checks {
-		if check.Name != fmt.Sprintf("check-%02d", index+1) || (check.Outcome != VerificationNotCompleted && check.Outcome != VerificationPassed && check.Outcome != VerificationFailed && check.Outcome != VerificationCanceled) {
-			return ErrInvalidInput
-		}
-	}
-	for _, limitation := range evidence.Limitations {
-		if len(limitation) > maxVerificationTextBytes || (limitation != LimitationNoChecksConfigured && limitation != LimitationAgentNotVerdict) {
-			return ErrInvalidInput
-		}
-	}
 	return nil
+}
+
+// ValidVerificationChecks reports whether checks is one of two forms, never mixed: ordered
+// generated labels check-01, check-02, and so on from the start, or named IDs (tests, lint,
+// vet, build) that each appear at most once, in any order. Both forms share the check cap.
+func ValidVerificationChecks(checks []VerificationCheck) bool {
+	if len(checks) > maxVerificationChecks {
+		return false
+	}
+	named := len(checks) > 0 && namedVerificationCheck(checks[0].Name)
+	seen := make(map[string]bool, len(checks))
+	for index, check := range checks {
+		if !validVerificationOutcome(check.Outcome) {
+			return false
+		}
+		if named {
+			if !namedVerificationCheck(check.Name) || seen[check.Name] {
+				return false
+			}
+			seen[check.Name] = true
+		} else if check.Name != fmt.Sprintf("check-%02d", index+1) {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidVerificationLimitations reports whether every limitation is from the closed set and fits its byte bound.
+func ValidVerificationLimitations(limitations []string) bool {
+	if len(limitations) > maxVerificationLimitations {
+		return false
+	}
+	for _, limitation := range limitations {
+		if len(limitation) > maxVerificationTextBytes || !knownVerificationLimitation(limitation) {
+			return false
+		}
+	}
+	return true
+}
+
+func namedVerificationCheck(name string) bool {
+	switch name {
+	case VerificationCheckTests, VerificationCheckLint, VerificationCheckVet, VerificationCheckBuild:
+		return true
+	}
+	return false
+}
+
+func knownVerificationLimitation(limitation string) bool {
+	switch limitation {
+	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict:
+		return true
+	}
+	return false
+}
+
+func validVerificationOutcome(outcome string) bool {
+	switch outcome {
+	case VerificationNotCompleted, VerificationPassed, VerificationFailed, VerificationCanceled:
+		return true
+	}
+	return false
 }
 
 // AttemptHandle is the immutable fencing identity issued for one worker claim.
