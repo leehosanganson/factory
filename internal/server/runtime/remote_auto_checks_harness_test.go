@@ -61,7 +61,7 @@ func runAutoCheckHarness(t *testing.T, config restserver.RemoteWorkerConfig, exi
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{}
 	config.CommitName, config.CommitEmail = "Human Operator", "human@example.test"
-	err := runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, resolvedTempDir(t), client.publisher)
+	err := runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, resolvedTempDir(t), client.publisher, "")
 	env, _ := os.ReadFile(filepath.Join(out, "env.txt"))
 	return finished, publisher, err, string(env)
 }

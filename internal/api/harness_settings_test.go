@@ -18,7 +18,7 @@ type blockingHarnessStore struct {
 	saved            *restjobs.HarnessSelection
 }
 
-func (s *blockingHarnessStore) ClaimRemoteAttemptWithHarness(_ context.Context, _, _, _ string, _ []string, _ bool, selection *restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
+func (s *blockingHarnessStore) ClaimRemoteAttemptWithHarness(_ context.Context, _, _, _ string, _ []string, _ bool, _ []string, selection *restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
 	if s.saved == nil {
 		if selection == nil {
 			return restjobs.AttemptClaim{}, restjobs.ErrNoQueuedJobs
@@ -37,7 +37,7 @@ func TestClaimSelectionSerializesWithSaveAndReplaysOriginal(t *testing.T) {
 	store.claim = restjobs.AttemptClaim{Job: restjobs.Snapshot{ID: remoteTestJobID, Request: restjobs.Request{Repository: "widget", Task: "work"}}, Attempt: restjobs.AttemptHandle{JobID: remoteTestJobID, Generation: 1, OwnerToken: remoteTestToken, WorkerID: "worker-1", BootID: "boot-1"}}
 	h := newRemoteWorkerHandler(t, store).(*Handler)
 	h.config.DashboardOperatorID = "operator"
-	h.harness.settings = HarnessSettings{Revision: 1, Provider: "local", Model: "original", Status: "passed", Confirmed: true}
+	testAgentFor(h).settings = HarnessSettings{Revision: 1, Provider: "local", Model: "original", Status: "passed", Confirmed: true}
 	h.harness.seen = h.now()
 	body := `{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"]}`
 	done := make(chan *httptest.ResponseRecorder, 1)
@@ -84,7 +84,7 @@ func TestFreshSetupRequiresHarnessValidationBeforeClaim(t *testing.T) {
 func TestHarnessValidationIDSurvivesBrowserNumberRoundTrip(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
 	h.config.DashboardOperatorID = "operator"
-	h.harness.settings = HarnessSettings{Revision: 1, Provider: "local", Model: "model"}
+	testAgentFor(h).settings = HarnessSettings{Revision: 1, Provider: "local", Model: "model"}
 	h.now = func() time.Time { return time.Unix(1800000000, 123456789) }
 	r := httptest.NewRequest("POST", "/v1/harness", strings.NewReader(`{"action":"validate","revision":1}`))
 	r.Header.Set("Content-Type", "application/json")
@@ -95,7 +95,7 @@ func TestHarnessValidationIDSurvivesBrowserNumberRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	number, ok := browser["validation"].(float64)
-	if w.Code != 200 || !ok || uint64(number) != h.harness.settings.Validation || number > 9007199254740991 {
+	if w.Code != 200 || !ok || uint64(number) != testAgentFor(h).settings.Validation || number > 9007199254740991 {
 		t.Fatalf("validation ID is not browser-safe: %s", w.Body.String())
 	}
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 1, Validation: uint64(number), Result: "passed"})
@@ -104,7 +104,7 @@ func TestHarnessValidationIDSurvivesBrowserNumberRoundTrip(t *testing.T) {
 	request.Header.Set("Content-Type", "application/json")
 	confirmed := httptest.NewRecorder()
 	h.ServeAsDashboardOperator(confirmed, request)
-	if confirmed.Code != 200 || !h.harness.settings.Confirmed {
+	if confirmed.Code != 200 || !testAgentFor(h).settings.Confirmed {
 		t.Fatalf("browser confirmation failed: %d %s", confirmed.Code, confirmed.Body.String())
 	}
 }
@@ -135,12 +135,12 @@ func TestHarnessOperatorWritesPersistButNeverPersistReadiness(t *testing.T) {
 	if got := post(`{"action":"confirm","revision":1,"validation":0}`); got != 409 {
 		t.Fatalf("unvalidated confirmation status %d", got)
 	}
-	h.harness.settings = HarnessSettings{}
+	testAgentFor(h).settings = HarnessSettings{}
 	if err := h.loadHarnessSettings(); err != nil {
 		t.Fatal(err)
 	}
-	if h.harness.settings.Provider != "local" || h.harness.settings.Revision != 1 || h.harness.settings.Confirmed || h.harness.settings.Status != "unvalidated" {
-		t.Fatalf("restart settings %+v", h.harness.settings)
+	if testAgentFor(h).settings.Provider != "local" || testAgentFor(h).settings.Revision != 1 || testAgentFor(h).settings.Confirmed || testAgentFor(h).settings.Status != "unvalidated" {
+		t.Fatalf("restart settings %+v", testAgentFor(h).settings)
 	}
 }
 
@@ -153,7 +153,7 @@ func TestHarnessSettingsRequireValidatedRevisionAndConfirmation(t *testing.T) {
 	if got := put(`{"provider":"openai","model":"gpt-test"}`); got == http.StatusOK {
 		t.Fatal("Worker secret changed operator settings")
 	}
-	h.harness.settings = HarnessSettings{Revision: 1, Provider: "openai", Model: "gpt-test", Validation: 1, Status: "pending"}
+	testAgentFor(h).settings = HarnessSettings{Revision: 1, Provider: "openai", Model: "gpt-test", Validation: 1, Status: "pending"}
 	if h.CanExecute() {
 		t.Fatal("unvalidated settings permitted work")
 	}
@@ -161,7 +161,7 @@ func TestHarnessSettingsRequireValidatedRevisionAndConfirmation(t *testing.T) {
 	if h.CanExecute() {
 		t.Fatal("validation bypassed confirmation")
 	}
-	if !h.confirmHarness(1, 1) {
+	if !h.confirmHarness("", 1, 1) {
 		t.Fatal("valid revision cannot be confirmed")
 	}
 	if !h.CanExecute() {
@@ -177,18 +177,18 @@ func TestHarnessStaleValidationCannotRestoreReadiness(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
 	h.config.RequireWorkerReadiness = true
 	h.recordWorkerReadiness(true)
-	h.harness.settings = HarnessSettings{Revision: 2, Provider: "openai", Model: "gpt-test", Validation: 2, Status: "pending"}
+	testAgentFor(h).settings = HarnessSettings{Revision: 2, Provider: "openai", Model: "gpt-test", Validation: 2, Status: "pending"}
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 1, Validation: 1, Result: "passed"})
-	if h.confirmHarness(2, 2) || h.CanExecute() {
+	if h.confirmHarness("", 2, 2) || h.CanExecute() {
 		t.Fatal("stale validation accepted")
 	}
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 2, Validation: 2, Result: "failed"})
-	if h.confirmHarness(2, 2) {
+	if h.confirmHarness("", 2, 2) {
 		t.Fatal("failed validation accepted")
 	}
-	h.harness.settings.Status = "pending"
+	testAgentFor(h).settings.Status = "pending"
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 2, Validation: 2, Result: "passed"})
-	h.confirmHarness(2, 2)
+	h.confirmHarness("", 2, 2)
 	h.now = func() time.Time { return time.Now().Add(time.Minute) }
 	if h.CanExecute() {
 		t.Fatal("stale Worker report accepted")
@@ -197,14 +197,14 @@ func TestHarnessStaleValidationCannotRestoreReadiness(t *testing.T) {
 
 func TestStaleForeignHarnessReportPreservesConfirmedReadiness(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
-	h.harness.settings = HarnessSettings{Revision: 2, Validation: 3, Status: "pending"}
+	testAgentFor(h).settings = HarnessSettings{Revision: 2, Validation: 3, Status: "pending"}
 	h.applyHarnessReport(harnessReport{WorkerID: "current", BootID: "current-boot", Revision: 2, Validation: 3, Result: "passed"})
-	if !h.confirmHarness(2, 3) {
+	if !h.confirmHarness("", 2, 3) {
 		t.Fatal("confirmation failed")
 	}
-	before := h.harness.settings
+	before := testAgentFor(h).settings
 	h.applyHarnessReport(harnessReport{WorkerID: "old", BootID: "old-boot", Revision: 1, Validation: 1, Result: "failed"})
-	if h.harness.settings != before || h.harness.worker != "current" || h.harness.boot != "current-boot" || !h.harnessReady() {
+	if testAgentFor(h).settings != before || h.harness.worker != "current" || h.harness.boot != "current-boot" || !h.harnessReady() {
 		t.Fatal("stale foreign report changed current readiness")
 	}
 }
@@ -214,7 +214,7 @@ func TestExpiredPendingHarnessValidationCanRetry(t *testing.T) {
 	h.config.DashboardOperatorID = "operator"
 	now := time.Now()
 	h.now = func() time.Time { return now }
-	h.harness.settings = HarnessSettings{Revision: 1, Provider: "local", Model: "model"}
+	testAgentFor(h).settings = HarnessSettings{Revision: 1, Provider: "local", Model: "model"}
 	validate := func() uint64 {
 		r := httptest.NewRequest("POST", "/v1/harness", strings.NewReader(`{"action":"validate","revision":1}`))
 		r.Header.Set("Content-Type", "application/json")
@@ -223,7 +223,7 @@ func TestExpiredPendingHarnessValidationCanRetry(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("validate: %d %s", w.Code, w.Body.String())
 		}
-		return h.harness.settings.Validation
+		return testAgentFor(h).settings.Validation
 	}
 	old := validate()
 	if validate() != old {
@@ -235,11 +235,11 @@ func TestExpiredPendingHarnessValidationCanRetry(t *testing.T) {
 		t.Fatal("expired pending validation cannot retry")
 	}
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 1, Validation: old, Result: "passed"})
-	if h.harness.settings.Status != "pending" {
+	if testAgentFor(h).settings.Status != "pending" {
 		t.Fatal("old result completed replacement")
 	}
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 1, Validation: next, Result: "passed"})
-	if !h.confirmHarness(1, next) {
+	if !h.confirmHarness("", 1, next) {
 		t.Fatal("replacement could not complete")
 	}
 }

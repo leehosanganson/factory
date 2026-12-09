@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,7 +17,9 @@ import (
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
-func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root, resultsBase string, publisher restprovider.Publisher) error {
+// runRemoteHarnessAttempt runs a native agent. stateAgent names the agent's
+// own state directory; empty keeps the workspace's state directory.
+func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root, resultsBase string, publisher restprovider.Publisher, stateAgent string) error {
 	timeout, _ := time.ParseDuration(config.Limits.JobTimeout)
 	ctx, stop := context.WithTimeout(jobCtx, timeout)
 	defer stop()
@@ -55,12 +58,19 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		prompt = harness.WithAskInstruction(job.Request.Task, nonce)
 	}
+	stateDir := ws.StatePath
+	if stateAgent != "" {
+		stateDir = filepath.Join(ws.StatePath, "agents", stateAgent)
+		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+		}
+	}
 	reply, err := runHarnessTask(ctx, runner, harness.Task{
-		WorkDir: ws.WorktreePath, StateDir: ws.StatePath,
+		WorkDir: ws.WorktreePath, StateDir: stateDir,
 		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	})
 	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
-		client.reportHarnessExecutionFailure(parent, claim.Harness.HarnessSettings)
+		client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
 	}
 	harnessSucceeded := err == nil
 	var awaitingAnswer *restjobs.AwaitingAnswer

@@ -61,7 +61,7 @@ func runAskAttempt(t *testing.T, runner harness.Runner, threaded bool) remoteWor
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human Operator", CommitEmail: "human@example.test", Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 4096}}
-	if err := runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, runner, root, resolvedTempDir(t), nil); err != nil {
+	if err := runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, runner, root, resolvedTempDir(t), client.publisher, ""); err != nil {
 		t.Fatal(err)
 	}
 	return finished

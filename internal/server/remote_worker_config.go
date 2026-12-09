@@ -137,6 +137,19 @@ func (c RemoteWorkerConfig) Validate() error {
 		}
 	}
 	supportedRepositories := make(map[string]struct{})
+	generic, native := 0, 0
+	for _, profile := range c.HarnessProfiles {
+		if nativeAdapter(profile.Adapter) {
+			native++
+		} else if profile.Adapter == "" {
+			generic++
+		}
+	}
+	if generic > 0 && native > 0 {
+		return errors.New("generic harness profiles cannot be mixed with native agent profiles")
+	}
+	// families maps each adapter family to its profile; pi and a2a-pi run the same agent.
+	families := make(map[string]string)
 	for name, profile := range c.HarnessProfiles {
 		if !remoteWorkerProfileNamePattern.MatchString(name) || strings.TrimSpace(profile.Executable) == "" || strings.ContainsAny(profile.Executable, "{}") || strings.ContainsRune(profile.Executable, 0) {
 			return errors.New("harness profile name or executable is invalid")
@@ -150,9 +163,14 @@ func (c RemoteWorkerConfig) Validate() error {
 				return fmt.Errorf("harness profile %q: %w", name, err)
 			}
 		case "pi", "a2a-pi", "claude", "codex", "opencode", "gemini":
-			if !filepath.IsAbs(profile.Executable) || len(profile.Args) != 0 || len(c.HarnessProfiles) != 1 {
-				return fmt.Errorf("%s requires an absolute executable, no args, and a single harness profile", profile.Adapter)
+			if !filepath.IsAbs(profile.Executable) || len(profile.Args) != 0 {
+				return fmt.Errorf("%s requires an absolute executable and no args", profile.Adapter)
 			}
+			family := nativeAdapterFamily(profile.Adapter)
+			if other, taken := families[family]; taken {
+				return fmt.Errorf("harness profiles %q and %q both run the %s adapter family; configure one profile per agent", other, name, family)
+			}
+			families[family] = name
 		default:
 			return fmt.Errorf("harness profile %q: unknown adapter", name)
 		}
@@ -175,7 +193,7 @@ func (c RemoteWorkerConfig) Validate() error {
 		if strings.TrimSpace(c.CommitName) == "" || strings.TrimSpace(c.CommitEmail) == "" || strings.ContainsAny(c.CommitName+c.CommitEmail, "\x00\r\n") {
 			return errors.New("remote publication requires a human commit identity")
 		}
-		if c.Provider.Backend != "github" || !filepath.IsAbs(c.Provider.TokenFile) || !validBranchName(c.Provider.BaseBranch) || len(c.Provider.Repositories) == 0 || len(c.HarnessProfiles) != 1 {
+		if c.Provider.Backend != "github" || !filepath.IsAbs(c.Provider.TokenFile) || !validBranchName(c.Provider.BaseBranch) || len(c.Provider.Repositories) == 0 {
 			return errors.New("invalid remote Worker provider configuration")
 		}
 		for _, profile := range c.HarnessProfiles {
@@ -264,6 +282,23 @@ func consumeUniqueJSONValue(decoder *json.Decoder) error {
 	default:
 		return errors.New("invalid JSON delimiter")
 	}
+}
+
+// nativeAdapter reports whether the adapter drives a coding agent the Worker runs itself.
+func nativeAdapter(adapter string) bool {
+	switch adapter {
+	case "pi", "a2a-pi", "claude", "codex", "opencode", "gemini":
+		return true
+	}
+	return false
+}
+
+// nativeAdapterFamily groups the adapters that drive the same coding agent.
+func nativeAdapterFamily(adapter string) string {
+	if adapter == "a2a-pi" {
+		return "pi"
+	}
+	return adapter
 }
 
 // isPublishableAdapter lists the native adapters whose runs can be published to GitHub.
