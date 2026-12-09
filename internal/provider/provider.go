@@ -67,6 +67,9 @@ func validBranchName(value string) bool {
 }
 
 func validateProviderURL(raw string) error {
+	if raw == GitHubAPIOrigin {
+		return nil
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return errors.New("GitHub API URL must be a clean origin")

@@ -46,20 +46,25 @@ func gitPushBranch(ctx context.Context, token, clonedRemote, repository, worktre
 	return nil
 }
 
-// credentialProtocol and credentialHost are the only endpoint the token helper
-// answers for. Git asks a credential helper about the URL it is about to use, so
-// other hosts and plain http receive no credential.
-var (
-	credentialProtocol = "https"
-	credentialHost     = "github.com"
-)
+// githubWebProtocol and githubWebHost are the only endpoint the token helper
+// answers for, taken from GitHubWebOrigin. Git asks a credential helper about the
+// URL it is about to use, so other hosts and other schemes receive no credential.
+var githubWebProtocol, githubWebHost = githubWebEndpoint()
+
+func githubWebEndpoint() (string, string) {
+	parsed, err := url.Parse(GitHubWebOrigin)
+	if err != nil {
+		return "", ""
+	}
+	return parsed.Scheme, parsed.Host
+}
 
 // gitCredentialArgs disables hooks and supplies a credential helper that reads
 // the token from FACTORY_GITHUB_TOKEN, so the token never appears in argv,
 // remote URLs, or repository config. Callers must set that variable with
 // gitCommand.
 func gitCredentialArgs() []string {
-	helper := "!f() { p=; h=; while IFS='=' read -r k v; do case $k in protocol) p=$v;; host) h=$v;; esac; done; [ \"$p\" = '" + credentialProtocol + "' ] && [ \"$h\" = '" + credentialHost + "' ] || exit 0; printf 'username=x-access-token\\npassword=%s\\n' \"$FACTORY_GITHUB_TOKEN\"; }; f"
+	helper := "!f() { p=; h=; while IFS='=' read -r k v; do case $k in protocol) p=$v;; host) h=$v;; esac; done; [ \"$p\" = '" + githubWebProtocol + "' ] && [ \"$h\" = '" + githubWebHost + "' ] || exit 0; printf 'username=x-access-token\\npassword=%s\\n' \"$FACTORY_GITHUB_TOKEN\"; }; f"
 	return []string{"-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "credential.helper=" + helper}
 }
 
@@ -141,7 +146,7 @@ func publicationRemoteFor(ctx context.Context, repository, clonedRemote, worktre
 		if clonedRemote != "" {
 			return clonedRemote, nil
 		}
-		return "https://github.com/" + repository + ".git", nil
+		return GitHubWebOrigin + "/" + repository + ".git", nil
 	}
 	remote, err := gitOutput(ctx, worktree, "remote", "get-url", "--push", "--all", "origin")
 	if err != nil || strings.Count(remote, "\n") != 1 || !strings.HasSuffix(remote, "\n") {
@@ -228,11 +233,11 @@ func gitProviderEnvironment(source []string) []string {
 
 func MatchesGitHubRepository(raw, repository string) bool {
 	var candidate string
-	if strings.HasPrefix(raw, "git@github.com:") {
-		candidate = strings.TrimPrefix(raw, "git@github.com:")
+	if strings.HasPrefix(raw, "git@"+githubWebHost+":") {
+		candidate = strings.TrimPrefix(raw, "git@"+githubWebHost+":")
 	} else {
 		parsed, err := url.Parse(raw)
-		if err != nil || parsed.User != nil || parsed.Host != "github.com" || (parsed.Scheme != "https" && parsed.Scheme != "ssh") || parsed.RawQuery != "" || parsed.Fragment != "" {
+		if err != nil || parsed.User != nil || parsed.Host != githubWebHost || (parsed.Scheme != githubWebProtocol && parsed.Scheme != "ssh") || parsed.RawQuery != "" || parsed.Fragment != "" {
 			return false
 		}
 		candidate = strings.TrimPrefix(parsed.EscapedPath(), "/")

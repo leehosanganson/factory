@@ -21,18 +21,18 @@ func TestPublicationRemoteRejectsURLRewrites(t *testing.T) {
 					root := t.TempDir()
 					runGit(t, root, "init", "-q")
 					if origin {
-						runGit(t, root, "remote", "add", "origin", "https://github.com/acme/widget.git")
+						runGit(t, root, "remote", "add", "origin", GitHubWebOrigin+"/acme/widget.git")
 					}
 					key := "url.https://foreign.invalid/." + kind
 					switch scope {
 					case "local":
-						runGit(t, root, "config", key, "https://github.com/")
+						runGit(t, root, "config", key, GitHubWebOrigin+"/")
 					case "worktree":
 						runGit(t, root, "config", "extensions.worktreeConfig", "true")
-						runGit(t, root, "config", "--worktree", key, "https://github.com/")
+						runGit(t, root, "config", "--worktree", key, GitHubWebOrigin+"/")
 					case "included":
 						included := filepath.Join(t.TempDir(), "config")
-						runGit(t, root, "config", "--file", included, key, "https://github.com/")
+						runGit(t, root, "config", "--file", included, key, GitHubWebOrigin+"/")
 						runGit(t, root, "config", "include.path", included)
 					}
 					if _, err := publicationRemote(context.Background(), "acme/widget", root); err == nil {
@@ -56,19 +56,19 @@ func TestPublicationRemoteForIsolatedWorkspace(t *testing.T) {
 		t.Fatal("canceled lookup accepted")
 	}
 	remote, err := publicationRemote(context.Background(), "acme/widget", root)
-	if err != nil || remote != "https://github.com/acme/widget.git" {
+	if err != nil || remote != GitHubWebOrigin+"/acme/widget.git" {
 		t.Fatalf("isolated remote=%q %v", remote, err)
 	}
-	runGit(t, root, "remote", "add", "origin", "https://github.com/other/repo.git")
+	runGit(t, root, "remote", "add", "origin", GitHubWebOrigin+"/other/repo.git")
 	if _, err := publicationRemote(context.Background(), "acme/widget", root); err == nil {
 		t.Fatal("foreign origin accepted")
 	}
-	runGit(t, root, "remote", "set-url", "origin", "https://github.com/acme/widget.git")
+	runGit(t, root, "remote", "set-url", "origin", GitHubWebOrigin+"/acme/widget.git")
 	if _, err := publicationRemote(context.Background(), "acme/widget", root); err != nil {
 		t.Fatal(err)
 	}
-	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", "https://github.com/acme/widget.git")
-	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", "https://github.com/acme/widget.git")
+	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", GitHubWebOrigin+"/acme/widget.git")
+	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", GitHubWebOrigin+"/acme/widget.git")
 	if _, err := publicationRemote(context.Background(), "acme/widget", root); err == nil {
 		t.Fatal("duplicate push URLs accepted")
 	}
@@ -82,13 +82,13 @@ func TestGitPushBranchRejectsForeignAndMultiplePushRemotes(t *testing.T) {
 	}
 	runGit(t, root, "add", "seed")
 	runGit(t, root, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "-m", "seed")
-	runGit(t, root, "remote", "add", "origin", "https://github.com/other/repo.git")
+	runGit(t, root, "remote", "add", "origin", GitHubWebOrigin+"/other/repo.git")
 	worktree := filepath.Join(t.TempDir(), "worktree")
 	runGit(t, root, "worktree", "add", "--detach", "-q", worktree, "HEAD")
 	if err := GitPushBranch(context.Background(), "acme/widget", worktree, JobBranch("2c9131bb-2cde-4c9d-aaf3-bcc675e482bb")); err == nil {
 		t.Fatal("foreign remote was accepted")
 	}
-	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", "https://github.com/acme/widget.git")
+	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", GitHubWebOrigin+"/acme/widget.git")
 	if err := GitPushBranch(context.Background(), "acme/widget", worktree, JobBranch("2c9131bb-2cde-4c9d-aaf3-bcc675e482bb")); err == nil {
 		t.Fatal("multiple push remotes were accepted")
 	}
@@ -103,7 +103,7 @@ func runGit(t *testing.T, dir string, args ...string) {
 }
 
 func TestMatchesGitHubRepositoryRejectsCredentialsAndEscapes(t *testing.T) {
-	for _, raw := range []string{"https://token@github.com/acme/widget.git", "https://github.com/acme%2Fwidget.git", "https://github.com/acme/widget.git?token=x", "https://github.com/acme/widget.git/extra"} {
+	for _, raw := range []string{"https://token@github.com/acme/widget.git", GitHubWebOrigin + "/acme%2Fwidget.git", GitHubWebOrigin + "/acme/widget.git?token=x", GitHubWebOrigin + "/acme/widget.git/extra"} {
 		if MatchesGitHubRepository(raw, "acme/widget") {
 			t.Errorf("unsafe URL accepted: %q", raw)
 		}
@@ -160,7 +160,7 @@ func TestGitDeleteBranchRejectsInvalidIdentity(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
 	runGit(t, root, "config", "protocol.https.allow", "never")
-	runGit(t, root, "remote", "add", "origin", "https://github.com/acme/widget.git")
+	runGit(t, root, "remote", "add", "origin", GitHubWebOrigin+"/acme/widget.git")
 	for _, tc := range []struct{ repository, branch, sha string }{
 		{"other/repo", "factory/job/2c9131bb-2cde-4c9d-aaf3-bcc675e482bb", strings.Repeat("a", 40)},
 		{"acme/widget", "main", strings.Repeat("a", 40)},
@@ -185,13 +185,13 @@ func TestGitDeleteBranchErrorDoesNotLeakToken(t *testing.T) {
 func TestGitDeleteBranchRejectsForeignAndMultipleRemotes(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
-	runGit(t, root, "remote", "add", "origin", "https://github.com/other/repo.git")
+	runGit(t, root, "remote", "add", "origin", GitHubWebOrigin+"/other/repo.git")
 	branch, sha := "factory/job/2c9131bb-2cde-4c9d-aaf3-bcc675e482bb", strings.Repeat("a", 40)
 	if err := GitDeleteBranchWithToken(context.Background(), "token", "acme/widget", root, branch, sha); err == nil {
 		t.Fatal("foreign remote was accepted for branch deletion")
 	}
-	runGit(t, root, "remote", "set-url", "origin", "https://github.com/acme/widget.git")
-	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", "https://github.com/other/repo.git")
+	runGit(t, root, "remote", "set-url", "origin", GitHubWebOrigin+"/acme/widget.git")
+	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", GitHubWebOrigin+"/other/repo.git")
 	if err := GitDeleteBranchWithToken(context.Background(), "token", "acme/widget", root, branch, sha); err == nil {
 		t.Fatal("multiple push remotes were accepted for branch deletion")
 	}
@@ -224,7 +224,7 @@ func setupDeleteBranchRemote(t *testing.T, race bool) (repository, worktree, bar
 	runGit(t, bare, "update-ref", "refs/heads/"+branch, expectedSHA)
 	worktree = filepath.Join(root, "worktree")
 	runGit(t, seed, "worktree", "add", "--detach", "-q", worktree, expectedSHA)
-	runGit(t, worktree, "remote", "add", "origin", "git@github.com:acme/widget.git")
+	runGit(t, worktree, "remote", "add", "origin", "git@"+githubWebHost+":acme/widget.git")
 	sshPath := filepath.Join(root, "ssh")
 	beforeReceive := ":"
 	if race {

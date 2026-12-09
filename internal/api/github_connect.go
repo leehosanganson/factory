@@ -17,10 +17,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
 
 const (
-	githubAPIBase              = "https://api.github.com"
 	githubRequestTimeout       = 10 * time.Second
 	maxGitHubResponseBytes     = 1 << 20
 	maxGitHubFileBytes         = 64 << 10
@@ -114,7 +115,7 @@ func newGitHubConnect(tokenPath, projectsPath string, secret [32]byte, static ma
 		tokenPath:    tokenPath,
 		projectsPath: projectsPath,
 		static:       static,
-		apiBase:      githubAPIBase,
+		apiBase:      restprovider.GitHubAPIOrigin,
 		client: &http.Client{Timeout: githubRequestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},

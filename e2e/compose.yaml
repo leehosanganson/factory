@@ -1,4 +1,4 @@
-# Adds a deterministic fake model next to the normal stack. Used by `make e2e`.
+# Adds a deterministic fake model and a fake GitHub next to the normal stack. Used by `make e2e`.
 services:
   model:
     image: node:24-alpine
@@ -12,9 +12,36 @@ services:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
       interval: 2s
       retries: 15
+  # Stands in for GitHub. The e2efake build tag sends the Controller and Worker here
+  # (see internal/provider/github_origins_e2efake.go); the production build never does.
+  github-fake:
+    build:
+      context: ./e2e/fake-github
+    environment:
+      FAKE_GITHUB_TOKEN: e2e-fake-github-token-0123456789
+    # Playwright reads the fake's inspection endpoint from the web network, as it reads the model's.
+    networks: [default, web]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
+      interval: 2s
+      retries: 15
+  controller:
+    image: factory-controller-e2e:local
+    build:
+      args:
+        GO_TAGS: e2efake
+    depends_on:
+      github-fake:
+        condition: service_healthy
   worker:
+    image: factory-agent-worker-e2e:local
+    build:
+      args:
+        GO_TAGS: e2efake
     depends_on:
       model:
+        condition: service_healthy
+      github-fake:
         condition: service_healthy
     # Claude Code talks to the fake model as if it were the Anthropic API.
     # Pi ignores these and reads e2e/pi/models.json instead.

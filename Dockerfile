@@ -3,11 +3,13 @@ FROM --platform=$BUILDPLATFORM golang:1.26.3-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
+# Only e2e/compose.yaml sets GO_TAGS (e2efake), which points GitHub calls at the end-to-end fake.
+ARG GO_TAGS=
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd ./cmd
 COPY internal ./internal
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/factory ./cmd/factory
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -tags "${GO_TAGS}" -ldflags="-s -w -X main.version=${VERSION}" -o /out/factory ./cmd/factory
 
 FROM gcr.io/distroless/static-debian13:nonroot AS controller
 COPY --from=build /out/factory /factory
