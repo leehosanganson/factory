@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,49 +23,66 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-const fakeGHScript = `#!/bin/sh
-set -eu
-state="$FAKE_GH_STATE"
-[ "$1" = api ] || exit 2
-shift
-endpoint="$1"
-shift
-method=GET
-while [ $# -gt 0 ]; do
-  if [ "$1" = "--method" ]; then method="$2"; shift 2; else shift; fi
-done
-if [ -e "$state/forbidden" ]; then
-  echo "gh: Resource not accessible by personal access token (HTTP 403)" >&2
-  exit 1
-fi
-case "$method $endpoint" in
-  "GET repos/octo/gadgets/issues") cat "$state/candidates.json" ;;
-  "GET repos/octo/gadgets/issues/"*) cat "$state/issue-${endpoint##*/}.json" ;;
-  "DELETE repos/octo/gadgets/issues/"*) echo "$endpoint" >> "$state/deleted.log" ;;
-  *) echo "unexpected $method $endpoint" >&2; exit 1 ;;
-esac
-`
-
 const issueOneJSON = `{"id":101,"number":1,"title":"Fix the login page","body":"Users see a blank page.","state":"open","html_url":"https://github.com/octo/gadgets/issues/1","updated_at":"2026-01-02T03:04:05Z","labels":[{"name":"factory"}]}`
 
-// newIntakeFakeGH puts a fake gh first on PATH. Its state directory holds the
-// candidate list, per-issue bodies, a DELETE log, and an optional 403 marker.
-func newIntakeFakeGH(t *testing.T) string {
+// intakeIssueFake answers the GitHub calls an intake poll makes for octo/gadgets, next to the
+// connection and project calls. It records trigger-label removals and can answer 403 to issue reads.
+type intakeIssueFake struct {
+	server    *httptest.Server
+	forbidden atomic.Bool
+	labeled   atomic.Bool
+	mu        sync.Mutex
+	removed   []string
+}
+
+func newIntakeIssueFake(t *testing.T) *intakeIssueFake {
 	t.Helper()
-	bin := t.TempDir()
-	state := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fakeGHScript), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(state, "candidates.json"), []byte("["+issueOneJSON+"]"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(state, "issue-1.json"), []byte(issueOneJSON), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("FAKE_GH_STATE", state)
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return state
+	fake := &intakeIssueFake{}
+	fake.labeled.Store(true)
+	fake.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+githubTestToken {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "Bad credentials")
+			return
+		}
+		switch {
+		case r.URL.Path == "/user":
+			writeJSON(w, http.StatusOK, map[string]any{"login": "octo-user", "id": 4242, "name": "Octo User"})
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/octo/gadgets/issues":
+			if fake.forbidden.Load() {
+				writeError(w, http.StatusForbidden, "forbidden", "Resource not accessible by personal access token")
+				return
+			}
+			if r.URL.Query().Get("labels") != "factory" || r.URL.Query().Get("state") != "open" {
+				writeError(w, http.StatusBadRequest, "bad_query", "unexpected query")
+				return
+			}
+			if !fake.labeled.Load() {
+				_, _ = w.Write([]byte(`[]`))
+				return
+			}
+			_, _ = w.Write([]byte("[" + issueOneJSON + "]"))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/octo/gadgets/issues/1":
+			_, _ = w.Write([]byte(issueOneJSON))
+		case r.Method == http.MethodDelete && r.URL.Path == "/repos/octo/gadgets/issues/1/labels/factory":
+			fake.mu.Lock()
+			fake.removed = append(fake.removed, r.URL.Path)
+			fake.mu.Unlock()
+			fake.labeled.Store(false)
+			_, _ = w.Write([]byte(`[]`))
+		case strings.HasPrefix(r.URL.Path, "/repos/"):
+			writeJSON(w, http.StatusOK, map[string]any{"default_branch": "main", "permissions": map[string]bool{"push": true, "pull": true}})
+		default:
+			writeError(w, http.StatusNotFound, "not_found", "Not Found")
+		}
+	}))
+	t.Cleanup(fake.server.Close)
+	return fake
+}
+
+func (f *intakeIssueFake) removedLabels() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.removed...)
 }
 
 func intakeCall(h *Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -182,10 +201,9 @@ func newPostgresIntakeFixtureDB(t *testing.T) (*restjobs.PostgresStore, *Handler
 }
 
 func TestPostgresIssueIntakeAdmitsLabelledIssueOnceAsOperator(t *testing.T) {
-	state := newIntakeFakeGH(t)
 	store, h := newPostgresIntakeFixture(t)
-	fake := newFakeGitHub(t)
-	h.github.apiBase = fake.URL
+	fake := newIntakeIssueFake(t)
+	h.github.apiBase = fake.server.URL
 	h.github.client = &http.Client{Timeout: time.Second}
 	connectGitHub(t, h, githubTestToken)
 	if response := addGitHubProject(h, "octo/gadgets"); response.Code != http.StatusCreated {
@@ -214,8 +232,8 @@ func TestPostgresIssueIntakeAdmitsLabelledIssueOnceAsOperator(t *testing.T) {
 	if got := threadCount(t, store); got != 1 {
 		t.Fatalf("threads after repeat poll = %d, want 1 (no duplicate)", got)
 	}
-	if _, err := os.Stat(filepath.Join(state, "deleted.log")); err != nil {
-		t.Fatalf("trigger label removal was not requested: %v", err)
+	if removed := fake.removedLabels(); len(removed) != 1 {
+		t.Fatalf("trigger label removals = %v, want one", removed)
 	}
 }
 
@@ -229,7 +247,6 @@ func threadCount(t *testing.T, store *restjobs.PostgresStore) int {
 }
 
 func TestPostgresIssueIntakeFailsClosedWhenOtherAdapterOwnsLabel(t *testing.T) {
-	newIntakeFakeGH(t)
 	store, h := newPostgresIntakeFixture(t)
 	fake := newFakeGitHub(t)
 	h.github.apiBase = fake.URL
@@ -256,7 +273,6 @@ func TestPostgresIssueIntakeFailsClosedWhenOtherAdapterOwnsLabel(t *testing.T) {
 // A failure after the owner row is written must roll the owner back too, so no
 // owner is left registered without its dashboard setting; a retry then converges.
 func TestPostgresIssueIntakeRollsBackOwnerWhenSettingWriteFails(t *testing.T) {
-	newIntakeFakeGH(t)
 	store, h, db := newPostgresIntakeFixtureDB(t)
 	fake := newFakeGitHub(t)
 	h.github.apiBase = fake.URL
@@ -295,10 +311,9 @@ func TestPostgresIssueIntakeRollsBackOwnerWhenSettingWriteFails(t *testing.T) {
 }
 
 func TestPostgresIssueIntakeReportsIssuesPermissionAsLastError(t *testing.T) {
-	state := newIntakeFakeGH(t)
 	_, h := newPostgresIntakeFixture(t)
-	fake := newFakeGitHub(t)
-	h.github.apiBase = fake.URL
+	fake := newIntakeIssueFake(t)
+	h.github.apiBase = fake.server.URL
 	h.github.client = &http.Client{Timeout: time.Second}
 	connectGitHub(t, h, githubTestToken)
 	if response := addGitHubProject(h, "octo/gadgets"); response.Code != http.StatusCreated {
@@ -307,9 +322,7 @@ func TestPostgresIssueIntakeReportsIssuesPermissionAsLastError(t *testing.T) {
 	if response := intakeCall(h, http.MethodPut, "/v1/intake/gadgets", `{"enabled":true,"label":"factory"}`); response.Code != http.StatusOK {
 		t.Fatalf("enable: %d %s", response.Code, response.Body.String())
 	}
-	if err := os.WriteFile(filepath.Join(state, "forbidden"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	fake.forbidden.Store(true)
 	if err := h.pollIssueIntake(context.Background()); err == nil {
 		t.Fatal("forbidden poll succeeded")
 	}
@@ -320,7 +333,6 @@ func TestPostgresIssueIntakeReportsIssuesPermissionAsLastError(t *testing.T) {
 }
 
 func TestPostgresIssueIntakeRejectsNonOperatorAndBadLabel(t *testing.T) {
-	newIntakeFakeGH(t)
 	_, h := newPostgresIntakeFixture(t)
 	fake := newFakeGitHub(t)
 	h.github.apiBase = fake.URL

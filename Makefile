@@ -124,7 +124,6 @@ e2e-up:
 	docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" --entrypoint /factory factory-agent-worker:local \
 		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --harness $(HARNESS) $(if $(filter pi,$(HARNESS)),--pi-dir e2e/pi) >/dev/null
-	mkdir -p $(E2E_DIR)/bin && CGO_ENABLED=0 go build -o $(E2E_DIR)/bin/gh ./e2e/gh-shim
 	$(E2E_COMPOSE) up --build --detach --wait
 
 e2e-down:

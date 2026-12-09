@@ -284,7 +284,7 @@ func (h *Handler) pollIssueIntake(ctx context.Context) error {
 		return errors.New("another issue poller owns the database")
 	}
 	defer guard.Close()
-	provider, err := poller.NewGitHub(token)
+	provider, err := poller.NewGitHubAt(h.github.apiBase, token)
 	if err != nil {
 		return errors.New("GitHub issue intake token is invalid")
 	}

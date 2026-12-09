@@ -33,10 +33,6 @@ services:
     depends_on:
       github-fake:
         condition: service_healthy
-    # The issue poller runs `gh`; in e2e that is e2e/gh-shim, built by `make e2e-up`,
-    # which forwards to the fake GitHub. The production image has no such binary.
-    volumes:
-      - ./.local/e2e/bin/gh:/usr/local/bin/gh:ro
   worker:
     image: factory-agent-worker-e2e:local
     build:
