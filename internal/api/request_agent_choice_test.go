@@ -163,3 +163,33 @@ func TestOperatorFollowUpInheritsFromAnotherSubmittersThread(t *testing.T) {
 		t.Fatalf("another submitter inherited %q from a Thread it does not own", got)
 	}
 }
+
+func TestUnknownAgentIsRefusedOnThreadCreate(t *testing.T) {
+	handler := newTestHandler(t, newAgentChoiceManager(t), nil)
+	testChoosableAgents(handler, "claude", "codex")
+	r := httptest.NewRequest(http.MethodPost, "/v1/threads", strings.NewReader(`{"repository":"widget","task":"Fix it.","agent":"codx"}`))
+	r.Header.Set("Authorization", "Bearer "+testAPIKey)
+	r.Header.Set("Idempotency-Key", "thread-typo")
+	r.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, r)
+	assertError(t, response, http.StatusBadRequest, "invalid_request")
+	if !strings.Contains(response.Body.String(), `Unknown agent \"codx\". Choose one of: claude, codex.`) {
+		t.Fatalf("refusal = %s", response.Body.String())
+	}
+}
+
+func TestRequestedAgentIsOwnerOnly(t *testing.T) {
+	asked := restjobs.Snapshot{Status: restjobs.StatusQueued, Request: restjobs.Request{Repository: "widget", Task: "x", Agent: "codex"}}
+	statuses := map[string]agentStatus{"codex": {Label: "Codex", Ready: true}}
+	if got := projectSubmitterThreadJob(asked, statuses); got.RequestedAgent != "codex" {
+		t.Fatalf("owner requested_agent = %q", got.RequestedAgent)
+	}
+	encoded, err := json.Marshal(projectDashboardOperatorThreadJobs([]restjobs.Snapshot{asked}, "someone-else", statuses))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "codex") || strings.Contains(string(encoded), "requested_agent") {
+		t.Fatalf("another operator saw the requested agent: %s", encoded)
+	}
+}

@@ -619,7 +619,6 @@ function App() {
 
   const notificationLabel = (item: Notification) => { const match = threads.find((row) => row.id === item.thread_id); return match ? threadLabel(match) : `Request from ${date(item.created_at)}`; };
   const threadRepository = [...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? '';
-  // The thread's current agent is the one its latest Job asked for or ran on.
   // The thread's last explicit choice: the latest Job's requested agent, or Automatic when it asked for none.
   const threadAgent = threadJobs.at(-1)?.requested_agent ?? '';
   // The follow-up field is remounted when the Thread or its project changes, so the unsent text is restored after each mount.
