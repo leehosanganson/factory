@@ -473,10 +473,11 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
-  await expect(job.locator('.status')).toHaveText('Done', { timeout: 30_000 });
+  await expect(job.locator('.status')).toHaveText('Finished', { timeout: 30_000 });
   await expect(job.getByRole('heading', { name: 'How it was checked', exact: true })).toBeVisible();
   const passedCheck = job.locator('.safe-outcome').getByText('Check 1 passed.', { exact: true });
   await expect(passedCheck).toBeVisible();
+  await expect(job.locator('.check-headline')).toHaveText('Finished, and its check passed.');
   await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible({ timeout: 10_000 });
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
@@ -485,10 +486,11 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID!}"]`).click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await expect(job.locator('.status')).toHaveText('Done');
+  await expect(job.locator('.status')).toHaveText('Finished');
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
+  await expect(job.locator('.check-headline')).toHaveText('Finished, and its check passed.');
   await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedules' })).toHaveCount(0);
 });

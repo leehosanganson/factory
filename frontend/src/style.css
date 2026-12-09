@@ -298,3 +298,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .workbench .github-settings .github-danger { min-height: 44px; padding: 10px 14px; background: #fff; color: var(--red); border: 1px solid #d7a4a5; font-weight: 650; }
 .workbench .github-settings .github-danger:hover { background: #fdf2f2; color: #832428; }
 .workbench .github-settings .github-danger:disabled { background: #fff; color: #9a6b6c; opacity: .6; }
+.check-headline { font-weight: 700; }
+.check-headline.unchecked { color: var(--amber); }
+.check-headline.checked { color: #176b4b; }
+.status.unchecked { background: #fff4df; color: var(--amber); }

@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
-const serviceNames: Record<string, string> = { slack: 'Slack', discord: 'Discord' };
+const destinations: Record<string, string> = { slack: 'your Slack channel', discord: 'your Discord channel', ntfy: 'your ntfy topic' };
 
 async function call(csrf: string, body?: Record<string, string>): Promise<Status> {
   const response = await fetch('/ui/api/v1/phone-alerts', body ? { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) } : { credentials: 'same-origin', cache: 'no-store' });
@@ -56,7 +56,7 @@ export function PhoneAlerts({ csrf }: { csrf: string }) {
     await act({ action: 'test' }, () => 'Saved. A test alert was sent. Check your phone or chat.', 'Saved, but the test alert was not sent: ');
   }
 
-  const where = status.configured ? `${serviceNames[status.service ?? ''] ?? status.host}${serviceNames[status.service ?? ''] ? ` (${status.host})` : ''}` : '';
+  const where = status.configured ? destinations[status.service ?? ''] ?? 'the alert link you saved' : '';
 
   return <div className="phone-alerts">
     {status.configured && !open && <>

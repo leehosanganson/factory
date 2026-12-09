@@ -121,3 +121,26 @@ Since run 2, these shipped: notifications while a Factory tab is open, the chang
 5. "No automatic checks are set up" on the first result, with no guided way to add checks (two reviewers).
 6. Model settings show placeholder values such as "missing" and "nothing" before setup (two reviewers).
 7. Sign-in is off by default for browsers on the same Linux computer, a trust risk on shared computers (three reviewers, noted as documented and not a blocker).
+
+### 2026-12-09, run 4, Factory commit 79c09ac
+
+Five new reviewers, the same brief and evidence rules as run 3, 17 tour screenshots from this commit, six screenshots of the double-click launcher's status page (each state forced, not captured from live runs), and the same sample pull request body. The brief told reviewers that the double-click downloads are built only by the release workflow and that no release exists yet; every reviewer counted the launcher as code, not as something a person can install today. Verdict: **no**. Factory scored higher than T3 Code for every reviewer and higher than Orca for four of five. No reviewer named a blocker. Competitor scores again rest mostly on public READMEs, so each reviewer marked them as lower confidence.
+
+| Reviewer | Factory | Orca | T3 Code | Better than Orca? | Better than T3 Code? |
+| --- | --- | --- | --- | --- | --- |
+| Non-developer | 6.4 | 5.7 | 5.1 | yes | yes |
+| Product manager | 6.0 | 6.2 | 5.5 | no | yes |
+| Senior engineer | 6.1 | 5.5 | 4.6 | yes | yes |
+| UX and accessibility | 6.6 | 5.5 | 4.3 | yes | yes |
+| Technology reviewer | 6.1 | 5.6 | 5.8 | yes | yes |
+
+Since run 3, these shipped: phone alerts through ntfy, Slack, or Discord; connecting GitHub from the browser; a one-command launcher with a status page and double-click downloads (unreleased); project checks Factory detects when none are configured; and Codex as a third agent. The product manager scored Orca higher on phones, schedules, and breadth, partly because an outdated docs section listed notifications as not yet shipped and no screenshot showed schedules. Shared reasons, most cited first, become the next work items:
+
+1. First run: Docker, a terminal sign-in or `make up`, and an unreleased launcher (all five). A published release is the owner's decision.
+2. Phone alerts named an internal address ("172.24.0.3") instead of where the alert goes (all five).
+3. Breadth: three agents and GitHub only (all five).
+4. "Result: Done" leads "How it was checked" even when nothing was checked, which reads as a pass when skimmed (three reviewers).
+5. Model setup: a free-text AI service name that accepts typos, and separate test and use steps (three reviewers).
+6. Schedules are documented but not shown in the tour (three reviewers).
+7. GitHub needs a hand-made token (two reviewers); drafts are lost on reload (one reviewer); sign-in is off by default on Linux (three reviewers, noted as documented and not a blocker).
+
