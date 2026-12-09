@@ -4,6 +4,8 @@
 
 Decide, with reviewers who did not build the change, whether Factory is a better product than [Orca](https://github.com/stablyai/orca) and [T3 Code](https://github.com/pingdotgg/t3code) for its target user: a person who wants software work done but is not necessarily a developer. This complements the [marketability evaluation](marketability-evaluation.md), which scores Factory alone.
 
+From run 7 the field also includes Linear and Asana, and a sixth viewpoint; see the run 7 paragraph under Verdict.
+
 ## Council
 
 Run at least five reviewers. Each works alone, sees no other reviewer's output, and is not the agent or person who built the change under review. Give each a different viewpoint:
@@ -171,7 +173,7 @@ Since run 4, these shipped: phone alerts that name where the alert goes; a plain
 
 ### 2026-12-09, run 6, Factory commit c427010
 
-Five new reviewers with the same five viewpoints, the run 5 brief plus the switch question, tour screenshots from this commit, and the same sample pull request body. Verdict: **no** for the switch bar. Every reviewer still rated Factory better than both competitors for the target user, and no reviewer named a blocker.
+Five new reviewers and the run 5 brief, with the switch question added. Verdict: **no** for the switch bar. Every reviewer still rated Factory better than both competitors for the target user, and no reviewer named a blocker.
 
 | Reviewer | Factory | Orca | T3 Code | Lead of 1.0 over both? | Tell a current Orca or T3 Code user to switch? |
 | --- | --- | --- | --- | --- | --- |
