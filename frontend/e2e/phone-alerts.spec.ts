@@ -57,7 +57,7 @@ test('a link that does not work is explained in plain words', async ({ page }) =
     if (body.action === 'test') return { status: 502, json: { error: { code: 'phone_alert_failed', message: 'Factory could not reach the alert service.' } } };
     return { status: 400, json: { error: { code: 'invalid_alert_link', message: 'Paste a full link that starts with https:// or http://.' } } };
   });
-  await expect(page.getByText('Factory sends a message to Slack (hooks.slack.com)', { exact: false })).toBeVisible();
+  await expect(page.getByText('Factory sends a message to your Slack channel', { exact: false })).toBeVisible();
   await expect(page.getByText(/The last alert was not sent \(.+\): The alert service did not accept the message \(HTTP 404\)\. Check the link, then use Send a test\./)).toBeVisible();
   await page.getByRole('button', { name: 'Send a test' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'The test alert was not sent: Factory could not reach the alert service.' })).toBeVisible();
