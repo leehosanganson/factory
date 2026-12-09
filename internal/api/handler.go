@@ -1053,6 +1053,10 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	if message := h.agentChoiceError(request.Agent); message != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+		return
+	}
 	if len(request.Task) > h.config.MaxTaskBytes {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -1191,6 +1195,10 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 	request.Repository = strings.TrimSpace(request.Repository)
 	if !restjobs.ValidAgentName(request.Agent) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	if message := h.agentChoiceError(request.Agent); message != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
 		return
 	}
 	if len(request.Task) > h.config.MaxTaskBytes {

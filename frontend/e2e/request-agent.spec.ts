@@ -76,6 +76,85 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openDashboard(page, [agents[1]], submitted);
   await expect(page.getByLabel('Agent', { exact: true })).toHaveCount(0);
+  await shot(page, 'agent-single-hidden-desktop');
+});
+
+// The request page is driven by mocked thread responses so each job-card state is deterministic.
+const agentThreadID = 'agent-thread';
+
+type ThreadJob = Record<string, unknown>;
+
+function finishedJob(overrides: ThreadJob): ThreadJob {
+  return { id: 'agent-job-done', status: 'succeeded', created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: 'Tidy the fixture notes.' }, ...overrides };
+}
+
+async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitted) {
+  const runtime = await fixture();
+  // Sign-in reads its session from the login response, so both reads carry the agent list.
+  for (const path of ['**/ui/session', '**/ui/login']) {
+    await page.route(path, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, agents } });
+    });
+  }
+  const thread = { id: agentThreadID, status: 'in_progress', created_at: baseTime, updated_at: baseTime, title: 'Agent fixture request' };
+  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread], has_more: false } }));
+  await page.route(`**/ui/api/v1/threads/${agentThreadID}`, (route) => route.fulfill({ json: { thread, jobs } }));
+  await page.route(`**/ui/api/v1/threads/${agentThreadID}/jobs`, (route: Route) => {
+    submitted.body = JSON.parse(route.request().postData() || '{}');
+    return route.fulfill({ status: 202, json: { thread, job: { id: 'agent-followup', status: 'queued', created_at: baseTime, updated_at: baseTime }, replayed: false } });
+  });
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.locator(`[data-thread-id="${agentThreadID}"]`).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Agent fixture request' })).toBeVisible();
+}
+
+test('a finished request says which agent did the work', async ({ page }) => {
+  await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
+  await expect(page.locator('.job-agent', { hasText: 'Done by Codex' })).toBeVisible();
+  await shot(page, 'job-done-by-desktop');
+});
+
+test('a queued request says which agent it is waiting for', async ({ page }) => {
+  const queued = { id: 'agent-job-waiting', status: 'queued', waiting: 'Waiting for a Worker with Claude Code ready', requested_agent: 'claude', created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: 'Tidy the fixture notes.' } };
+  await openAgentThread(page, [queued], { body: null });
+  await expect(page.getByRole('status').filter({ hasText: 'Waiting for a Worker with Claude Code ready' })).toBeVisible();
+  await shot(page, 'job-waiting-desktop');
+});
+
+test('the follow-up form preselects the thread agent and Automatic clears it', async ({ page }) => {
+  const submitted: Submitted = { body: null };
+  await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
+  const select = page.locator('#thread-append-agent');
+  await expect(select).toHaveValue('codex');
+  await shot(page, 'followup-agent-preselected-desktop');
+  await page.locator('#thread-append-task').fill('Also check the notes.');
+  await page.getByRole('button', { name: 'Send follow-up' }).click();
+  await expect.poll(() => submitted.body).not.toBeNull();
+  expect(submitted.body).toMatchObject({ task: 'Also check the notes.', agent: 'codex' });
+});
+
+test('a follow-up set to Automatic sends an empty agent to clear the choice', async ({ page }) => {
+  const submitted: Submitted = { body: null };
+  await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
+  await page.locator('#thread-append-agent').selectOption('');
+  await page.locator('#thread-append-task').fill('Use whichever agent is free.');
+  await page.getByRole('button', { name: 'Send follow-up' }).click();
+  await expect.poll(() => submitted.body).not.toBeNull();
+  expect(submitted.body).toMatchObject({ agent: '' });
+});
+
+test('the job card and follow-up form fit a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
+  await expect(page.locator('.job-agent', { hasText: 'Done by Codex' })).toBeVisible();
+  await expect(page.locator('#thread-append-agent')).toBeVisible();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(390);
+  await shot(page, 'job-done-by-phone');
 });
 
 test('the agent choice fits a phone without sideways scroll', async ({ page }) => {

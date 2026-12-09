@@ -825,7 +825,7 @@
         "description": "Atomically admits a new direct-request Job as the next ordered member of a Thread owned by the authenticated principal. Operators may inspect any Thread but may append only to Threads attributed to their principal. The body accepts only repository and task. Idempotency-Key is scoped to the authenticated principal and Thread; a retained retry with the same normalized body returns the same Job without duplicating membership, while changed content conflicts. Adding a Job to an open Done Thread reopens its derived status as In Progress. New Jobs cannot be added after explicit completion; exact retained retries remain idempotent. Scheduled and standalone Jobs remain outside Threads.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "$ref": "#/components/parameters/IdempotencyKey" } ],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateThreadRequest" } } } },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddThreadJobRequest" } } } },
         "responses": {
           "202": { "description": "The Job was added to the Thread, or an identical retained retry was replayed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddThreadJobResponse" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
@@ -1158,7 +1158,7 @@
     },
     "responses": {
       "InvalidRequest": {
-        "description": "The request is malformed, invalid, or contains unsupported fields.",
+        "description": "The request is malformed, invalid, or contains unsupported fields. An agent name the Controller does not know, or any agent on a server with no agents, is refused with a message that lists the choices.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
       },
       "UnsupportedMediaType": {
@@ -1430,10 +1430,23 @@
       },
       "AgentName": {
         "type": "string",
-        "minLength": 1,
         "maxLength": 64,
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
-        "description": "Optional name of the agent that should run this request, as listed in the session's agents. Omit it to let Factory choose. A name that matches no configured agent, or an agent no Worker has ready, leaves the request queued with a reason."
+        "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$",
+        "description": "Optional name of the agent that should run this request, as listed in the session's agents. Omit the field, or send an empty string, to choose Automatic and let Factory choose. A name the Controller does not know is refused with 400 invalid_request, and the message lists the choices; a server with no agents refuses any name. A known agent that no Worker has ready leaves the request queued with a reason."
+      },
+      "FollowupAgentName": {
+        "allOf": [ { "$ref": "#/components/schemas/AgentName" } ],
+        "description": "Follow-ups only. Omit the field to keep the agent the Thread's latest explicit choice named. Send an empty string to choose Automatic for this follow-up and clear the choice. If the inherited agent is no longer known, the follow-up runs as Automatic. An explicit unknown name is refused with 400 invalid_request."
+      },
+      "AddThreadJobRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [ "repository", "task" ],
+        "properties": {
+          "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Operator-configured repository alias; not a URL or filesystem path." },
+          "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
+          "agent": { "$ref": "#/components/schemas/FollowupAgentName" }
+        }
       },
       "CreateThreadResponse": {
         "type": "object",

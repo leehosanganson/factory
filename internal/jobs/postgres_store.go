@@ -477,12 +477,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if threadSessions {
 			capabilities = "\x00thread_sessions\x00" + capabilities
 		}
-		if agents != nil {
-			// The agent set is part of the capability, so a replayed claim with a different set is refused.
-			sortedAgents := append([]string(nil), agents...)
-			sort.Strings(sortedAgents)
-			capabilities += "\x00agents\x00" + strings.Join(sortedAgents, "\x00")
-		}
+		// The agent set is deliberately not part of the capability: a replay returns the saved
+		// assignment, so a ready set that changed since the first claim must not refuse it.
 		repositoryCapabilityHash = fmt.Sprintf("%x", sha256.Sum256([]byte(capabilities)))
 	}
 	var token string

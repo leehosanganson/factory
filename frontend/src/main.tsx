@@ -20,7 +20,7 @@ import { StopRequest } from './stop-request';
 import './style.css';
 
 type Session = { repositories?: string[]; agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
-type Job = { agent?: string; agent_name?: string; waiting?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; stopping?: boolean; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string }[]; limitations?: string[] } };
+type Job = { agent?: string; agent_name?: string; requested_agent?: string; waiting?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; stopping?: boolean; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const limitationWords: Record<string, string> = {
   'Agent-reported completion is not an independent correctness verdict.': 'The agent says it finished, but nobody has checked its work yet. Review the change before you use it.',
@@ -546,8 +546,9 @@ function App() {
   async function appendThread(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget; const form = new FormData(formElement);
-    const agent = String(form.get('agent') || '');
-    await sendFollowup({ repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || ''), ...(agent ? { agent } : {}) }, formElement);
+    // The select is in the form only when two or more agents exist. Its value is always sent then, so Automatic ("") clears the Thread's choice; without it the follow-up inherits.
+    const agent = form.get('agent');
+    await sendFollowup({ repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || ''), ...(agent === null ? {} : { agent: String(agent) }) }, formElement);
   }
   // Every follow-up goes through here, typed, from the check button, or from Stop and send. A typed follow-up (formElement given) clears its form and saved draft once sent; the check button leaves any draft the person is still writing alone. notice replaces the default sent message. Resolves true once the follow-up was accepted.
   async function sendFollowup(input: { repository: string; task: string; agent?: string }, formElement?: HTMLFormElement, notice?: string): Promise<boolean> {
@@ -606,7 +607,8 @@ function App() {
   const notificationLabel = (item: Notification) => { const match = threads.find((row) => row.id === item.thread_id); return match ? threadLabel(match) : `Request from ${date(item.created_at)}`; };
   const threadRepository = [...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? '';
   // The thread's current agent is the one its latest Job asked for or ran on.
-  const threadAgent = [...threadJobs].reverse().find((job) => job.agent_name)?.agent_name ?? '';
+  // The thread's last explicit choice: the latest Job's requested agent, or Automatic when it asked for none.
+  const threadAgent = threadJobs.at(-1)?.requested_agent ?? '';
   // The follow-up field is remounted when the Thread or its project changes, so the unsent text is restored after each mount.
   const followupFormKey = thread && !thread.completed_at ? `${thread.id}/${threadRepository}/${threadAgent}` : '';
   const followupField = useRef<HTMLTextAreaElement>(null);

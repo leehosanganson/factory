@@ -53,8 +53,10 @@ func TestPostgresRemoteClaimRunsOnlyTheRequestedAgent(t *testing.T) {
 	if err != nil || retry.Job.ID != automatic.ID || retry.Attempt.OwnerToken != first.Attempt.OwnerToken {
 		t.Fatalf("claim retry = %+v err=%v, want the same attempt", retry, err)
 	}
-	if _, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-agent-claude", "worker-agent", "boot-agent", repositories, false, []string{"claude", "codex"}, []HarnessSelection{claudeOnly[0], {Agent: "codex", Revision: 1, Provider: "local", Model: "codex-model"}}); !errors.Is(err, ErrRemoteClaimConflict) {
-		t.Fatalf("retry with a different agent set error = %v, want ErrRemoteClaimConflict", err)
+	// A replay after the ready set grew still returns the saved assignment, not a conflict.
+	grown, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-agent-claude", "worker-agent", "boot-agent", repositories, false, []string{"claude", "codex"}, []HarnessSelection{claudeOnly[0], {Agent: "codex", Revision: 1, Provider: "local", Model: "codex-model"}})
+	if err != nil || grown.Job.ID != automatic.ID || grown.Attempt.OwnerToken != first.Attempt.OwnerToken || grown.Harness.Agent != "claude" {
+		t.Fatalf("replay with a grown agent set = %+v err=%v, want the original claude assignment", grown, err)
 	}
 	codexOnly := []HarnessSelection{{Agent: "codex", Revision: 1, Provider: "local", Model: "codex-model"}}
 	second, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-agent-codex", "worker-agent-2", "boot-agent-2", repositories, false, []string{"codex"}, codexOnly)

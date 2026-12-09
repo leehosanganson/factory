@@ -60,6 +60,8 @@ type submitterDashboardJobResponse struct {
 	Verification     *restjobs.VerificationEvidence `json:"verification,omitempty"`
 	// AgentName is the agent the Job ran on, or the one it asked for before it ran. Owners only.
 	AgentName string `json:"agent_name,omitempty"`
+	// RequestedAgent is the explicit agent the Job asked for; empty means Automatic. Owners only.
+	RequestedAgent string `json:"requested_agent,omitempty"`
 	// Agent is the friendly name of the agent that ran the Job, such as "Claude Code".
 	Agent string `json:"agent,omitempty"`
 	// Waiting says why a queued Job has not started: it asks for an agent no Worker has ready.
@@ -168,6 +170,7 @@ func projectSubmitterThreadJob(job restjobs.Snapshot, statuses map[string]agentS
 
 func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]agentStatus) submitterDashboardJobResponse {
 	result := submitterDashboardJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job), Stopping: !job.Status.Terminal() && job.CancellationRequested}
+	result.RequestedAgent = job.Request.Agent
 	result.AgentName = job.ClaimedAgent
 	if result.AgentName == "" {
 		result.AgentName = job.Request.Agent

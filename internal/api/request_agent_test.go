@@ -15,6 +15,7 @@ func TestRequestAgentIsValidatedAndStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler := newTestHandler(t, manager, nil)
+	testChoosableAgents(handler, "claude", "codex")
 
 	bad := postJob(handler, `{"repository":"widget","task":"Fix it.","agent":"has space"}`, "agent-bad")
 	assertError(t, bad, http.StatusBadRequest, "invalid_request")
@@ -44,30 +45,6 @@ func TestRequestAgentNameRules(t *testing.T) {
 		if restjobs.ValidAgentName(name) {
 			t.Errorf("ValidAgentName(%q) = true, want false", name)
 		}
-	}
-}
-
-func TestFollowUpInheritsTheThreadsAgent(t *testing.T) {
-	manager, err := restjobs.NewManager(restjobs.Config{QueueCapacity: 4, MaxConcurrentJobs: 1, MaxRecords: 8, MaxEventsPerJob: 8})
-	if err != nil {
-		t.Fatal(err)
-	}
-	named, _, err := manager.AdmitThreadAs("thread-named", "alice", restjobs.Request{Repository: "widget", Task: "first", Agent: "codex"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := inheritedAgent(manager, named.Thread.ID, "alice"); got != "codex" {
-		t.Fatalf("follow-up inherited %q, want codex", got)
-	}
-	automatic, _, err := manager.AdmitThreadAs("thread-automatic", "alice", restjobs.Request{Repository: "widget", Task: "first"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := inheritedAgent(manager, automatic.Thread.ID, "alice"); got != "" {
-		t.Fatalf("automatic thread inherited %q, want no agent", got)
-	}
-	if got := inheritedAgent(manager, named.Thread.ID, "bob"); got != "" {
-		t.Fatalf("another principal inherited %q from a Thread it does not own", got)
 	}
 }
 

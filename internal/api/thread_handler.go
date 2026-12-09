@@ -216,18 +216,25 @@ type addThreadJobResponse struct {
 	Replayed bool              `json:"replayed"`
 }
 
-// inheritedAgent is the agent a follow-up takes when it names none: the agent its
-// Thread's latest Job asked for, or else the agent that ran that Job.
-func inheritedAgent(store restjobs.ThreadStore, threadID, principalID string) string {
-	thread, err := store.GetThreadForPrincipal(threadID, principalID)
+// inheritedAgent is the agent a follow-up takes when its body omits "agent": the explicit
+// choice the Thread's latest Job carried. An Automatic run never pins the Thread, and a
+// choice the Controller no longer knows falls back to Automatic instead of stranding the follow-up.
+func (h *Handler) inheritedAgent(store restjobs.ThreadStore, threadID string, caller restserver.Principal) string {
+	var thread restjobs.ThreadSnapshot
+	var err error
+	if caller.Role == "submitter" {
+		thread, err = store.GetThreadForPrincipal(threadID, caller.ID)
+	} else {
+		thread, err = store.GetThread(threadID)
+	}
 	if err != nil || len(thread.Jobs) == 0 {
 		return ""
 	}
-	last := thread.Jobs[len(thread.Jobs)-1]
-	if last.Request.Agent != "" {
-		return last.Request.Agent
+	name := thread.Jobs[len(thread.Jobs)-1].Request.Agent
+	if h.agentChoiceError(name) != "" {
+		return ""
 	}
-	return last.ClaimedAgent
+	return name
 }
 
 func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
@@ -288,6 +295,10 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	if message := h.agentChoiceError(request.Agent); message != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+		return
+	}
 	if len(request.Task) > h.config.MaxTaskBytes {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -297,8 +308,8 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	principalID := caller.ID
-	if request.Agent == "" {
-		request.Agent = inheritedAgent(threadStore, threadID, principalID)
+	if _, named := fields["agent"]; !named {
+		request.Agent = h.inheritedAgent(threadStore, threadID, caller)
 	}
 	snapshot, job, replayed, err := threadStore.AdmitThreadJobAs(threadID, keys[0], principalID, request)
 	if err != nil {

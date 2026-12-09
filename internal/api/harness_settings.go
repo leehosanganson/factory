@@ -3,6 +3,7 @@ package restapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -346,6 +348,28 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 		statuses[name] = agentStatus{Label: label, Ready: h.agentReadyLocked(agent)}
 	}
 	return statuses
+}
+
+// agentChoiceError explains why the Controller cannot take a named agent, or returns "" when it can.
+// Automatic (the empty name) is always accepted. A Job that names an agent the Controller does not
+// know would queue forever, so it is refused at the boundary instead.
+func (h *Handler) agentChoiceError(name string) string {
+	if name == "" {
+		return ""
+	}
+	statuses := h.agentStatuses()
+	if len(statuses) == 0 {
+		return "This server can't choose an agent; leave it as Automatic."
+	}
+	if _, ok := statuses[name]; ok {
+		return ""
+	}
+	names := make([]string, 0, len(statuses))
+	for known := range statuses {
+		names = append(names, known)
+	}
+	sortAgentNames(names)
+	return fmt.Sprintf("Unknown agent %q. Choose one of: %s.", name, strings.Join(names, ", "))
 }
 
 // AgentChoice is one named agent a submitter may choose. It carries no models, keys, or Worker identity.
