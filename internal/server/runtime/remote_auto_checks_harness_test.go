@@ -1,0 +1,132 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+// runAutoCheckHarness runs one harness attempt in a repository whose Makefile
+// defines a test target. A fake make on PATH records its environment, writes
+// build output into the worktree, and exits with exitCode.
+func runAutoCheckHarness(t *testing.T, config restserver.RemoteWorkerConfig, exitCode int) (remoteWorkerFinish, *remotePublisherFake, error, string) {
+	t.Helper()
+	root := resolvedTempDir(t)
+	initE2ERepository(t, root)
+	if err := os.WriteFile(filepath.Join(root, "Makefile"), []byte("test:\n\t@true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "Makefile"}, {"commit", "-q", "-m", "makefile"}} {
+		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	out := t.TempDir()
+	bin := t.TempDir()
+	script := fmt.Sprintf("#!/bin/sh\nenv > %q\nmkdir -p dist && echo built > dist/app\necho c > coverage.out\nexit %d\n", filepath.Join(out, "env.txt"), exitCode)
+	if err := os.WriteFile(filepath.Join(bin, "make"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("FACTORY_CHECK_TEST_SECRET", "s3cret-must-not-leak")
+
+	var finished remoteWorkerFinish
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if filepath.Base(r.URL.Path) == "provider-intent" {
+			_, _ = w.Write([]byte(`{"status":"recorded"}`))
+			return
+		}
+		if err := json.NewDecoder(r.Body).Decode(&finished); err != nil {
+			t.Error(err)
+		}
+		_, _ = w.Write([]byte(`{"status":"finished"}`))
+	}))
+	t.Cleanup(server.Close)
+	publisher := &remotePublisherFake{}
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", publisher: publisher}
+	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}, Attempt: remoteWorkerAttempt{JobID: "00000000-0000-4000-8000-000000000002", Generation: 1, OwnerToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", WorkerID: "worker-a", BootID: "boot-a"}}
+	claim.Job.Request.Repository = "widget"
+	claim.Job.Request.Task = "add a verified result file"
+	heartbeat := make(chan remoteHeartbeatResult, 1)
+	heartbeat <- remoteHeartbeatResult{}
+	config.CommitName, config.CommitEmail = "Human Operator", "human@example.test"
+	err := runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, resolvedTempDir(t), client.publisher)
+	env, _ := os.ReadFile(filepath.Join(out, "env.txt"))
+	return finished, publisher, err, string(env)
+}
+
+func TestAdvisoryCheckFailureStillPublishesAndKeepsArtifactsOut(t *testing.T) {
+	finished, publisher, err, _ := runAutoCheckHarness(t, configRemoteWithChecks(nil, nil), 1)
+	if err != nil || finished.Status != restjobs.StatusSucceeded {
+		t.Fatalf("advisory failure changed job outcome: status=%s err=%v", finished.Status, err)
+	}
+	if publisher.calls != 1 {
+		t.Fatalf("publication calls = %d, want 1", publisher.calls)
+	}
+	if len(finished.Evidence.Checks) != 1 || finished.Evidence.Checks[0] != (restjobs.VerificationCheck{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationFailed}) {
+		t.Fatalf("advisory evidence: %+v", finished.Evidence.Checks)
+	}
+	if !strings.Contains(publisher.last.Summary, "make test") {
+		t.Fatalf("pull request omits advisory check command:\n%s", publisher.last.Summary)
+	}
+	if len(finished.Evidence.Changes) != 1 || finished.Evidence.Changes[0].Path != "verified-result" {
+		t.Fatalf("check artifacts reached changes evidence: %+v", finished.Evidence.Changes)
+	}
+}
+
+func TestAutoChecksRunWithoutSecretsAndDoNotPolluteCommit(t *testing.T) {
+	finished, publisher, err, env := runAutoCheckHarness(t, configRemoteWithChecks(nil, nil), 0)
+	if err != nil || finished.Status != restjobs.StatusSucceeded || publisher.calls != 1 {
+		t.Fatalf("passing auto check: status=%s err=%v calls=%d", finished.Status, err, publisher.calls)
+	}
+	if finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
+		t.Fatalf("auto check outcome: %+v", finished.Evidence.Checks)
+	}
+	if strings.Contains(env, "s3cret-must-not-leak") || strings.Contains(env, "FACTORY_CHECK_TEST_SECRET") {
+		t.Fatal("auto check environment inherited a secret")
+	}
+	for _, change := range finished.Evidence.Changes {
+		if strings.HasPrefix(change.Path, "dist/") || change.Path == "coverage.out" {
+			t.Fatalf("check output in changes: %+v", change)
+		}
+	}
+}
+
+func TestConfiguredChecksBeatAutoChecksAndOptOutReportsMissingConfiguration(t *testing.T) {
+	finished, _, err, env := runAutoCheckHarness(t, configRemoteWithChecks([][]string{{"test", "-f", "verified-result"}}, nil), 1)
+	if err != nil || finished.Status != restjobs.StatusSucceeded || env != "" {
+		t.Fatalf("configured checks did not replace auto checks: status=%s err=%v env=%q", finished.Status, err, env)
+	}
+	if finished.Evidence.Checks[0].Name != "check-01" || finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
+		t.Fatalf("configured evidence: %+v", finished.Evidence.Checks)
+	}
+
+	off := false
+	finished, _, err, env = runAutoCheckHarness(t, configRemoteWithChecks(nil, &off), 1)
+	if err != nil || env != "" || len(finished.Evidence.Checks) != 0 {
+		t.Fatalf("auto_checks=false ran checks: err=%v env=%q checks=%+v", err, env, finished.Evidence.Checks)
+	}
+	if !containsLimitation(finished.Evidence.Limitations, restjobs.LimitationNoChecksConfigured) {
+		t.Fatalf("opt-out limitation: %+v", finished.Evidence.Limitations)
+	}
+}
+
+func containsLimitation(limitations []string, want string) bool {
+	for _, limitation := range limitations {
+		if limitation == want {
+			return true
+		}
+	}
+	return false
+}

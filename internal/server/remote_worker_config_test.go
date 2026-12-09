@@ -128,3 +128,34 @@ func TestRemoteWorkerHTTPRequiresExplicitOptInOutsideLoopback(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteWorkerAutoChecksConfig(t *testing.T) {
+	const valid = `{"controller_base_url":"https://controller.example","shared_secret_file":"/run/secrets/worker","worker_id":"worker-a","repositories":{"widget":"/srv/widget"},"harness_profiles":{"fast":{"executable":"pi","args":["{system_prompt}","{task}"],"repositories":["widget"]}},"limits":{"job_timeout":"2m","harness_output_bytes":4096}%s}`
+	path := filepath.Join(t.TempDir(), "worker.json")
+	for _, test := range []struct {
+		name    string
+		field   string
+		enabled bool
+		valid   bool
+	}{
+		{"default is enabled", "", true, true},
+		{"explicit true", `,"auto_checks":true`, true, true},
+		{"explicit false opts out", `,"auto_checks":false`, false, true},
+		{"null is rejected", `,"auto_checks":null`, false, false},
+		{"string is rejected", `,"auto_checks":"false"`, false, false},
+		{"unknown sibling field is rejected", `,"auto_check":false`, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(fmt.Sprintf(valid, test.field)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			config, err := LoadRemoteWorkerConfig(path)
+			if (err == nil) != test.valid {
+				t.Fatalf("load error = %v, want valid=%t", err, test.valid)
+			}
+			if err == nil && config.AutoChecksEnabled() != test.enabled {
+				t.Fatalf("AutoChecksEnabled() = %t, want %t", config.AutoChecksEnabled(), test.enabled)
+			}
+		})
+	}
+}
