@@ -317,6 +317,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
   .workbench .thread-controls { margin-top: 0; }
   .workbench .thread-controls .thread-form { margin-top: 10px; }
   .detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .phone-alerts p, .phone-alerts-failure, .muted { overflow-wrap: anywhere; }
   .schedule-heading { flex-wrap: wrap; }
   .actions { flex-direction: column; align-items: stretch; }
   .actions > button, .actions > a { width: 100%; text-align: center; }
