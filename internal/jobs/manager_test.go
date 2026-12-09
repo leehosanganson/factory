@@ -1666,3 +1666,42 @@ func makeRepeated(char byte, count int) []byte {
 	}
 	return value
 }
+
+func TestVerificationEvidenceCheckAndLimitationContract(t *testing.T) {
+	generated := func(count int) []VerificationCheck {
+		checks := make([]VerificationCheck, count)
+		for index := range checks {
+			checks[index] = VerificationCheck{Name: fmt.Sprintf("check-%02d", index+1), Outcome: VerificationPassed}
+		}
+		return checks
+	}
+	for _, tc := range []struct {
+		name   string
+		checks []VerificationCheck
+		want   bool
+	}{
+		{"generated labels in order", generated(2), true},
+		{"empty list", nil, true},
+		{"one named check", []VerificationCheck{{Name: VerificationCheckTests, Outcome: VerificationPassed}}, true},
+		{"all four named checks in any order", []VerificationCheck{{Name: "build", Outcome: VerificationCanceled}, {Name: "vet", Outcome: VerificationFailed}, {Name: "lint", Outcome: VerificationNotCompleted}, {Name: "tests", Outcome: VerificationPassed}}, true},
+		{"unknown named check", []VerificationCheck{{Name: "typecheck", Outcome: VerificationPassed}}, false},
+		{"duplicate named check", []VerificationCheck{{Name: "tests", Outcome: VerificationPassed}, {Name: "tests", Outcome: VerificationFailed}}, false},
+		{"mixed generated and named checks", []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed}, {Name: "tests", Outcome: VerificationPassed}}, false},
+		{"named check before generated label", []VerificationCheck{{Name: "tests", Outcome: VerificationPassed}, {Name: "check-01", Outcome: VerificationPassed}}, false},
+		{"generated label out of sequence", []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed}, {Name: "check-03", Outcome: VerificationPassed}}, false},
+		{"over-cap generated list", generated(maxVerificationChecks + 1), false},
+		{"unsupported outcome on named check", []VerificationCheck{{Name: "lint", Outcome: "skipped"}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ValidVerificationChecks(tc.checks); got != tc.want {
+				t.Fatalf("ValidVerificationChecks() = %t, want %t", got, tc.want)
+			}
+		})
+	}
+	if !ValidVerificationLimitations([]string{LimitationNoProjectChecksFound, LimitationNoChecksConfigured}) {
+		t.Fatal("closed-set limitations rejected")
+	}
+	if ValidVerificationLimitations([]string{"Factory found no tests."}) {
+		t.Fatal("unlisted limitation accepted")
+	}
+}
