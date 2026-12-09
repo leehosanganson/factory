@@ -1,6 +1,6 @@
 # Desktop launcher core
 
-The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. Images are published only with a stable release, and no release or double-click package exists yet.
+The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. Images and the two downloads are built only with a stable release, and no release has been made yet.
 
 ## What `factory start` does
 
@@ -35,6 +35,18 @@ GHCR packages default to private. After the first tagged push, an operator must 
 
 To pull other images, set `FACTORY_REGISTRY` to another image name prefix and `FACTORY_IMAGE_TAG` to the tag to pull, for example `FACTORY_IMAGE_TAG=v1.2.3`.
 
+## Install and open
+
+The release workflow builds two downloads for each stable `vX.Y.Z` release, with GoReleaser in the same run as the GitHub release. No release has been made yet, so neither download exists yet.
+
+On macOS, `Factory-macOS_<version>.zip` contains `Factory.app`, one universal binary for Apple Silicon and Intel. Unzip it and move `Factory.app` to Applications. The app is not signed or notarised yet, so macOS refuses the first open with an "unidentified developer" warning. Right-click `Factory.app`, choose Open, then choose Open again in the dialog. If macOS still blocks it, open System Settings, go to Privacy & Security, and choose Open Anyway for Factory.
+
+The Mac app has no Dock icon and no window. Double-clicking it opens Factory's status page in the browser and starts Factory behind it, as described in [Double-click status page](#double-click-status-page). Docker Desktop must be running. Finder gives the app a minimal PATH, so the launcher also looks for `docker` in `/usr/local/bin` and `~/.docker/bin`, and adds the directory it finds to the PATH of the Docker commands it runs.
+
+On Linux, `factory_<version>_linux_<arch>.tar.gz` contains the `factory` binary, `factory.desktop` and `INSTALL.txt`. Follow `INSTALL.txt`: copy the binary to `~/.local/bin`, then write the desktop entry to `~/.local/share/applications` with its `Exec` line set to that binary's absolute path, so the desktop session PATH does not matter. Then open Factory from the application menu. Docker Engine with the Compose plugin must be running.
+
+The macOS app has not been run on a Mac yet, and Apple Silicon and Gatekeeper behaviour have not been checked. Signing and notarisation are a later slice.
+
 ## Settings
 
 | Variable | Effect |
@@ -58,13 +70,15 @@ To pull other images, set `FACTORY_REGISTRY` to another image name prefix and `F
 - `internal/launcher/page_test.go` covers the status page with the same fake docker and browser: the page opens before any Docker check; Docker missing and not running reach the status JSON; Try again recovers after Docker is started; the token, the Host check and POST-only retry; the redirect URL on success; reopening a running Factory; shutdown after success and after an unvisited problem; the port-in-use screen; the macOS Docker Desktop path; and that failure screens carry no secret.
 - `internal/localstack` tests cover `SetEnvValue`; the runtime setup itself is covered there and is unchanged for `make up`.
 - `make compose-check` renders `docker-compose.yaml` and `internal/launcher/compose.yaml` and fails if their services, networks or volumes differ, apart from image and build settings.
+- `internal/launcher/docker_test.go` covers the Docker fallback: it is used only when PATH lacks `docker`, it is prepended to the child PATH, and a `docker` already on PATH wins.
 - Linux only: the real stack was run on a local development build with `FACTORY_IMAGE_TAG=dev`, not on published images.
 - Linux only: the double-click status page was run with those images, followed with curl from the first step to success, and checked with an empty PATH for the Docker missing screen.
 
 ## Not done
 
-- macOS has not been run; only the `open` command selection is in place.
-- Images are published only on stable release tags after the tests pass, and no release has been made yet; no packaging exists.
-- A double-click package is a later slice.
+- The macOS app has not been run on a Mac; only the `open` command selection and the bundle layout are checked.
+- Images and the two downloads are built only on stable release tags after the tests pass, and no release has been made yet.
+- The macOS app is unsigned and not notarised; no app icon is included.
 - The status page was not checked in a real browser for its certificate warning, and its screens were checked only by screenshot.
+- Launcher CI is a later slice.
 - Identity is the page title, so a different app that uses the same title would be taken as Factory.

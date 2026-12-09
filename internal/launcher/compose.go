@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 )
@@ -38,9 +37,8 @@ func (c compose) run(parent context.Context, timeout time.Duration, args ...stri
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	full := append([]string{"compose", "--project-name", c.project, "--env-file", envFileName, "-f", composeFileName}, args...)
-	command := exec.CommandContext(ctx, "docker", full...)
+	command := dockerCommand(ctx, c.environment(), full...)
 	command.Dir = c.paths.home
-	command.Env = c.environment()
 	command.WaitDelay = 5 * time.Second
 	output := io.MultiWriter(c.session.terminal(c.out), c.session)
 	command.Stdout = output
@@ -96,7 +94,7 @@ func imageRefs(registry, tag string) []string {
 func imagesPresent(parent context.Context, refs []string) bool {
 	for _, ref := range refs {
 		ctx, cancel := context.WithTimeout(parent, dockerCheckTimeout)
-		command := exec.CommandContext(ctx, "docker", "image", "inspect", ref)
+		command := dockerCommand(ctx, nil, "image", "inspect", ref)
 		command.WaitDelay = 2 * time.Second
 		err := command.Run()
 		cancel()

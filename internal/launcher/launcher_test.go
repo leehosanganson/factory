@@ -150,6 +150,7 @@ func testOptions(t *testing.T) (Options, *bytes.Buffer) {
 
 func TestCheckDockerReportsMissingNotRunningAndOK(t *testing.T) {
 	t.Run("missing", func(t *testing.T) {
+		setDockerFallback(t)
 		t.Setenv("PATH", t.TempDir())
 		if check := CheckDocker(context.Background()); check.State != DockerMissing {
 			t.Fatalf("state = %s, want missing", check.State)
@@ -179,6 +180,7 @@ func TestCheckDockerReportsMissingNotRunningAndOK(t *testing.T) {
 }
 
 func TestStartStopsBeforeTouchingStateWhenDockerIsMissing(t *testing.T) {
+	setDockerFallback(t)
 	options, _ := testOptions(t)
 	t.Setenv("PATH", t.TempDir())
 	err := Start(context.Background(), options)
