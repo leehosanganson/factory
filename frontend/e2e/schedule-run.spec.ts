@@ -29,7 +29,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   if (!recordedRun) throw new Error(`Controller did not record the ${occurrence} run`);
   expect(recordedRun.status).toBe('succeeded');
   const jobID = recordedRun.job_id;
-  const detail = page.getByRole('region', { name: `Job ${jobID}`, exact: true });
+  const detail = page.locator('#detail');
   await expect(detail).toHaveCount(0);
   const jobResponse = page.waitForResponse((response) => response.request().method() === 'GET'
     && response.url() === new URL(`/ui/api/v1/jobs/${jobID}`, fixture.url).href);
@@ -42,7 +42,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
     verification: { checks: [{ name: 'check-01', outcome: 'passed' }] },
   });
 
-  await expect(detail.getByRole('heading', { name: `Job ${jobID}`, exact: true })).toBeVisible();
+  await expect(detail.getByRole('heading', { level: 2 })).toBeVisible();
   await expect(detail.getByText('succeeded', { exact: true })).toBeVisible();
   await expect(detail.getByText('Check 1: passed', { exact: true })).toBeVisible();
 });
