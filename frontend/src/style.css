@@ -263,6 +263,8 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .changed-files details summary { cursor: pointer; }
 .changed-files summary code { word-break: break-all; }
 .job-changes .diff-intro { margin: 0 0 4px; font-size: .9rem; }
+.job-changes .change-summary { margin: 4px 0 6px; }
+.job-changes .secondary-action { margin: 8px 0 0; }
 .diff-preview { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; font: .82rem/1.5 var(--ledger); background: #fff; }
 /* Long lines wrap beside the +/− column, so nothing is hidden off to the side. */
 .diff-line { display: grid; grid-template-columns: 1.4em minmax(0, 1fr); padding: 0 10px; color: var(--ink); }

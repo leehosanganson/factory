@@ -45,6 +45,8 @@ function checkVerdict(job: Job): { text: string; tone: string } {
   if (checks.every((check) => check.outcome === 'passed')) return { text: checks.length === 1 ? 'Finished, and its check passed.' : `Finished, and all ${checks.length} checks passed.`, tone: 'checked' };
   return { text: 'Finished, but not every check passed. Look at the checks below before you use this.', tone: 'unchecked' };
 }
+// The fixed follow-up sent by "Ask Factory to check this work". Plain words, so the owner can read what was asked.
+const checkRequestTask = 'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
 const checkLabel = (name: string) => namedCheckWords[name] ?? (/^check-\d+$/.test(name) ? `Check ${Number(name.slice(6))}` : name);
 type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
 // The first few files open by default so the change itself is visible without a click.
@@ -72,6 +74,19 @@ function DiffPreview({ file }: { file: ChangedFile }) {
   </div>;
 }
 
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+// changeSentence says what the recorded counts mean in plain words, so the change reads without the +/- signs.
+function changeSentence(files: ChangedFile[], truncated?: boolean): string {
+  const parts = files.map((file) => {
+    if (file.binary) return `changed the binary file ${file.path}`;
+    if (file.added && file.deleted) return `added ${plural(file.added, 'line')} and removed ${plural(file.deleted, 'line')} from ${file.path}`;
+    if (file.added) return `added ${plural(file.added, 'line')} to ${file.path}`;
+    if (file.deleted) return `removed ${plural(file.deleted, 'line')} from ${file.path}`;
+    return `changed ${file.path}`;
+  });
+  return `${truncated ? 'Changed at least' : 'Changed'} ${plural(files.length, 'file')}: ${parts.join(', ')}.`;
+}
+
 function ChangedFiles({ job }: { job: Job }) {
   if (!job.changes?.length && !job.pull_request) return null;
   const previews = job.changes?.some((file) => file.preview);
@@ -80,12 +95,14 @@ function ChangedFiles({ job }: { job: Job }) {
     {/* With GitHub connected, a Job succeeds only once its pull request is published, so a
         succeeded Job with changes and no pull request ran on a project without GitHub. */}
     {job.status === 'succeeded' && !job.pull_request && !!job.changes?.length && <p className="delivery-note">No pull request was opened, because this project is not connected to GitHub. {job.download ? 'Download the changed files to copy them into your project; the download explains how.' : ''} Follow-ups you send in this request build on this change.</p>}
-    {job.download && <p><a className="download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download>Download the changed files (.zip)</a></p>}
-    {previews && <p className="muted diff-intro">Lines marked + were added and lines marked − were removed.</p>}
+    {!!job.changes?.length && <p className="change-summary">{changeSentence(job.changes, job.changes_truncated)}</p>}
+    {previews && <p className="muted diff-intro">Green lines (+) were added; red lines (−) were removed.</p>}
     {!!job.changes?.length && <ul className="changed-files">{job.changes.map((file, index) => <li key={file.path}>{file.preview
       ? <details open={index < openPreviews}><summary><FileSummary file={file}/></summary><DiffPreview file={file}/></details>
       : <FileSummary file={file}/>}</li>)}</ul>}
-    {job.changes_truncated && <p className="muted">Only the first {job.changes?.length} files are listed.</p>}
+    {job.changes_truncated && <p className="muted">The list is cut short: only the first {job.changes?.length} files are shown.{job.download ? ' Download the changed files (.zip) below to get the rest.' : ''}</p>}
+    {/* The zip is how the owner gets the whole change, so it stays a secondary action below the list. */}
+    {job.download && <p className="secondary-action"><a className="download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download>Download the changed files (.zip)</a></p>}
   </div>;
 }
 // Long IDs (UUIDs) are shortened for list rows; the full ID is in the row's title and detail view.
@@ -517,18 +534,24 @@ function App() {
     heading.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   }, [threadFocus, renderedThreadID]);
   async function appendThread(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (!thread || activeThreadID.current !== thread.id || thread.completed_at || threadPending) return;
-    const formElement = event.currentTarget; const form = new FormData(formElement); const input = { repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || '') }; const fingerprint = JSON.stringify(input);
+    event.preventDefault();
+    const formElement = event.currentTarget; const form = new FormData(formElement);
+    await sendFollowup({ repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || '') }, formElement);
+  }
+  // Every follow-up goes through here, typed or from the check button. A typed follow-up (formElement given) clears its form and saved draft once sent; the check button leaves any draft the person is still writing alone.
+  async function sendFollowup(input: { repository: string; task: string }, formElement?: HTMLFormElement) {
+    if (!thread || activeThreadID.current !== thread.id || thread.completed_at || threadPending) return;
+    const fingerprint = JSON.stringify(input);
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
     const id = thread.id; setThreadPending(true);
     try {
       const result = await api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': appendAttempt.current.key }, body: fingerprint }, session.csrf);
       // Sent text is cleared even if the person has moved to another Thread meanwhile.
-      saveFollowup(id, '');
+      if (formElement) saveFollowup(id, '');
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;
         appendAttempt.current = null;
-        formElement.reset();
+        formElement?.reset();
         noteSent(id, result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent. It appears below.');
         await inspectThread(id);
         void refreshThreads('quiet');
@@ -600,7 +623,7 @@ function App() {
           : threadPagination.extended ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.` : '')}</span>
       </div>
       </div><section className="thread-review" aria-label="Request review">
-      <div className="thread-result" aria-live="polite">{thread && <><div className="review-header"><p className="review-kicker">Request</p><button type="button" className="secondary review-close" aria-label="Close request review" onClick={() => { const id = thread.id; activeThreadID.current = ''; threadSelection.current = null; setThreadFocus(null); setThread(null); setThreadJobs([]); window.requestAnimationFrame(() => { document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus(); }); }}>Back to board</button></div><h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>{threadLabel(thread)}</h2><p className="status">Request status: {statusWords(thread.status)}</p>{threadJobs.map((job, index) => <article className="thread-job" key={job.id}><strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong><span className={`status ${job.status === 'succeeded' && checkVerdict(job).tone !== 'checked' ? 'unchecked' : job.status}`}>{job.status === 'succeeded' ? 'Finished' : statusWords(job.status)}</span><span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span>{progressLine(job) && <p className="muted">{progressLine(job)}</p>}{job.specification && <section className="submitted-specification"><h3>What you asked for</h3><p className="muted">Project: {job.specification.repository}</p><p className="specification-text">{job.specification.task}</p></section>}{job.reply && <div className="safe-outcome"><h3>Agent's reply</h3><p className="task-reply">{job.reply}</p>{job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}{job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>{job.verification.checks?.map((check) => <p key={check.name}>{checkLabel(check.name)} {checkWords[check.outcome] ?? check.outcome}.</p>)}{job.verification.limitations?.map((limitation) => <p className="muted" key={limitation}>{limitationWords[limitation] ?? limitation}</p>)}</div>}<ChangedFiles job={job}/><details className="technical-details"><summary>Technical details</summary><p className="job-meta"><span className="job-id">Job {job.id}</span>{index === 0 && <> · Request <code>{thread.id}</code></>}</p></details></article>)}</>}</div>
+      <div className="thread-result" aria-live="polite">{thread && <><div className="review-header"><p className="review-kicker">Request</p><button type="button" className="secondary review-close" aria-label="Close request review" onClick={() => { const id = thread.id; activeThreadID.current = ''; threadSelection.current = null; setThreadFocus(null); setThread(null); setThreadJobs([]); window.requestAnimationFrame(() => { document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus(); }); }}>Back to board</button></div><h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>{threadLabel(thread)}</h2><p className="status">Request status: {statusWords(thread.status)}</p>{threadJobs.map((job, index) => { const askForCheck = session.role === 'submitter' && !thread.completed_at && !!threadRepository && index === threadJobs.length - 1 && job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked'; return <article className="thread-job" key={job.id}><strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong><span className={`status ${job.status === 'succeeded' && checkVerdict(job).tone !== 'checked' ? 'unchecked' : job.status}`}>{job.status === 'succeeded' ? 'Finished' : statusWords(job.status)}</span><span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span>{progressLine(job) && <p className="muted">{progressLine(job)}</p>}{job.specification && <section className="submitted-specification"><h3>What you asked for</h3><p className="muted">Project: {job.specification.repository}</p><p className="specification-text">{job.specification.task}</p></section>}{job.reply && <div className="safe-outcome"><h3>Agent's reply</h3><p className="task-reply">{job.reply}</p>{job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}{job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>{job.verification.checks?.map((check) => <p key={check.name}>{checkLabel(check.name)} {checkWords[check.outcome] ?? check.outcome}.</p>)}{job.verification.limitations?.map((limitation) => <p className="muted" key={limitation}>{limitationWords[limitation] ?? limitation}</p>)}</div>}{askForCheck && <p><button type="button" className="secondary" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: checkRequestTask })}>Ask Factory to check this work</button></p>}<ChangedFiles job={job}/><details className="technical-details"><summary>Technical details</summary><p className="job-meta"><span className="job-id">Job {job.id}</span>{index === 0 && <> · Request <code>{thread.id}</code></>}</p></details></article>; })}</>}</div>
       {thread && !thread.completed_at && <section className="thread-controls" aria-label="Current request actions"><h3>Continue this request</h3><form key={`${thread.id}/${threadRepository}`} className="thread-form" onSubmit={appendThread}><RepositoryField id="thread-append-repository" label="Follow-up project" repositories={session.repositories} defaultValue={threadRepository}/><label htmlFor="thread-append-task">Follow-up task</label><textarea id="thread-append-task" name="task" rows={3} maxLength={262144} required ref={followupField} onChange={(event) => { if (thread) saveFollowup(thread.id, event.currentTarget.value); }}/><button type="submit" disabled={threadPending}>Send follow-up</button></form></section>}
       {session.role === 'operator' && thread && !thread.completed_at && <section className="thread-controls" aria-label="Operator request actions"><h3>Complete this request</h3><p className="muted">Marks this request complete. Work already done is kept.</p><button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>Mark request complete</button></section>}
       {!thread && <div className="review-placeholder"><p className="review-kicker">Request review</p><h3>No request selected</h3><p>Select a card on the board to see its task, replies, and outcome, and to send a follow-up.</p></div>}
