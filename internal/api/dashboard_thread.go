@@ -63,6 +63,8 @@ type submitterDashboardJobResponse struct {
 	Changes          []restjobs.ChangedFile         `json:"changes,omitempty"`
 	ChangesTruncated bool                           `json:"changes_truncated,omitempty"`
 	PullRequest      *ownerPullRequest              `json:"pull_request,omitempty"`
+	// Download is true when the owner can download the change as a zip.
+	Download bool `json:"download,omitempty"`
 }
 
 // ownerPullRequest is the published pull request a Job's owner can open.

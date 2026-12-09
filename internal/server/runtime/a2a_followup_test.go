@@ -95,6 +95,7 @@ esac
 			claims := make(map[string]int)
 			var finishes []remoteWorkerFinish
 			var secondFinishCalls int
+			var downloads int
 			var firstSecondFinish remoteWorkerFinish
 			completed := make(chan struct{}, 1)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -159,6 +160,10 @@ esac
 				switch action {
 				case "heartbeat":
 					_, _ = fmt.Fprint(w, `{"cancellation_requested":false}`)
+				case "download":
+					// The project has no GitHub, so each changed Job sends its zip.
+					downloads++
+					_, _ = fmt.Fprint(w, `{"status":"recorded"}`)
 				case "finish":
 					if n == 2 {
 						secondFinishCalls++
@@ -220,6 +225,17 @@ esac
 			case <-ctx.Done():
 				t.Fatal("timed out waiting for follow-up finish")
 			}
+			mu.Lock()
+			changed := 0
+			for _, finish := range finishes {
+				if finish.Status == restjobs.StatusSucceeded && len(finish.Evidence.Changes) > 0 {
+					changed++
+				}
+			}
+			if downloads != changed {
+				t.Errorf("sent %d change downloads for %d succeeded Jobs with changes", downloads, changed)
+			}
+			mu.Unlock()
 			cancel()
 			select {
 			case err := <-done:
