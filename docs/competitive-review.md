@@ -4,6 +4,8 @@
 
 Decide, with reviewers who did not build the change, whether Factory is a better product than [Orca](https://github.com/stablyai/orca) and [T3 Code](https://github.com/pingdotgg/t3code) for its target user: a person who wants software work done but is not necessarily a developer. This complements the [marketability evaluation](marketability-evaluation.md), which scores Factory alone.
 
+From run 7 the field also includes Linear and Asana, and a sixth viewpoint; see the run 7 paragraph under Verdict.
+
 ## Council
 
 Run at least five reviewers. Each works alone, sees no other reviewer's output, and is not the agent or person who built the change under review. Give each a different viewpoint:
@@ -45,6 +47,10 @@ Score each product from 1 to 10 on each criterion, with one sentence of evidence
 Each reviewer gives a weighted score per product, which is the weighted mean of the criterion scores: the sum of score × weight divided by 23, the total weight, so it runs from 1 to 10. The reviewer also answers: "For the target user, is Factory better than Orca? Than T3 Code?" with yes or no and the top three reasons.
 
 The council agrees Factory is better when every reviewer answers yes for both competitors, Factory's weighted score is higher than each competitor's for every reviewer, and no reviewer names an unresolved blocker in Factory (data loss, a misleading outcome, a credential leak, or a core journey that fails). Anything less is a no, and the reasons become the next work items.
+
+From run 6, the owner set a higher bar: Factory should be a clear choice to switch to, not a narrow win. Each reviewer also answers "Would you tell a current Orca or T3 Code user to switch to Factory?" with yes or no and the top three reasons. The council agrees switching is a clear choice when every reviewer answers yes to that question, Factory's weighted score is at least 1.0 higher than each competitor's for every reviewer, and no reviewer names an unresolved blocker. The earlier "better" verdict is still recorded for each run.
+
+From run 7, the owner widened the field: Factory is also compared with project tools that have AI, [Linear](https://linear.app) and [Asana](https://asana.com), because a team may plan work there instead. Reviewers score all four competitors on the same 12 criteria and weights. A criterion with no shipped feature scores 1 or 2 with the word "absent", and is never skipped. Reviewers also note what each product gives a small team without paying. Each reviewer answers "Is Factory better than X?" for all four, and "Would you tell a current user of X to switch to Factory?" for all four. Results are recorded by class, "AI coding apps" (Orca, T3 Code) and "project tools with AI" (Linear, Asana), so a run can pass one class and fail the other. A sixth viewpoint, a team lead who runs weekly planning for four to ten people, is added and reported on its own row; the original five stay so runs remain comparable. Verdicts from run 7 onward are not directly comparable with runs 1 to 6, but Orca and T3 Code scores are.
 
 Keep the criteria and weights fixed between runs. Do not change them to reach a verdict.
 
@@ -164,3 +170,22 @@ Since run 4, these shipped: phone alerts that name where the alert goes; a plain
 4. Schedules show "No runs yet"; no completed scheduled run is shown (three reviewers).
 5. GitHub needs a hand-made token in four steps, and the pull request link does not show its check results (three reviewers).
 6. Mixed nouns for one piece of work ("Request", "Job", "Thread"), small low-contrast helper text, and sign-in off by default on Linux (one or two reviewers each; the sign-in default was noted as documented and not a blocker).
+
+### 2026-12-09, run 6, Factory commit c427010
+
+Five new reviewers and the run 5 brief, with the switch question added. Verdict: **no** for the switch bar. Every reviewer still rated Factory better than both competitors for the target user, and no reviewer named a blocker.
+
+| Reviewer | Factory | Orca | T3 Code | Lead of 1.0 over both? | Tell a current Orca or T3 Code user to switch? |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 6.7 | 5.5 | 5.1 | yes | no |
+| 2 | 7.2 | 5.4 | 5.3 | yes | no |
+| 3 | 6.5 | 5.2 | 4.7 | yes | no |
+| 4 | 6.3 | 5.8 | 4.9 | no (0.5 over Orca) | no |
+| 5 | 7.0 | 5.2 | 5.0 | yes | no |
+
+Since run 5, these shipped: a real phone layout and plain ntfy steps; plain-word change summaries and an offered check for unchecked results; readable small text and "request" as the one noun for a piece of work; Run now for schedules; and OpenCode as a fourth agent. All five reviewers gave the same two reasons for no:
+
+1. Current Orca and T3 Code users are developers, and they would lose things Factory lacks: many agents, running agents in parallel, phone apps that can steer work, and work arriving from Slack or Linear.
+2. The launcher is unreleased, so switching today means Docker plus a terminal command. Four of the five ranked a published release as their top change; a release is the owner's decision.
+
+Smaller items raised: the launcher failure screen points to a log file instead of naming the failed step and its fix; the project shows only as "local" and the five-minute limit is not shown; the "Finished" column and badge do not say when work was not checked; and the AI model is typed rather than picked from a list.
