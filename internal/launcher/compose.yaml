@@ -1,0 +1,149 @@
+# Compose file for the desktop launcher, which pulls published images instead of
+# building them. Keep it in step with docker-compose.yaml: make compose-check
+# compares the rendered services, networks and volumes of both files.
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-factory}
+      POSTGRES_DB: ${POSTGRES_DB:-factory}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your local environment}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  worker:
+    image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-worker:${FACTORY_IMAGE_TAG}
+    entrypoint: ["/factory", "worker", "remote", "--config", "/etc/factory/remote-worker.json"]
+    user: "${FACTORY_UID:-65532}:${FACTORY_GID:-65532}"
+    depends_on:
+      controller:
+        condition: service_healthy
+    environment:
+      XDG_STATE_HOME: /var/lib/factory/state
+      HOME: /var/lib/factory/state
+      PI_CODING_AGENT_DIR: /var/lib/factory/pi
+      CLAUDE_CONFIG_DIR: /var/lib/factory/claude
+    volumes:
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/worker
+        target: /etc/factory
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/shared
+        target: /run/factory-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/checkout
+        target: /var/lib/factory/checkouts/local
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/state
+        target: /var/lib/factory/state
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/pi
+        target: /var/lib/factory/pi
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/claude
+        target: /var/lib/factory/claude
+        read_only: false
+        bind:
+          create_host_path: false
+      # Claude Code's login. The launcher mounts none; the browser setup can
+      # save an API key instead.
+      - type: bind
+        source: ${CLAUDE_CREDENTIALS_FILE:-${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/claude/no-credentials.json}
+        target: /var/lib/factory/claude/.credentials.json
+        read_only: false
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+
+  ui:
+    image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-ui:${FACTORY_IMAGE_TAG}
+    depends_on:
+      controller:
+        condition: service_healthy
+    ports:
+      - "${FACTORY_UI_BIND:-127.0.0.1}:${FACTORY_UI_PORT:-8443}:443"
+    # Only the browser-facing proxy and the Controller share this network. The
+    # Worker runs agent code, so it must not reach the proxy: the Controller
+    # trusts requests from the proxy's address for first-run setup.
+    networks: [web]
+    volumes:
+      - task-board-tls:/data
+    restart: unless-stopped
+
+  controller:
+    image: ${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-controller:${FACTORY_IMAGE_TAG}
+    user: "${FACTORY_UID:-65532}:${FACTORY_GID:-65532}"
+    environment:
+      # The first visitor through the ui proxy may create the account only
+      # while the proxy is published on loopback (see the ui service).
+      FACTORY_WEB_FRONT_HOST: ui
+      FACTORY_UI_BIND: ${FACTORY_UI_BIND:-127.0.0.1}
+      # off: browsers on this computer use Factory without signing in. The
+      # Controller ignores it unless the UI is published on loopback, and on
+      # Docker Desktop. Set FACTORY_SIGN_IN=required to always ask for a password.
+      FACTORY_SIGN_IN: ${FACTORY_SIGN_IN:-off}
+      # Optional: create the first account at start instead. The password file
+      # path is inside the container, e.g. /var/lib/factory/setup/admin-password.
+      FACTORY_ADMIN_USERNAME: ${FACTORY_ADMIN_USERNAME:-}
+      FACTORY_ADMIN_PASSWORD_FILE: ${FACTORY_ADMIN_PASSWORD_FILE:-}
+    networks:
+      default:
+        aliases: [api]
+      web: {}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/controller
+        target: /etc/factory
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/setup
+        target: /var/lib/factory/setup
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/shared
+        target: /run/factory-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "/factory", "probe", "--url", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+
+networks:
+  web: {}
+
+volumes:
+  postgres-data:
+  task-board-tls:

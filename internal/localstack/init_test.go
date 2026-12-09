@@ -450,3 +450,23 @@ func TestInitWillNotReplaceHarnessProfilesItDidNotCreate(t *testing.T) {
 		t.Fatal("the refused switch still changed remote-worker.json")
 	}
 }
+
+func TestSetEnvValueRecordsAndReplacesOneKey(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetEnvValue(options.EnvFile, "FACTORY_UI_PORT", "8444"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetEnvValue(options.EnvFile, "FACTORY_UI_PORT", "8445"); err != nil {
+		t.Fatal(err)
+	}
+	env, err := readEnvFile(options.EnvFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["FACTORY_UI_PORT"] != "8445" {
+		t.Fatalf("FACTORY_UI_PORT = %q, want 8445", env["FACTORY_UI_PORT"])
+	}
+}
