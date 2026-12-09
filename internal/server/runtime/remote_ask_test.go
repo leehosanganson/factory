@@ -89,11 +89,16 @@ func TestRemoteHarnessIgnoresForgedAskMarker(t *testing.T) {
 	}
 }
 
-func TestRemoteHarnessRecordsAskOnStandaloneJobs(t *testing.T) {
+// Only Thread Jobs can ask the owner a question: a standalone job's prompt gets
+// no ask instruction, and its reply is never read for a question marker.
+func TestRemoteHarnessIgnoresAskMarkerOnStandaloneJobs(t *testing.T) {
 	runner := &askRunner{reply: "FACTORY-ASK-NONCE: Which package should change?"}
 	finished := runAskAttempt(t, runner, false)
-	if finished.Evidence.AwaitingAnswer == nil || finished.Evidence.AwaitingAnswer.Question != "Which package should change?" {
-		t.Fatalf("standalone awaiting answer = %+v", finished.Evidence.AwaitingAnswer)
+	if finished.Evidence.AwaitingAnswer != nil {
+		t.Fatalf("standalone job recorded a question: %+v", finished.Evidence.AwaitingAnswer)
+	}
+	if len(runner.prompts) != 1 || strings.Contains(runner.prompts[0], "FACTORY-ASK-") {
+		t.Fatalf("standalone prompt received the ask instruction: %q", runner.prompts)
 	}
 	if finished.Evidence.Reply != "" {
 		t.Fatalf("standalone job recorded a reply: %q", finished.Evidence.Reply)

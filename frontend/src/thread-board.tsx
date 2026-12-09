@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
 import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
 
-export type Thread = { id: string; title?: string; status: string; stopping?: boolean; created_at: string; updated_at: string; completed_at?: string };
+export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; created_at: string; updated_at: string; completed_at?: string };
 export type ThreadRequest = { repository: string; task: string };
 type Draft = { key: string; requestKey: string; request: ThreadRequest; error?: string };
 
@@ -20,13 +20,15 @@ function matchesThreadQuery(thread: Thread, query: string) {
 const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', needs_answer: 'Needs your answer', done: 'Finished', queued: 'Waiting to start', running: 'Running', succeeded: 'Done', failed: 'Failed', canceled: 'Canceled' };
 // statusWords turns a server status code into words; unknown codes stay as sent.
 export const statusWords = (status: string) => statusNames[status] ?? status;
-// threadWords is the request's status in words, saying Stopping while a stop is still being applied.
-export const threadWords = (thread: Pick<Thread, 'status' | 'stopping'>) => thread.stopping ? 'Stopping' : statusWords(thread.status);
+// threadWords is the request's status in words. A stop being applied reads Stopping, and a request whose latest Job still waits for a Worker reads Waiting to start, never Working.
+export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued'>) => thread.stopping ? 'Stopping' : thread.queued && thread.status === 'in_progress' ? 'Waiting to start' : statusWords(thread.status);
+
+// laneHolds reports whether a lane shows requests with this status. Needs attention also holds requests that need the owner's answer.
+const laneHolds = (laneStatus: string | null, status: string) => laneStatus === 'need_attention' ? status === 'need_attention' || status === 'needs_answer' : laneStatus === status;
 
 const submittedLanes = [
   { id: 'work', title: 'Work', status: 'in_progress', description: 'Being worked on now.' },
-  { id: 'answer', title: 'Needs your answer', status: 'needs_answer', description: 'The agent asked you a question. Answer it to continue.' },
-  { id: 'attention', title: 'Needs attention', status: 'need_attention', description: 'Needs your attention.' },
+  { id: 'attention', title: 'Needs attention', status: 'need_attention', description: 'Needs you: answer a question or check a problem.' },
   { id: 'finished', title: 'Finished', status: 'done', description: 'Finished. Check the result before you use it.' },
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
@@ -121,9 +123,10 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     }
   }
 
+  const awaitingAnswer = threads.filter((thread) => thread.status === 'needs_answer');
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{noMatches && <p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer</button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Kept in this tab until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
@@ -167,11 +170,12 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       </div>
     </section>
     {submittedLanes.map(({ id, title, status, description }) => {
-      const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && (status === null ? !submittedLanes.some((lane) => lane.status === thread.status) : thread.status === status));
+      // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner.
+      const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(b.status === 'needs_answer') - Number(a.status === 'needs_answer'));
       if (status === null && !rows.length) return null;
       return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
         <div className="lane-heading">
-          {(id === 'attention' || id === 'answer') && <span className="attention-mark" aria-hidden="true">!</span>}
+          {id === 'attention' && <span className="attention-mark" aria-hidden="true">!</span>}
           <h3 id={`lane-${id}`}>{title}</h3><span className="lane-count">{rows.length}</span>
         </div>
         <p className="lane-caption">{description}</p>
@@ -190,7 +194,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
         </div>}
         <div className="ticket-stack">
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}`} key={thread.id}>
-            <div className="ticket-label"><span>Request</span><span className={`ticket-state${thread.status === 'needs_answer' && !thread.stopping ? ' ticket-badge-answer' : ''}`}>{threadWords(thread)}</span></div>
+            <div className="ticket-label"><span>Request</span><span className={`ticket-state${thread.stopping ? ' is-stopping' : thread.status === 'needs_answer' ? ' ticket-badge-answer' : ''}`}>{threadWords(thread)}</span></div>
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated {new Date(thread.updated_at).toLocaleString()}</time>
           </article>) : <p className="lane-empty">No requests here.</p>}

@@ -146,8 +146,7 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
         unseen.current += 1;
         document.title = `(${unseen.current}) ${baseTitle}`;
       }
-      // With push on, the Controller already sends a finished request to this browser.
-      // The Controller already sends these to pushed browsers, so a local notification would duplicate them.
+      // With push on, the Controller already sends these to this browser, so a local notification would duplicate them.
       const sentByPush = thread.status === 'done' || thread.status === 'needs_answer';
       if (enabled && permission() === 'granted' && document.hidden && !(push === 'on' && sentByPush)) {
         const note = new window.Notification(`"${threadLabel(thread)}" ${words.title}`, { body: words.body, tag: thread.id });

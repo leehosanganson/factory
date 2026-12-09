@@ -48,8 +48,15 @@ type ThreadSummary struct {
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
 	Submitter   string       `json:"-"`
 	Title       string       `json:"-"`
-	// Stopping is an owner-scoped projection input, never serialized here.
+	// Stopping and Queued are owner-scoped projection inputs, never serialized here.
 	Stopping bool `json:"-"`
+	Queued   bool `json:"-"`
+}
+
+// ThreadQueued reports whether the latest Job is still waiting for a Worker, so
+// the Thread has not started working yet.
+func ThreadQueued(jobs []Snapshot) bool {
+	return len(jobs) > 0 && jobs[len(jobs)-1].Status == StatusQueued
 }
 
 // ThreadStopping reports whether a cancellation requested for a Job is still
@@ -210,7 +217,7 @@ func (m *LocalManager) listThreads(ctx context.Context, principalID string, befo
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-		Submitter: snapshot.Thread.Submitter, Title: ThreadTitle(snapshot.Jobs), Stopping: ThreadStopping(snapshot.Jobs),
+		Submitter: snapshot.Thread.Submitter, Title: ThreadTitle(snapshot.Jobs), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 	}
 	if snapshot.Thread.CompletedAt != nil {
 		completed := *snapshot.Thread.CompletedAt

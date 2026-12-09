@@ -18,6 +18,8 @@ type dashboardThreadResponse struct {
 	Title     string                `json:"title,omitempty"`
 	// Stopping is true while a stop the owner requested is still being applied.
 	Stopping bool `json:"stopping,omitempty"`
+	// Queued is true while the owner's latest Job is still waiting for a Worker.
+	Queued bool `json:"queued,omitempty"`
 }
 
 type dashboardThreadPage struct {
@@ -109,7 +111,7 @@ func projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID s
 		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt}
 		if ownerID != "" && thread.Submitter == ownerID {
 			row.Title = thread.Title
-			row.Stopping = thread.Stopping
+			row.Stopping, row.Queued = thread.Stopping, thread.Queued
 		}
 		result = append(result, row)
 	}
