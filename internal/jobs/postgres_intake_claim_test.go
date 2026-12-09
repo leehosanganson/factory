@@ -1,0 +1,48 @@
+package restjobs
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+)
+
+// An admitted issue Thread must be claimable by the same kind of Worker that claims dashboard Threads
+// in remote-worker mode. Native-adapter Workers claim with threadSessions=true, so the intake Thread has to be a session Thread.
+func TestPostgresIssueIntakeThreadIsClaimableBySessionWorker(t *testing.T) {
+	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
+	if dsn == "" {
+		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
+			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
+		}
+		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL intake claim coverage")
+	}
+	admin, err := sqlOpenPGX(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	store, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	ctx := context.Background()
+	if _, err := store.EnablePollerIntakeSource(ctx, "acme/issues", "factory", "operator"); err != nil {
+		t.Fatal(err)
+	}
+	number := 9
+	request := Request{Repository: "widget", Task: "intake task", Issue: &number, IssueProvenance: &IssueProvenance{Tracker: "github", SourceRepository: "acme/issues", IssueNumber: number, Version: strings.Repeat("a", 64), URL: "https://github.com/acme/issues/issues/9", Title: "Intake"}}
+	thread, _, err := store.AdmitIssuePollerThread(ctx, "intake-claim-key", "operator", request, "factory", IntakeOwner{SourceRepository: "acme/issues", TriggerLabel: "factory", Kind: IntakeOwnerPoller, Generation: 1})
+	if err != nil || len(thread.Jobs) != 1 {
+		t.Fatalf("admit intake thread=(%+v,%v), want one job", thread, err)
+	}
+	if _, err := store.ClaimRemoteAttempt(ctx, "intake-plain-claim", "worker-plain", "boot-plain", []string{"widget"}, false); !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatalf("plain worker claim err=%v, want no claim for a session Thread", err)
+	}
+	claim, err := store.ClaimRemoteAttempt(ctx, "intake-session-claim", "worker-session", "boot-session", []string{"widget"}, true)
+	if err != nil || claim.Job.ID != thread.Jobs[0].ID {
+		t.Fatalf("session worker claim=(%+v,%v), want intake job %s", claim, err, thread.Jobs[0].ID)
+	}
+}

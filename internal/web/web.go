@@ -371,6 +371,12 @@ func dashboardProxyAllowed(path, method string) bool {
 	if path == "/ui/api/v1/harness" || path == "/ui/api/v1/phone-alerts" || path == "/ui/api/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
+	if path == "/ui/api/v1/intake" {
+		return method == http.MethodGet
+	}
+	if strings.HasPrefix(path, "/ui/api/v1/intake/") {
+		return method == http.MethodPut && !strings.Contains(strings.TrimPrefix(path, "/ui/api/v1/intake/"), "/")
+	}
 	if path == "/ui/api/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
