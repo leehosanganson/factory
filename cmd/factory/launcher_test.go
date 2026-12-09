@@ -2,10 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/launcher"
 )
 
 func TestLauncherIsTheDefaultOnlyWithoutATerminal(t *testing.T) {
@@ -32,11 +36,10 @@ func TestLauncherIsTheDefaultOnlyWithoutATerminal(t *testing.T) {
 	}
 }
 
-func TestNoArgumentDoubleClickRoutesToStart(t *testing.T) {
+func TestNoArgumentDoubleClickRoutesToStatusPage(t *testing.T) {
 	t.Setenv("FACTORY_IMAGE_ROLE", "")
 	t.Setenv("FACTORY_IMAGE_TAG", "dev")
 	t.Setenv("FACTORY_HOME", filepath.Join(t.TempDir(), "home"))
-	t.Setenv("PATH", t.TempDir())
 	stdin, err := os.Open(os.DevNull)
 	if err != nil {
 		t.Fatal(err)
@@ -47,9 +50,19 @@ func TestNoArgumentDoubleClickRoutesToStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stdout.Close()
+	routed := false
+	saved := runStatusPage
+	runStatusPage = func(_ context.Context, options launcher.Options) error {
+		routed = true
+		if options.Out == nil || options.Project != launcher.DefaultProject {
+			t.Errorf("status page options = %+v", options)
+		}
+		return errors.New("status page stub")
+	}
+	t.Cleanup(func() { runStatusPage = saved })
 	err = run(nil, stdin, stdout, stdout)
-	if err == nil || !strings.Contains(err.Error(), "Docker is not installed") {
-		t.Fatalf("run with no arguments and no terminal = %v, want the launcher's Docker check", err)
+	if !routed || err == nil || err.Error() != "status page stub" {
+		t.Fatalf("routed = %v, err = %v; want the status page route", routed, err)
 	}
 }
 

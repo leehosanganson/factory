@@ -76,6 +76,9 @@ type Options struct {
 	UID, GID int
 	// Out receives progress messages and Compose output.
 	Out io.Writer
+	// progress is set by RunStatusPage. Start then reports each step to the page,
+	// and the page opens Factory itself. Nil on the terminal route.
+	progress *statusPage
 }
 
 // OptionsFromEnv reads the FACTORY_* variables the launcher documents.
@@ -170,6 +173,7 @@ func (o Options) portAttempts() int {
 // A healthy stack on the recorded port is not restarted; the browser just opens.
 func Start(ctx context.Context, options Options) error {
 	out := outputOf(options)
+	options.progress.step(stepDocker)
 	tag, err := resolveSettings(options)
 	if err != nil {
 		return err
@@ -199,7 +203,7 @@ func Start(ctx context.Context, options Options) error {
 		if isFactory(ctx, reopen) {
 			session.logf("start: stack already healthy on port %d; reopening the browser", reopen)
 			fmt.Fprintf(out, "Factory is already running at %s\n", uiURL(reopen))
-			openBrowser(options, out, session, uiURL(reopen))
+			finish(options, out, session, uiURL(reopen))
 			return nil
 		}
 	}
@@ -208,11 +212,13 @@ func Start(ctx context.Context, options Options) error {
 	// downloaded first and the host needs nothing but Docker.
 	worker := imageRef(options.Registry, "worker", tag)
 	if !options.SkipPull && (tag != devTag || !imagesPresent(ctx, []string{worker})) {
+		options.progress.step(stepDownload)
 		fmt.Fprintln(out, "Downloading the Factory worker image. The first start can take several minutes.")
 		if err := pullImage(ctx, worker, out, session); err != nil {
-			return fmt.Errorf("download Factory images failed; see %s", paths.log)
+			return &startError{kind: problemDownload, err: fmt.Errorf("download Factory images failed; see %s", paths.log)}
 		}
 	}
+	options.progress.step(stepSetup)
 	fmt.Fprintln(out, "Preparing Factory's local files and checkout.")
 	if err := initRuntime(ctx, paths, worker, options.UID, options.GID, out, session); err != nil {
 		return fmt.Errorf("prepare runtime failed; see %s", paths.log)
@@ -221,7 +227,7 @@ func Start(ctx context.Context, options Options) error {
 
 	port, notice, err := choosePort(options, readEnv(paths.env)["FACTORY_UI_PORT"])
 	if err != nil {
-		return err
+		return &startError{kind: problemPort, err: err}
 	}
 	if notice != "" {
 		fmt.Fprintln(out, notice)
@@ -235,21 +241,33 @@ func Start(ctx context.Context, options Options) error {
 	}
 	runner := compose{paths: paths, project: options.Project, tag: tag, port: port, out: out, session: session}
 	if !options.SkipPull && (tag != devTag || !imagesPresent(ctx, imageRefs(options.Registry, tag))) {
+		options.progress.step(stepDownload)
 		fmt.Fprintln(out, "Downloading Factory images. The first start can take several minutes.")
 		if err := runner.run(ctx, pullTimeout, "pull"); err != nil {
-			return fmt.Errorf("download Factory images failed; see %s", paths.log)
+			return &startError{kind: problemDownload, err: fmt.Errorf("download Factory images failed; see %s", paths.log)}
 		}
 	} else {
 		session.logf("start: skipping image pull (FACTORY_SKIP_PULL or local dev images present)")
 	}
+	options.progress.step(stepStart)
 	fmt.Fprintln(out, "Starting Factory. This can take a minute.")
 	if err := runner.run(ctx, upTimeout, "up", "--detach", "--wait"); err != nil {
 		return fmt.Errorf("Factory did not start; see %s", paths.log)
 	}
 	session.logf("start: stack healthy on port %d", port)
 	fmt.Fprintf(out, "Factory is running at %s\n", uiURL(port))
-	openBrowser(options, out, session, uiURL(port))
+	finish(options, out, session, uiURL(port))
 	return nil
+}
+
+// finish hands Factory's address to the person. On the status page the page
+// itself redirects there; on the terminal route the browser opens here.
+func finish(options Options, out io.Writer, session *session, address string) {
+	if options.progress != nil {
+		options.progress.ready(address)
+		return
+	}
+	openBrowser(options, out, session, address)
 }
 
 // Stop stops the stack and keeps its volumes, so the next start keeps the data.
@@ -324,10 +342,14 @@ func Status(ctx context.Context, options Options) error {
 
 func requireDocker(ctx context.Context) error {
 	check := CheckDocker(ctx)
-	if check.State != DockerOK {
-		return errors.New(check.Message)
+	switch check.State {
+	case DockerOK:
+		return nil
+	case DockerMissing:
+		return &startError{kind: problemDockerMissing, err: errors.New(check.Message)}
+	default:
+		return &startError{kind: problemDockerNotRunning, err: errors.New(check.Message)}
 	}
-	return nil
 }
 
 // initTimeout bounds the in-container runtime setup, including the first commit.
