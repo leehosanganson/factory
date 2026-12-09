@@ -1187,6 +1187,7 @@
         "type": "object", "additionalProperties": false,
         "required": [ "revision", "provider", "model", "validation", "status", "confirmed" ],
         "properties": {
+          "agent": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "Named agent the claim was assigned to. Omitted for the single-agent Worker, whose settings use the legacy agent." },
           "revision": { "type": "integer", "minimum": 0 },
           "provider": { "type": "string" },
           "model": { "type": "string" },
@@ -1206,7 +1207,8 @@
           "claim_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Worker-generated idempotency identity for this claim request. Retry an ambiguous request with the same ID and exact repository alias set." },
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Fresh Worker process identity." },
-          "repositories": { "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, "description": "Allowed repository aliases this Worker can execute. This is capability metadata only; it does not select a harness profile. Retry the same claim ID with exactly the same set." }
+          "repositories": { "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, "description": "Allowed repository aliases this Worker can execute. This is capability metadata only; it does not select a harness profile. Retry the same claim ID with exactly the same set." },
+          "ready_agents": { "type": "array", "maxItems": 16, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" }, "description": "Named agents whose native harness this Worker can run now. Omitted by Workers without named native agents. When present, the Controller selects a ready agent for a job that has no explicit agent, and includes the agent name in the claim's harness reply." }
         }
       },
       "RemoteWorkerClaimResponse": {

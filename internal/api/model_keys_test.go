@@ -58,7 +58,7 @@ func TestSavedModelKeyReachesOnlyTheWorker(t *testing.T) {
 	if providers := harnessSnapshot(t, h)["api_key_providers"].([]any); len(providers) != 1 || providers[0] != "anthropic" {
 		t.Fatalf("key providers %+v", providers)
 	}
-	h.harness.settings.Status, h.harness.settings.Confirmed, h.harness.seen = "passed", true, h.now()
+	testAgentFor(h).settings.Status, testAgentFor(h).settings.Confirmed, h.harness.seen = "passed", true, h.now()
 	claim := remoteRequest(h, "/v1/worker/claims", `{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"]}`, remoteTestSecret)
 	if claim.Code != 200 || !strings.Contains(claim.Body.String(), `"api_key":"`+testModelKey+`"`) {
 		t.Fatalf("claim: %d %s", claim.Code, claim.Body.String())
@@ -117,8 +117,8 @@ func TestModelKeyChangesAreChecked(t *testing.T) {
 	if code := postHarness(t, h, `{"action":"save","revision":1,"provider":"anthropic","model":"opus"}`); code != 200 || h.harness.keys["anthropic"].value != testModelKey {
 		t.Fatalf("save without key: %d %+v", code, h.harness.keys)
 	}
-	if code := postHarness(t, h, `{"action":"save","revision":2,"provider":"anthropic","model":"opus","remove_key":true}`); code != 200 || len(h.harness.keys) != 0 || h.harness.settings.Revision != 3 || h.harness.settings.Status != "unvalidated" {
-		t.Fatalf("remove key: %d %+v %+v", code, h.harness.keys, h.harness.settings)
+	if code := postHarness(t, h, `{"action":"save","revision":2,"provider":"anthropic","model":"opus","remove_key":true}`); code != 200 || len(h.harness.keys) != 0 || testAgentFor(h).settings.Revision != 3 || testAgentFor(h).settings.Status != "unvalidated" {
+		t.Fatalf("remove key: %d %+v %+v", code, h.harness.keys, testAgentFor(h).settings)
 	}
 	if saved := harnessSnapshot(t, h)["saved_keys"].([]any); len(saved) != 0 {
 		t.Fatalf("removed key still listed: %+v", saved)
@@ -152,7 +152,7 @@ func TestFailedKeyWriteSaysTheModelChoiceWasSaved(t *testing.T) {
 	if w.Code != 503 || !strings.Contains(w.Body.String(), "model choice was saved") || strings.Contains(w.Body.String(), testModelKey) {
 		t.Fatalf("response %d %s", w.Code, w.Body.String())
 	}
-	if len(h.harness.keys) != 0 || h.harness.settings.Revision != 1 || h.harness.settings.Status != "unvalidated" {
-		t.Fatalf("after failed key write: keys=%d settings=%+v", len(h.harness.keys), h.harness.settings)
+	if len(h.harness.keys) != 0 || testAgentFor(h).settings.Revision != 1 || testAgentFor(h).settings.Status != "unvalidated" {
+		t.Fatalf("after failed key write: keys=%d settings=%+v", len(h.harness.keys), testAgentFor(h).settings)
 	}
 }
