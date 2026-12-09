@@ -125,7 +125,8 @@ func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, pr
 		(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),
 		(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id),
 		(SELECT json_build_object('worker_id', worker_id, 'boot_id', boot_id)::text FROM factory_rest_worker_ownership WHERE job_id=j.id),
-		(SELECT json_build_object('stage',stage,'state',state)::text FROM factory_job_progress WHERE job_id=j.id)
+		(SELECT json_build_object('stage',stage,'state',state)::text FROM factory_job_progress WHERE job_id=j.id),
+		(SELECT c.harness_json::jsonb->>'agent' FROM factory_rest_remote_claims c WHERE c.job_id=j.id ORDER BY c.generation DESC LIMIT 1)
 		FROM factory_jobs j JOIN factory_thread_jobs m ON m.job_id=j.id WHERE m.thread_id=$1 ORDER BY m.position`, id)
 	if err != nil {
 		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread members")

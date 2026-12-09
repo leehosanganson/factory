@@ -1424,8 +1424,16 @@
         "required": [ "repository", "task" ],
         "properties": {
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Operator-configured repository alias; not a URL or filesystem path." },
-          "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." }
+          "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
+          "agent": { "$ref": "#/components/schemas/AgentName" }
         }
+      },
+      "AgentName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+        "description": "Optional name of the agent that should run this request, as listed in the session's agents. Omit it to let Factory choose. A name that matches no configured agent, or an agent no Worker has ready, leaves the request queued with a reason."
       },
       "CreateThreadResponse": {
         "type": "object",
@@ -1768,7 +1776,8 @@
             "minimum": 1,
             "description": "Optional positive issue number as context only; when issue_provenance is supplied, it must match issue_number."
           },
-          "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" }
+          "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" },
+          "agent": { "$ref": "#/components/schemas/AgentName" }
         }
       },
       "CreateJobResponse": {

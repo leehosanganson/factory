@@ -228,7 +228,8 @@ func pgSnapshotQuery() string {
 	(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),
 	(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id),
 	(SELECT json_build_object('worker_id', worker_id, 'boot_id', boot_id)::text FROM factory_rest_worker_ownership WHERE job_id=j.id),
-	(SELECT json_build_object('stage',stage,'state',state)::text FROM factory_job_progress WHERE job_id=j.id)
+	(SELECT json_build_object('stage',stage,'state',state)::text FROM factory_job_progress WHERE job_id=j.id),
+	(SELECT c.harness_json::jsonb->>'agent' FROM factory_rest_remote_claims c WHERE c.job_id=j.id ORDER BY c.generation DESC LIMIT 1)
 	FROM factory_jobs j `
 }
 
@@ -236,10 +237,11 @@ func scanPostgresSnapshot(row interface{ Scan(...any) error }) (Snapshot, error)
 	var snap Snapshot
 	var raw, status string
 	var truncated, canceled bool
-	var providerJSON, evidenceJSON, workerJSON, progressMessage sql.NullString
-	if err := row.Scan(&snap.ID, &raw, &status, &snap.CreatedAt, &snap.UpdatedAt, &truncated, &canceled, &snap.Submitter, &providerJSON, &evidenceJSON, &workerJSON, &progressMessage); err != nil {
+	var providerJSON, evidenceJSON, workerJSON, progressMessage, claimedAgent sql.NullString
+	if err := row.Scan(&snap.ID, &raw, &status, &snap.CreatedAt, &snap.UpdatedAt, &truncated, &canceled, &snap.Submitter, &providerJSON, &evidenceJSON, &workerJSON, &progressMessage, &claimedAgent); err != nil {
 		return Snapshot{}, err
 	}
+	snap.ClaimedAgent = claimedAgent.String
 	if err := json.Unmarshal([]byte(raw), &snap.Request); err != nil {
 		return Snapshot{}, err
 	}
@@ -447,14 +449,14 @@ func (s *PostgresStore) admitAsContext(parent context.Context, key, principalID 
 func (s *PostgresStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return s.claimNextContext(ctx, attemptAware, "", "", "", nil, false, nil)
+	return s.claimNextContext(ctx, attemptAware, "", "", "", nil, false, nil, false, nil)
 }
 
-func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool, agents []string, selections ...*HarnessSelection) (AttemptClaim, error) {
-	var selection *HarnessSelection
-	if len(selections) > 0 {
-		selection = selections[0]
-	}
+// claimNextContext claims the oldest queued Job this claim may run. A bound claim
+// (harness-aware) passes selections in the Controller's default order and claims
+// only Jobs whose requested agent is among them. The first selection runs Jobs
+// that name no agent. Empty bound selections permit exact replay only.
+func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool, agents []string, bound bool, selections []HarnessSelection) (AttemptClaim, error) {
 	if ctx == nil {
 		return AttemptClaim{}, ErrInvalidInput
 	}
@@ -539,8 +541,12 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL remote claim")
 		}
 	}
-	if claimID != "" && len(selections) > 0 && selection == nil {
+	if claimID != "" && bound && len(selections) == 0 {
 		return AttemptClaim{}, ErrNoQueuedJobs
+	}
+	agentNames := make([]string, 0, len(selections))
+	for _, candidate := range selections {
+		agentNames = append(agentNames, candidate.Agent)
 	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+2); err != nil {
 		return AttemptClaim{}, postgresClaimContextError(ctx, "lock PostgreSQL worker capacity")
@@ -571,31 +577,44 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	if running >= s.config.MaxConcurrentJobs {
 		return AttemptClaim{}, ErrNoWorkerSlots
 	}
-	var id string
+	var id, requestedAgent string
 	if claimID == "" {
-		err = tx.QueryRowContext(ctx, `SELECT j.id FROM factory_jobs j WHERE j.status='queued'
+		// Jobs that name an agent need an agent-aware Worker claim, so the local claim skips them.
+		err = tx.QueryRowContext(ctx, `SELECT j.id, '' FROM factory_jobs j WHERE j.status='queued'
+			AND COALESCE(j.request_json::jsonb->>'agent','')=''
 			AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.thread_sessions)
-			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&id)
+			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&id, &requestedAgent)
 	} else {
 		// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
-		err = tx.QueryRowContext(ctx, `SELECT j.id FROM factory_jobs j
+		err = tx.QueryRowContext(ctx, `SELECT j.id, COALESCE(j.request_json::jsonb->>'agent','') FROM factory_jobs j
 			LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 			LEFT JOIN factory_threads t ON t.id=m.thread_id
 			WHERE j.status='queued' AND j.request_json::jsonb->>'repository'=ANY($1::text[])
 			AND (t.id IS NULL OR t.thread_sessions=$2)
+			AND (COALESCE(j.request_json::jsonb->>'agent','')='' OR j.request_json::jsonb->>'agent'=ANY($3::text[]))
 			AND NOT EXISTS (
 				SELECT 1 FROM factory_thread_jobs member
 				JOIN factory_thread_jobs earlier ON earlier.thread_id=member.thread_id AND earlier.position<member.position
 				JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 				WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 			)
-			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions).Scan(&id)
+			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames)).Scan(&id, &requestedAgent)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return AttemptClaim{}, ErrNoQueuedJobs
 	}
 	if err != nil {
 		return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL queue")
+	}
+	// The query already limited a named agent to the selections, so a match exists here.
+	var selection *HarnessSelection
+	if requestedAgent == "" && len(selections) > 0 {
+		selection = &selections[0]
+	}
+	for i := range selections {
+		if requestedAgent != "" && selections[i].Agent == requestedAgent {
+			selection = &selections[i]
+		}
 	}
 	var generation int64
 	if attemptAware {
@@ -705,7 +724,7 @@ func (s *PostgresStore) ClaimNextAttemptForWorker(workerID, bootID string) (Atte
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return s.claimNextContext(ctx, true, workerID, bootID, "", nil, false, nil)
+	return s.claimNextContext(ctx, true, workerID, bootID, "", nil, false, nil, false, nil)
 }
 
 // ClaimRemoteAttempt returns the same attempt when claimID is retried while its
@@ -715,12 +734,12 @@ func (s *PostgresStore) ClaimRemoteAttempt(ctx context.Context, claimID, workerI
 	if ctx == nil || !validPostgresOwnerID(claimID) || !validPostgresOwnerID(workerID) || !validPostgresOwnerID(bootID) {
 		return AttemptClaim{}, ErrInvalidInput
 	}
-	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, nil)
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, nil, false, nil)
 }
 
-// A nil selection permits exact replay only, never new allocation.
-func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claimID, workerID, bootID string, repositories []string, threadSessions bool, agents []string, selection *HarnessSelection) (AttemptClaim, error) {
-	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, selection)
+// Empty selections permit exact replay only, never new allocation.
+func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claimID, workerID, bootID string, repositories []string, threadSessions bool, agents []string, selections []HarnessSelection) (AttemptClaim, error) {
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, true, selections)
 }
 
 func (s *PostgresStore) WaitClaim(ctx context.Context) (Snapshot, error) {
@@ -740,7 +759,7 @@ func (s *PostgresStore) waitClaim(ctx context.Context, attempt bool) (AttemptCla
 		if err := ctx.Err(); err != nil {
 			return AttemptClaim{}, err
 		}
-		c, err := s.claimNextContext(ctx, attempt, "", "", "", nil, false, nil)
+		c, err := s.claimNextContext(ctx, attempt, "", "", "", nil, false, nil, false, nil)
 		if err == nil {
 			return c, nil
 		}

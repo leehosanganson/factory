@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
+import { AgentField, type AgentChoice } from './agent-field';
 import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
 
 export type Thread = { id: string; title?: string; status: string; created_at: string; updated_at: string; completed_at?: string };
-export type ThreadRequest = { repository: string; task: string };
+export type ThreadRequest = { repository: string; task: string; agent?: string };
 type Draft = { key: string; requestKey: string; request: ThreadRequest; error?: string };
 
 // threadLabel is the card text: the owner-visible title, or the day the request was made when no title is visible.
@@ -28,13 +29,14 @@ const submittedLanes = [
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
 
-export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false, repositories }: {
+export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false, repositories, agents }: {
   threads: Thread[];
   selectedID?: string;
   onSelect: (id: string) => void;
   onQueue: (request: ThreadRequest, key: string) => Promise<void>;
   queueBlocked?: boolean;
   repositories?: string[];
+  agents?: AgentChoice[];
 }) {
   const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
   const [composeTask, setComposeTask] = useState(loadCompose);
@@ -46,6 +48,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   const [editing, setEditing] = useState<string | null>(null);
   const [editTask, setEditTask] = useState('');
   const [editRepository, setEditRepository] = useState('');
+  const [editAgent, setEditAgent] = useState('');
   const [pending, setPending] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overWork, setOverWork] = useState(false);
@@ -86,8 +89,9 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     const form = new FormData(event.currentTarget);
     const repository = String(form.get('repository') || '').trim();
     const task = String(form.get('task') || '');
+    const agent = String(form.get('agent') || '');
     if (!repository || !task.trim()) return;
-    const draft = { key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request: { repository, task } };
+    const draft = { key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request: { repository, task, ...(agent ? { agent } : {}) } };
     setDrafts((rows) => [...rows, draft]);
     setComposeTask('');
     saveCompose('');
@@ -126,6 +130,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       <p className="lane-caption">Kept in this tab until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
         <RepositoryField id="draft-repository" label="Project" repositories={repositories}/>
+        <AgentField id="draft-agent" agents={agents}/>
         <label htmlFor="draft-task">Task</label>
         <textarea id="draft-task" name="task" rows={3} maxLength={262144} required value={composeTask} onChange={(event) => { setComposeTask(event.currentTarget.value); saveCompose(event.currentTarget.value); event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a task.'); }}/>
         <button className="secondary" type="submit">Add draft</button>
@@ -143,20 +148,23 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
           {editing === draft.key ? <form className="draft-form" onSubmit={(event) => {
             event.preventDefault();
             if (!editTask.trim() || !editRepository.trim()) return;
-            const changed = editTask !== draft.request.task || editRepository.trim() !== draft.request.repository;
-            setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request: { repository: editRepository.trim(), task: editTask }, error: changed ? undefined : row.error } : row));
+            const changed = editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
+            const request: ThreadRequest = { repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
+            setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request, error: changed ? undefined : row.error } : row));
             setEditing(null);
           }}>
             <RepositoryField id={`edit-repo-${draft.key}`} label="Edit project" repositories={repositories} value={editRepository} onChange={setEditRepository}/>
+            <AgentField id={`edit-agent-${draft.key}`} agents={agents} value={editAgent} onChange={setEditAgent}/>
             <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
             <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
             {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
             <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
           </form> : <p className="draft-task">{draft.request.task}</p>}
           <span className="ticket-meta">Project: {draft.request.repository}</span>
+          {draft.request.agent && <span className="ticket-meta">Agent: {agents?.find((agent) => agent.name === draft.request.agent)?.label ?? draft.request.agent}</span>}
           {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Queue.</p>}
           {editing !== draft.key && <div className="ticket-actions">
-            <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); }}>Edit</button>
+            <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }}>Edit</button>
             <button type="button" aria-disabled={pending !== null} disabled={queueBlocked} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Queueing…' : 'Queue'}</button>
             <button type="button" className="secondary" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}>Discard</button>
           </div>}

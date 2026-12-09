@@ -216,6 +216,20 @@ type addThreadJobResponse struct {
 	Replayed bool              `json:"replayed"`
 }
 
+// inheritedAgent is the agent a follow-up takes when it names none: the agent its
+// Thread's latest Job asked for, or else the agent that ran that Job.
+func inheritedAgent(store restjobs.ThreadStore, threadID, principalID string) string {
+	thread, err := store.GetThreadForPrincipal(threadID, principalID)
+	if err != nil || len(thread.Jobs) == 0 {
+		return ""
+	}
+	last := thread.Jobs[len(thread.Jobs)-1]
+	if last.Request.Agent != "" {
+		return last.Request.Agent
+	}
+	return last.ClaimedAgent
+}
+
 func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	threadStore, ok := h.manager.(restjobs.ThreadStore)
 	if !ok {
@@ -257,7 +271,7 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" {
+		if name != "repository" && name != "task" && name != "agent" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -270,6 +284,10 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	request.Repository = strings.TrimSpace(request.Repository)
+	if !restjobs.ValidAgentName(request.Agent) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
 	if len(request.Task) > h.config.MaxTaskBytes {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -279,6 +297,9 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	principalID := caller.ID
+	if request.Agent == "" {
+		request.Agent = inheritedAgent(threadStore, threadID, principalID)
+	}
 	snapshot, job, replayed, err := threadStore.AdmitThreadJobAs(threadID, keys[0], principalID, request)
 	if err != nil {
 		h.writeManagerError(w, err)

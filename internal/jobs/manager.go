@@ -130,6 +130,16 @@ type Request struct {
 	Task            string           `json:"task"`
 	Issue           *int             `json:"issue,omitempty"`
 	IssueProvenance *IssueProvenance `json:"issue_provenance,omitempty"`
+	// Agent names the Worker agent that must run the Job. Empty means the
+	// Controller picks the first ready agent in its default order.
+	Agent string `json:"agent,omitempty"`
+}
+
+var agentNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+// ValidAgentName reports whether name is a bounded agent name. An empty name means automatic.
+func ValidAgentName(name string) bool {
+	return name == "" || agentNamePattern.MatchString(name)
 }
 
 // IssueProvenance identifies one explicitly dispatched GitHub issue snapshot.
@@ -437,6 +447,9 @@ type Snapshot struct {
 	Verification          *VerificationEvidence `json:"verification,omitempty"`
 	Worker                *WorkerSummary        `json:"worker,omitempty"`
 	Progress              *ProgressSummary      `json:"progress,omitempty"`
+	// ClaimedAgent is the agent the latest claim ran the Job on. It is set only
+	// from remote claim records and is never part of the public JSON form.
+	ClaimedAgent string `json:"-"`
 }
 
 func (s Snapshot) MarshalJSON() ([]byte, error) {
@@ -1893,6 +1906,9 @@ func normalizeAdmission(key string, request Request, maxTaskBytes int) (string, 
 		}
 		request.IssueProvenance = &provenance
 	}
+	if !ValidAgentName(request.Agent) {
+		return "", Request{}, ErrInvalidInput
+	}
 	return key, request, nil
 }
 
@@ -1942,7 +1958,7 @@ func validText(value string, min, max int, allowWhitespaceControls bool) bool {
 }
 
 func sameRequest(a, b Request) bool {
-	if a.Repository != b.Repository || a.Task != b.Task || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) {
+	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) {
 		return false
 	}
 	if a.Issue == nil || b.Issue == nil {
