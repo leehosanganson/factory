@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { ThreadBoard, statusWords, threadLabel } from './thread-board';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
+import { GitHubSettings } from './github-settings';
 import { RepositoryField } from './repository-field';
 import { AlertsControl, useDoneAlerts } from './alerts';
 import { PhoneAlerts } from './phone-alerts';
@@ -143,14 +144,20 @@ function routeFromHash(hash: string): Route {
 
 function App() {
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
-  // Execution readiness changes in Harness settings, so operators re-read it instead of keeping the sign-in snapshot.
+  // Execution readiness and connected projects change in AI model settings, so operators re-read them instead of keeping the sign-in snapshot.
   const refreshReadiness = useCallback(async () => {
     try {
       const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok || !mounted.current) return;
       const current: Session = await response.json();
       if (!current.authenticated || current.role !== 'operator' || typeof current.execution_ready !== 'boolean') return;
-      setSession((previous) => previous.authenticated && previous.role === 'operator' && previous.csrf === current.csrf && previous.execution_ready !== current.execution_ready ? { ...previous, execution_ready: current.execution_ready } : previous);
+      // Connected GitHub projects are listed in the session's repositories, so they are re-read with readiness.
+      setSession((previous) => {
+        if (!previous.authenticated || previous.role !== 'operator' || previous.csrf !== current.csrf) return previous;
+        const repositoriesChanged = JSON.stringify(previous.repositories ?? []) !== JSON.stringify(current.repositories ?? []);
+        if (previous.execution_ready === current.execution_ready && !repositoriesChanged) return previous;
+        return { ...previous, execution_ready: current.execution_ready, repositories: current.repositories };
+      });
     } catch { /* Keep the last known readiness when the check cannot complete. */ }
   }, []);
   useEffect(() => {
@@ -553,7 +560,7 @@ function App() {
   if (!session.authenticated) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>Sign in</span></div></header><main><section className="panel narrow" aria-labelledby="login-title"><p className="eyebrow">FACTORY ACCESS</p><h1 id="login-title">Sign in</h1>{loginHint && <p className="notice success" role="status">{loginHint}</p>}<p className="muted">{session.password_login ? 'Use your Factory username and password.' : 'Use your enabled account token. It is held only in this form and is not saved.'}</p><form onSubmit={login}>{session.password_login && <><label htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" required maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} /></>}<label htmlFor="token">{session.password_login ? 'Password' : 'Access token'}</label><input id="token" name={session.password_login ? 'password' : 'token'} type="password" autoComplete="current-password" maxLength={1024} required value={token} onChange={(e) => setToken(e.target.value)} /><button type="submit" disabled={loginPending}>Sign in</button></form><p className="error" role="alert">{loginError}</p></section></main></>;
 
   const current: Route = session.role === 'submitter' ? 'workbench' : route;
-  const pages: [Route, string][] = [['workbench', 'Workbench'], ['operations', 'Tasks and schedules'], ['harness', 'AI model settings']];
+  const pages: [Route, string][] = [['workbench', 'Workbench'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const frame = (content: ReactNode) => <div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a>{current === 'workbench' && <><p className="rail-caption">Workspace</p><a className="rail-link is-current" href="#threads-title">Requests <span>01</span></a>{session.role === 'submitter' && <a className="rail-link" href="#inbox-title">Inbox <span>02</span></a>}</>}<div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Describe the work you need, then follow it here.</p></div></aside><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>{pages.find(([key]) => key === current)?.[1]}</span></div>{session.role === 'operator' && <nav className="page-nav" aria-label="Pages">{pages.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={current === key ? 'page' : undefined}>{label}</a>)}</nav>}{session.sign_in_off ? <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span> : <button className="quiet" type="button" onClick={() => void logout()}>Sign out</button>}</header><main>{setupNotice && <p className="notice success" role="status">{setupNotice}</p>}{content}</main></div>;
   if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
@@ -583,7 +590,10 @@ function App() {
     {session.role === 'submitter' && <section className="panel threads-panel" aria-labelledby="inbox-title"><div className="section-heading"><h2 id="inbox-title">Inbox</h2></div><div className="notification-list" aria-live="polite">{notifications.length ? notifications.map((item) => <article className="thread-row" key={item.id}><button className="thread-select" type="button" onClick={() => selectThread(item.thread_id)}>{notificationLabel(item.thread_id)}</button><span className={`status ${item.status}`}>{statusWords(item.status)}</span><span className="job-meta">Completed {date(item.created_at)}</span></article>) : <p className="empty">No finished requests yet. A notice appears here when all the work on a request is done.</p>}</div></section>}
   </>);
 
-  if (route === 'harness') return frame(<HarnessSettings key={session.csrf} csrf={session.csrf || ''} />);
+  if (route === 'harness') return frame(<>
+    <HarnessSettings key={session.csrf} csrf={session.csrf || ''} />
+    {session.role === 'operator' && <GitHubSettings key={session.csrf} csrf={session.csrf || ''} onRepositoriesChanged={() => void refreshReadiness()} />}
+  </>);
   return frame(<>{readiness}
     <div className="welcome"><div><h1>Tasks and schedules</h1><p className="muted">Queue one-off tasks, check recent jobs and schedules, and look into anything that needs attention.</p></div><button className="secondary" type="button" onClick={() => { void refreshJobs(); void refreshSchedules(); setRecoveryRefresh((current) => current + 1); }}>Refresh</button></div>
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>

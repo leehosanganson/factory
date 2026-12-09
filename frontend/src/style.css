@@ -278,3 +278,23 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .schedule-picker { display: grid; gap: 10px; margin-bottom: 10px; }
 .schedule-picker .schedule-preview { margin: -4px 0 0; font-size: .9rem; }
 .schedule-meta .schedule-cron { font-family: var(--ledger); }
+
+.workbench .github-settings { margin-top: 20px; }
+.github-settings p:empty { margin: 0; }
+.github-settings ol { padding-left: 22px; margin: 8px 0; }
+.github-settings ol li + li { margin-top: 6px; }
+.github-settings .github-subheading { font: 650 1rem/1.4 var(--display); letter-spacing: -.025em; margin: 22px 0 4px; }
+.github-form { display: grid; gap: 8px; margin: 12px 0; max-width: 560px; }
+.github-form .actions { margin-top: 4px; }
+.github-field-error { color: var(--red); margin: 0; font-weight: 600; }
+.github-settings .github-repositories { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 14px; }
+.github-settings .github-repositories li { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.github-settings .github-repositories li > div:first-child { line-height: 1.5; }
+.github-confirm { display: grid; gap: 8px; max-width: 560px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--red); border-radius: 8px; background: #fff; }
+.github-confirm p { margin: 0; }
+.github-settings .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.github-settings .danger { background: var(--red); color: #fff; border: 0; }
+.github-settings .danger:hover { background: #832428; }
+.workbench .github-settings .github-danger { min-height: 44px; padding: 10px 14px; background: #fff; color: var(--red); border: 1px solid #d7a4a5; font-weight: 650; }
+.workbench .github-settings .github-danger:hover { background: #fdf2f2; color: #832428; }
+.workbench .github-settings .github-danger:disabled { background: #fff; color: #9a6b6c; opacity: .6; }
