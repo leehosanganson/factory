@@ -7,9 +7,9 @@ export type Thread = { id: string; title?: string; status: string; created_at: s
 export type ThreadRequest = { repository: string; task: string };
 type Draft = { key: string; requestKey: string; request: ThreadRequest; error?: string };
 
-// threadLabel is the card text: the owner-visible title, or the short ID when no title is visible.
-export function threadLabel(thread: Pick<Thread, 'id' | 'title'>) {
-  return thread.title || thread.id.slice(0, 8);
+// threadLabel is the card text: the owner-visible title, or the day the request was made when no title is visible.
+export function threadLabel(thread: Pick<Thread, 'title' | 'created_at'>) {
+  return thread.title || `Request from ${new Date(thread.created_at).toLocaleString()}`;
 }
 
 function matchesThreadQuery(thread: Thread, query: string) {

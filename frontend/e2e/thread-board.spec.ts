@@ -56,8 +56,8 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await poll;
   await oldest.press('Enter');
   await expect(board.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
-  await board.locator('.thread-job').filter({ hasText: 'Job retained-job-1' }).getByText('Technical details', { exact: true }).click();
-  await expect(board.getByText('Job retained-job-1')).toBeVisible();
+  await board.locator('.thread-job').filter({ hasText: 'ID retained-job-1' }).getByText('Technical details', { exact: true }).click();
+  await expect(board.getByText('ID retained-job-1')).toBeVisible();
   await expect(board.getByText('Request status: Finished')).toBeVisible();
   await checkPrivacy();
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();

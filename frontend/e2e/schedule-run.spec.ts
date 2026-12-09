@@ -20,7 +20,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   });
   const shown = await page.evaluate((value) => new Date(value).toLocaleString(), occurrence);
   const run = schedule.getByRole('listitem').filter({ hasText: shown });
-  await expect(run.getByText('succeeded', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(run.getByText('Finished', { exact: true })).toBeVisible({ timeout: 20_000 });
 
   const runsResponse = await page.request.get(`${fixture.url}/ui/api/v1/schedules/${scheduleID}/runs?limit=5`);
   expect(runsResponse.ok()).toBe(true);
@@ -29,11 +29,11 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   if (!recordedRun) throw new Error(`Controller did not record the ${occurrence} run`);
   expect(recordedRun.status).toBe('succeeded');
   const jobID = recordedRun.job_id;
-  const detail = page.getByRole('region', { name: `Job ${jobID}`, exact: true });
+  const detail = page.locator('#detail');
   await expect(detail).toHaveCount(0);
   const jobResponse = page.waitForResponse((response) => response.request().method() === 'GET'
     && response.url() === new URL(`/ui/api/v1/jobs/${jobID}`, fixture.url).href);
-  await run.getByRole('link', { name: `Open job ${jobID}`, exact: true }).click();
+  await run.getByRole('link', { name: `Open request ${jobID}`, exact: true }).click();
   const response = await jobResponse;
   expect(response.ok()).toBe(true);
   expect(await response.json()).toMatchObject({
@@ -42,7 +42,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
     verification: { checks: [{ name: 'check-01', outcome: 'passed' }] },
   });
 
-  await expect(detail.getByRole('heading', { name: `Job ${jobID}`, exact: true })).toBeVisible();
-  await expect(detail.getByText('succeeded', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(detail.getByText('Finished', { exact: true })).toBeVisible();
   await expect(detail.getByText('Check 1: passed', { exact: true })).toBeVisible();
 });
