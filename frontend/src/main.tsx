@@ -558,7 +558,7 @@ function App() {
     try {
       const response = await api<{ schedule: { id: string }; replayed?: boolean }>('/v1/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, session.csrf);
       if (!mounted.current || scheduleAttempt.current?.key !== key) return;
-      formElement.reset(); setScheduleFormKey((value) => value + 1); scheduleAttempt.current = null; scheduleKey.current = ''; setSchedulePending(false); setNotice(response.replayed ? `Schedule was already created. It runs ${describeCron(input.cron)}.` : `Schedule created. It runs ${describeCron(input.cron)}.`, 'success'); await refreshSchedules();
+      formElement.reset(); setScheduleFormKey((value) => value + 1); scheduleAttempt.current = null; scheduleKey.current = ''; setSchedulePending(false); setNotice(response.replayed ? `Schedule was already created. It runs ${describeCron(input.cron).replace(/^./, (first) => first.toLowerCase())}.` : `Schedule created. It runs ${describeCron(input.cron).replace(/^./, (first) => first.toLowerCase())}.`, 'success'); await refreshSchedules();
     } catch (error) { if (mounted.current && scheduleAttempt.current?.key === key) setNotice((error as Error).message); }
     finally { if (mounted.current && scheduleKey.current === key) setSchedulePending(false); }
   }
