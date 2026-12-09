@@ -745,7 +745,7 @@ test('the Queued notice clears once that request leaves Work', async ({ page }) 
   await lane(page, 'Drafts').getByRole('button', { name: 'Queue', exact: true }).click();
   const notice = page.getByText(`Queued: ${task}`);
   await expect(notice).toBeVisible();
-  await expect(page.locator('.thread-job')).toContainText('Waiting for a Worker to start this.');
+  await expect(page.locator('.thread-review [role="status"]', { hasText: 'Waiting for a Worker' })).toHaveText('Waiting for a Worker to start this.');
   await page.clock.runFor(5000);
   await expect(notice).toBeVisible();
   status = 'done';

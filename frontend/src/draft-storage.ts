@@ -48,16 +48,22 @@ export function saveCompose(task: string) {
   write(composeKey, task);
 }
 
+// The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.
+const unsentFollowups = new Map<string, string>();
+
 export function loadFollowup(threadID: string): string {
-  return read(followupPrefix + threadID) ?? '';
+  return read(followupPrefix + threadID) ?? unsentFollowups.get(threadID) ?? '';
 }
 
 export function saveFollowup(threadID: string, task: string) {
+  if (task) unsentFollowups.set(threadID, task);
+  else unsentFollowups.delete(threadID);
   write(followupPrefix + threadID, task);
 }
 
 // Signing out must not leave one person's unsent text for the next person in this browser.
 export function clearUnsentText() {
+  unsentFollowups.clear();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
       if (key === draftsKey || key === composeKey || key.startsWith(followupPrefix)) window.sessionStorage.removeItem(key);
