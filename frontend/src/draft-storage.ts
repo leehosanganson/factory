@@ -1,6 +1,6 @@
 import type { ThreadRequest } from './thread-board';
 
-// Unsent text stays in this browser's localStorage so a reload does not lose it. Only the
+// Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
 // project alias, the task text, and the request key that lets a retry reuse one admission
 // are stored; no secret field is ever written here. Storage can be missing (private mode,
 // blocked site data, full quota), so every access is guarded and a failure is silent.
@@ -11,13 +11,13 @@ const composeKey = 'factory.compose.v1';
 const followupPrefix = 'factory.followup.v1:';
 
 function read(key: string): string | null {
-  try { return window.localStorage.getItem(key); } catch { return null; }
+  try { return window.sessionStorage.getItem(key); } catch { return null; }
 }
 
 function write(key: string, value: string) {
   try {
-    if (value) window.localStorage.setItem(key, value);
-    else window.localStorage.removeItem(key);
+    if (value) window.sessionStorage.setItem(key, value);
+    else window.sessionStorage.removeItem(key);
   } catch { /* The text then lasts only as long as this page. */ }
 }
 
@@ -59,8 +59,8 @@ export function saveFollowup(threadID: string, task: string) {
 // Signing out must not leave one person's unsent text for the next person in this browser.
 export function clearUnsentText() {
   try {
-    for (const key of Object.keys(window.localStorage)) {
-      if (key === draftsKey || key === composeKey || key.startsWith(followupPrefix)) window.localStorage.removeItem(key);
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (key === draftsKey || key === composeKey || key.startsWith(followupPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }

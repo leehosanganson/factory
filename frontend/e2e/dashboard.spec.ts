@@ -516,7 +516,7 @@ test('operator can inspect worker session summaries through the read-only dashbo
   expect(requests.every((request) => request.method === 'GET')).toBe(true);
 });
 
-test('unsent task text and draft cards survive a reload in this browser until they are queued or discarded', async ({ page }) => {
+test('unsent task text and draft cards survive a reload in this tab until they are queued or discarded', async ({ page }) => {
   const fixture = await runtime();
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);

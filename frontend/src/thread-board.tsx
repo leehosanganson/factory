@@ -123,7 +123,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{noMatches && <p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
-      <p className="lane-caption">Kept in this browser until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
+      <p className="lane-caption">Kept in this tab until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
         <RepositoryField id="draft-repository" label="Project" repositories={repositories}/>
         <label htmlFor="draft-task">Task</label>
