@@ -309,8 +309,8 @@ func TestOpenCodeTimeoutIsReportedAsATimeout(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	err := (Runner{Executable: exe, Provider: "anthropic", Model: "claude-sonnet-5", APIKey: "key"}).Validate(ctx, "anthropic")
-	if verr, ok := err.(harness.ValidationError); ok && verr.Reason != harness.ReasonTimeout {
-		t.Fatalf("reason = %s, want timeout", verr.Reason)
+	if verr, ok := err.(harness.ValidationError); !ok || verr.Reason != harness.ReasonTimeout {
+		t.Fatalf("Validate = %v, want a timeout validation error", err)
 	}
 }
 
