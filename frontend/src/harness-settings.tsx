@@ -1,9 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 
 type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; checked_at?: string; failure_reason?: string };
 type WorkerModel = { provider: string; model: string };
 type SavedKey = { provider: string; saved_at: string };
-type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[] };
+// One named agent on the Worker. Agents with a name are listed only when the Worker runs more than one.
+type AgentView = { name: string; label: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[] };
+type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; agents?: AgentView[] };
+
+// withLinks turns web addresses in plain text, such as platform.openai.com, into links.
+function withLinks(text: string) {
+  return text.split(/((?:https?:\/\/)?(?:[a-z0-9-]+\.)+(?:com|org|io|net|dev)(?:\/[^\s.,;)]*)?)/i).map((part, index) => {
+    if (index % 2 === 0) return part;
+    const href = /^https?:\/\//i.test(part) ? part : `https://${part}`;
+    return <a key={index} href={href} target="_blank" rel="noopener noreferrer">{part}</a>;
+  });
+}
 
 const failureMessages: Record<string, (provider: string, model: string) => string> = {
   credentials_unavailable: (provider) => provider === 'openai' ? 'The Worker has no OpenAI key. Create a key at platform.openai.com, paste it in the API key box, and save.' : `The Worker has no login or key for ${provider}. If this page shows an API key box, paste your key there and save. Otherwise, for Claude Code, sign in with claude on this computer, then restart the Worker with make up. For Pi, add the key to the Worker's Pi models.json or auth.json file, then restart the Worker with make up.`,
@@ -26,15 +37,74 @@ function explainFailure(status: number, code: string | undefined, message: strin
   return message || 'Something went wrong. Try again.';
 }
 
+// The snapshot as one agent sees it. Without named agents, the snapshot already is the single agent.
+function scopeView(snapshot: Snapshot, agentName: string | undefined): Snapshot {
+  const agent = snapshot.agents?.find((item) => item.name === agentName);
+  if (!agent) return snapshot;
+  return { ...snapshot, settings: agent.settings, worker_models: agent.worker_models ?? [], api_key_providers: agent.api_key_providers ?? [], execution_ready: agent.ready };
+}
+
+// Writes one agent's part of a scoped view back into the full snapshot, leaving the other agents as they were.
+function mergeView(snapshot: Snapshot, agentName: string | undefined, view: Snapshot): Snapshot {
+  if (!snapshot.agents?.some((item) => item.name === agentName)) return view;
+  return { ...snapshot, saved_keys: view.saved_keys, agents: snapshot.agents.map((item) => item.name === agentName ? { ...item, settings: view.settings, worker_models: view.worker_models, api_key_providers: view.api_key_providers, ready: view.execution_ready } : item) };
+}
+
 export function HarnessSettings({ csrf }: { csrf: string }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
-  const [provider, setProvider] = useState('');
-  const [model, setModel] = useState('');
+  const [chosen, setChosen] = useState('');
+  const [pollError, setPollError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = async () => {
+      try {
+        const response = await fetch('/ui/api/v1/harness', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`Could not load AI model settings (error ${response.status}). Refresh the page to try again.`);
+        const value: Snapshot = await response.json();
+        if (!controller.signal.aborted) { setSnapshot(value); setPollError(''); }
+      } catch (cause) {
+        // A failed refresh keeps the last known status and says so, instead of showing it as current.
+        const message = cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then refresh the page.' : (cause as Error).message;
+        if (!controller.signal.aborted) setPollError(message);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 3000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [csrf]);
+  const agents = snapshot?.agents ?? [];
+  const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
+  return <section className="panel narrow" aria-labelledby="harness-title">
+    <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
+    {/* One agent keeps the single-agent wording; the per-agent wording appears only when there are several. */}
+    <p>{agents.length > 1 ? 'Choose the AI model each agent uses to carry out your requests.' : "Choose the AI model that Factory's Worker uses to carry out your tasks."}</p>
+    {!snapshot && !pollError && <p role="status">Loading settings...</p>}
+    {agents.length > 1 && <div className="harness-form">
+      <label htmlFor="harness-agent">Agent</label>
+      <select id="harness-agent" value={agentName} onChange={(event) => setChosen(event.target.value)}>
+        {agents.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
+      </select>
+    </div>}
+    {agents.length > 1 && <p className="muted">Each agent has its own settings.</p>}
+    {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} agents={agents} setSnapshot={setSnapshot} />}
+    {pollError && !snapshot && <p className="error" role="alert">{pollError}</p>}
+    {pollError && snapshot && <p className="muted" aria-live="polite">Can't reach Factory right now; showing the last known status.</p>}
+  </section>;
+}
+
+type AgentProps = { csrf: string; snapshot: Snapshot; agentName: string | undefined; agents: AgentView[]; setSnapshot: Dispatch<SetStateAction<Snapshot | undefined>> };
+
+// One agent's form. It is keyed by agent name, so each agent keeps its own unsaved edits and test state.
+function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnapshot }: AgentProps) {
+  const snapshot = scopeView(full, agentName);
+  const [provider, setProvider] = useState(snapshot.settings?.provider || '');
+  const [model, setModel] = useState(snapshot.settings?.model || '');
   const [manual, setManual] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [wasInUse, setWasInUse] = useState(false);
+  const preselected = useRef(false);
   // Aborted on unmount, so a running check stops polling and never confirms.
   const lifetime = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -42,58 +112,42 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     lifetime.current = controller;
     return () => controller.abort();
   }, []);
+  // With nothing saved, start from the Worker's first model once it reports one.
   useEffect(() => {
-    const controller = new AbortController();
-    let initialized = false;
-    let preselected = false;
-    const refresh = async () => {
-      try {
-        const response = await fetch('/ui/api/v1/harness', { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
-        if (!response.ok) throw new Error(`Could not load AI model settings (error ${response.status}). Refresh the page to try again.`);
-        const value: Snapshot = await response.json();
-        if (!controller.signal.aborted) {
-          setSnapshot(value);
-          if (!initialized) { setProvider(value.settings.provider || ''); setModel(value.settings.model || ''); initialized = true; }
-          // With nothing saved, start from the Worker's first model once it reports one.
-          const first = value.worker_models?.[0];
-          if (!preselected && !value.settings.provider && first) {
-            setProvider((current) => current || first.provider); setModel((current) => current || first.model);
-            preselected = true;
-          }
-        }
-      } catch (cause) {
-        // A background refresh never replaces a more specific message, such as a check's result.
-        const message = cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then refresh the page.' : (cause as Error).message;
-        if (!controller.signal.aborted) setError((current) => current || message);
-      }
-    };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 3000);
-    return () => { controller.abort(); window.clearInterval(timer); };
-  }, [csrf]);
-  const settings = snapshot?.settings;
-  const workerModels = snapshot?.worker_models ?? [];
-  const keyOffered = Boolean(provider) && (snapshot?.api_key_providers ?? []).includes(provider);
-  const savedKey = snapshot?.saved_keys?.find((item) => item.provider === provider);
+    const first = snapshot.worker_models?.[0];
+    if (preselected.current || snapshot.settings.provider || !first) return;
+    preselected.current = true;
+    setProvider((current) => current || first.provider); setModel((current) => current || first.model);
+  }, [snapshot]);
+
+  const settings = snapshot.settings;
+  const workerModels = snapshot.worker_models ?? [];
+  const keyOffered = Boolean(provider) && (snapshot.api_key_providers ?? []).includes(provider);
+  const savedKey = snapshot.saved_keys?.find((item) => item.provider === provider);
+  // Keys are stored per provider, so another agent that uses the same provider shares this key.
+  const sharedWith = keyOffered ? agents.filter((item) => item.name !== agentName && (item.api_key_providers ?? []).includes(provider)).map((item) => item.label) : [];
   const dirty = provider !== (settings?.provider || '') || model !== (settings?.model || '') || (keyOffered && apiKey !== '');
   const listIndex = workerModels.findIndex((item) => item.provider === provider && item.model === model);
   const showInputs = workerModels.length === 0 || listIndex < 0 || manual;
   const canCheck = !pending && Boolean(settings) && provider.trim() !== '' && model.trim() !== '';
-  const confirmReason = pending ? 'Saving or testing. Please wait.' : !snapshot?.worker_online ? 'The Worker is not connected, so this model cannot be used yet. Check that the Worker is running.'
+  const confirmReason = pending ? 'Saving or testing. Please wait.' : !snapshot.worker_online ? 'The Worker is not connected, so this model cannot be used yet. Check that the Worker is running.'
     : dirty ? 'You have unsaved changes. Press the button above to save, test and use them.'
     : '';
   const checkReason = pending ? 'Saving or testing. Please wait.' : !settings ? 'Loading settings.' : 'Choose an AI service and a model to test.';
   const providerNames = [...new Set(workerModels.map((item) => item.provider))];
   // A typo is common, so an unlisted service gets a hint. It is still allowed: local or self-hosted services are valid.
   const unlistedProvider = showInputs && providerNames.length > 0 && provider.trim() !== '' && !providerNames.includes(provider.trim());
+  const noneReady = agents.length > 1 && !agents.some((item) => item.ready);
 
   const send = async (body: Record<string, unknown>): Promise<Settings> => {
-    const response = await fetch('/ui/api/v1/harness', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) });
+    const response = await fetch('/ui/api/v1/harness', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify({ ...(agentName ? { agent: agentName } : {}), ...body }) });
     const value = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(explainFailure(response.status, value.error?.code, value.error?.message));
     return value as Settings;
   };
-  const update = (next: Settings) => setSnapshot((previous) => previous ? { ...previous, settings: next, execution_ready: false } : previous);
+  // Writes this agent's part of the snapshot only.
+  const commit = (change: (scoped: Snapshot) => Snapshot) => setSnapshot((previous) => previous && mergeView(previous, agentName, change(scopeView(previous, agentName))));
+  const update = (next: Settings) => commit((previous) => ({ ...previous, settings: next, execution_ready: false }));
   const run = async (task: () => Promise<void>) => {
     setPending(true); setError('');
     try { await task(); } catch (cause) { if (!lifetime.current?.signal.aborted) setError(cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then try again.' : (cause as Error).message); } finally { setPending(false); }
@@ -125,9 +179,10 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
       await pause(1000, signal);
       const value = await fetchCheck(signal);
       if (signal.aborted) return undefined;
-      setSnapshot(value);
-      if (value.settings.validation !== validation) throw new Error('A newer test started, perhaps from another window. Its result appears below.');
-      if (value.settings.status !== 'pending') return value.settings;
+      const scoped = scopeView(value, agentName);
+      commit(() => scoped);
+      if (scoped.settings.validation !== validation) throw new Error('A newer test started, perhaps from another window. Its result appears below.');
+      if (scoped.settings.status !== 'pending') return scoped.settings;
     }
     throw new Error('The test is still running. This page updates when it finishes.');
   };
@@ -163,18 +218,16 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
     if (!item) return;
     setManual(false); setProvider(item.provider); setModel(item.model);
   };
+  const agentLabel = agents.length > 1 ? agents.find((item) => item.name === agentName)?.label : undefined;
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
   const status = dirty ? 'You have unsaved changes. Save and test them to check this model.'
-    : settings?.confirmed && snapshot?.execution_ready ? `Ready. New tasks use ${settings.provider} / ${settings.model}.`
+    : settings?.confirmed && snapshot.execution_ready ? `Ready. New tasks use ${settings.provider} / ${settings.model}.`
     : settings?.confirmed ? 'Confirmed, but new tasks are still blocked. The Worker may be stopped, or not ready yet (for example, its login or key is missing). Check that it is running; this page updates on its own.'
     : settings?.status === 'passed' ? 'The test passed, but this model is not in use yet. Use the button below to confirm it.'
     : settings?.status === 'pending' ? 'Testing this model now. This page updates when the test finishes.'
     : settings?.status === 'failed' ? 'The test failed. Read the reason below, fix it, then test again.'
     : 'Not in use yet. Press the button to save, test and use this model.';
-  return <section className="panel narrow" aria-labelledby="harness-title">
-    <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
-    <p>Choose the AI model that Factory's Worker uses to carry out your tasks.{keyOffered ? ' You can paste an API key (a password-like code from your AI service) below. Factory stores it encrypted and gives it only to the Worker.' : ' This AI service reads its login or key on the Worker\'s own computer, so do not paste them here.'}</p>
-    {!snapshot && !error && <p role="status">Loading settings...</p>}
+  return <>
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       {workerModels.length > 0 && <>
         <label htmlFor="harness-choice">Model</label>
@@ -192,26 +245,29 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
       {keyOffered && <>
         <label htmlFor="harness-api-key">API key for {provider}</label>
         <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="harness-api-key-help" />
-        <p id="harness-api-key-help" className="muted">{savedKey
+        <p className="muted">An API key is a password-like code from your AI service. Factory stores it encrypted and gives it only to the Worker.</p>
+        <p id="harness-api-key-help" className="muted">{withLinks(savedKey
           ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). It is never shown again. Leave this box empty to keep it.`
-          : provider === 'openai' ? 'No key saved. The Worker needs one: create a key at platform.openai.com.' : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.'}</p>
+          : provider === 'openai' ? 'No key saved. The Worker needs one: create a key at platform.openai.com.' : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.')}</p>
+        {sharedWith.length > 0 && <p className="muted">This key is also used by {sharedWith.join(', ')}. Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
         {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={pending} onClick={removeKey}>Remove saved key</button></div>}
       </>}
       <p className="muted">Changing the model pauses new tasks until the new model passes a test and is in use. Tasks already running keep the model they started with.</p>
       {!canCheck && <p className="muted">{checkReason}</p>}
-      <div className="actions"><button type="submit" disabled={!canCheck}>Save, test and use this model</button></div>
+      <div className="actions"><button type="submit" disabled={!canCheck}>Save, test and use this model{agentLabel ? ` for ${agentLabel}` : ''}</button></div>
       <p className="muted">{dirty ? 'Saves your changes, tests the model, and uses it for new work if the test passes.' : 'Tests the saved model again, and uses it for new work if the test passes.'}</p>
     </form>
     <h2>Status</h2>
-    <p role="status" className={settings?.confirmed && snapshot?.execution_ready && !dirty ? 'harness-ready' : undefined}>{status}</p>
-    {failure && <p className="error">{failure}</p>}
+    <p role="status" className={settings?.confirmed && snapshot.execution_ready && !dirty ? 'harness-ready' : undefined}>{agentLabel ? `${agentLabel}: ${status || 'Not tested yet.'}` : status}</p>
+    {noneReady && <p className="error">Factory cannot take new tasks yet. Choose an AI model for at least one agent, then test and use it.</p>}
+    {failure && <p className="error">{withLinks(failure)}</p>}
     {failure && <p className="muted">{wasInUse ? 'The model that was in use before this test is paused too. New tasks wait until a model passes its test and is in use again.' : 'New tasks wait until a model passes its test and is in use.'}</p>}
-    <p>Worker: {snapshot?.worker_online ? 'connected' : 'not connected'}. {settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
+    <p>Worker: {snapshot.worker_online ? 'connected' : 'not connected'}. {settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
     <p className="muted">A test sends the model one short message and allows no tools. It may use a small amount of your AI account's usage. It does not run a task or change any files. A passing test shows the model answered at that moment; it does not guarantee that later tasks will succeed.</p>
     {settings?.status === 'passed' && !settings.confirmed && <>
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
       {confirmReason && <p className="muted">{confirmReason}</p>}
     </>}
-    <p className="error" role="alert">{error}</p>
-  </section>;
+    {error && <p className="error" role="alert">{error}</p>}
+  </>;
 }

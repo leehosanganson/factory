@@ -5,21 +5,144 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
-	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const maxHarnessModels = 200
 
-func (c *remoteWorkerClient) reportHarnessExecutionFailure(ctx context.Context, settings restapi.HarnessSettings) {
+// harnessAgentRun is one configured native agent's check state on this Worker.
+// The control loop and claims both read it, so it is guarded by harnessMu.
+type harnessAgentRun struct {
+	native               nativeHarness
+	revision, validation uint64
+	result, reason       string
+	models               []restapi.HarnessModel
+	keyUsers             []string
+	settings             restapi.HarnessSettings
+	// key is the saved API key for settings.Provider, when that provider is one this agent uses.
+	key                                    string
+	attemptedRevision, attemptedValidation uint64
+}
+
+// harnessAgentReport is one agent in a Worker harness report. Its fields
+// mirror the single-agent report, one agent at a time.
+type harnessAgentReport struct {
+	Name       string                 `json:"name"`
+	Adapter    string                 `json:"adapter"`
+	Revision   uint64                 `json:"revision"`
+	Validation uint64                 `json:"validation"`
+	Result     string                 `json:"result"`
+	Reason     string                 `json:"reason,omitempty"`
+	Models     []restapi.HarnessModel `json:"models,omitempty"`
+	KeyUsers   []string               `json:"api_key_providers,omitempty"`
+}
+
+// newHarnessRuns creates one run per native agent. A Worker with no native
+// agent keeps the single legacy run, whose zero native reads Pi credentials as before.
+func newHarnessRuns(natives map[string]nativeHarness) map[string]*harnessAgentRun {
+	runs := make(map[string]*harnessAgentRun, len(natives))
+	for name, native := range natives {
+		runs[name] = &harnessAgentRun{native: native}
+	}
+	if len(runs) == 0 {
+		runs[""] = &harnessAgentRun{}
+	}
+	return runs
+}
+
+func sortedRunNames(runs map[string]*harnessAgentRun) []string {
+	names := make([]string, 0, len(runs))
+	for name := range runs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// reportHarnessExecutionFailure tells the Controller that a claimed agent's run
+// failed, so it re-checks that agent before more work starts.
+func (c *remoteWorkerClient) reportHarnessExecutionFailure(ctx context.Context, agent string, settings restapi.HarnessSettings) {
 	requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var result restapi.WorkerHarnessReply
-	_, _ = c.do(requestCtx, http.MethodPost, "/v1/worker/harness", map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "revision": settings.Revision, "validation": settings.Validation, "result": "execution_failed"}, &result)
+	if agent == "" {
+		// A claim without a named agent uses the single-agent report shape.
+		legacy := map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "revision": settings.Revision, "validation": settings.Validation, "result": "execution_failed"}
+		_, _ = c.do(requestCtx, http.MethodPost, "/v1/worker/harness", legacy, &result)
+		return
+	}
+	c.harnessMu.Lock()
+	run, ok := c.harnessRuns[agent]
+	if !ok {
+		c.harnessMu.Unlock()
+		return
+	}
+	report := c.agentReportLocked()
+	for i := range report.Agents {
+		if report.Agents[i].Name == agent {
+			report.Agents[i].Revision, report.Agents[i].Validation = settings.Revision, settings.Validation
+			report.Agents[i].Result = "execution_failed"
+			report.Agents[i].Reason = ""
+		}
+	}
+	run.result, run.reason = "execution_failed", ""
+	c.harnessMu.Unlock()
+	_, _ = c.do(requestCtx, http.MethodPost, "/v1/worker/harness", report, &result)
+}
+
+// agentReportLocked builds a report of every native agent's current state.
+func (c *remoteWorkerClient) agentReportLocked() harnessAgentsReport {
+	report := harnessAgentsReport{WorkerID: c.workerID, BootID: c.bootID, Agents: []harnessAgentReport{}}
+	for _, name := range sortedRunNames(c.harnessRuns) {
+		run := c.harnessRuns[name]
+		if name == "" {
+			continue
+		}
+		report.Agents = append(report.Agents, harnessAgentReport{Name: name, Adapter: run.native.adapter, Revision: run.revision, Validation: run.validation, Result: nonEmpty(run.result, "idle"), Reason: run.reason, Models: run.models, KeyUsers: run.native.apiKeyProviders()})
+	}
+	return report
+}
+
+func nonEmpty(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
+// harnessAgentsReport is the Worker's report when it runs named native agents.
+type harnessAgentsReport struct {
+	WorkerID string               `json:"worker_id"`
+	BootID   string               `json:"boot_id"`
+	Agents   []harnessAgentReport `json:"agents"`
+}
+
+// readyAgents lists the native agents this Worker can run now. Without
+// required credentials every configured agent is offered.
+func (c *remoteWorkerClient) readyAgents() []string {
+	c.harnessMu.Lock()
+	defer c.harnessMu.Unlock()
+	var ready []string
+	for _, name := range sortedRunNames(c.harnessRuns) {
+		run := c.harnessRuns[name]
+		if name == "" {
+			continue
+		}
+		if !c.requireCredentials || c.runCredentialsReadyLocked(run) {
+			ready = append(ready, name)
+		}
+	}
+	return ready
+}
+
+// runCredentialsReadyLocked reports whether a saved key or the agent's own login is available.
+func (c *remoteWorkerClient) runCredentialsReadyLocked(run *harnessAgentRun) bool {
+	return run.key != "" || run.native.credentialsReady()
 }
 
 // parseHarnessModels reads the rows after Pi's model table header, skipping blank lines and any ID the controller would reject.
@@ -43,10 +166,15 @@ func parseHarnessModels(output string) []restapi.HarnessModel {
 	return models
 }
 
-func (c *remoteWorkerClient) refreshHarnessModels(ctx context.Context) {
-	models := c.native.models(ctx)
+// refreshRunModels reads one agent's choices from its own CLI or catalog.
+func (c *remoteWorkerClient) refreshRunModels(ctx context.Context, name string) {
 	c.harnessMu.Lock()
-	c.harnessModels = models
+	run := c.harnessRuns[name]
+	native := run.native
+	c.harnessMu.Unlock()
+	models := native.models(ctx)
+	c.harnessMu.Lock()
+	run.models = models
 	c.harnessMu.Unlock()
 }
 
@@ -55,7 +183,111 @@ func (c *remoteWorkerClient) logHarnessFailure(settings restapi.HarnessSettings,
 	log.Printf("harness readiness check failed: provider=%s model=%s reason=%s", settings.Provider, settings.Model, reason)
 }
 
-func (c *remoteWorkerClient) runHarnessControl(ctx context.Context, config restserver.RemoteWorkerConfig) {
+// applyAgentReplyLocked stores the Controller's settings and key for each agent in the reply.
+func (c *remoteWorkerClient) applyAgentReplyLocked(reply restapi.WorkerHarnessReply) {
+	for name, agentReply := range reply.Agents {
+		run, ok := c.harnessRuns[name]
+		if !ok || name == "" {
+			continue
+		}
+		settings := agentReply.HarnessSettings
+		key := agentReply.APIKey
+		if !slices.Contains(run.native.apiKeyProviders(), settings.Provider) {
+			key = ""
+		}
+		run.settings, run.key = settings, key
+		if run.revision != settings.Revision || run.validation != settings.Validation {
+			run.result, run.reason = "idle", ""
+		}
+		run.revision, run.validation = settings.Revision, settings.Validation
+	}
+}
+
+// validateRun runs one agent's readiness probe. Only the trusted local
+// executable runs; the settings are data flags.
+func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
+	c.harnessMu.Lock()
+	run := c.harnessRuns[name]
+	settings, key, native := run.settings, run.key, run.native
+	run.attemptedRevision, run.attemptedValidation = settings.Revision, settings.Validation
+	run.result, run.reason = "failed", harness.ReasonUnknown
+	ready := c.runCredentialsReadyLocked(run)
+	c.harnessMu.Unlock()
+	c.refreshRunModels(ctx, name)
+	result, reason := "failed", harness.ReasonUnknown
+	if c.requireCredentials && !ready {
+		reason = harness.ReasonCredentialsUnavailable
+	} else if err := native.validate(ctx, settings, key); err == nil {
+		result, reason = "passed", ""
+	} else if failure, ok := err.(harness.ValidationError); ok {
+		reason = failure.Reason
+	}
+	c.harnessMu.Lock()
+	run.result, run.reason = result, reason
+	c.harnessMu.Unlock()
+	if result == "failed" {
+		c.logHarnessFailure(settings, reason)
+	}
+}
+
+// runHarnessControl keeps each configured agent's choice checked, one agent at a time.
+func (c *remoteWorkerClient) runHarnessControl(ctx context.Context) {
+	if !c.hasNativeRuns() {
+		c.runLegacyHarnessControl(ctx)
+		return
+	}
+	for _, name := range c.runNames() {
+		c.refreshRunModels(ctx, name)
+	}
+	for ctx.Err() == nil {
+		c.harnessMu.Lock()
+		report := c.agentReportLocked()
+		c.harnessMu.Unlock()
+		var reply restapi.WorkerHarnessReply
+		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		_, err := c.do(requestCtx, http.MethodPost, "/v1/worker/harness", report, &reply)
+		cancel()
+		if err == nil {
+			c.harnessMu.Lock()
+			c.applyAgentReplyLocked(reply)
+			c.harnessMu.Unlock()
+			for _, name := range c.runNames() {
+				c.harnessMu.Lock()
+				run := c.harnessRuns[name]
+				due := run.settings.Status == "pending" && (run.attemptedRevision != run.revision || run.attemptedValidation != run.validation)
+				c.harnessMu.Unlock()
+				if due {
+					c.validateRun(ctx, name)
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+		}
+	}
+}
+
+func (c *remoteWorkerClient) hasNativeRuns() bool {
+	c.harnessMu.Lock()
+	defer c.harnessMu.Unlock()
+	for name := range c.harnessRuns {
+		if name != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *remoteWorkerClient) runNames() []string {
+	c.harnessMu.Lock()
+	defer c.harnessMu.Unlock()
+	return sortedRunNames(c.harnessRuns)
+}
+
+// runLegacyHarnessControl serves a Worker with no native agent, which keeps the single-agent report shape.
+func (c *remoteWorkerClient) runLegacyHarnessControl(ctx context.Context) {
 	report := struct {
 		WorkerID   string                 `json:"worker_id"`
 		BootID     string                 `json:"boot_id"`
@@ -66,29 +298,17 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context, config rests
 		Models     []restapi.HarnessModel `json:"models,omitempty"`
 		KeyUsers   []string               `json:"api_key_providers,omitempty"`
 	}{WorkerID: c.workerID, BootID: c.bootID, Result: "idle"}
-	profile, native := configuredNativeHarness(config)
-	if native {
-		report.KeyUsers = profile.apiKeyProviders()
-	}
-	if native {
-		c.refreshHarnessModels(ctx)
-	}
 	var attemptedRevision, attemptedValidation uint64
 	for ctx.Err() == nil {
 		var reply restapi.WorkerHarnessReply
-		c.harnessMu.Lock()
-		report.Models = c.harnessModels
-		c.harnessMu.Unlock()
 		requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		_, err := c.do(requestCtx, http.MethodPost, "/v1/worker/harness", report, &reply)
 		cancel()
 		if err == nil {
 			settings := reply.HarnessSettings
-			if !slices.Contains(report.KeyUsers, settings.Provider) {
-				reply.APIKey = ""
-			}
+			// The legacy Worker never uses a saved key, as before named agents.
 			c.harnessMu.Lock()
-			c.harnessSettings, c.harnessKey = settings, reply.APIKey
+			c.harnessRuns[""].settings, c.harnessRuns[""].key = settings, ""
 			c.harnessMu.Unlock()
 			if report.Revision != settings.Revision || report.Validation != settings.Validation {
 				report.Result = "idle"
@@ -100,23 +320,7 @@ func (c *remoteWorkerClient) runHarnessControl(ctx context.Context, config rests
 				attemptedRevision, attemptedValidation = settings.Revision, settings.Validation
 				report.Result = "failed"
 				report.Reason = harness.ReasonUnknown
-				// Only the trusted local executable runs; UI values are data flags.
-				if native {
-					c.refreshHarnessModels(ctx)
-					if ready := c.credentialReadiness(); ready != nil && !*ready {
-						report.Reason = harness.ReasonCredentialsUnavailable
-					} else {
-						err := c.native.validate(ctx, settings, reply.APIKey)
-						if err == nil {
-							report.Result, report.Reason = "passed", ""
-						} else if failure, ok := err.(harness.ValidationError); ok {
-							report.Reason = failure.Reason
-						}
-					}
-				}
-				if report.Result == "failed" {
-					c.logHarnessFailure(settings, report.Reason)
-				}
+				c.logHarnessFailure(settings, report.Reason)
 			}
 		}
 		select {

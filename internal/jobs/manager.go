@@ -408,6 +408,8 @@ type ProgressSummary struct {
 
 // AttemptClaim pairs a claimed job snapshot with its fencing identity.
 type HarnessSelection struct {
+	// Agent is the named agent a claim runs on; empty means the single legacy agent.
+	Agent      string `json:"agent,omitempty"`
 	Validation uint64 `json:"validation"`
 	Revision   uint64 `json:"revision"`
 	Provider   string `json:"provider"`

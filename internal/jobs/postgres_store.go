@@ -447,10 +447,10 @@ func (s *PostgresStore) admitAsContext(parent context.Context, key, principalID 
 func (s *PostgresStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return s.claimNextContext(ctx, attemptAware, "", "", "", nil, false)
+	return s.claimNextContext(ctx, attemptAware, "", "", "", nil, false, nil)
 }
 
-func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool, selections ...*HarnessSelection) (AttemptClaim, error) {
+func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool, agents []string, selections ...*HarnessSelection) (AttemptClaim, error) {
 	var selection *HarnessSelection
 	if len(selections) > 0 {
 		selection = selections[0]
@@ -474,6 +474,12 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		capabilities := strings.Join(repositories, "\x00")
 		if threadSessions {
 			capabilities = "\x00thread_sessions\x00" + capabilities
+		}
+		if agents != nil {
+			// The agent set is part of the capability, so a replayed claim with a different set is refused.
+			sortedAgents := append([]string(nil), agents...)
+			sort.Strings(sortedAgents)
+			capabilities += "\x00agents\x00" + strings.Join(sortedAgents, "\x00")
 		}
 		repositoryCapabilityHash = fmt.Sprintf("%x", sha256.Sum256([]byte(capabilities)))
 	}
@@ -699,7 +705,7 @@ func (s *PostgresStore) ClaimNextAttemptForWorker(workerID, bootID string) (Atte
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return s.claimNextContext(ctx, true, workerID, bootID, "", nil, false)
+	return s.claimNextContext(ctx, true, workerID, bootID, "", nil, false, nil)
 }
 
 // ClaimRemoteAttempt returns the same attempt when claimID is retried while its
@@ -709,12 +715,12 @@ func (s *PostgresStore) ClaimRemoteAttempt(ctx context.Context, claimID, workerI
 	if ctx == nil || !validPostgresOwnerID(claimID) || !validPostgresOwnerID(workerID) || !validPostgresOwnerID(bootID) {
 		return AttemptClaim{}, ErrInvalidInput
 	}
-	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions)
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, nil)
 }
 
 // A nil selection permits exact replay only, never new allocation.
-func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claimID, workerID, bootID string, repositories []string, threadSessions bool, selection *HarnessSelection) (AttemptClaim, error) {
-	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, selection)
+func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claimID, workerID, bootID string, repositories []string, threadSessions bool, agents []string, selection *HarnessSelection) (AttemptClaim, error) {
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, selection)
 }
 
 func (s *PostgresStore) WaitClaim(ctx context.Context) (Snapshot, error) {
@@ -734,7 +740,7 @@ func (s *PostgresStore) waitClaim(ctx context.Context, attempt bool) (AttemptCla
 		if err := ctx.Err(); err != nil {
 			return AttemptClaim{}, err
 		}
-		c, err := s.claimNextContext(ctx, attempt, "", "", "", nil, false)
+		c, err := s.claimNextContext(ctx, attempt, "", "", "", nil, false, nil)
 		if err == nil {
 			return c, nil
 		}

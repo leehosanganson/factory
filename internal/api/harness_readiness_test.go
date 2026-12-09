@@ -42,7 +42,7 @@ func TestHarnessReportCarriesFailureReasonAndWorkerModels(t *testing.T) {
 		t.Fatalf("validate: %d", code)
 	}
 	report := func(extra string) int {
-		body := fmt.Sprintf(`{"worker_id":"worker-1","boot_id":"boot-1","revision":1,"validation":%d,%s}`, h.harness.settings.Validation, extra)
+		body := fmt.Sprintf(`{"worker_id":"worker-1","boot_id":"boot-1","revision":1,"validation":%d,%s}`, testAgentFor(h).settings.Validation, extra)
 		return remoteRequest(h, "/v1/worker/harness", body, remoteTestSecret).Code
 	}
 	settings := func() map[string]any { return harnessSnapshot(t, h)["settings"].(map[string]any) }
@@ -87,7 +87,7 @@ func TestHarnessReportCarriesFailureReasonAndWorkerModels(t *testing.T) {
 	if code := postHarness(t, h, `{"action":"validate","revision":2}`); code != 200 {
 		t.Fatalf("third validate: %d", code)
 	}
-	legacy := fmt.Sprintf(`{"worker_id":"worker-1","boot_id":"boot-1","revision":2,"validation":%d,"result":"passed"}`, h.harness.settings.Validation)
+	legacy := fmt.Sprintf(`{"worker_id":"worker-1","boot_id":"boot-1","revision":2,"validation":%d,"result":"passed"}`, testAgentFor(h).settings.Validation)
 	if code := remoteRequest(h, "/v1/worker/harness", legacy, remoteTestSecret).Code; code != 200 || settings()["status"] != "passed" {
 		t.Fatalf("old-style report rejected or ignored: %d %+v", code, settings())
 	}

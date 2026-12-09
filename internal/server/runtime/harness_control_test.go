@@ -3,7 +3,6 @@ package runtime
 import (
 	"context"
 	"encoding/json"
-	restserver "github.com/leehosanganson/factory/internal/server"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,21 +25,29 @@ func TestHarnessControlValidatesOnceAndReportsNoDiagnostics(t *testing.T) {
 		if r.URL.Path != "/v1/worker/harness" {
 			t.Errorf("unexpected route %s", r.URL.Path)
 		}
-		var report map[string]any
+		var report struct {
+			Agents []struct {
+				Name   string `json:"name"`
+				Result string `json:"result"`
+			} `json:"agents"`
+		}
 		_ = json.NewDecoder(r.Body).Decode(&report)
-		if report["result"] == "passed" {
+		if len(report.Agents) != 1 || report.Agents[0].Name != "pi" {
+			t.Errorf("report does not name the pi agent: %+v", report.Agents)
+		}
+		if len(report.Agents) == 1 && report.Agents[0].Result == "passed" {
 			reports++
 			if reports == 2 {
 				cancel()
 			}
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"revision": 1, "validation": 1, "provider": "local", "model": "safe", "status": "pending", "confirmed": false})
+		_ = json.NewEncoder(w).Encode(map[string]any{"agents": map[string]any{"pi": map[string]any{"revision": 1, "validation": 1, "provider": "local", "model": "safe", "status": "pending", "confirmed": false}}})
 	}))
 	defer server.Close()
-	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", native: nativeHarness{adapter: "a2a-pi", executable: exe}}
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker", bootID: "boot", harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "a2a-pi", executable: exe}})}
 	bounded, stop := context.WithTimeout(ctx, 8*time.Second)
 	defer stop()
-	client.runHarnessControl(bounded, restserver.RemoteWorkerConfig{HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"pi": {Adapter: "a2a-pi", Executable: exe}}})
+	client.runHarnessControl(bounded)
 	data, err := os.ReadFile(marker)
 	if err != nil || string(data) != "call\n" || reports != 2 {
 		t.Fatalf("probe repeated or missing: %q reports=%d %v", data, reports, err)
