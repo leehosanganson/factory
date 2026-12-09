@@ -218,7 +218,7 @@ test('AI model settings turns each failed save into a next step', { tag: '@core'
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await page.getByLabel('Model name', { exact: true }).fill('other-model');
-  const alert = page.locator('main').getByRole('alert');
+  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('alert');
   for (const expected of [
     'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.',
     'These settings changed in another window. Reload this page, then try again.',

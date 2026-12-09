@@ -54,6 +54,10 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "POST" and path in ("/ui/login", "/ui/logout", "/ui/api/v1/jobs", "/ui/api/v1/threads") and not parsed.query
             or self.command == "POST" and re.fullmatch(r"/ui/api/v1/schedules", path) and not parsed.query
             or self.command in ("PATCH", "DELETE") and re.fullmatch(r"/ui/api/v1/schedules/[A-Za-z0-9_-]+", path) and not parsed.query
+            or self.command == "GET" and path == "/ui/api/v1/github" and not parsed.query
+            or self.command == "DELETE" and path == "/ui/api/v1/github" and not parsed.query
+            or self.command == "POST" and path in ("/ui/api/v1/github/token", "/ui/api/v1/github/projects") and not parsed.query
+            or self.command == "DELETE" and re.fullmatch(r"/ui/api/v1/github/projects/[A-Za-z0-9_.-]+", path) and not parsed.query
         )
         if not allowed:
             self.send_error(404)
