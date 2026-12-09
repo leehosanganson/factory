@@ -31,7 +31,16 @@ https://localhost {
 			rewrite * /index.html
 			file_server
 		}
-		@asset path /ui/assets/dashboard.js /ui/assets/dashboard.css
+		# The service worker lives at /ui/ so browser push covers the whole dashboard.
+		@worker path /ui/sw.js
+		handle @worker {
+			root * /srv/factory
+			rewrite * /sw.js
+			file_server
+		}
+		@manifest path /ui/assets/manifest.webmanifest
+		header @manifest Content-Type application/manifest+json
+		@asset path /ui/assets/dashboard.js /ui/assets/dashboard.css /ui/assets/manifest.webmanifest /ui/assets/icon-192.png /ui/assets/icon-512.png
 		handle @asset {
 			root * /srv/factory
 			uri strip_prefix /ui/assets

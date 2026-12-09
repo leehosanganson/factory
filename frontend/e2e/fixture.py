@@ -36,7 +36,7 @@ class Proxy(http.server.BaseHTTPRequestHandler):
         parsed = urlsplit(self.path)
         path = parsed.path
         allowed = (
-            self.command == "GET" and path in ("/", "/ui", "/ui/", "/ui/session", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js") and not parsed.query
+            self.command == "GET" and path in ("/", "/ui", "/ui/", "/ui/session", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png") and not parsed.query
             or self.command == "GET" and path in ("/ui/api/v1/jobs", "/ui/api/v1/threads") and parsed.query in ("limit=100", "limit=50")
             or self.command == "GET" and path == "/ui/api/v1/operations" and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/notifications" and parsed.query == "limit=50"
