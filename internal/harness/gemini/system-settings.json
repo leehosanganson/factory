@@ -1,0 +1,27 @@
+{
+  "security": {
+    "auth": { "selectedType": "gemini-api-key" }
+  },
+  "general": {
+    "enableAutoUpdate": false,
+    "enableAutoUpdateNotification": false
+  },
+  "privacy": { "usageStatisticsEnabled": false },
+  "telemetry": { "enabled": false },
+  "hooksConfig": { "enabled": false },
+  "mcp": { "enabled": false },
+  "advanced": {
+    "ignoreLocalEnv": true,
+    "excludedEnvVars": [
+      "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA", "GOOGLE_VERTEX_BASE_URL",
+      "CODE_ASSIST_ENDPOINT", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID", "GOOGLE_CLOUD_LOCATION",
+      "GOOGLE_CLOUD_ACCESS_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_CLI_USE_COMPUTE_ADC", "GEMINI_DEFAULT_AUTH_TYPE",
+      "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+      "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+      "NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED", "NODE_USE_ENV_PROXY", "NODE_USE_SYSTEM_CA", "NODE_PATH", "SSL_CERT_FILE", "SSL_CERT_DIR",
+      "GEMINI_SANDBOX", "SANDBOX", "GEMINI_SANDBOX_PROXY_COMMAND", "GEMINI_SYSTEM_MD", "GEMINI_WRITE_SYSTEM_MD",
+      "GEMINI_CLI_SYSTEM_DEFAULTS_PATH", "GEMINI_DEBUG_LOG_FILE",
+      "OTEL_EXPORTER_OTLP_ENDPOINT", "GEMINI_TELEMETRY_OTLP_ENDPOINT", "DEBUG", "DEBUG_MODE"
+    ]
+  }
+}

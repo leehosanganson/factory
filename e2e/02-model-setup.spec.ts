@@ -10,8 +10,8 @@ async function openAiModelSettings(page: Page) {
 // its own models under the openai provider; OpenCode lists Anthropic models. Either
 // way the fake model answers.
 const harness = process.env.E2E_HARNESS ?? "claude";
-const keyProvider = harness === "codex" ? "openai" : "anthropic";
-const workerModel = { pi: "fake / scripted", codex: "openai / gpt-6.2-sol", opencode: "anthropic / claude-sonnet-5" }[harness] ?? "anthropic / sonnet";
+const keyProvider = { codex: "openai", gemini: "google" }[harness] ?? "anthropic";
+const workerModel = { pi: "fake / scripted", codex: "openai / gpt-6.2-sol", opencode: "anthropic / claude-sonnet-5", gemini: "google / gemini-3.8-flash" }[harness] ?? "anthropic / sonnet";
 const noKeySaved = harness === "codex"
   ? "No key saved. The Worker needs one: create a key at platform.openai.com."
   : "No key saved. Without one, the Worker uses its own sign-in, if it has one.";
