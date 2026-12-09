@@ -350,3 +350,8 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .answer-request.answered { border-color: var(--line); background: #f6f7f9; }
 .thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: #eef0f3; color: #7a818f; border-color: #c4cad4; cursor: not-allowed; }
 .workbench .answer-jump { border-color: var(--amber); background: #fff4df; color: var(--amber); font-weight: 750; }
+.issue-intake h3 { font: 650 1rem/1.4 var(--display); margin: 22px 0 4px; }
+.issue-intake .issue-intake-project:first-of-type h3 { margin-top: 12px; }
+.issue-intake-toggle { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: fit-content; margin: 10px 0 2px; cursor: pointer; font-weight: 650; }
+.issue-intake-toggle input { width: 1.25rem; height: 1.25rem; margin: 0; padding: 0; flex: none; accent-color: var(--green); }
+.issue-intake-note { margin: 0 0 6px; font-size: .875rem; }

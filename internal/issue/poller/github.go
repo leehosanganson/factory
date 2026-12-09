@@ -24,12 +24,6 @@ const (
 	githubResponseLimit  = 2 << 20
 )
 
-// These errors carry no token, response body or provider text. Callers map them to the generic check status.
-var (
-	errGitHubRateLimited  = errors.New("GitHub rate limit reached")
-	errGitHubUnauthorized = errors.New("GitHub rejected the token")
-)
-
 type GitHub struct {
 	token  string
 	origin string
@@ -160,11 +154,11 @@ func (g *GitHub) do(ctx context.Context, method, endpoint string, query url.Valu
 func githubStatusError(resp *http.Response) error {
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized:
-		return errGitHubUnauthorized
+		return ErrGitHubUnauthorized
 	case resp.StatusCode == http.StatusTooManyRequests:
-		return errGitHubRateLimited
+		return ErrGitHubRateLimited
 	case resp.StatusCode == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0"):
-		return errGitHubRateLimited
+		return ErrGitHubRateLimited
 	case resp.StatusCode == http.StatusForbidden:
 		return ErrIssuesForbidden
 	default:

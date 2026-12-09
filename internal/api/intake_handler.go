@@ -26,6 +26,8 @@ const (
 	intakeBusyCode      = "poller_busy"
 	intakeCheckCode     = "check_failed"
 	intakeForbidCode    = "issues_forbidden"
+	intakeTokenCode     = "token_rejected"
+	intakeRateCode      = "rate_limited"
 	intakeNoProjectCode = "project_disconnected"
 	intakeOwnerCode     = "owner_changed"
 	intakeConflictText  = "Another Factory process already watches this label. Ask your administrator."
@@ -152,7 +154,7 @@ func (h *Handler) putIntake(w http.ResponseWriter, r *http.Request, store intake
 	if !decodeRemoteWorkerJSON(w, r, &input, 4096) {
 		return
 	}
-	if !validIntakeLabel(input.Label) {
+	if !poller.ValidLabel(input.Label) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Enter the label exactly as it appears on GitHub, such as factory.")
 		return
 	}
@@ -200,18 +202,6 @@ func (h *Handler) disableIntake(w http.ResponseWriter, ctx context.Context, stor
 		return
 	}
 	writeJSON(w, http.StatusOK, intakeView(project.Alias, saved))
-}
-
-func validIntakeLabel(label string) bool {
-	if label == "" || len(label) > 100 || strings.TrimSpace(label) != label {
-		return false
-	}
-	for _, r := range label {
-		if r < 0x20 || r == 0x7f {
-			return false
-		}
-	}
-	return true
 }
 
 // RunIssueIntake polls enabled issue intake settings in this process until ctx
@@ -334,6 +324,10 @@ func (h *Handler) pollIntakeSource(ctx context.Context, store intakeStore, provi
 			code = ""
 		case errors.Is(err, poller.ErrIssuesForbidden):
 			code = intakeForbidCode
+		case errors.Is(err, poller.ErrGitHubUnauthorized):
+			code = intakeTokenCode
+		case errors.Is(err, poller.ErrGitHubRateLimited):
+			code = intakeRateCode
 		case ctx.Err() != nil:
 			return intakeCheckCode
 		}

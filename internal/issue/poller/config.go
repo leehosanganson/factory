@@ -85,7 +85,7 @@ func (c Config) Validate() error {
 			return fmt.Errorf("sources must contain exact owner/repo keys and valid destination aliases")
 		}
 	}
-	if !safeLabel(c.Trigger) {
+	if !ValidLabel(c.Trigger) {
 		return errors.New("trigger_label must be a nonempty exact GitHub label name")
 	}
 	interval, err := time.ParseDuration(c.PollEvery)

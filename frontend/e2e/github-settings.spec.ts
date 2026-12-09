@@ -311,12 +311,12 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
   await expect(region.getByRole('heading', { name: 'Start work from GitHub issues', exact: true })).toBeVisible();
-  await expect(region.getByText('When you add the label factory to an issue in this project, Factory makes a request from it and starts work. The issue\'s text is used as the task.')).toBeVisible();
-  await expect(region.getByRole('switch', { name: 'Turn on for this project' })).toBeChecked();
+  await expect(region.getByText('When someone adds the label factory to an open issue in this project, Factory creates a request from the issue and starts work. The issue\'s text is used as the task. Factory checks about once a minute. The new request appears on the board under Work.')).toBeVisible();
+  await expect(region.getByRole('switch', { name: 'On for this project' })).toBeChecked();
   await expect(region.getByLabel('Label to watch')).toHaveValue('factory');
-  await expect(region.getByText('Watching octo/widgets for the label factory. Last checked 2 minutes ago.')).toBeVisible();
+  await expect(region.getByText('Last checked 2 minutes ago.')).toBeVisible();
   await expect(region.getByRole('alert').filter({ hasText: 'GitHub would not let Factory read issues. Your token needs Issues: Read and write.' })).toBeVisible();
-  await expect(region.getByText('it removes this label from the issue', { exact: false })).toBeVisible();
+  await expect(region.getByText('When the request is created, Factory removes factory from the issue.', { exact: false })).toBeVisible();
 });
 
 test('issue intake explains a label already owned by another process, and leaves the toggle off', { tag: '@core' }, async ({ page }) => {
@@ -327,7 +327,7 @@ test('issue intake explains a label already owned by another process, and leaves
   });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  const toggle = region.getByRole('switch', { name: 'Turn on for this project' });
+  const toggle = region.getByRole('switch', { name: 'Off for this project', exact: true });
   await toggle.click();
   await expect(region.getByRole('alert').filter({ hasText: 'Another Factory process already watches this label. Ask your administrator.' })).toBeVisible();
   await expect(toggle).not.toBeChecked();

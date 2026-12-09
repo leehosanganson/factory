@@ -28,11 +28,12 @@ const issueOneJSON = `{"id":101,"number":1,"title":"Fix the login page","body":"
 // intakeIssueFake answers the GitHub calls an intake poll makes for octo/gadgets, next to the
 // connection and project calls. It records trigger-label removals and can answer 403 to issue reads.
 type intakeIssueFake struct {
-	server    *httptest.Server
-	forbidden atomic.Bool
-	labeled   atomic.Bool
-	mu        sync.Mutex
-	removed   []string
+	server      *httptest.Server
+	forbidden   atomic.Bool
+	issueStatus atomic.Int32
+	labeled     atomic.Bool
+	mu          sync.Mutex
+	removed     []string
 }
 
 func newIntakeIssueFake(t *testing.T) *intakeIssueFake {
@@ -48,6 +49,10 @@ func newIntakeIssueFake(t *testing.T) *intakeIssueFake {
 		case r.URL.Path == "/user":
 			writeJSON(w, http.StatusOK, map[string]any{"login": "octo-user", "id": 4242, "name": "Octo User"})
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/octo/gadgets/issues":
+			if status := int(fake.issueStatus.Load()); status != 0 {
+				writeError(w, status, "failed", "GitHub answered with an error")
+				return
+			}
 			if fake.forbidden.Load() {
 				writeError(w, http.StatusForbidden, "forbidden", "Resource not accessible by personal access token")
 				return
@@ -332,6 +337,39 @@ func TestPostgresIssueIntakeReportsIssuesPermissionAsLastError(t *testing.T) {
 	}
 }
 
+func TestPostgresIssueIntakeReportsTokenAndRateLimitAsOwnLastErrors(t *testing.T) {
+	cases := []struct {
+		status int
+		code   string
+	}{
+		{http.StatusUnauthorized, "token_rejected"},
+		{http.StatusTooManyRequests, "rate_limited"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.code, func(t *testing.T) {
+			_, h := newPostgresIntakeFixture(t)
+			fake := newIntakeIssueFake(t)
+			h.github.apiBase = fake.server.URL
+			h.github.client = &http.Client{Timeout: time.Second}
+			connectGitHub(t, h, githubTestToken)
+			if response := addGitHubProject(h, "octo/gadgets"); response.Code != http.StatusCreated {
+				t.Fatalf("add: %d %s", response.Code, response.Body.String())
+			}
+			if response := intakeCall(h, http.MethodPut, "/v1/intake/gadgets", `{"enabled":true,"label":"factory"}`); response.Code != http.StatusOK {
+				t.Fatalf("enable: %d %s", response.Code, response.Body.String())
+			}
+			fake.issueStatus.Store(int32(tc.status))
+			if err := h.pollIssueIntake(context.Background()); err == nil {
+				t.Fatal("failed poll succeeded")
+			}
+			response := intakeCall(h, http.MethodGet, "/v1/intake", "")
+			if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"last_error":"`+tc.code+`"`) {
+				t.Fatalf("list after %d: %d %s", tc.status, response.Code, response.Body.String())
+			}
+		})
+	}
+}
+
 func TestPostgresIssueIntakeRejectsNonOperatorAndBadLabel(t *testing.T) {
 	_, h := newPostgresIntakeFixture(t)
 	fake := newFakeGitHub(t)
@@ -348,6 +386,12 @@ func TestPostgresIssueIntakeRejectsNonOperatorAndBadLabel(t *testing.T) {
 	}
 	if bad := intakeCall(h, http.MethodPut, "/v1/intake/gadgets", `{"enabled":true,"label":" factory"}`); bad.Code != http.StatusBadRequest {
 		t.Fatalf("padded label: %d %s", bad.Code, bad.Body.String())
+	}
+	for _, label := range []string{"needs,review", "bad\\u0001label", ""} {
+		body := `{"enabled":true,"label":"` + label + `"}`
+		if bad := intakeCall(h, http.MethodPut, "/v1/intake/gadgets", body); bad.Code != http.StatusBadRequest || !strings.Contains(bad.Body.String(), "exactly as it appears on GitHub") {
+			t.Fatalf("label %q: %d %s", label, bad.Code, bad.Body.String())
+		}
 	}
 	if missing := intakeCall(h, http.MethodPut, "/v1/intake/nope", `{"enabled":true,"label":"factory"}`); missing.Code != http.StatusNotFound {
 		t.Fatalf("unknown alias: %d %s", missing.Code, missing.Body.String())

@@ -47,10 +47,19 @@ type Store interface {
 // which means the token lacks Issues read permission for the source.
 var ErrIssuesForbidden = errors.New("GitHub would not let Factory read issues")
 
-// providerError keeps the fixed message and preserves only the permission class.
+// ErrGitHubUnauthorized reports that GitHub answered HTTP 401, so the saved token
+// was not accepted.
+var ErrGitHubUnauthorized = errors.New("GitHub rejected the token")
+
+// ErrGitHubRateLimited reports that GitHub asked Factory to slow down.
+var ErrGitHubRateLimited = errors.New("GitHub rate limit reached")
+
+// providerError keeps the fixed message and preserves only the access class.
 func providerError(message string, err error) error {
-	if errors.Is(err, ErrIssuesForbidden) {
-		return fmt.Errorf("%s: %w", message, ErrIssuesForbidden)
+	for _, class := range []error{ErrIssuesForbidden, ErrGitHubUnauthorized, ErrGitHubRateLimited} {
+		if errors.Is(err, class) {
+			return fmt.Errorf("%s: %w", message, class)
+		}
 	}
 	return errors.New(message)
 }
@@ -73,7 +82,7 @@ func (p Poller) principal() string {
 }
 
 func (p Poller) Run(ctx context.Context) error {
-	if ctx == nil || p.Provider == nil || p.Store == nil || p.Config.Interval() <= 0 || p.Config.BatchSize < 1 || p.Config.BatchSize > maxCandidates || p.Config.TaskBytes < 1 || p.Config.TaskBytes > maxTaskBytes || p.Config.RegistryBytes < 1 || p.Config.RegistryBytes > 256<<20 || !safeLabel(p.Config.Trigger) || len(p.Config.Sources) == 0 {
+	if ctx == nil || p.Provider == nil || p.Store == nil || p.Config.Interval() <= 0 || p.Config.BatchSize < 1 || p.Config.BatchSize > maxCandidates || p.Config.TaskBytes < 1 || p.Config.TaskBytes > maxTaskBytes || p.Config.RegistryBytes < 1 || p.Config.RegistryBytes > 256<<20 || !ValidLabel(p.Config.Trigger) || len(p.Config.Sources) == 0 {
 		return errors.New("issue poller is not configured")
 	}
 	ticker := time.NewTicker(p.Config.Interval())
@@ -91,7 +100,7 @@ func (p Poller) Run(ctx context.Context) error {
 }
 
 func (p Poller) PollOnce(ctx context.Context) error {
-	if ctx == nil || p.Provider == nil || p.Store == nil || p.Config.TaskBytes < 1 || p.Config.TaskBytes > maxTaskBytes || p.Config.RegistryBytes < 1 || p.Config.RegistryBytes > 256<<20 || !safeLabel(p.Config.Trigger) {
+	if ctx == nil || p.Provider == nil || p.Store == nil || p.Config.TaskBytes < 1 || p.Config.TaskBytes > maxTaskBytes || p.Config.RegistryBytes < 1 || p.Config.RegistryBytes > 256<<20 || !ValidLabel(p.Config.Trigger) {
 		return errors.New("issue poller is not configured")
 	}
 	pending, err := p.Store.ListIssuePollerPending(ctx)
@@ -351,8 +360,10 @@ func validVersion(value string) bool {
 	return true
 }
 
-func safeLabel(value string) bool {
-	if !labelPattern.MatchString(value) || strings.TrimSpace(value) != value {
+// ValidLabel reports whether value is a label name Factory can search and remove
+// exactly. Commas are refused because GitHub reads the labels query as a list.
+func ValidLabel(value string) bool {
+	if !labelPattern.MatchString(value) || strings.TrimSpace(value) != value || strings.ContainsRune(value, ',') {
 		return false
 	}
 	for _, char := range value {

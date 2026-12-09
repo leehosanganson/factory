@@ -19,6 +19,19 @@ func TestLoadConfigRejectsUnknownFieldsWithoutLeakingDSN(t *testing.T) {
 	}
 }
 
+func TestValidLabelRefusesCommasControlsAndPadding(t *testing.T) {
+	for _, label := range []string{"factory", "needs work", "ready:now"} {
+		if !ValidLabel(label) {
+			t.Fatalf("ValidLabel(%q) = false, want true", label)
+		}
+	}
+	for _, label := range []string{"", " factory", "factory ", "needs,review", "bad\x01label", strings.Repeat("a", 101)} {
+		if ValidLabel(label) {
+			t.Fatalf("ValidLabel(%q) = true, want false", label)
+		}
+	}
+}
+
 func TestLoadConfigRequiresAllMappingAndStorageSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	data := `{"postgres_dsn":"postgres://user:secret@localhost/factory","github_token_file":"/run/issue-token","sources":{"acme/repo":"dest"},"trigger_label":"ready","poll_interval":"1s","batch_size":10,"queue_capacity":4,"workers":2,"max_records":10,"max_events_per_job":20,"task_bytes":262144,"registry_bytes":268435456}`

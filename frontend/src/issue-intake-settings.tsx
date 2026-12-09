@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 
 type IntakeSource = { alias: string; repository: string; label: string; enabled: boolean; last_checked_at?: string; last_error: string };
-type Unavailable = { reason: string };
 
 const base = '/ui/api/v1/intake';
 const loadFailure = 'Factory could not load issue settings. Refresh the page to try again.';
@@ -27,6 +26,8 @@ function lastErrorText(code: string): string {
   switch (code) {
     case '': return '';
     case 'issues_forbidden': return 'GitHub would not let Factory read issues. Your token needs Issues: Read and write.';
+    case 'token_rejected': return 'GitHub did not accept the token. Reconnect GitHub above.';
+    case 'rate_limited': return 'GitHub asked Factory to slow down. It will try again later.';
     case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again.';
     case 'project_disconnected': return 'This repository is no longer connected. Add it again to keep checking its issues.';
     case 'owner_changed': return 'Another Factory process already watches this label. Ask your administrator.';
@@ -46,10 +47,11 @@ function minutesAgo(iso: string, now: number): string {
 // IssueIntakeSettings lets the operator start Factory work from labelled GitHub issues, one row per connected project.
 export function IssueIntakeSettings({ csrf }: { csrf: string }) {
   const [sources, setSources] = useState<IntakeSource[]>();
-  const [unavailable, setUnavailable] = useState<Unavailable>();
+  const [unavailable, setUnavailable] = useState<{ reason: string }>();
   const [loadError, setLoadError] = useState('');
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
+  const [notices, setNotices] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [now] = useState(() => Date.now());
 
@@ -75,14 +77,16 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
     return () => controller.abort();
   }, [csrf]);
 
-  // save stores one project's enabled state and label, then shows the saved row.
-  const save = async (item: IntakeSource, enabled: boolean, label: string) => {
+  // save stores one project's enabled state and label, then shows the saved row and a short notice.
+  const save = async (item: IntakeSource, enabled: boolean, label: string, notice: string) => {
     setBusy(item.alias);
     setErrors((current) => ({ ...current, [item.alias]: '' }));
+    setNotices((current) => ({ ...current, [item.alias]: '' }));
     try {
       const saved = await call<IntakeSource>(csrf, `/${encodeURIComponent(item.alias)}`, 'PUT', { enabled, label });
       setSources((current) => (current || []).map((row) => (row.alias === item.alias ? saved : row)));
       setLabels((current) => ({ ...current, [item.alias]: saved.label }));
+      setNotices((current) => ({ ...current, [item.alias]: notice }));
     } catch (cause) {
       setErrors((current) => ({ ...current, [item.alias]: cause instanceof RequestFailure && cause.message ? cause.message : saveFailure }));
     } finally {
@@ -98,7 +102,6 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
   }
 
   return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
-    <p className="eyebrow">GitHub issues</p>
     <h2 id="issue-intake-title">Start work from GitHub issues</h2>
     {loadError && <p className="error" role="alert">{loadError}</p>}
     {!sources && !loadError && <p role="status">Loading issue settings...</p>}
@@ -108,17 +111,22 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
       const error = errors[item.alias];
       const checked = item.last_checked_at ? `Last checked ${minutesAgo(item.last_checked_at, now)}.` : 'Factory has not checked yet.';
       const problem = lastErrorText(item.last_error);
+      const status = [notices[item.alias], checked].filter(Boolean).join(' ');
       return <div className="issue-intake-project" key={item.alias}>
         <h3>{item.repository}</h3>
-        <p>When you add the label <code>{item.label}</code> to an issue in this project, Factory makes a request from it and starts work. The issue's text is used as the task.</p>
-        <label className="issue-intake-toggle"><input type="checkbox" role="switch" checked={item.enabled} disabled={busy === item.alias} aria-checked={item.enabled} onChange={(event) => void save(item, event.target.checked, label.trim() || item.label)} /> Turn on for this project</label>
-        <form className="github-form" onSubmit={(event) => { event.preventDefault(); void save(item, item.enabled, label.trim()); }}>
+        <p>When someone adds the label <code>{item.label}</code> to an open issue in this project, Factory creates a request from the issue and starts work. The issue's text is used as the task. Factory checks about once a minute. The new request appears on the board under Work.</p>
+        <label className="issue-intake-toggle">
+          <input type="checkbox" role="switch" checked={item.enabled} disabled={busy === item.alias} onChange={(event) => void save(item, event.target.checked, label.trim() || item.label, event.target.checked ? 'Turned on.' : 'Turned off.')} />
+          <span>{item.enabled ? 'On' : 'Off'} for this project</span>
+        </label>
+        <p className="muted issue-intake-note">Changing the switch saves at once.</p>
+        <form className="github-form" onSubmit={(event) => { event.preventDefault(); void save(item, item.enabled, label.trim(), 'Label saved.'); }}>
           <label htmlFor={`issue-label-${item.alias}`}>Label to watch</label>
           <input id={`issue-label-${item.alias}`} value={label} onChange={(event) => setLabels((current) => ({ ...current, [item.alias]: event.target.value }))} autoComplete="off" spellCheck={false} disabled={busy === item.alias} aria-invalid={error ? true : undefined}/>
+          <p className="muted">When the request is created, Factory removes <code>{item.label}</code> from the issue. It does not close the issue or add a comment.</p>
           <div className="actions"><button type="submit" className="secondary" disabled={busy === item.alias || label.trim() === ''}>Save label</button></div>
         </form>
-        <p role="status" className="muted">{item.enabled ? `Watching ${item.repository} for the label ${item.label}. ${checked}` : `Off for ${item.repository}. ${checked}`}</p>
-        <p className="muted">When Factory starts the work, it removes this label from the issue. It does not close the issue or add a comment.</p>
+        <p role="status" className="muted">{status}</p>
         {problem && <p className="github-field-error" role="alert">{problem}</p>}
         {error && <p className="github-field-error" role="alert">{error}</p>}
       </div>;
