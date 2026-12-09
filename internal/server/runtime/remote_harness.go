@@ -45,7 +45,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 	}
-	reply, err := runner.Run(ctx, harness.Task{
+	reply, err := runHarnessTask(ctx, runner, harness.Task{
 		WorkDir: ws.WorktreePath, StateDir: ws.StatePath,
 		Prompt: job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	})
@@ -100,4 +100,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence.Reply, evidence.ReplyTruncated = reply.Text, reply.Truncated
 	}
 	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication)
+}
+
+// runHarnessTask runs task. When a resume finds no retained session, it starts
+// once more in the same retained worktree without chat memory: the files
+// remain, only the conversation is lost.
+func runHarnessTask(ctx context.Context, runner harness.Runner, task harness.Task) (harness.Reply, error) {
+	reply, err := runner.Run(ctx, task)
+	if task.Resume && errors.Is(err, harness.ErrSessionUnavailable) {
+		task.Resume = false
+		return runner.Run(ctx, task)
+	}
+	return reply, err
 }

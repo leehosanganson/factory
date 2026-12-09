@@ -3,6 +3,7 @@ package pi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,11 +32,11 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if task.Resume {
 		matches, err := filepath.Glob(filepath.Join(task.StateDir, "*_thread.jsonl"))
 		if err != nil || len(matches) != 1 {
-			return harness.Reply{}, errors.New("retained Pi session is unavailable")
+			return harness.Reply{}, fmt.Errorf("retained Pi %w", harness.ErrSessionUnavailable)
 		}
 		info, err := os.Lstat(matches[0])
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return harness.Reply{}, errors.New("retained Pi session is unavailable")
+			return harness.Reply{}, fmt.Errorf("retained Pi %w", harness.ErrSessionUnavailable)
 		}
 		args = append(args, "--session", matches[0])
 	} else {
