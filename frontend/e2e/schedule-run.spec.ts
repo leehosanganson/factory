@@ -16,7 +16,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
 
   const schedule = page.getByRole('region', { name: 'Schedules' }).getByRole('article').filter({
-    has: page.getByRole('heading', { name: scheduleID, exact: true }),
+    has: page.locator(`.schedule-id[title="${scheduleID}"]`),
   });
   const shown = await page.evaluate((value) => new Date(value).toLocaleString(), occurrence);
   const run = schedule.getByRole('listitem').filter({ hasText: shown });
@@ -33,7 +33,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   await expect(detail).toHaveCount(0);
   const jobResponse = page.waitForResponse((response) => response.request().method() === 'GET'
     && response.url() === new URL(`/ui/api/v1/jobs/${jobID}`, fixture.url).href);
-  await run.getByRole('link', { name: `Job ${jobID}`, exact: true }).click();
+  await run.getByRole('link', { name: `Open job ${jobID}`, exact: true }).click();
   const response = await jobResponse;
   expect(response.ok()).toBe(true);
   expect(await response.json()).toMatchObject({
