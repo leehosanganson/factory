@@ -400,7 +400,7 @@ func dashboardProxyAllowed(path, method string) bool {
 		if len(parts) == 1 && parts[0] != "" {
 			return method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete
 		}
-		return len(parts) == 2 && parts[0] != "" && parts[1] == "runs" && method == http.MethodGet
+		return len(parts) == 2 && parts[0] != "" && (parts[1] == "runs" && method == http.MethodGet || parts[1] == "run" && method == http.MethodPost)
 	}
 	return false
 }

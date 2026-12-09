@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 import { shot, signIn } from "./helpers";
 
 // The operator sets up a recurring task in plain words under Tasks and schedules.
-// The schedule is paused before the spec ends, so it cannot start a run during the tour.
-test("an operator schedules a weekday task in plain words and sees it in the list", async ({ page }) => {
+// The operator then runs it once now, waits for that run to finish (shown as "Finished"), and pauses the schedule
+// before the spec ends, so it cannot start another run during the tour.
+test("an operator schedules a weekday task in plain words, runs it now, and sees the finished run", async ({ page }) => {
   await signIn(page);
   await page.getByRole("banner").getByRole("link", { name: "Tasks and schedules", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Schedules", exact: true })).toBeVisible();
@@ -19,10 +20,16 @@ test("an operator schedules a weekday task in plain words and sees it in the lis
   await expect(rows).toHaveCount(1);
   const row = rows.first();
   await expect(row).toContainText("Every weekday (Monday to Friday)");
-  await expect(row.locator(".status")).toHaveText("Active");
+  await expect(row.locator(".schedule-heading .status")).toHaveText("Active");
+
+  // Run it now instead of waiting for 08:30. The run appears first under Recent runs and
+  // its status updates on the list's regular refresh until it finishes.
+  await row.getByRole("button", { name: "Run now", exact: true }).click();
+  const latestRun = row.locator(".schedule-runs li").first();
+  await expect(latestRun.locator(".status")).toHaveText("Finished", { timeout: 120_000 });
   await shot(page, "18-schedule");
 
   // Pause it so no run is started by this schedule while the rest of the tour runs.
   await row.getByRole("button", { name: "Pause" }).click();
-  await expect(row.locator(".status")).toHaveText("Paused");
+  await expect(row.locator(".schedule-heading .status")).toHaveText("Paused");
 });
