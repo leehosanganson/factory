@@ -310,11 +310,11 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await page.getByLabel('Project', { exact: true }).last().selectOption('fixture');
   await page.locator('#schedule-task').fill(marker);
   await page.getByRole('button', { name: 'Create schedule' }).click();
-  const createdRow = page.locator('.schedule-row').filter({ hasText: 'saved as 0 9 * * 1-5 (UTC)' });
+  const createdRow = page.locator('.schedule-row').filter({ has: page.locator('h3[title="Stored as 0 9 * * 1-5 (UTC)"]') });
   await expect(createdRow).toBeVisible();
-  const scheduleID = (await createdRow.locator('h3').textContent())?.trim();
+  const scheduleID = await createdRow.locator('.schedule-id').getAttribute('title');
   expect(scheduleID).toBeTruthy();
-  const row = page.locator('.schedule-row').filter({ has: page.locator('h3', { hasText: scheduleID! }) });
+  const row = page.locator('.schedule-row').filter({ has: page.locator(`.schedule-id[title="${scheduleID!}"]`) });
   await expect(row.getByText(marker)).toHaveCount(0);
   expect(requests.some((request) => request.path.endsWith(`/${scheduleID}`))).toBe(false);
 
@@ -339,18 +339,18 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await editForm.getByLabel('Cron (UTC)').fill('30 10 * * 1-5');
   await editForm.getByLabel('Task').fill('updated schedule task');
   await editForm.getByRole('button', { name: 'Save schedule' }).click();
-  await expect(row).toContainText('saved as 30 10 * * 1-5 (UTC)');
+  await expect(row.locator('h3')).toHaveAttribute('title', 'Stored as 30 10 * * 1-5 (UTC)');
   await expect(row.getByText('updated schedule task')).toHaveCount(0);
 
   await row.getByRole('button', { name: 'Pause' }).click();
-  await expect(row.locator('.status')).toHaveText('paused');
+  await expect(row.locator('.status')).toHaveText('Paused');
   await expect(page.locator('.notice')).toHaveText('Schedule paused.');
   await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(23, 107, 75)');
   await row.getByRole('button', { name: 'Resume' }).click();
-  await expect(row.locator('.status')).toHaveText('active');
+  await expect(row.locator('.status')).toHaveText('Active');
   page.once('dialog', (dialog) => dialog.accept());
   await row.getByRole('button', { name: 'Remove' }).click();
-  await expect(row.locator('.status')).toHaveText('removed');
+  await expect(row.locator('.status')).toHaveText('Removed');
   await expect(page.getByRole('status').filter({ hasText: 'Schedule removed.' })).toBeVisible();
   expect(requests.filter((request) => request.method === 'GET' && request.path === `/ui/api/v1/schedules/${scheduleID}`).length).toBe(1);
   expect(requests.filter((request) => ['PATCH', 'DELETE'].includes(request.method)).map((request) => request.ifMatch)).toEqual(['"1"', '"2"', '"3"', '"4"']);

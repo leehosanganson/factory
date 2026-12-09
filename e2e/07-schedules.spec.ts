@@ -1,0 +1,28 @@
+import { expect, test } from "@playwright/test";
+import { shot, signIn } from "./helpers";
+
+// The operator sets up a recurring task in plain words under Tasks and schedules.
+// The schedule is paused before the spec ends, so it cannot start a run during the tour.
+test("an operator schedules a weekday task in plain words and sees it in the list", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("banner").getByRole("link", { name: "Tasks and schedules", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Schedules", exact: true })).toBeVisible();
+
+  await page.getByLabel("How often", { exact: true }).selectOption("weekdays");
+  await page.getByLabel(/^Time \(your time/).fill("08:30");
+  await page.locator("#schedule-repository").selectOption("local");
+  await page.locator("#schedule-task").fill("Check the project each weekday and write a short status note.");
+  await page.getByRole("button", { name: "Create schedule" }).click();
+
+  // The tour's stack has no schedules before this one, so the only row is the new one.
+  const rows = page.locator(".schedule-row");
+  await expect(rows).toHaveCount(1);
+  const row = rows.first();
+  await expect(row).toContainText("Every weekday (Monday to Friday)");
+  await expect(row.locator(".status")).toHaveText("Active");
+  await shot(page, "18-schedule");
+
+  // Pause it so no run is started by this schedule while the rest of the tour runs.
+  await row.getByRole("button", { name: "Pause" }).click();
+  await expect(row.locator(".status")).toHaveText("Paused");
+});

@@ -63,9 +63,11 @@ test.describe('in New York in winter', () => {
     const rows = page.locator('.schedule-row');
     await expect(rows.nth(0)).toContainText('Every weekday (Monday to Friday) at 9:00 AM your time');
     await expect(rows.nth(1)).toContainText('Every Monday at 9:00 PM your time');
-    await expect(rows.nth(2)).toContainText('Custom timing · saved as */15 * * * * (UTC)');
+    await expect(rows.nth(2)).toContainText('Custom timing');
+    await expect(rows.nth(2).locator('h3')).toHaveAttribute('title', 'Stored as */15 * * * * (UTC)');
     await expect(page.getByText('Cron (UTC)')).toHaveCount(0);
-    await expect(rows.nth(3)).toContainText('Custom timing · saved as 0 * * * 1-5 (UTC)');
+    await expect(rows.nth(3)).toContainText('Custom timing');
+    await expect(rows.nth(3).locator('h3')).toHaveAttribute('title', 'Stored as 0 * * * 1-5 (UTC)');
     await page.getByRole('region', { name: 'Schedules' }).screenshot({ path: testInfo.outputPath('schedules.png') });
     await form.getByLabel('How often').selectOption('weekly');
     await form.screenshot({ path: testInfo.outputPath('schedule-form-weekly.png') });

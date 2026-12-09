@@ -33,7 +33,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   await expect(detail).toHaveCount(0);
   const jobResponse = page.waitForResponse((response) => response.request().method() === 'GET'
     && response.url() === new URL(`/ui/api/v1/jobs/${jobID}`, fixture.url).href);
-  await run.getByRole('link', { name: `Job ${jobID}`, exact: true }).click();
+  await run.getByRole('link', { name: `Open job ${jobID}`, exact: true }).click();
   const response = await jobResponse;
   expect(response.ok()).toBe(true);
   expect(await response.json()).toMatchObject({
