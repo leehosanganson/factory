@@ -392,7 +392,8 @@ function App() {
         const current: Session = await response.json();
         if (!active || !mounted.current) return false;
         if (current.authenticated && current.role === session.role && current.csrf === session.csrf) return true;
-        // Another tab may have replaced the shared cookie. Do not carry this tab's state into that session.
+        // Another tab may have replaced the shared cookie. Do not carry this tab's state, including unsent text, into that session.
+        clearUnsentText();
         window.location.reload();
       } catch { /* A transient connection failure does not invalidate local drafts. */ }
       return false;

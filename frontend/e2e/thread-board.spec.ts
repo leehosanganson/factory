@@ -121,12 +121,14 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
   await expect(page.locator('.thread-job')).toHaveCount(1);
   await page.reload();
   await expect(drafts).toBeVisible();
-  await expect(drafts).not.toContainText(otherTask);
+  // Unsent drafts survive a reload of this tab.
+  await expect(drafts).toContainText(otherTask);
   await addDraft(page, 'Clear this draft at sign-out.');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
   await expect(drafts).toBeVisible();
   await expect(drafts).not.toContainText('Clear this draft at sign-out.');
+  await expect(drafts).not.toContainText(otherTask);
   expect(writes).toHaveLength(2);
 });
 
