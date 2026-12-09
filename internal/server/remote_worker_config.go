@@ -33,7 +33,15 @@ type RemoteWorkerConfig struct {
 	Repositories       map[string]string              `json:"repositories"`
 	HarnessProfiles    map[string]RemoteHarnessConfig `json:"harness_profiles"`
 	VerificationChecks [][]string                     `json:"verification_checks,omitempty"`
-	Limits             RemoteWorkerLimits             `json:"limits"`
+	// AutoChecks runs advisory checks detected from project files when no
+	// verification_checks are configured. Nil means enabled.
+	AutoChecks *bool              `json:"auto_checks,omitempty"`
+	Limits     RemoteWorkerLimits `json:"limits"`
+}
+
+// AutoChecksEnabled reports whether the Worker may detect project checks.
+func (c RemoteWorkerConfig) AutoChecksEnabled() bool {
+	return c.AutoChecks == nil || *c.AutoChecks
 }
 
 // RemoteHarnessConfig is a locally trusted harness and its repository scope.
@@ -76,6 +84,9 @@ func LoadRemoteWorkerConfig(path string) (RemoteWorkerConfig, error) {
 	}
 	if raw, exists := fields["allow_insecure_http"]; exists && string(bytes.TrimSpace(raw)) != "true" && string(bytes.TrimSpace(raw)) != "false" {
 		return RemoteWorkerConfig{}, errors.New("parse remote Worker config: allow_insecure_http must be a boolean")
+	}
+	if raw, exists := fields["auto_checks"]; exists && string(bytes.TrimSpace(raw)) != "true" && string(bytes.TrimSpace(raw)) != "false" {
+		return RemoteWorkerConfig{}, errors.New("parse remote Worker config: auto_checks must be a boolean")
 	}
 	config := RemoteWorkerConfig{MaxConcurrentJobs: 1}
 	decoder := json.NewDecoder(bytes.NewReader(data))

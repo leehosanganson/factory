@@ -54,9 +54,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	harnessSucceeded := err == nil
 	evidence := remoteCheckEvidence(config.VerificationChecks)
+	var plan remoteCheckPlan
 	if err == nil {
-		evidence, err = runRemoteChecks(ctx, ws.WorktreePath, config.VerificationChecks)
+		plan = planRemoteChecks(config, ws.WorktreePath)
+		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	}
+	// Changes are computed after checks, so advisory checks have already removed
+	// what they created and the evidence matches the commit.
 	if harnessSucceeded {
 		evidence.Changes, evidence.ChangesTruncated = remoteChangesEvidence(ctx, ws.WorktreePath)
 	}
@@ -75,12 +79,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {
 		var commit string
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
-		// The Worker names checks by their configured command in the pull
-		// request only; Controller evidence keeps the anonymous check-NN names.
+		// The Worker names checks by their command in the pull request only;
+		// Controller evidence keeps the check-NN or detected-ID names.
 		for i, check := range evidence.Checks {
 			name := check.Name
-			if i < len(config.VerificationChecks) {
-				name = strings.Join(config.VerificationChecks[i], " ")
+			if i < len(plan.checks) {
+				name = strings.Join(plan.checks[i].Argv, " ")
 			}
 			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
 		}
