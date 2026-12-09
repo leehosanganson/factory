@@ -16,6 +16,7 @@
 | `04-after-restart` | After Controller and Worker restart, finds the earlier Thread and its replies, and runs new work. |
 | `05-sign-in-off` | With sign-in off (the Compose default), opens Factory from this computer without a password. |
 | `06-github-pull-request` (`@github`) | Connects GitHub in Settings, adds a repository, and sees a finished task open a pull request. |
+| `07-schedules` | Sets up a weekday task under Tasks and schedules in plain words, sees it in the list, and pauses it. |
 
 ## The fake model
 
