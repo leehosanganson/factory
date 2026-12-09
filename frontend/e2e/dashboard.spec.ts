@@ -516,6 +516,98 @@ test('operator can inspect worker session summaries through the read-only dashbo
   expect(requests.every((request) => request.method === 'GET')).toBe(true);
 });
 
+test('unsent task text and draft cards survive a reload in this browser until they are queued or discarded', async ({ page }) => {
+  const fixture = await runtime();
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+  const drafts = threads.getByRole('region', { name: 'Drafts', exact: true });
+  await threads.getByLabel('Task', { exact: true }).fill('Keep this unsent task text');
+  await page.reload();
+  await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('Keep this unsent task text');
+
+  await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
+  await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
+  await page.reload();
+  await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
+  await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('');
+
+  await drafts.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(drafts.getByText('Keep this unsent task text')).toHaveCount(0);
+  await page.reload();
+  await expect(drafts.getByText('Keep this unsent task text')).toHaveCount(0);
+});
+
+test('a queued draft is removed from browser storage once it is sent', async ({ page }) => {
+  const fixture = await runtime();
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+  const drafts = threads.getByRole('region', { name: 'Drafts', exact: true });
+  await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
+  await threads.getByLabel('Task', { exact: true }).fill('Queue this draft and then reload');
+  await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await page.reload();
+  await expect(drafts.getByText('Queue this draft and then reload')).toBeVisible();
+
+  await drafts.locator('.draft-ticket').getByRole('button', { name: 'Queue', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await page.reload();
+  await expect(threads.locator('.ticket-open', { hasText: 'Queue this draft and then reload' })).toBeVisible();
+  await expect(drafts.getByText('Queue this draft and then reload')).toHaveCount(0);
+  await expect(drafts.locator('.draft-ticket')).toHaveCount(0);
+});
+
+test('a follow-up typed in a request survives a reload and is cleared once it is sent', async ({ page }) => {
+  const fixture = await runtime();
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+  await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
+  await threads.getByLabel('Task', { exact: true }).fill('Start a request for the follow-up check');
+  await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await threads.getByRole('button', { name: 'Queue', exact: true }).click();
+  await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', /.+/);
+  const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
+  expect(threadID).toBeTruthy();
+  const followUp = page.getByLabel('Follow-up task', { exact: true });
+  await followUp.fill('Keep this follow-up text');
+  await page.reload();
+  await threads.locator(`[data-thread-id="${threadID}"]`).click();
+  await expect(followUp).toHaveValue('Keep this follow-up text');
+
+  await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
+  await expect(page.getByText('Follow-up sent. It appears below.')).toBeVisible();
+  await expect(followUp).toHaveValue('');
+  await page.reload();
+  await threads.locator(`[data-thread-id="${threadID}"]`).click();
+  await expect(followUp).toBeVisible();
+  await expect(followUp).toHaveValue('');
+});
+
+test('unavailable browser storage does not stop drafting or show an error', async ({ page }) => {
+  const fixture = await runtime();
+  await page.addInitScript(() => {
+    const deny = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
+    Storage.prototype.setItem = deny;
+    Storage.prototype.getItem = deny;
+    Storage.prototype.removeItem = deny;
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+  await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
+  await threads.getByLabel('Task', { exact: true }).fill('Draft while storage is blocked');
+  await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await expect(threads.getByRole('region', { name: 'Drafts', exact: true }).getByText('Draft while storage is blocked')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
 test('Thread owner sees a verified source edit and inbox notice after reload without operator controls', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await page.goto(fixture.url);

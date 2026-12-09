@@ -1,0 +1,66 @@
+import type { ThreadRequest } from './thread-board';
+
+// Unsent text stays in this browser's localStorage so a reload does not lose it. Only the
+// project alias, the task text, and the request key that lets a retry reuse one admission
+// are stored; no secret field is ever written here. Storage can be missing (private mode,
+// blocked site data, full quota), so every access is guarded and a failure is silent.
+export type StoredDraft = { key: string; requestKey: string; request: ThreadRequest };
+
+const draftsKey = 'factory.drafts.v1';
+const composeKey = 'factory.compose.v1';
+const followupPrefix = 'factory.followup.v1:';
+
+function read(key: string): string | null {
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
+
+function write(key: string, value: string) {
+  try {
+    if (value) window.localStorage.setItem(key, value);
+    else window.localStorage.removeItem(key);
+  } catch { /* The text then lasts only as long as this page. */ }
+}
+
+function isDraft(value: unknown): value is StoredDraft {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Partial<StoredDraft>;
+  return typeof row.key === 'string' && typeof row.requestKey === 'string' && !!row.request && typeof row.request.repository === 'string' && typeof row.request.task === 'string';
+}
+
+export function loadDrafts(): StoredDraft[] {
+  const raw = read(draftsKey);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(isDraft) : [];
+  } catch { return []; }
+}
+
+export function saveDrafts(drafts: StoredDraft[]) {
+  write(draftsKey, drafts.length ? JSON.stringify(drafts.map(({ key, requestKey, request }) => ({ key, requestKey, request }))) : '');
+}
+
+export function loadCompose(): string {
+  return read(composeKey) ?? '';
+}
+
+export function saveCompose(task: string) {
+  write(composeKey, task);
+}
+
+export function loadFollowup(threadID: string): string {
+  return read(followupPrefix + threadID) ?? '';
+}
+
+export function saveFollowup(threadID: string, task: string) {
+  write(followupPrefix + threadID, task);
+}
+
+// Signing out must not leave one person's unsent text for the next person in this browser.
+export function clearUnsentText() {
+  try {
+    for (const key of Object.keys(window.localStorage)) {
+      if (key === draftsKey || key === composeKey || key.startsWith(followupPrefix)) window.localStorage.removeItem(key);
+    }
+  } catch { /* Nothing readable was stored. */ }
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -11,6 +11,7 @@ import { AlertsControl, useDoneAlerts } from './alerts';
 import { PhoneAlerts } from './phone-alerts';
 import type { Thread, ThreadRequest } from './thread-board';
 import { SchedulePicker, describeCron } from './schedule-words';
+import { clearUnsentText, loadFollowup, saveFollowup } from './draft-storage';
 import './style.css';
 
 type Session = { repositories?: string[]; execution_ready?: boolean; password_login?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
@@ -444,7 +445,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login }); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice('');
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login }); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice('');
       threadSelection.current = null;
       appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -521,6 +522,8 @@ function App() {
     const id = thread.id; setThreadPending(true);
     try {
       const result = await api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': appendAttempt.current.key }, body: fingerprint }, session.csrf);
+      // Sent text is cleared even if the person has moved to another Thread meanwhile.
+      saveFollowup(id, '');
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;
         appendAttempt.current = null;
@@ -565,6 +568,12 @@ function App() {
 
   const notificationLabel = (threadID: string) => { const match = threads.find((row) => row.id === threadID); return match?.title ? threadLabel(match) : `Request ${shortID(threadID)}`; };
   const threadRepository = [...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? '';
+  // The follow-up field is remounted when the Thread or its project changes, so the unsent text is restored after each mount.
+  const followupFormKey = thread && !thread.completed_at ? `${thread.id}/${threadRepository}` : '';
+  const followupField = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    if (followupField.current && thread) followupField.current.value = loadFollowup(thread.id);
+  }, [followupFormKey]);
   const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Next step: choose an AI model</h2><p>Tasks can start once an AI model is set up. <a href="#harness">Open AI model settings</a> to choose, check, and confirm it.</p><p className="muted">Never paste passwords or API keys (secret keys for online services) into a task.</p></section> : null;
 
   if (!session.authenticated) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>Sign in</span></div></header><main><section className="panel narrow" aria-labelledby="login-title"><p className="eyebrow">FACTORY ACCESS</p><h1 id="login-title">Sign in</h1>{loginHint && <p className="notice success" role="status">{loginHint}</p>}<p className="muted">{session.password_login ? 'Use your Factory username and password.' : 'Use your enabled account token. It is held only in this form and is not saved.'}</p><form onSubmit={login}>{session.password_login && <><label htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" required maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} /></>}<label htmlFor="token">{session.password_login ? 'Password' : 'Access token'}</label><input id="token" name={session.password_login ? 'password' : 'token'} type="password" autoComplete="current-password" maxLength={1024} required value={token} onChange={(e) => setToken(e.target.value)} /><button type="submit" disabled={loginPending}>Sign in</button></form><p className="error" role="alert">{loginError}</p></section></main></>;
@@ -591,7 +600,7 @@ function App() {
       </div>
       </div><section className="thread-review" aria-label="Request review">
       <div className="thread-result" aria-live="polite">{thread && <><div className="review-header"><p className="review-kicker">Request</p><button type="button" className="secondary review-close" aria-label="Close request review" onClick={() => { const id = thread.id; activeThreadID.current = ''; threadSelection.current = null; setThreadFocus(null); setThread(null); setThreadJobs([]); window.requestAnimationFrame(() => { document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus(); }); }}>Back to board</button></div><h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>{threadLabel(thread)}</h2><p className="status">Request status: {statusWords(thread.status)}</p>{threadJobs.map((job, index) => <article className="thread-job" key={job.id}><strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong><span className={`status ${job.status === 'succeeded' && checkVerdict(job).tone !== 'checked' ? 'unchecked' : job.status}`}>{job.status === 'succeeded' ? 'Finished' : statusWords(job.status)}</span><span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span>{progressLine(job) && <p className="muted">{progressLine(job)}</p>}{job.specification && <section className="submitted-specification"><h3>What you asked for</h3><p className="muted">Project: {job.specification.repository}</p><p className="specification-text">{job.specification.task}</p></section>}{job.reply && <div className="safe-outcome"><h3>Agent's reply</h3><p className="task-reply">{job.reply}</p>{job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}{job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>{job.verification.checks?.map((check) => <p key={check.name}>{checkLabel(check.name)} {checkWords[check.outcome] ?? check.outcome}.</p>)}{job.verification.limitations?.map((limitation) => <p className="muted" key={limitation}>{limitationWords[limitation] ?? limitation}</p>)}</div>}<ChangedFiles job={job}/><details className="technical-details"><summary>Technical details</summary><p className="job-meta"><span className="job-id">Job {job.id}</span>{index === 0 && <> · Request <code>{thread.id}</code></>}</p></details></article>)}</>}</div>
-      {thread && !thread.completed_at && <section className="thread-controls" aria-label="Current request actions"><h3>Continue this request</h3><form key={`${thread.id}/${threadRepository}`} className="thread-form" onSubmit={appendThread}><RepositoryField id="thread-append-repository" label="Follow-up project" repositories={session.repositories} defaultValue={threadRepository}/><label htmlFor="thread-append-task">Follow-up task</label><textarea id="thread-append-task" name="task" rows={3} maxLength={262144} required/><button type="submit" disabled={threadPending}>Send follow-up</button></form></section>}
+      {thread && !thread.completed_at && <section className="thread-controls" aria-label="Current request actions"><h3>Continue this request</h3><form key={`${thread.id}/${threadRepository}`} className="thread-form" onSubmit={appendThread}><RepositoryField id="thread-append-repository" label="Follow-up project" repositories={session.repositories} defaultValue={threadRepository}/><label htmlFor="thread-append-task">Follow-up task</label><textarea id="thread-append-task" name="task" rows={3} maxLength={262144} required ref={followupField} onChange={(event) => { if (thread) saveFollowup(thread.id, event.currentTarget.value); }}/><button type="submit" disabled={threadPending}>Send follow-up</button></form></section>}
       {session.role === 'operator' && thread && !thread.completed_at && <section className="thread-controls" aria-label="Operator request actions"><h3>Complete this request</h3><p className="muted">Marks this request complete. Work already done is kept.</p><button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>Mark request complete</button></section>}
       {!thread && <div className="review-placeholder"><p className="review-kicker">Request review</p><h3>No request selected</h3><p>Select a card on the board to see its task, replies, and outcome, and to send a follow-up.</p></div>}
       </section></div>

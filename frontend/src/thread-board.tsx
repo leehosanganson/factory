@@ -1,6 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
+import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
 
 export type Thread = { id: string; title?: string; status: string; created_at: string; updated_at: string; completed_at?: string };
 export type ThreadRequest = { repository: string; task: string };
@@ -35,7 +36,9 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   queueBlocked?: boolean;
   repositories?: string[];
 }) {
-  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
+  const [composeTask, setComposeTask] = useState(loadCompose);
+  useEffect(() => saveDrafts(drafts), [drafts]);
   const [query, setQuery] = useState('');
   const editReturn = useRef<string | null>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -86,6 +89,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     if (!repository || !task.trim()) return;
     const draft = { key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request: { repository, task } };
     setDrafts((rows) => [...rows, draft]);
+    setComposeTask('');
+    saveCompose('');
     event.currentTarget.reset();
   }
 
@@ -118,11 +123,11 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{noMatches && <p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
-      <p className="lane-caption">Kept only in this browser tab. They are lost if you reload or close it. Nothing starts until you queue a draft.</p>
+      <p className="lane-caption">Kept in this browser until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
         <RepositoryField id="draft-repository" label="Project" repositories={repositories}/>
         <label htmlFor="draft-task">Task</label>
-        <textarea id="draft-task" name="task" rows={3} maxLength={262144} required onChange={(event) => event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a task.')}/>
+        <textarea id="draft-task" name="task" rows={3} maxLength={262144} required value={composeTask} onChange={(event) => { setComposeTask(event.currentTarget.value); saveCompose(event.currentTarget.value); event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a task.'); }}/>
         <button className="secondary" type="submit">Add draft</button>
       </form>
       <div className="ticket-stack">
