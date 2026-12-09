@@ -302,3 +302,4 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .check-headline.unchecked { color: var(--amber); }
 .check-headline.checked { color: #176b4b; }
 .status.unchecked { background: #fff4df; color: var(--amber); }
+.harness-ready { color: #176b4b; font-weight: 700; }

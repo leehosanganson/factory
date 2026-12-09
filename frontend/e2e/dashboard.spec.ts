@@ -121,18 +121,84 @@ test('operator picks a Worker model, saves and tests it, then confirms new work'
   await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
   // With nothing saved, the Worker's first model is preselected and ready to save.
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('0');
-  await expect(page.getByText('Saves your changes, then tests the model.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Save and test this model', exact: true }).click();
+  await expect(page.getByText('Saves your changes, tests the model, and uses it for new work if the test passes.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save, test and use this model', exact: true }).click();
   await expect(page.getByText('Testing this model now. This page updates when the test finishes.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
   workerFinished = true;
-  await expect(page.getByText('The test passed. Click "Use this model for new work" to start using it.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Use this model for new work', exact: true }).click();
-  await expect(page.getByText('Ready. New tasks use this model.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Ready\. New tasks use .+ \/ .+\.$/)).toBeVisible();
   expect(actions).toEqual(['save', 'validate', 'confirm']);
 });
 
-test('operator saves an API key that is never shown again, then removes it', { tag: '@core' }, async ({ page }) => {
+test('AI model settings suggests known AI service names and hints at an unlisted one', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const settings = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
+  await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'local', model: 'safe-model' }] } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Type a different model…' });
+  const service = page.getByLabel('AI service name', { exact: true });
+  await expect(service).toHaveAttribute('list', 'harness-provider-names');
+  await expect(page.locator('#harness-provider-names option')).toHaveAttribute('value', 'local');
+  await service.fill('openia');
+  await expect(page.getByText(/does not report an AI service named "openia"/)).toBeVisible();
+  await service.fill('local');
+  await expect(page.getByText(/does not report an AI service named/)).toHaveCount(0);
+});
+
+test('a newer test started elsewhere stops this check without confirming', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  let settings = { revision: 1, validation: 0, provider: 'local', model: 'safe-model', status: '', confirmed: false };
+  const actions: string[] = [];
+  await page.route('**/ui/api/v1/harness', async (route) => {
+    if (route.request().method() === 'POST') {
+      const input = route.request().postDataJSON(); actions.push(input.action);
+      if (input.action === 'validate') settings = { ...settings, validation: 1, status: 'pending' };
+      await route.fulfill({ json: settings });
+    } else {
+      // Another window starts a newer test while this one waits.
+      if (settings.validation === 1) settings = { ...settings, validation: 2 };
+      await route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'local', model: 'safe-model' }] } });
+    }
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  await page.getByRole('button', { name: 'Save, test and use this model', exact: true }).click();
+  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('alert');
+  await expect(alert).toHaveText('A newer test started, perhaps from another window. Its result appears below.', { timeout: 15_000 });
+  expect(actions).toEqual(['validate']);
+});
+
+test('a status check that keeps failing mid-test says the result appears after a refresh', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  let settings = { revision: 1, validation: 0, provider: 'local', model: 'safe-model', status: '', confirmed: false };
+  const actions: string[] = [];
+  await page.route('**/ui/api/v1/harness', async (route) => {
+    if (route.request().method() === 'POST') {
+      const input = route.request().postDataJSON(); actions.push(input.action);
+      if (input.action === 'validate') settings = { ...settings, validation: 1, status: 'pending' };
+      await route.fulfill({ json: settings });
+    } else if (settings.status === 'pending') {
+      await route.fulfill({ status: 500, json: { error: { code: 'unavailable', message: 'raw server text' } } });
+    } else {
+      await route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'local', model: 'safe-model' }] } });
+    }
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  await page.getByRole('button', { name: 'Save, test and use this model', exact: true }).click();
+  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('alert');
+  await expect(alert).toHaveText('Could not check the test result. The test may still be running; its result will appear after you refresh the page.', { timeout: 20_000 });
+  expect(actions).toEqual(['validate']);
+});
+
+test('operator saves an API key that is never shown again, then removes it',{ tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   let settings = { revision: 1, validation: 1, provider: 'anthropic', model: 'sonnet', status: 'failed', confirmed: false, failure_reason: 'credentials_unavailable' };
   let savedKeys: { provider: string; saved_at: string }[] = [];
@@ -148,6 +214,7 @@ test('operator saves an API key that is never shown again, then removes it', { t
       if (input.action === 'validate') settings = { ...settings, validation: settings.validation + 1, status: 'pending' };
       await route.fulfill({ json: settings });
     } else {
+      if (settings.status === 'pending') settings = { ...settings, status: 'failed', failure_reason: 'authentication_rejected' };
       await route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'anthropic', model: 'sonnet' }], saved_keys: savedKeys, api_key_providers: ['anthropic'] } });
     }
   });
@@ -160,8 +227,8 @@ test('operator saves an API key that is never shown again, then removes it', { t
   await expect(key).toHaveAttribute('type', 'password');
   await expect(page.getByText('No key saved. Without one, the Worker uses its own sign-in, if it has one.', { exact: true })).toBeVisible();
   await key.fill('sk-ant-e2e-0123456789');
-  await expect(page.getByText('Saves your changes, then tests the model.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Save and test this model', exact: true }).click();
+  await expect(page.getByText('Saves your changes, tests the model, and uses it for new work if the test passes.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save, test and use this model', exact: true }).click();
   await expect(page.getByText(/^A key is saved \(since .*\)\. It is never shown again\. Leave this box empty to keep it\.$/)).toBeVisible();
   await expect(key).toHaveValue('');
   expect(posts.map((input) => input.action)).toEqual(['save', 'validate']);
@@ -186,12 +253,11 @@ test('AI model settings labels every field and says why actions are off', { tag:
   await expect(section).toContainText("Choose the AI model that Factory's Worker uses to carry out your tasks.");
   await expect(page.getByLabel('AI service name', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Model name', { exact: true })).toBeVisible();
-  const save = page.getByRole('button', { name: 'Save and test this model', exact: true });
+  const save = page.getByRole('button', { name: 'Save, test and use this model', exact: true });
   await expect(save).toBeDisabled();
   await expect(page.getByText('Choose an AI service and a model to test.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Not tested yet. Test this model before using it for tasks.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toBeDisabled();
-  await expect(page.getByText('Test this model first. The button turns on after a test passes.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Not in use yet. Press the button to save, test and use this model.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
   await page.getByLabel('AI service name', { exact: true }).fill('local');
   await page.getByLabel('Model name', { exact: true }).fill('safe-model');
   await expect(save).toBeEnabled();
@@ -226,7 +292,7 @@ test('AI model settings turns each failed save into a next step', { tag: '@core'
     'Something went wrong. Try again.',
     'Could not reach Factory. Check your connection, then try again.',
   ]) {
-    await page.getByRole('button', { name: 'Save and test this model', exact: true }).click();
+    await page.getByRole('button', { name: 'Save, test and use this model', exact: true }).click();
     await expect(alert).toHaveText(expected);
   }
   await expect(page.getByText('raw server text')).toHaveCount(0);
@@ -266,7 +332,7 @@ test('operator returning from confirmed AI model settings sees readiness without
   await openAiModelSettings(page);
   await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Use this model for new work', exact: true }).click();
-  await expect(page.getByText('Ready. New tasks use this model.', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Ready\. New tasks use .+ \/ .+\.$/)).toBeVisible();
 
   await page.getByRole('link', { name: 'Workbench', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Next step: choose an AI model' })).toHaveCount(0);
@@ -288,8 +354,8 @@ test('operator sees a specific message for a failed Worker check', { tag: '@core
   await openAiModelSettings(page);
   await expect(page.getByText(/has no login or key for litellm/)).toBeVisible();
   await expect(page.getByText(/restart the Worker with make up/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toBeDisabled();
-  await expect(page.getByText('Test this model first. The button turns on after a test passes.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save, test and use this model', exact: true })).toBeEnabled();
 });
 
 test('operator can manage schedules without exposing definitions in summaries', { tag: '@core' }, async ({ page }) => {

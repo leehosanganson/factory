@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; checked_at?: string; failure_reason?: string };
 type WorkerModel = { provider: string; model: string };
@@ -11,7 +11,7 @@ const failureMessages: Record<string, (provider: string, model: string) => strin
   model_unavailable: (provider, model) => `${provider} does not offer ${model}. Pick a different model from the list, then test it.`,
   provider_unreachable: (provider) => `The Worker could not connect to ${provider}. Check the Worker's internet connection and the AI service address, then test again.`,
   timeout: (provider) => `${provider} took too long to answer. Wait a few minutes, then test again.`,
-  unknown_provider: (provider) => `The Worker does not know an AI service named ${provider}. Pick a model from the list.`,
+  unknown_provider: (provider) => `The Worker does not know an AI service named ${provider}. Choose one of its models in the Model list, or correct the AI service name.`,
 };
 const unknownFailure = 'The test failed for an unknown reason. Run make logs, look at the worker lines, then test again.';
 
@@ -34,6 +34,14 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [wasInUse, setWasInUse] = useState(false);
+  // Aborted on unmount, so a running check stops polling and never confirms.
+  const lifetime = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
     let initialized = false;
@@ -54,7 +62,9 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
           }
         }
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then refresh the page.' : (cause as Error).message);
+        // A background refresh never replaces a more specific message, such as a check's result.
+        const message = cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then refresh the page.' : (cause as Error).message;
+        if (!controller.signal.aborted) setError((current) => current || message);
       }
     };
     void refresh();
@@ -70,12 +80,12 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   const showInputs = workerModels.length === 0 || listIndex < 0 || manual;
   const canCheck = !pending && Boolean(settings) && provider.trim() !== '' && model.trim() !== '';
   const confirmReason = pending ? 'Saving or testing. Please wait.' : !snapshot?.worker_online ? 'The Worker is not connected, so this model cannot be used yet. Check that the Worker is running.'
-    : dirty ? 'You have unsaved changes. Save and test them first.'
-    : settings?.confirmed ? 'This model is already in use for new tasks.'
-    : settings?.status === 'pending' ? 'Testing this model. Wait for the test to finish.'
-    : settings?.status !== 'passed' ? 'Test this model first. The button turns on after a test passes.'
+    : dirty ? 'You have unsaved changes. Press the button above to save, test and use them.'
     : '';
   const checkReason = pending ? 'Saving or testing. Please wait.' : !settings ? 'Loading settings.' : 'Choose an AI service and a model to test.';
+  const providerNames = [...new Set(workerModels.map((item) => item.provider))];
+  // A typo is common, so an unlisted service gets a hint. It is still allowed: local or self-hosted services are valid.
+  const unlistedProvider = showInputs && providerNames.length > 0 && provider.trim() !== '' && !providerNames.includes(provider.trim());
 
   const send = async (body: Record<string, unknown>): Promise<Settings> => {
     const response = await fetch('/ui/api/v1/harness', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) });
@@ -86,17 +96,56 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   const update = (next: Settings) => setSnapshot((previous) => previous ? { ...previous, settings: next, execution_ready: false } : previous);
   const run = async (task: () => Promise<void>) => {
     setPending(true); setError('');
-    try { await task(); } catch (cause) { setError(cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then try again.' : (cause as Error).message); } finally { setPending(false); }
+    try { await task(); } catch (cause) { if (!lifetime.current?.signal.aborted) setError(cause instanceof TypeError ? 'Could not reach Factory. Check your connection, then try again.' : (cause as Error).message); } finally { setPending(false); }
   };
+  // Resolves after ms, or rejects at once if the page unmounts first.
+  const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+    if (signal.aborted) { reject(new DOMException('Aborted', 'AbortError')); return; }
+    const timer = window.setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    const onAbort = () => { window.clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  // A check can fail for a moment, so it is retried before the result is called unknown.
+  const fetchCheck = async (signal: AbortSignal): Promise<Snapshot> => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const response = await fetch('/ui/api/v1/harness', { signal, cache: 'no-store', credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`Could not load AI model settings (error ${response.status}).`);
+        return await response.json();
+      } catch (cause) {
+        if (signal.aborted) throw cause;
+        if (attempt === 3) throw new Error('Could not check the test result. The test may still be running; its result will appear after you refresh the page.');
+        await pause(attempt * 1000, signal);
+      }
+    }
+  };
+  // The Worker answers a test later, so wait for its result before the confirm step.
+  const awaitCheck = async (validation: number, signal: AbortSignal): Promise<Settings | undefined> => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      await pause(1000, signal);
+      const value = await fetchCheck(signal);
+      if (signal.aborted) return undefined;
+      setSnapshot(value);
+      if (value.settings.validation !== validation) throw new Error('A newer test started, perhaps from another window. Its result appears below.');
+      if (value.settings.status !== 'pending') return value.settings;
+    }
+    throw new Error('The test is still running. This page updates when it finishes.');
+  };
+  // One press saves, tests and, only after a passed test, confirms the model for new work.
   const saveAndCheck = () => void run(async () => {
-    if (!settings) return;
+    const signal = lifetime.current?.signal;
+    if (!settings || !signal) return;
+    setWasInUse(settings.confirmed);
     let current = settings;
     if (dirty) {
       current = await send({ action: 'save', revision: current.revision, validation: current.validation, provider, model, ...(keyOffered && apiKey ? { api_key: apiKey } : {}) });
       update(current);
       if (keyOffered && apiKey) { setApiKey(''); markKeySaved(provider); }
     }
-    update(await send({ action: 'validate', revision: current.revision, validation: current.validation }));
+    const tested = await send({ action: 'validate', revision: current.revision, validation: current.validation });
+    update(tested);
+    const result = await awaitCheck(tested.validation, signal);
+    if (result?.status === 'passed' && !signal.aborted) update(await send({ action: 'confirm', revision: result.revision, validation: result.validation }));
   });
   const markKeySaved = (name: string, removed = false) => setSnapshot((previous) => previous ? { ...previous, saved_keys: [...(previous.saved_keys ?? []).filter((item) => item.provider !== name), ...(removed ? [] : [{ provider: name, saved_at: new Date().toISOString() }])] } : previous);
   const removeKey = () => void run(async () => {
@@ -116,12 +165,12 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   };
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
   const status = dirty ? 'You have unsaved changes. Save and test them to check this model.'
-    : settings?.confirmed && snapshot?.execution_ready ? 'Ready. New tasks use this model.'
+    : settings?.confirmed && snapshot?.execution_ready ? `Ready. New tasks use ${settings.provider} / ${settings.model}.`
     : settings?.confirmed ? 'Confirmed, but new tasks are still blocked. The Worker may be stopped, or not ready yet (for example, its login or key is missing). Check that it is running; this page updates on its own.'
-    : settings?.status === 'passed' ? 'The test passed. Click "Use this model for new work" to start using it.'
+    : settings?.status === 'passed' ? 'The test passed, but this model is not in use yet. Use the button below to confirm it.'
     : settings?.status === 'pending' ? 'Testing this model now. This page updates when the test finishes.'
     : settings?.status === 'failed' ? 'The test failed. Read the reason below, fix it, then test again.'
-    : 'Not tested yet. Test this model before using it for tasks.';
+    : 'Not in use yet. Press the button to save, test and use this model.';
   return <section className="panel narrow" aria-labelledby="harness-title">
     <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
     <p>Choose the AI model that Factory's Worker uses to carry out your tasks.{keyOffered ? ' You can paste an API key (a password-like code from your AI service) below. Factory stores it encrypted and gives it only to the Worker.' : ' This AI service reads its login or key on the Worker\'s own computer, so do not paste them here.'}</p>
@@ -135,7 +184,9 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
         </select>
       </>}
       {showInputs && <>
-        <label htmlFor="harness-provider">AI service name</label><input id="harness-provider" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" />
+        <label htmlFor="harness-provider">AI service name</label><input id="harness-provider" list="harness-provider-names" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" aria-describedby={unlistedProvider ? 'harness-provider-hint' : undefined} />
+        <datalist id="harness-provider-names">{providerNames.map((name) => <option key={name} value={name} />)}</datalist>
+        {unlistedProvider && <p id="harness-provider-hint" className="muted">The Worker does not report an AI service named &quot;{provider.trim()}&quot;. It reports: {providerNames.join(', ')}. Check the spelling, or keep this name only for a local or self-hosted service.</p>}
         <label htmlFor="harness-model">Model name</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="For example: safe-model" />
       </>}
       {keyOffered && <>
@@ -146,18 +197,21 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
           : provider === 'openai' ? 'No key saved. The Worker needs one: create a key at platform.openai.com.' : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.'}</p>
         {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={pending} onClick={removeKey}>Remove saved key</button></div>}
       </>}
-      <p className="muted">Changing the model pauses new tasks until you test the new model and confirm it. Tasks already running keep the model they started with.</p>
+      <p className="muted">Changing the model pauses new tasks until the new model passes a test and is in use. Tasks already running keep the model they started with.</p>
       {!canCheck && <p className="muted">{checkReason}</p>}
-      <div className="actions"><button type="submit" disabled={!canCheck}>Save and test this model</button></div>
-      <p className="muted">{dirty ? 'Saves your changes, then tests the model.' : 'No changes to save. The test uses the saved model.'}</p>
+      <div className="actions"><button type="submit" disabled={!canCheck}>Save, test and use this model</button></div>
+      <p className="muted">{dirty ? 'Saves your changes, tests the model, and uses it for new work if the test passes.' : 'Tests the saved model again, and uses it for new work if the test passes.'}</p>
     </form>
     <h2>Status</h2>
-    <p role="status">{status}</p>
+    <p role="status" className={settings?.confirmed && snapshot?.execution_ready && !dirty ? 'harness-ready' : undefined}>{status}</p>
     {failure && <p className="error">{failure}</p>}
+    {failure && <p className="muted">{wasInUse ? 'The model that was in use before this test is paused too. New tasks wait until a model passes its test and is in use again.' : 'New tasks wait until a model passes its test and is in use.'}</p>}
     <p>Worker: {snapshot?.worker_online ? 'connected' : 'not connected'}. {settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
     <p className="muted">A test sends the model one short message and allows no tools. It may use a small amount of your AI account's usage. It does not run a task or change any files. A passing test shows the model answered at that moment; it does not guarantee that later tasks will succeed.</p>
-    <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
-    {confirmReason && <p className="muted">{confirmReason}</p>}
+    {settings?.status === 'passed' && !settings.confirmed && <>
+      <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
+      {confirmReason && <p className="muted">{confirmReason}</p>}
+    </>}
     <p className="error" role="alert">{error}</p>
   </section>;
 }
