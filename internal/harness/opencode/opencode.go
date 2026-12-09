@@ -61,7 +61,7 @@ type Runner struct {
 	BaseURL string
 }
 
-// Run sends the task as the message and returns the agent's last text. Each
+// Run sends the task on stdin and returns the agent's last text. Each
 // Thread keeps one OpenCode session, whose ID is stored in the Thread's state
 // directory together with a private HOME that holds the session's history.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
@@ -84,11 +84,12 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		}
 		args = append(args, "--session", id)
 	}
-	// The message follows "--" so that a prompt starting with "-" is never read as a flag.
-	args = append(args, "--", task.Prompt)
-
+	// Without a positional message, `opencode run` reads the message from stdin.
+	// Sending it there keeps the task out of the process list and clear of the
+	// per-argument size limit.
 	cmd := exec.CommandContext(ctx, r.Executable, args...)
 	cmd.Dir = task.WorkDir
+	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = r.environment(home, config)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
@@ -151,11 +152,12 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 		return errors.New("validation unavailable")
 	}
 	defer os.RemoveAll(dir)
-	args := []string{"run", "--format", "json", "--auto", "--model", r.Provider + "/" + r.Model, "--", "Reply only OK."}
+	args := []string{"run", "--format", "json", "--auto", "--model", r.Provider + "/" + r.Model}
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
 	events := &eventReader{}
 	cmd := exec.CommandContext(ctx, r.Executable, args...)
 	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader("Reply only OK.")
 	cmd.Env = r.environment(dir, config)
 	cmd.Stdout = io.MultiWriter(events, output)
 	cmd.Stderr = output

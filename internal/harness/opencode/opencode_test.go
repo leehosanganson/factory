@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -20,7 +21,7 @@ func fakeOpenCode(t *testing.T, script string) (string, string) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "log")
 	exe := filepath.Join(dir, "opencode")
-	body := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + log + ".args'\nenv > '" + log + ".env'\n" + script
+	body := "#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + log + ".args'\nenv > '" + log + ".env'\ncat > '" + log + ".stdin'\n" + script
 	if err := os.WriteFile(exe, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -57,12 +58,12 @@ func TestThreadKeepsOneOpenCodeSessionAcrossJobs(t *testing.T) {
 	if err != nil || reply.Text != "Created hello.txt." || reply.Truncated {
 		t.Fatalf("first run = (%+v, %v)", reply, err)
 	}
-	first := argLines(t, log)
-	want := []string{"run", "--format", "json", "--auto", "--model", "anthropic/claude-sonnet-5", "--", "create hello.txt"}
-	for i, arg := range want {
-		if first[i] != arg {
-			t.Fatalf("first run args = %q, want prefix %q", first, want)
-		}
+	want := []string{"run", "--format", "json", "--auto", "--model", "anthropic/claude-sonnet-5"}
+	if first := argLines(t, log); !slices.Equal(first, want) {
+		t.Fatalf("first run args = %q, want %q (the message goes on stdin)", first, want)
+	}
+	if read(t, log+".stdin") != "create hello.txt" {
+		t.Fatal("task did not reach OpenCode on stdin")
 	}
 	if got := read(t, filepath.Join(state, sessionFile)); strings.TrimSpace(got) != sessionID {
 		t.Fatalf("stored session = %q, want %s", got, sessionID)
@@ -72,19 +73,45 @@ func TestThreadKeepsOneOpenCodeSessionAcrossJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := argLines(t, log)
-	if argAfter(second, "--session") != sessionID || second[len(second)-2] != "--" || second[len(second)-1] != "what did you create?" {
-		t.Fatalf("follow-up args = %q, want --session %s and the message last", second, sessionID)
+	if argAfter(second, "--session") != sessionID || second[len(second)-1] != sessionID {
+		t.Fatalf("follow-up args = %q, want --session %s", second, sessionID)
+	}
+	if read(t, log+".stdin") != "what did you create?" {
+		t.Fatal("follow-up task did not reach OpenCode on stdin")
 	}
 }
 
-func TestPromptStartingWithDashIsNotReadAsAFlag(t *testing.T) {
+// A prompt starting with "-" must never be read as a flag, and it is not an argument at all.
+func TestPromptIsSentOnStdinNotAsAnArgument(t *testing.T) {
 	exe, log := fakeOpenCode(t, startedSession+replyEvent("ok")+"exit 0\n")
 	if _, err := (Runner{Executable: exe, Provider: "openai", Model: "gpt-5.6-sol"}).Run(context.Background(), task(t.TempDir(), t.TempDir(), "--auto --model evil", false)); err != nil {
 		t.Fatal(err)
 	}
-	args := argLines(t, log)
-	if args[len(args)-2] != "--" || args[len(args)-1] != "--auto --model evil" {
-		t.Fatalf("args = %q, want the prompt after --", args)
+	for _, arg := range argLines(t, log) {
+		if strings.Contains(arg, "evil") {
+			t.Fatalf("the prompt was passed as an argument: %q", argLines(t, log))
+		}
+	}
+	if read(t, log+".stdin") != "--auto --model evil" {
+		t.Fatal("the prompt did not reach stdin")
+	}
+}
+
+// Prompts can be up to 262144 characters. Argv cannot carry a single argument that large on Linux,
+// so the whole prompt must arrive on stdin, unchanged.
+func TestLargePromptGoesToStdin(t *testing.T) {
+	exe, log := fakeOpenCode(t, startedSession+replyEvent("ok")+"exit 0\n")
+	prompt := strings.Repeat("a", 262144-len("END")) + "END"
+	if _, err := (Runner{Executable: exe, Provider: "anthropic", Model: "claude-sonnet-5", APIKey: "key"}).Run(context.Background(), task(t.TempDir(), t.TempDir(), prompt, false)); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, log+".stdin"); got != prompt {
+		t.Fatalf("stdin carried %d bytes, want the whole %d-byte prompt", len(got), len(prompt))
+	}
+	for _, arg := range argLines(t, log) {
+		if len(arg) > 1024 {
+			t.Fatalf("an argument carries the prompt: %d bytes", len(arg))
+		}
 	}
 }
 
