@@ -58,8 +58,6 @@ test('operator runs a schedule now once and sees the new run under Recent runs',
     const { runs } = await response.json() as { runs: { job_id: string }[] };
     return runs.map((entry) => entry.job_id);
   };
-  const before = await jobIDs();
-
   let runRequests = 0;
   await page.route(`**/ui/api/v1/schedules/${scheduleID}/run`, async (route) => {
     if (route.request().method() === 'POST') {
@@ -77,6 +75,8 @@ test('operator runs a schedule now once and sees the new run under Recent runs',
   const schedule = page.getByRole('region', { name: 'Schedules' }).getByRole('article').filter({
     has: page.locator(`.schedule-id[title="${scheduleID}"]`),
   });
+  // The runs list needs the signed-in session cookie.
+  const before = await jobIDs();
   const runNow = schedule.getByRole('button', { name: 'Run now', exact: true });
   await runNow.dblclick();
   await expect(runNow).toBeDisabled();
