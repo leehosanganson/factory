@@ -4,8 +4,10 @@ import process from 'node:process';
 import type { Runtime } from './runtime.js';
 
 // Chrome fetches service workers outside the page, so the test server's own
-// certificate needs the browser-wide flag.
-test.use({ launchOptions: { ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}), args: ['--ignore-certificate-errors'] } });
+// certificate needs the browser-wide flag. Playwright's lighter headless shell
+// does not show notifications, so this test uses full Chromium.
+const executable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+test.use({ ...(executable ? {} : { channel: 'chromium' }), launchOptions: { ...(executable ? { executablePath: executable } : {}), args: ['--ignore-certificate-errors'] } });
 
 // The real service worker is served at /ui/sw.js and shows a pushed message.
 test('the service worker shows a pushed notification', async ({ page, context }) => {
