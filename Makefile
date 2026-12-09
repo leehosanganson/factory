@@ -83,6 +83,7 @@ E2E_COMPOSE = $(E2E_ENV) FACTORY_SIGN_IN=required $(E2E_COMPOSE_ARGS)
 # Playwright shares the UI container's network, so https://localhost is Caddy
 # on Linux and Docker Desktop alike.
 E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PROJECT)-ui-1 --user "$$(id -u):$$(id -g)" --env HOME=/tmp \
+	--env E2E_MODEL_IP="$$(docker inspect -f '{{(index .NetworkSettings.Networks "$(E2E_PROJECT)_web").IPAddress}}' $(E2E_PROJECT)-model-1)" \
 	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime --env E2E_HARNESS=$(HARNESS) --env E2E_TOUR=$(E2E_TOUR) \
 	--volume "$(CURDIR):/work" --workdir /work/e2e mcr.microsoft.com/playwright:v1.58.2-noble
 

@@ -1,0 +1,510 @@
+package restapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"mime"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+// A phone alert is a short message Factory posts to a link the operator saves,
+// such as an ntfy topic or a Slack or Discord webhook, when one of their
+// requests finishes. The link is a secret: it is sealed on disk and never
+// returned to the browser.
+
+const (
+	maxAlertURLBytes      = 2048
+	maxAlertFileBytes     = 16 << 10
+	maxAlertTitleRunes    = 120
+	alertSendTimeout      = 10 * time.Second
+	alertBatch            = 10
+	alertAttemptsPerEntry = 3
+	alertAdditionalData   = "factory-phone-alerts-v1"
+)
+
+type alertTarget struct {
+	URL     string    `json:"url"`
+	Owner   string    `json:"owner"`
+	Origin  string    `json:"origin,omitempty"`
+	After   int64     `json:"after"`
+	SavedAt time.Time `json:"saved_at"`
+}
+
+type sealedAlertFile struct {
+	Version int    `json:"version"`
+	Nonce   []byte `json:"nonce"`
+	Sealed  []byte `json:"sealed"`
+}
+
+type phoneAlerts struct {
+	mu       sync.Mutex
+	path     string
+	aead     cipher.AEAD
+	target   *alertTarget
+	attempts int
+	// lastFailure is a fixed sentence about the latest send that did not work.
+	lastFailure   string
+	lastFailureAt time.Time
+	client        *http.Client
+}
+
+// PhoneAlertStatus is all the browser learns about the saved alert link.
+type PhoneAlertStatus struct {
+	Available     bool       `json:"available"`
+	Configured    bool       `json:"configured"`
+	Service       string     `json:"service,omitempty"`
+	Host          string     `json:"host,omitempty"`
+	SavedAt       *time.Time `json:"saved_at,omitempty"`
+	LastFailure   string     `json:"last_failure,omitempty"`
+	LastFailureAt *time.Time `json:"last_failure_at,omitempty"`
+}
+
+func newPhoneAlerts(path string, secret [32]byte) (*phoneAlerts, error) {
+	block, err := aes.NewCipher(secret[:])
+	if err != nil {
+		return nil, err
+	}
+	aead, err := cipher.NewGCM(block)
+	if err != nil {
+		return nil, err
+	}
+	alerts := &phoneAlerts{path: path, aead: aead, client: &http.Client{
+		Timeout:       alertSendTimeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return alerts, nil
+	}
+	if err != nil {
+		return nil, errors.New("phone alerts unavailable")
+	}
+	var file sealedAlertFile
+	if len(data) > maxAlertFileBytes || json.Unmarshal(data, &file) != nil || file.Version != 1 || len(file.Nonce) != aead.NonceSize() {
+		return nil, errors.New("invalid phone alerts file")
+	}
+	plain, err := aead.Open(nil, file.Nonce, file.Sealed, []byte(alertAdditionalData))
+	if err != nil {
+		return nil, errors.New("phone alerts cannot be opened with this model key secret")
+	}
+	var target alertTarget
+	if json.Unmarshal(plain, &target) != nil || validAlertURL(target.URL) != nil || target.Owner == "" {
+		return nil, errors.New("invalid phone alerts file")
+	}
+	alerts.target = &target
+	return alerts, nil
+}
+
+func (a *phoneAlerts) saveLocked(target *alertTarget) error {
+	if target == nil {
+		if err := os.Remove(a.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		a.target = nil
+		return nil
+	}
+	plain, err := json.Marshal(target)
+	if err != nil {
+		return err
+	}
+	nonce := make([]byte, a.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return err
+	}
+	data, err := json.Marshal(sealedAlertFile{Version: 1, Nonce: nonce, Sealed: a.aead.Seal(nil, nonce, plain, []byte(alertAdditionalData))})
+	if err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(a.path), ".phone-alerts-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	if _, err = temp.Write(data); err == nil {
+		err = temp.Sync()
+	}
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(temp.Name(), a.path); err != nil {
+		return err
+	}
+	copied := *target
+	a.target = &copied
+	return nil
+}
+
+// validAlertURL accepts an absolute http or https link with a host.
+func validAlertURL(raw string) error {
+	if raw == "" || len(raw) > maxAlertURLBytes || strings.TrimSpace(raw) != raw {
+		return errors.New("invalid")
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.Fragment != "" {
+		return errors.New("invalid")
+	}
+	return nil
+}
+
+// validAlertOrigin accepts the browser's own address, used for the link in a message.
+func validAlertOrigin(raw string) bool {
+	if raw == "" {
+		return true
+	}
+	parsed, err := url.Parse(raw)
+	return err == nil && len(raw) <= 512 && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != "" && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.User == nil
+}
+
+// alertService names the message format a link expects.
+func alertService(raw string) (service, host string) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", ""
+	}
+	host = parsed.Hostname()
+	switch {
+	case host == "hooks.slack.com":
+		return "slack", host
+	case (host == "discord.com" || host == "discordapp.com") && strings.HasPrefix(parsed.Path, "/api/webhooks/"):
+		return "discord", host
+	default:
+		return "ntfy", host
+	}
+}
+
+type alertMessage struct {
+	Title string
+	Body  string
+	Link  string
+}
+
+func cleanAlertText(text string, limit int) string {
+	// Control characters cannot go in a header and are never useful in a message.
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	if len(runes) > limit {
+		text = string(runes[:limit-1]) + "…"
+	}
+	return text
+}
+
+// send posts one message in the format the link's service expects. The error
+// is a fixed sentence that never repeats the link.
+func (a *phoneAlerts) send(ctx context.Context, link string, message alertMessage) error {
+	service, _ := alertService(link)
+	text := message.Title + "\n" + message.Body
+	if message.Link != "" {
+		text += "\nOpen Factory: " + message.Link
+	}
+	var body []byte
+	contentType := "application/json"
+	switch service {
+	case "slack":
+		body, _ = json.Marshal(map[string]string{"text": text})
+	case "discord":
+		body, _ = json.Marshal(map[string]string{"content": text})
+	default:
+		contentType = "text/plain; charset=utf-8"
+		body = []byte(message.Body)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, link, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("Factory could not use this link.")
+	}
+	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("User-Agent", "Factory")
+	if service == "ntfy" {
+		// ntfy reads RFC 2047 encoded headers, so titles in any language arrive intact.
+		request.Header.Set("Title", mime.BEncoding.Encode("UTF-8", message.Title))
+		if message.Link != "" {
+			request.Header.Set("Click", message.Link)
+		}
+	}
+	response, err := a.client.Do(request)
+	if err != nil {
+		return errors.New("Factory could not reach the alert service.")
+	}
+	response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return fmt.Errorf("The alert service did not accept the message (HTTP %d).", response.StatusCode)
+	}
+	return nil
+}
+
+func (a *phoneAlerts) status() PhoneAlertStatus {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	status := PhoneAlertStatus{Available: true, Configured: a.target != nil}
+	if a.target != nil {
+		status.Service, status.Host = alertService(a.target.URL)
+		saved := a.target.SavedAt
+		status.SavedAt = &saved
+		if a.lastFailure != "" {
+			at := a.lastFailureAt
+			status.LastFailure, status.LastFailureAt = a.lastFailure, &at
+		}
+	}
+	return status
+}
+
+func (h *Handler) servePhoneAlerts(w http.ResponseWriter, r *http.Request, caller string) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Query parameters are not supported.")
+		return
+	}
+	alerts := h.alerts
+	if r.Method == http.MethodGet {
+		if alerts == nil {
+			writeJSON(w, http.StatusOK, PhoneAlertStatus{})
+			return
+		}
+		writeJSON(w, http.StatusOK, alerts.status())
+		return
+	}
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, "GET, POST")
+		return
+	}
+	if alerts == nil {
+		writeError(w, http.StatusServiceUnavailable, "phone_alerts_unavailable", "Phone alerts are not available on this server.")
+		return
+	}
+	var input struct {
+		Action string `json:"action"`
+		URL    string `json:"url,omitempty"`
+		Origin string `json:"origin,omitempty"`
+	}
+	if !decodeRemoteWorkerJSON(w, r, &input, 4096) {
+		return
+	}
+	switch input.Action {
+	case "save":
+		if validAlertURL(input.URL) != nil {
+			writeError(w, http.StatusBadRequest, "invalid_alert_link", "Paste a full link that starts with https:// or http://.")
+			return
+		}
+		if !validAlertOrigin(input.Origin) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request body is invalid.")
+			return
+		}
+		after, err := h.newestNotification(r.Context(), caller)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "phone_alerts_unavailable", "Phone alerts are not available on this server.")
+			return
+		}
+		alerts.mu.Lock()
+		err = alerts.saveLocked(&alertTarget{URL: input.URL, Owner: caller, Origin: input.Origin, After: after, SavedAt: h.now().UTC()})
+		alerts.attempts, alerts.lastFailure = 0, ""
+		alerts.mu.Unlock()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "phone_alerts_unavailable", "Factory could not save the alert link.")
+			return
+		}
+	case "remove":
+		if input.URL != "" || input.Origin != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request body is invalid.")
+			return
+		}
+		alerts.mu.Lock()
+		err := alerts.saveLocked(nil)
+		alerts.attempts, alerts.lastFailure = 0, ""
+		alerts.mu.Unlock()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "phone_alerts_unavailable", "Factory could not remove the alert link.")
+			return
+		}
+	case "test":
+		if input.URL != "" || input.Origin != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request body is invalid.")
+			return
+		}
+		alerts.mu.Lock()
+		target := alerts.target
+		alerts.mu.Unlock()
+		if target == nil {
+			writeError(w, http.StatusConflict, "phone_alerts_not_configured", "Save an alert link first.")
+			return
+		}
+		message := alertMessage{Title: "Factory test alert", Body: "Alerts from Factory reach this place.", Link: alertLink(target.Origin)}
+		if err := alerts.send(r.Context(), target.URL, message); err != nil {
+			writeError(w, http.StatusBadGateway, "phone_alert_failed", err.Error())
+			return
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request body is invalid.")
+		return
+	}
+	writeJSON(w, http.StatusOK, alerts.status())
+}
+
+func alertLink(origin string) string {
+	if origin == "" {
+		return ""
+	}
+	return origin + "/ui/"
+}
+
+// newestNotification is the inbox position a new link starts after, so saving
+// a link never sends alerts for work that finished earlier.
+func (h *Handler) newestNotification(ctx context.Context, owner string) (int64, error) {
+	store, ok := h.manager.(restjobs.NotificationStore)
+	if !ok {
+		return 0, errors.New("notifications unavailable")
+	}
+	page, err := store.ListNotificationsForPrincipal(ctx, owner, 0, 1)
+	if err != nil {
+		return 0, err
+	}
+	if len(page.Notifications) == 0 {
+		return 0, nil
+	}
+	return page.Notifications[0].ID, nil
+}
+
+// alertForThread words a message about one finished request. Only the owner's
+// own request is described, so the title is theirs to see.
+func (h *Handler) alertForThread(owner, threadID, origin string) alertMessage {
+	title := "A request"
+	outcome := "finished"
+	if store, ok := h.manager.(interface {
+		GetThreadForPrincipal(id, principalID string) (restjobs.ThreadSnapshot, error)
+	}); ok {
+		if snapshot, err := store.GetThreadForPrincipal(threadID, owner); err == nil {
+			if label := restjobs.ThreadTitle(snapshot.Jobs); label != "" {
+				title = `"` + cleanAlertText(label, maxAlertTitleRunes) + `"`
+			}
+			if n := len(snapshot.Jobs); n > 0 {
+				switch snapshot.Jobs[n-1].Status {
+				case restjobs.StatusFailed:
+					outcome = "failed"
+				case restjobs.StatusCanceled:
+					outcome = "canceled"
+				}
+			}
+		}
+	}
+	message := alertMessage{Link: alertLink(origin)}
+	switch outcome {
+	case "failed":
+		message.Title, message.Body = title+" stopped with a problem", "Open Factory to see what went wrong."
+	case "canceled":
+		message.Title, message.Body = title+" was canceled", "Open Factory to see where it stopped."
+	default:
+		message.Title, message.Body = title+" is finished", "Check the result before you use it."
+	}
+	return message
+}
+
+// SendPhoneAlerts posts a message for each of the owner's requests that
+// finished since the last one sent. A message that keeps failing is skipped
+// after a few attempts so one bad entry cannot block later alerts.
+func (h *Handler) SendPhoneAlerts(ctx context.Context) error {
+	alerts := h.alerts
+	if alerts == nil {
+		return nil
+	}
+	alerts.mu.Lock()
+	var target alertTarget
+	if alerts.target != nil {
+		target = *alerts.target
+	}
+	alerts.mu.Unlock()
+	if target.URL == "" {
+		return nil
+	}
+	store, ok := h.manager.(restjobs.NotificationStore)
+	if !ok {
+		return nil
+	}
+	page, err := store.ListNotificationsForPrincipal(ctx, target.Owner, 0, restjobs.MaxNotificationListLimit)
+	if err != nil {
+		return err
+	}
+	// An in-memory inbox starts again from 1 after a restart; every entry in it is then new.
+	if len(page.Notifications) > 0 && page.Notifications[0].ID < target.After {
+		target.After = 0
+	}
+	pending := make([]restjobs.ThreadNotification, 0, alertBatch)
+	for i := len(page.Notifications) - 1; i >= 0; i-- {
+		if entry := page.Notifications[i]; entry.ID > target.After && len(pending) < alertBatch {
+			pending = append(pending, entry)
+		}
+	}
+	for _, entry := range pending {
+		sendErr := alerts.send(ctx, target.URL, h.alertForThread(target.Owner, entry.ThreadID, target.Origin))
+		alerts.mu.Lock()
+		if alerts.target == nil || alerts.target.URL != target.URL || alerts.target.SavedAt != target.SavedAt {
+			alerts.mu.Unlock()
+			return nil
+		}
+		if sendErr != nil {
+			alerts.attempts++
+			alerts.lastFailure, alerts.lastFailureAt = sendErr.Error(), h.now().UTC()
+			if alerts.attempts < alertAttemptsPerEntry {
+				alerts.mu.Unlock()
+				return sendErr
+			}
+		} else {
+			alerts.lastFailure = ""
+		}
+		alerts.attempts = 0
+		next := *alerts.target
+		next.After = entry.ID
+		saveErr := alerts.saveLocked(&next)
+		alerts.mu.Unlock()
+		if saveErr != nil {
+			return saveErr
+		}
+		target.After = entry.ID
+	}
+	return nil
+}
+
+// RunPhoneAlerts sends phone alerts until ctx ends.
+func (h *Handler) RunPhoneAlerts(ctx context.Context, done chan<- struct{}, interval time.Duration, logger *log.Logger) {
+	defer close(done)
+	if h.alerts == nil {
+		return
+	}
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			if err := h.SendPhoneAlerts(ctx); err != nil && ctx.Err() == nil && logger != nil {
+				logger.Printf("phone alert not sent; it will be retried")
+			}
+			timer.Reset(interval)
+		}
+	}
+}

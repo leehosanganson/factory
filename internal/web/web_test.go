@@ -101,6 +101,7 @@ func TestSubmitterProxyAllowsOnlyUserWorkAndChecksCSRFAndOrigin(t *testing.T) {
 		status int
 	}{
 		{"/ui/api/v1/schedules", http.StatusNotFound},
+		{"/ui/api/v1/phone-alerts", http.StatusNotFound},
 		{"/ui/api/v1/worker-sessions", http.StatusNotFound},
 		{"/ui/api/v1/operations", http.StatusNotFound},
 		{"/ui/api/v1/jobs/job-id/history", http.StatusNotFound},
@@ -574,6 +575,9 @@ func TestOperatorSessionUsesHttpOnlyCookieAndCSRFProtectedProxy(t *testing.T) {
 		want   int
 	}{
 		{http.MethodGet, "/ui/api/v1/operations", http.StatusOK},
+		{http.MethodGet, "/ui/api/v1/phone-alerts", http.StatusOK},
+		{http.MethodDelete, "/ui/api/v1/phone-alerts", http.StatusNotFound},
+		{http.MethodGet, "/ui/api/v1/phone-alerts/extra", http.StatusNotFound},
 		{http.MethodHead, "/ui/api/v1/operations", http.StatusNotFound},
 		{http.MethodPost, "/ui/api/v1/operations", http.StatusNotFound},
 		{http.MethodGet, "/ui/api/v1/operations?limit=1", http.StatusNotFound},

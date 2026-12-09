@@ -5,6 +5,9 @@ services:
     command: ["node", "/fake-model.mjs"]
     volumes:
       - ./e2e/fake-model.mjs:/fake-model.mjs:ro
+    # The model also stands in for a phone alert service. Playwright shares the
+    # ui container's network, so the model joins web for the tour to read alerts back.
+    networks: [default, web]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health"]
       interval: 2s
