@@ -840,7 +840,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await expect(jobLink).toBeVisible({ timeout: 10_000 });
   await jobLink.click();
   await expect(page.locator('#detail-title')).toBeVisible();
-  await expect(page.getByText('succeeded', { exact: true }).last()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('Finished', { exact: true }).last()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Pull request')).toHaveCount(0);
   const detail = page.locator('#detail');
   await expect(detail.getByText('Not needed', { exact: true })).toBeVisible();
@@ -852,7 +852,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
     });
     await jobLink.click();
     await expect(detail.getByText(label, { exact: true })).toBeVisible();
-    await expect(detail.getByText('running', { exact: true })).toBeVisible();
+    await expect(detail.getByText('Running', { exact: true })).toBeVisible();
     if (state === 'needs_operator') await expect(detail.getByText(/does not prove the process stopped/)).toBeVisible();
     await page.unroute(jobURL);
   }
