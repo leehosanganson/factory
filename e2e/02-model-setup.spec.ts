@@ -25,16 +25,17 @@ test("before a model is set up, new work is blocked with a pointer to AI model s
   await shot(page, "04-setup-required");
 });
 
-test("a model the Worker cannot use fails with a specific reason", async ({ page }) => {
+test("a model the Worker cannot use fails with a specific reason and is not used", async ({ page }) => {
   await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).selectOption({ label: "Type a different model…" });
   await page.getByLabel("AI service name").fill("openia");
+  await expect(page.getByText(/does not report an AI service named "openia"/)).toBeVisible();
   await page.getByLabel("Model name").fill("gpt-4o");
-  await page.getByRole("button", { name: "Save and test this model" }).click();
+  await page.getByRole("button", { name: "Save, test and use this model" }).click();
 
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
   await expect(page.getByText(/does not know an AI service named openia\./)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Use this model for new work" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Use this model for new work" })).toHaveCount(0);
   await shot(page, "05-model-check-failed");
 });
 
@@ -45,7 +46,7 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
   await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
   await page.getByLabel(`API key for ${keyProvider}`).fill("sk-e2e-not-the-fake-key");
-  await page.getByRole("button", { name: "Save and test this model" }).click();
+  await page.getByRole("button", { name: "Save, test and use this model" }).click();
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
   await expect(page.getByText(/did not accept the Worker's login or key/)).toBeVisible();
   await expect(page.getByText(/^A key is saved \(since/)).toBeVisible();
@@ -56,13 +57,11 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
   await expect(page.getByText(noKeySaved)).toBeVisible();
 });
 
-test("the operator picks an installed model, tests it, and uses it for new work", async ({ page }) => {
+test("the operator picks an installed model and one press saves, tests and uses it for new work", async ({ page }) => {
   await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
-  await page.getByRole("button", { name: "Save and test this model" }).click();
-  await expect(readiness(page)).toHaveText(/The test passed/, { timeout: 30_000 });
-  await page.getByRole("button", { name: "Use this model for new work" }).click();
-  await expect(readiness(page)).toHaveText("Ready. New tasks use this model.");
+  await page.getByRole("button", { name: "Save, test and use this model" }).click();
+  await expect(readiness(page)).toHaveText(/^Ready\. New tasks use .+ \/ .+\.$/, { timeout: 30_000 });
   await shot(page, "06-model-confirmed");
 
   await page.getByRole("banner").getByRole("link", { name: /Factory/ }).click();
