@@ -727,3 +727,58 @@ func TestDashboardSessionListsRepositoriesOnlyAfterLogin(t *testing.T) {
 		t.Fatalf("session response=%s err=%v", current.Body.String(), err)
 	}
 }
+
+// Mirrors the browser e2e fixture: the dashboard operator runs a schedule that
+// already exists, owned by that operator, with no prior API calls on it.
+func TestDashboardOperatorRunsSeededScheduleThroughProxy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := restjobs.OpenSQLiteStore(filepath.Join(dir, "seeded-run.db"), restjobs.Config{QueueCapacity: 8, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	schedule, _, err := store.CreateSchedule("admin", "seeded-run-now", restjobs.ScheduleInput{Cron: "0 0 1 1 *", Repository: "widget", Task: "seeded task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := testWebHandlerWithManager(t, store)
+
+	login := httptest.NewRequest(http.MethodPost, "/ui/login", strings.NewReader(url.Values{"token": {"web-test-token"}}.Encode()))
+	login.Host = "factory.example"
+	login.Header.Set("Origin", "https://factory.example")
+	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginResponse := httptest.NewRecorder()
+	handler.ServeHTTP(loginResponse, login)
+	if loginResponse.Code != http.StatusOK {
+		t.Fatalf("login status=%d body=%s", loginResponse.Code, loginResponse.Body.String())
+	}
+	cookie := loginResponse.Result().Cookies()[0]
+	var sessionData struct {
+		CSRF string `json:"csrf"`
+	}
+	if err := json.Unmarshal(loginResponse.Body.Bytes(), &sessionData); err != nil || sessionData.CSRF == "" {
+		t.Fatalf("login response=%s err=%v", loginResponse.Body.String(), err)
+	}
+
+	run := httptest.NewRequest(http.MethodPost, "/ui/api/v1/schedules/"+schedule.ID+"/run", nil)
+	run.Host = "factory.example"
+	run.Header.Set("Origin", "https://factory.example")
+	run.Header.Set("X-CSRF-Token", sessionData.CSRF)
+	run.AddCookie(cookie)
+	runResponse := httptest.NewRecorder()
+	handler.ServeHTTP(runResponse, run)
+	if runResponse.Code != http.StatusCreated {
+		t.Fatalf("run now status=%d body=%s; want 201", runResponse.Code, runResponse.Body.String())
+	}
+
+	list := httptest.NewRequest(http.MethodGet, "/ui/api/v1/schedules/"+schedule.ID+"/runs?limit=5", nil)
+	list.AddCookie(cookie)
+	listResponse := httptest.NewRecorder()
+	handler.ServeHTTP(listResponse, list)
+	if listResponse.Code != http.StatusOK || !strings.Contains(listResponse.Body.String(), `"job_url":"/v1/jobs/`) {
+		t.Fatalf("runs after run now status=%d body=%s", listResponse.Code, listResponse.Body.String())
+	}
+}
