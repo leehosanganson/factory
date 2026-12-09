@@ -23,6 +23,17 @@ type SavedModelKey struct {
 type WorkerHarnessReply struct {
 	HarnessSettings
 	APIKey string `json:"api_key,omitempty"`
+	// Agent names the agent a claim runs on. It is sent only to Workers that
+	// claim with ready_agents.
+	Agent string `json:"agent,omitempty"`
+	// Agents carries each reported agent's settings to a Worker that sends named agents.
+	Agents map[string]WorkerAgentReply `json:"agents,omitempty"`
+}
+
+// WorkerAgentReply is one agent's settings in a reply to a named-agent report.
+type WorkerAgentReply struct {
+	HarnessSettings
+	APIKey string `json:"api_key,omitempty"`
 }
 
 type modelKey struct {

@@ -9,7 +9,7 @@ import (
 func TestWorkerCredentialGateRejectsAbsentMalformedAndPublicFiles(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PI_CODING_AGENT_DIR", dir)
-	c := &remoteWorkerClient{requireCredentials: true}
+	c := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(nil)}
 	if *c.credentialReadiness() {
 		t.Fatal("missing credentials marked ready")
 	}
@@ -33,8 +33,8 @@ func TestWorkerCredentialGateRejectsAbsentMalformedAndPublicFiles(t *testing.T) 
 
 func TestSavedAPIKeyMakesTheWorkerReady(t *testing.T) {
 	t.Setenv("PI_CODING_AGENT_DIR", t.TempDir())
-	c := &remoteWorkerClient{requireCredentials: true}
-	c.harnessKey = "saved-key"
+	c := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(nil)}
+	c.harnessRuns[""].key = "saved-key"
 	if !*c.credentialReadiness() {
 		t.Fatal("a Worker with a saved API key is not ready")
 	}

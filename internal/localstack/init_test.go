@@ -344,8 +344,14 @@ func workerAdapter(t *testing.T, options Options) (string, map[string]any) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	profile := config["harness_profiles"].(map[string]any)["compose"].(map[string]any)
-	return profile["adapter"].(string), config
+	profiles := config["harness_profiles"].(map[string]any)
+	if len(profiles) != 1 {
+		t.Fatalf("profiles = %v, want exactly one", profiles)
+	}
+	for _, profile := range profiles {
+		return profile.(map[string]any)["adapter"].(string), config
+	}
+	return "", config
 }
 
 func TestInitUsesClaudeCodeByDefaultAndSwitchesHarnessOnRequest(t *testing.T) {
@@ -396,7 +402,7 @@ func TestInitSelectsTheCodexAdapter(t *testing.T) {
 		t.Fatalf("adapter = %s, want codex", adapter)
 	}
 	profiles := config["harness_profiles"].(map[string]any)
-	if profile := profiles["compose"].(map[string]any); profile["executable"] != "/usr/local/bin/codex" {
+	if profile := profiles["codex"].(map[string]any); profile["executable"] != "/usr/local/bin/codex" {
 		t.Fatalf("codex profile = %v", profile)
 	}
 }
@@ -412,7 +418,7 @@ func TestInitSelectsTheOpenCodeAdapter(t *testing.T) {
 		t.Fatalf("adapter = %s, want opencode", adapter)
 	}
 	profiles := config["harness_profiles"].(map[string]any)
-	if profile := profiles["compose"].(map[string]any); profile["executable"] != "/usr/local/bin/opencode" {
+	if profile := profiles["opencode"].(map[string]any); profile["executable"] != "/usr/local/bin/opencode" {
 		t.Fatalf("opencode profile = %v", profile)
 	}
 }
@@ -428,7 +434,7 @@ func TestInitSelectsTheGeminiAdapter(t *testing.T) {
 		t.Fatalf("adapter = %s, want gemini", adapter)
 	}
 	profiles := config["harness_profiles"].(map[string]any)
-	if profile := profiles["compose"].(map[string]any); profile["executable"] != "/usr/local/bin/gemini" {
+	if profile := profiles["gemini"].(map[string]any); profile["executable"] != "/usr/local/bin/gemini" {
 		t.Fatalf("gemini profile = %v", profile)
 	}
 }
@@ -486,7 +492,7 @@ func TestInitWillNotReplaceHarnessProfilesItDidNotCreate(t *testing.T) {
 	}
 	path := filepath.Join(options.RuntimeDir, "worker", "remote-worker.json")
 	data, _ := os.ReadFile(path)
-	renamed := strings.Replace(string(data), `"compose":`, `"mine":`, 1)
+	renamed := strings.Replace(string(data), `"claude":`, `"mine":`, 1)
 	if err := os.WriteFile(path, []byte(renamed), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -516,5 +522,46 @@ func TestSetEnvValueRecordsAndReplacesOneKey(t *testing.T) {
 	}
 	if env["FACTORY_UI_PORT"] != "8445" {
 		t.Fatalf("FACTORY_UI_PORT = %q, want 8445", env["FACTORY_UI_PORT"])
+	}
+}
+
+func TestInitWritesOneProfilePerRequestedAgent(t *testing.T) {
+	options := testOptions(t)
+	options.Harness = "claude, codex"
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(options.RuntimeDir, "worker", "remote-worker.json")
+	data, _ := os.ReadFile(path)
+	var config map[string]any
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	profiles := config["harness_profiles"].(map[string]any)
+	if len(profiles) != 2 || profiles["claude"].(map[string]any)["adapter"] != "claude" || profiles["codex"].(map[string]any)["adapter"] != "codex" {
+		t.Fatalf("profiles = %v, want claude and codex named by agent ID", profiles)
+	}
+}
+
+func TestInitAcceptsAllAgentsAndRejectsBadLists(t *testing.T) {
+	options := testOptions(t)
+	options.Harness = "all"
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(options.RuntimeDir, "worker", "remote-worker.json")
+	data, _ := os.ReadFile(path)
+	var config map[string]any
+	if err := json.Unmarshal(data, &config); err != nil {
+		t.Fatal(err)
+	}
+	if profiles := config["harness_profiles"].(map[string]any); len(profiles) != 5 {
+		t.Fatalf("all wrote %d profiles, want 5", len(profiles))
+	}
+	for _, bad := range []string{"claude,nope", "claude,claude", "claude,"} {
+		options.Harness = bad
+		if _, err := Init(options); err == nil {
+			t.Fatalf("harness %q was accepted", bad)
+		}
 	}
 }
