@@ -302,3 +302,34 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .check-headline.checked { color: #176b4b; }
 .status.unchecked { background: #fff4df; color: var(--amber); }
 .harness-ready { color: #176b4b; font-weight: 700; }
+
+/* Phone layout: one column, no sideways page scroll, and controls at least 44px square.
+   Board lanes stack vertically rather than scrolling sideways: a sideways strip hides
+   lanes off-screen and is easy to miss on touch, while a stack keeps every lane and card
+   in reach of the thumb. Desktop rules above are unchanged. */
+@media (max-width: 640px) {
+  .workbench .ticket-board { grid-template-columns: minmax(0, 1fr); }
+  .workbench .board-review-layout { gap: 16px; }
+  .workbench .thread-review { display: flex; flex-direction: column; }
+  .workbench .thread-review .thread-result { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .workbench .review-header { flex-wrap: wrap; }
+  .workbench .thread-controls { margin-top: 0; }
+  .workbench .thread-controls .thread-form { margin-top: 10px; }
+  .detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .welcome { flex-direction: column; align-items: stretch; }
+  .welcome > div { min-width: 0; }
+  .welcome > button { align-self: flex-start; }
+  .phone-alerts p, .phone-alerts-failure, .muted { overflow-wrap: anywhere; }
+  .schedule-heading { flex-wrap: wrap; }
+  .actions { flex-direction: column; align-items: stretch; }
+  .actions > button, .actions > a { width: 100%; text-align: center; }
+  .topbar, .workbench .topbar { height: auto; min-height: 56px; flex-wrap: wrap; }
+  .page-nav { flex-wrap: wrap; }
+  input, select, textarea, .thread-form, .schedule-form, .github-form, .harness-form, .draft-form, .narrow form, .phone-alerts-form, .alerts-panel { width: 100%; max-width: 100%; min-width: 0; }
+  .phone-alerts { max-width: 100%; }
+  .phone-alerts-form { padding: 14px; }
+  .phone-alerts-actions button, .thread-form > button, .thread-controls button, .narrow form button, .schedule-form button, .github-form button { width: 100%; }
+  button, [role="button"], summary { min-width: 44px; min-height: 44px; }
+  .brand, .workspace-logo, .rail-link, .topbar a:not(.brand), .thread-select, .job-link, .schedule-run-link, .download-link, .phone-alerts .quiet, .alerts-control .quiet { display: inline-flex; align-items: center; min-height: 44px; }
+  .phone-alerts-links, .alerts-links { gap: 4px 12px; }
+}
