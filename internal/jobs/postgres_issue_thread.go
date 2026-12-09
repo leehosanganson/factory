@@ -219,7 +219,9 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 	if err != nil {
 		return ThreadSnapshot{}, false, ErrInvalidInput
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id) VALUES($1,$2,clock_timestamp(),$3)`, threadID, principalID, jobID); err != nil {
+	// Dashboard Threads in remote-worker mode are admitted as session Threads, and a native-adapter Worker
+	// claims only session Threads; an intake Thread without this flag would stay queued forever.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id,thread_sessions) VALUES($1,$2,clock_timestamp(),$3,true)`, threadID, principalID, jobID); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL issue Thread")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,1)`, threadID, jobID); err != nil {
