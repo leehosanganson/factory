@@ -7,6 +7,7 @@ import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { RepositoryField } from './repository-field';
 import { AlertsControl, useDoneAlerts } from './alerts';
+import { PhoneAlerts } from './phone-alerts';
 import type { Thread, ThreadRequest } from './thread-board';
 import { SchedulePicker, describeCron } from './schedule-words';
 import './style.css';
@@ -555,7 +556,7 @@ function App() {
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const frame = (content: ReactNode) => <div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a>{current === 'workbench' && <><p className="rail-caption">Workspace</p><a className="rail-link is-current" href="#threads-title">Requests <span>01</span></a>{session.role === 'submitter' && <a className="rail-link" href="#inbox-title">Inbox <span>02</span></a>}</>}<div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Describe the work you need, then follow it here.</p></div></aside><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>{pages.find(([key]) => key === current)?.[1]}</span></div>{session.role === 'operator' && <nav className="page-nav" aria-label="Pages">{pages.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={current === key ? 'page' : undefined}>{label}</a>)}</nav>}{session.sign_in_off ? <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span> : <button className="quiet" type="button" onClick={() => void logout()}>Sign out</button>}</header><main>{setupNotice && <p className="notice success" role="status">{setupNotice}</p>}{content}</main></div>;
   if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
-    <div className="welcome"><div><h1>Requests</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p><AlertsControl alerts={alerts}/></div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
+    <div className="welcome requests-welcome"><div><h1>Requests</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p><AlertsControl alerts={alerts}/>{session.role === 'operator' && <PhoneAlerts csrf={session.csrf ?? ''}/>}</div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
     <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
       <div className="section-heading"><h2 id="threads-title">Your requests</h2></div>

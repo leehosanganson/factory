@@ -1,10 +1,29 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { addDraft, shot, signIn } from "./helpers";
 
 // The fake model (e2e/fake-model.mjs) answers `create FILE containing "TEXT"`
 // by calling Pi's write tool, and answers "what did you create?" from the
 // earlier messages in the same Thread.
 const task = 'create hello.txt containing "hello from e2e"';
+
+// The fake model also stands in for a phone alert service. Playwright cannot
+// look up Compose service names, so `make e2e` passes the model's address.
+const alertLink = `http://${process.env.E2E_MODEL_IP || "model"}:8080/alerts/tour`;
+async function receivedAlerts(page: Page) {
+  const response = await page.request.get(alertLink);
+  return (await response.json()) as { title: string; body: string; click: string }[];
+}
+
+test("phone alerts are saved and a test alert arrives", async ({ page }) => {
+  await signIn(page);
+  await page.getByRole("button", { name: "Send alerts to my phone" }).click();
+  await page.getByLabel("Alert link").fill(alertLink);
+  await page.getByRole("button", { name: "Save and send a test" }).click();
+  await expect(page.getByText("Saved. A test alert was sent. Check your phone or chat.")).toBeVisible();
+  await expect(page.getByText("Phone alerts are on:", { exact: false })).toBeVisible();
+  expect((await receivedAlerts(page)).map((alert) => alert.title)).toEqual(["Factory test alert"]);
+  await shot(page, "15-phone-alerts");
+});
 
 test("a queued draft runs on the Worker and the Thread shows the task and reply", async ({ page }) => {
   await signIn(page);
@@ -15,6 +34,8 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   const finished = page.getByRole("region", { name: "Finished" });
   await expect(finished.getByRole("article")).toHaveCount(1, { timeout: 120_000 });
   await shot(page, "09-finished");
+  // The Controller sends the finished request to the saved alert link, with no tab needed.
+  await expect.poll(async () => (await receivedAlerts(page)).map((alert) => alert.title), { timeout: 30_000 }).toContain(`"${task}" is finished`);
   // The owner sees the task's first line as the Thread's title.
   await finished.getByRole("button", { name: task }).click();
 
