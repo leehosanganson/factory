@@ -351,7 +351,6 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .status.needs_answer { background: #fff6e7; color: #785014; }
 .answer-request.answered { border-color: var(--line); background: #f6f7f9; }
 .thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: #eef0f3; color: #7a818f; border-color: #c4cad4; cursor: not-allowed; }
-.workbench .answer-jump { border-color: var(--amber); background: #fff4df; color: var(--amber); font-weight: 750; }
 .issue-intake h1 { line-height: normal; }
 .issue-intake-points { margin: 8px 0 12px; padding-left: 20px; }
 .issue-intake-points li + li { margin-top: 4px; }
