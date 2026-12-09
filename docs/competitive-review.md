@@ -144,10 +144,9 @@ Since run 3, these shipped: phone alerts through ntfy, Slack, or Discord; connec
 6. Schedules are documented but not shown in the tour (three reviewers).
 7. GitHub needs a hand-made token (two reviewers); drafts are lost on reload (one reviewer); sign-in is off by default on Linux (three reviewers, noted as documented and not a blocker).
 
-
 ### 2026-12-09, run 5, Factory commit 636d203
 
-Five new reviewers, the same brief and evidence rules as run 4, 18 tour screenshots from this commit (the tour now includes creating and pausing a schedule), the same six launcher status-page screenshots, and the same sample pull request body. The brief again said that no release of the double-click downloads exists yet; every reviewer counted the launcher as code, not as something a person can install today, and scored the first run accordingly. Verdict: **yes**. Every reviewer answered yes for both competitors, Factory's weighted score was higher than each competitor's for every reviewer, and no reviewer named a blocker. Competitor scores rest on public READMEs only, so every reviewer marked them as lower confidence; the Orca margin is narrow for the senior engineer (0.5) and the product manager (0.5).
+Five new reviewers, the same brief and evidence rules as run 4, 18 tour screenshots from this commit (the tour now includes creating and pausing a schedule), the same six launcher status-page screenshots, and the same sample pull request body. The brief again said that no release of the double-click downloads exists yet; every reviewer noted that the launcher is not yet something a person can install, and it held down the first-run score. Verdict: **yes**. Every reviewer answered yes for both competitors, Factory's weighted score was higher than each competitor's for every reviewer, and no reviewer named a blocker. Competitor scores rest on public READMEs only, so every reviewer marked them as lower confidence; the Orca margin is narrow for the senior engineer (0.5) and the product manager (0.5).
 
 | Reviewer | Factory | Orca | T3 Code | Better than Orca? | Better than T3 Code? |
 | --- | --- | --- | --- | --- | --- |
@@ -157,7 +156,7 @@ Five new reviewers, the same brief and evidence rules as run 4, 18 tour screensh
 | UX and accessibility | 6.2 | 5.3 | 4.8 | yes | yes |
 | Technology reviewer | 6.7 | 5.6 | 5.7 | yes | yes |
 
-Since run 4, these shipped: phone alerts that name where the alert goes; a plain "Finished, but not checked" result when nothing was checked; one-step model setup that catches AI service name typos; schedules in plain words and in the tour; and unsent text kept per tab across reloads. Reviewers credited plain task entry, clear status, honest check results, and follow-up in the same request. The verdict is reached, but these shared reasons still hold Factory's scores down and remain the next work items, most cited first:
+Since run 4, these shipped: phone alerts that name where the alert goes; a plain "Finished, but not checked" result when nothing was checked; one-step model setup that catches AI service name typos; schedules in plain words and in the tour; and unsent text kept per tab across reloads. Reviewers most often credited plain task entry, clear status, and honest check results; two also credited follow-up in the same request. The verdict is reached, but these shared reasons still hold Factory's scores down and remain the next work items, most cited first:
 
 1. First run: Docker and an unreleased launcher (all five). A published release is the owner's decision.
 2. Breadth: three agents and GitHub only (all five).
