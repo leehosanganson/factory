@@ -53,6 +53,8 @@ type remoteWorkerClient struct {
 	native             nativeHarness
 	publisher          restprovider.Publisher
 	publicationConfig  restserver.ProviderConfig
+	// githubProjects advertises that this Worker clones connected projects.
+	githubProjects bool
 }
 
 type remoteWorkerJob struct {
@@ -81,10 +83,11 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
-	Harness     *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
-	Publication *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
-	Job         remoteWorkerJob                   `json:"job"`
-	Attempt     remoteWorkerAttempt               `json:"attempt"`
+	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
+	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
+	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
+	Job           remoteWorkerJob                   `json:"job"`
+	Attempt       remoteWorkerAttempt               `json:"attempt"`
 }
 type remoteWorkerAttemptRequest struct {
 	Generation int64  `json:"generation"`
@@ -232,7 +235,8 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		Repositories   []string `json:"repositories"`
 		ThreadSessions bool     `json:"thread_sessions,omitempty"`
 		ExecutionReady *bool    `json:"execution_ready,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness()}, &claim)
+		GitHubProjects bool     `json:"github_projects,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects}, &claim)
 	if err != nil {
 		return nil, err
 	}
@@ -245,7 +249,14 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	if !remoteWorkerJobIDPattern.MatchString(claim.Job.ID) || claim.Attempt.JobID != claim.Job.ID || claim.Attempt.Generation < 1 || claim.Attempt.WorkerID != c.workerID || claim.Attempt.BootID != c.bootID || !remoteWorkerTokenPattern.MatchString(claim.Attempt.OwnerToken) {
 		return nil, errors.New("remote Worker claim is invalid")
 	}
-	if claim.Publication != nil && claim.Publication.Provider != "" && (c.publisher == nil || c.publicationConfig.Backend != claim.Publication.Provider || c.publicationConfig.BaseBranch != claim.Publication.BaseBranch || c.publicationConfig.Repositories[claim.Job.Request.Repository] != claim.Publication.Repository) {
+	if claim.GitHubProject != nil {
+		// A connected project is cloned and published with the claim's own token,
+		// so the startup provider and its policy do not apply.
+		project, policy := claim.GitHubProject, claim.Publication
+		if !c.githubProjects || !validRemoteWorkerGitHubProject(*project) || project.Alias != claim.Job.Request.Repository || policy == nil || policy.Provider != "github" || policy.Repository != project.Repository || policy.BaseBranch != project.BaseBranch {
+			return nil, errors.New("remote Worker project claim is invalid; attempt requires operator inspection")
+		}
+	} else if claim.Publication != nil && claim.Publication.Provider != "" && (c.publisher == nil || c.publicationConfig.Backend != claim.Publication.Provider || c.publicationConfig.BaseBranch != claim.Publication.BaseBranch || c.publicationConfig.Repositories[claim.Job.Request.Repository] != claim.Publication.Repository) {
 		return nil, errors.New("remote Worker publication policy is unavailable or mismatched; attempt requires operator inspection")
 	}
 	return &claim, nil
@@ -376,17 +387,33 @@ func retryRemoteFinishAfterStop(ctx context.Context, client *remoteWorkerClient,
 
 // SelectRemoteHarness maps a Job to one locally configured compatible profile.
 func SelectRemoteHarness(config restserver.RemoteWorkerConfig, jobID, repository string) (string, restserver.RemoteHarnessConfig, error) {
-	profiles := make([]string, 0, len(config.HarnessProfiles))
-	for name, profile := range config.HarnessProfiles {
+	return selectRemoteHarness(config, jobID, "no local harness supports the assigned repository", func(profile restserver.RemoteHarnessConfig) bool {
 		for _, alias := range profile.Repositories {
 			if alias == repository {
-				profiles = append(profiles, name)
-				break
+				return true
 			}
+		}
+		return false
+	})
+}
+
+// selectRemoteProjectHarness chooses among the native harnesses for a connected
+// project, which no static repository configuration names.
+func selectRemoteProjectHarness(config restserver.RemoteWorkerConfig, jobID string) (string, restserver.RemoteHarnessConfig, error) {
+	return selectRemoteHarness(config, jobID, "no local harness supports GitHub projects", func(profile restserver.RemoteHarnessConfig) bool {
+		return isNativeAdapter(profile.Adapter)
+	})
+}
+
+func selectRemoteHarness(config restserver.RemoteWorkerConfig, jobID, unavailable string, eligible func(restserver.RemoteHarnessConfig) bool) (string, restserver.RemoteHarnessConfig, error) {
+	profiles := make([]string, 0, len(config.HarnessProfiles))
+	for name, profile := range config.HarnessProfiles {
+		if eligible(profile) {
+			profiles = append(profiles, name)
 		}
 	}
 	if len(profiles) == 0 {
-		return "", restserver.RemoteHarnessConfig{}, errors.New("no local harness supports the assigned repository")
+		return "", restserver.RemoteHarnessConfig{}, errors.New(unavailable)
 	}
 	sort.Strings(profiles)
 	digest := sha256.Sum256([]byte(jobID))
@@ -434,6 +461,7 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	client.requireCredentials = config.RequireHarnessCredentials()
 	client.native, _ = configuredNativeHarness(config)
 	client.publicationConfig = config.Provider
+	client.githubProjects = servesGitHubProjects(config)
 	if config.Provider.Backend == "github" {
 		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
 		if err != nil {
@@ -634,13 +662,35 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	jobCtx, cancel := context.WithCancel(parent)
 	defer cancel()
 	heartbeatDone := monitorRemoteAttempt(jobCtx, cancel, client, claim.Attempt, remoteWorkerHeartbeatInterval)
-	_, profile, err := SelectRemoteHarness(config, claim.Job.ID, claim.Job.Request.Repository)
-	if err != nil {
+	project := claim.GitHubProject
+	if project != nil {
+		// Drop the token from this attempt's claim once the attempt returns.
+		defer func() { project.Token = "" }()
+	}
+	var profile restserver.RemoteHarnessConfig
+	var err error
+	if project != nil {
+		_, profile, err = selectRemoteProjectHarness(config, claim.Job.ID)
+	} else {
+		_, profile, err = SelectRemoteHarness(config, claim.Job.ID, claim.Job.Request.Repository)
+	}
+	if err != nil || project != nil && !isNativeAdapter(profile.Adapter) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
-	root, ok := config.Repositories[claim.Job.Request.Repository]
-	if !ok {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+	publisher := client.publisher
+	var root string
+	if project != nil {
+		root, err = prepareRemoteProject(jobCtx, *project)
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		}
+		publisher = projectPublisher(*project)
+	} else {
+		var ok bool
+		root, ok = config.Repositories[claim.Job.Request.Repository]
+		if !ok {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		}
 	}
 	if !validRemoteWorkerTask(claim.Job.Request.Task) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
@@ -658,7 +708,12 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 			settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
 		}
 		native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable}
-		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim, native.runner(settings, apiKey), root, resultsBase)
+		attemptConfig := config
+		if project != nil {
+			// Project commits belong to the person who connected GitHub, not to the Worker operator.
+			attemptConfig.CommitName, attemptConfig.CommitEmail = project.CommitName, project.CommitEmail
+		}
+		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, native.runner(settings, apiKey), root, resultsBase, publisher)
 	}
 	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(claim.Job.Request.Repository), "results")})
 	if err != nil {

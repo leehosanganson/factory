@@ -16,7 +16,7 @@ import (
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
-func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root, resultsBase string) error {
+func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root, resultsBase string, publisher restprovider.Publisher) error {
 	timeout, _ := time.ParseDuration(config.Limits.JobTimeout)
 	ctx, stop := context.WithTimeout(jobCtx, timeout)
 	defer stop()
@@ -86,7 +86,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		commit, err = restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
 		if err == nil {
-			result, publishErr := publishRemoteChanges(ctx, client.publisher, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
+			result, publishErr := publishRemoteChanges(ctx, publisher, claim, ws.WorktreePath, commit, change, func(intentCtx context.Context, commit string) error {
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit)
 			})
 			publication, err = &result, publishErr

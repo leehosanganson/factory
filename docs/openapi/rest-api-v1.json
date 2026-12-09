@@ -1183,6 +1183,7 @@
         "properties": {
           "thread_sessions": { "type": "boolean", "description": "Worker supports retained Thread sessions." },
           "execution_ready": { "type": "boolean", "description": "Worker execution readiness; false prevents claiming work." },
+          "github_projects": { "type": "boolean", "description": "Worker can clone and publish connected GitHub projects. Only a Worker that sets this may claim a project job, and only such a claim carries a github_project token." },
           "claim_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Worker-generated idempotency identity for this claim request. Retry an ambiguous request with the same ID and exact repository alias set." },
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Fresh Worker process identity." },
@@ -1194,8 +1195,21 @@
         "properties": {
           "harness": { "$ref": "#/components/schemas/HarnessSettings" },
           "publication": { "$ref": "#/components/schemas/RemotePublicationPolicy" },
+          "github_project": { "$ref": "#/components/schemas/RemoteWorkerGitHubProject" },
           "job": { "$ref": "#/components/schemas/RemoteWorkerJob" },
           "attempt": { "$ref": "#/components/schemas/RemoteWorkerAttempt" }
+        }
+      },
+      "RemoteWorkerGitHubProject": {
+        "type": "object", "additionalProperties": false, "required": [ "alias", "repository", "base_branch", "token", "commit_name", "commit_email" ],
+        "description": "A connected project for this claim. The token is a secret for this one attempt: the Worker clones, fetches, and pushes with it and never gives it to the coding agent or logs it.",
+        "properties": {
+          "alias": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,38}$" },
+          "repository": { "type": "string", "description": "GitHub owner/repo." },
+          "base_branch": { "type": "string" },
+          "token": { "type": "string", "minLength": 1 },
+          "commit_name": { "type": "string", "minLength": 1, "maxLength": 100, "description": "The connected GitHub account's commit author name, used for this project's commits." },
+          "commit_email": { "type": "string", "minLength": 1, "maxLength": 254, "description": "The connected GitHub account's noreply email, used for this project's commits." }
         }
       },
       "RemoteWorkerJob": {

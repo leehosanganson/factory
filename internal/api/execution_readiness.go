@@ -25,11 +25,17 @@ func (h *Handler) ExecutionReady() bool {
 
 func (h *Handler) CanExecute() bool { return h.executionReady() }
 
-// Repositories returns the operator-approved repository aliases in name order.
+// Repositories returns the operator-approved repository aliases and connected
+// GitHub projects in name order.
 func (h *Handler) Repositories() []string {
 	names := make([]string, 0, len(h.config.RepositoryAliases))
 	for name := range h.config.RepositoryAliases {
 		names = append(names, name)
+	}
+	if h.github != nil && h.config.GitHubProjectsRemote {
+		for _, project := range h.github.usableProjects() {
+			names = append(names, project.Alias)
+		}
 	}
 	sort.Strings(names)
 	return names

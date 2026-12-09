@@ -50,6 +50,15 @@ type Config struct {
 	// BrowserPushFile stores browser push subscriptions and the server's push
 	// signing key, sealed with ModelKeySecret.
 	BrowserPushFile string
+	// GitHubTokenFile stores the operator's GitHub token sealed with
+	// ModelKeySecret. GitHubProjectsFile lists the repositories connected from
+	// the browser; set both or neither.
+	GitHubTokenFile    string
+	GitHubProjectsFile string
+	// GitHubProjectsRemote offers connected projects only when a remote Worker
+	// can claim them. Set it when the remote Worker API is enabled and the
+	// in-process executor is off, so no Worker is left without a way to run them.
+	GitHubProjectsRemote bool
 	// DownloadsDir keeps the zip of each change the Worker sends for a
 	// project without GitHub, so its owner can download it.
 	DownloadsDir           string
@@ -91,6 +100,7 @@ type Handler struct {
 	harness          harnessState
 	alerts           *phoneAlerts
 	push             *browserPush
+	github           *githubConnect
 	downloads        *jobDownloads
 	manager          restjobs.Manager
 	key              restserver.APIKey
@@ -191,6 +201,20 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 			return nil, err
 		}
 		h.push = push
+	}
+	if (config.GitHubTokenFile == "") != (config.GitHubProjectsFile == "") {
+		return nil, errors.New("GitHub token and project files must be set together")
+	}
+	if config.GitHubTokenFile != "" {
+		secret, ok := config.ModelKeySecret.Key()
+		if !ok {
+			return nil, errors.New("GitHub connection needs a model key secret")
+		}
+		github, err := newGitHubConnect(config.GitHubTokenFile, config.GitHubProjectsFile, secret, aliases)
+		if err != nil {
+			return nil, err
+		}
+		h.github = github
 	}
 	if config.DownloadsDir != "" {
 		downloads, err := newJobDownloads(config.DownloadsDir)
@@ -295,6 +319,9 @@ func isDashboardOperator(r *http.Request) bool {
 }
 
 func dashboardRoute(path, method string) bool {
+	if isGitHubPath(path) {
+		return githubDashboardRoute(path, method)
+	}
 	if path == "/v1/harness" || path == "/v1/phone-alerts" || path == "/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
@@ -368,7 +395,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -398,6 +425,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		return
 	}
 	switch {
+	case isGitHubPath(path):
+		if !isDashboardOperator(r) {
+			writeError(w, 404, "not_found", "Resource not found.")
+			return
+		}
+		h.serveGitHub(w, r)
 	case path == "/v1/harness":
 		if caller.Role != "operator" {
 			writeError(w, 404, "not_found", "Resource not found.")
@@ -1001,7 +1034,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if _, ok := h.config.RepositoryAliases[request.Repository]; !ok {
+	if !h.repositoryAllowed(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -1136,7 +1169,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if _, ok := h.config.RepositoryAliases[request.Repository]; !ok {
+	if !h.repositoryAllowed(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}

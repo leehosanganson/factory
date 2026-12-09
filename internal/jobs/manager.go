@@ -50,7 +50,7 @@ func validateProviderOutcome(outcome ProviderOutcome) error {
 }
 
 func validRemoteRepositoryAliases(aliases []string) bool {
-	if len(aliases) == 0 || len(aliases) > maxRemoteWorkerRepositories {
+	if len(aliases) == 0 || len(aliases) > maxRemoteClaimRepositories {
 		return false
 	}
 	seen := make(map[string]struct{}, len(aliases))
@@ -84,7 +84,10 @@ func validRepositoryName(value string) bool {
 const attemptLeaseDuration = time.Minute
 
 const (
-	maxRemoteWorkerRepositories   = 16
+	maxRemoteWorkerRepositories = 16
+	// A claim's capability set is the Worker's static aliases plus connected
+	// GitHub projects, which the Controller bounds separately.
+	maxRemoteClaimRepositories    = 80
 	maxRemoteRepositoryAliasBytes = 64
 	maxRecordsLimit               = 1000
 	maxConcurrentLimit            = 100_000
