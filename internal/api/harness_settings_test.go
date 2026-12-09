@@ -18,12 +18,12 @@ type blockingHarnessStore struct {
 	saved            *restjobs.HarnessSelection
 }
 
-func (s *blockingHarnessStore) ClaimRemoteAttemptWithHarness(_ context.Context, _, _, _ string, _ []string, _ bool, _ []string, selection *restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
+func (s *blockingHarnessStore) ClaimRemoteAttemptWithHarness(_ context.Context, _, _, _ string, _ []string, _ bool, _ []string, selections []restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
 	if s.saved == nil {
-		if selection == nil {
+		if len(selections) == 0 {
 			return restjobs.AttemptClaim{}, restjobs.ErrNoQueuedJobs
 		}
-		value := *selection
+		value := selections[0]
 		s.saved = &value
 		close(s.entered)
 		<-s.release

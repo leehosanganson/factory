@@ -3,6 +3,8 @@ package restapi
 import (
 	"path/filepath"
 	"testing"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 func legacyPendingSettings(h *Handler) {
@@ -51,6 +53,14 @@ func TestLegacyAdoptionSurvivesSaveAndRestart(t *testing.T) {
 	}
 }
 
+// firstSelection names the default agent of a claim's selections, if there are any.
+func firstSelection(selections []restjobs.HarnessSelection) (string, bool) {
+	if len(selections) == 0 {
+		return "", false
+	}
+	return selections[0].Agent, true
+}
+
 func TestDefaultAgentIsFirstReadyInFixedOrder(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
 	ready := HarnessSettings{Revision: 1, Validation: 1, Provider: "p", Model: "m", Status: "passed", Confirmed: true}
@@ -62,7 +72,7 @@ func TestDefaultAgentIsFirstReadyInFixedOrder(t *testing.T) {
 	pick := func(workerReady func(string) bool) string {
 		h.harness.mu.Lock()
 		defer h.harness.mu.Unlock()
-		_, name, ok := h.defaultHarnessLocked(workerReady)
+		name, ok := firstSelection(h.claimableHarnessSelectionsLocked(workerReady))
 		if !ok {
 			return ""
 		}
@@ -90,7 +100,7 @@ func TestDefaultSkipsAnAgentTheWorkerCannotRunNow(t *testing.T) {
 	h.harness.seen = h.now()
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	_, name, ok := h.defaultHarnessLocked(func(agent string) bool { return agent != "claude" })
+	name, ok := firstSelection(h.claimableHarnessSelectionsLocked(func(agent string) bool { return agent != "claude" }))
 	if !ok || name != "codex" {
 		t.Fatalf("default = %q (%v), want codex when claude is not ready on the Worker", name, ok)
 	}
@@ -100,7 +110,7 @@ func TestDefaultWithNoVisibleAgentNamesNothing(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	if _, name, ok := h.defaultHarnessLocked(func(string) bool { return true }); ok || name != "" {
+	if name, ok := firstSelection(h.claimableHarnessSelectionsLocked(func(string) bool { return true })); ok || name != "" {
 		t.Fatalf("default = %q with no agent; the Worker should apply the SHA rule", name)
 	}
 }
