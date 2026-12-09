@@ -454,6 +454,12 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			}
 			return ""
 		}(),
+		DownloadsDir: func() string {
+			if config.WebUI.SetupDirectory != "" {
+				return filepath.Join(config.WebUI.SetupDirectory, "downloads")
+			}
+			return ""
+		}(),
 		HarnessSettingsFile: func() string {
 			if config.WebUI.SetupDirectory != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "harness-settings.json")

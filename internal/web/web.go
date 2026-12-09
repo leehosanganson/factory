@@ -387,7 +387,7 @@ func dashboardProxyAllowed(path, method string) bool {
 		if len(parts) == 1 && parts[0] != "" {
 			return method == http.MethodGet
 		}
-		return len(parts) == 2 && parts[0] != "" && ((parts[1] == "history" || parts[1] == "events") && method == http.MethodGet || parts[1] == "cancel" && method == http.MethodPost)
+		return len(parts) == 2 && parts[0] != "" && ((parts[1] == "history" || parts[1] == "events" || parts[1] == "download") && method == http.MethodGet || parts[1] == "cancel" && method == http.MethodPost)
 	}
 	if path == "/ui/api/v1/schedules" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -428,7 +428,7 @@ func submitterProxyAllowed(path, method string) bool {
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/jobs/"), "/")
-		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet
+		return method == http.MethodGet && (len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && parts[1] == "download")
 	}
 	return false
 }

@@ -13,7 +13,7 @@ import { SchedulePicker, describeCron } from './schedule-words';
 import './style.css';
 
 type Session = { repositories?: string[]; execution_ready?: boolean; password_login?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
-type Job = { recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string }[]; limitations?: string[] } };
+type Job = { recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const limitationWords: Record<string, string> = {
   'Agent-reported completion is not an independent correctness verdict.': 'The agent says it finished, but nobody has checked its work yet. Review the change before you use it.',
@@ -67,7 +67,8 @@ function ChangedFiles({ job }: { job: Job }) {
     {job.pull_request && /^https:\/\//.test(job.pull_request.url) && <p><a href={job.pull_request.url} target="_blank" rel="noreferrer noopener">Open pull request #{job.pull_request.number}</a></p>}
     {/* With GitHub connected, a Job succeeds only once its pull request is published, so a
         succeeded Job with changes and no pull request ran on a project without GitHub. */}
-    {job.status === 'succeeded' && !job.pull_request && !!job.changes?.length && <p className="delivery-note">No pull request was opened, because this project is not connected to GitHub. Follow-ups you send in this request build on this change.</p>}
+    {job.status === 'succeeded' && !job.pull_request && !!job.changes?.length && <p className="delivery-note">No pull request was opened, because this project is not connected to GitHub. {job.download ? 'Download the changed files to copy them into your project; the download explains how.' : ''} Follow-ups you send in this request build on this change.</p>}
+    {job.download && <p><a className="download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download>Download the changed files (.zip)</a></p>}
     {previews && <p className="muted diff-intro">Lines marked + were added and lines marked − were removed.</p>}
     {!!job.changes?.length && <ul className="changed-files">{job.changes.map((file, index) => <li key={file.path}>{file.preview
       ? <details open={index < openPreviews}><summary><FileSummary file={file}/></summary><DiffPreview file={file}/></details>

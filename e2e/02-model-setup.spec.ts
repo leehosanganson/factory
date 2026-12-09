@@ -23,12 +23,12 @@ test("before a model is set up, new work is blocked with a pointer to AI model s
 test("a model the Worker cannot use fails with a specific reason", async ({ page }) => {
   await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).selectOption({ label: "Type a different model…" });
-  await page.getByLabel("AI service name").fill("missing");
-  await page.getByLabel("Model name").fill("nothing");
+  await page.getByLabel("AI service name").fill("openia");
+  await page.getByLabel("Model name").fill("gpt-4o");
   await page.getByRole("button", { name: "Save and test this model" }).click();
 
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
-  await expect(page.getByText(/does not know an AI service named missing\./)).toBeVisible();
+  await expect(page.getByText(/does not know an AI service named openia\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Use this model for new work" })).toBeDisabled();
   await shot(page, "05-model-check-failed");
 });
