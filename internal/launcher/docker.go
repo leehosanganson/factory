@@ -3,7 +3,11 @@ package launcher
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"time"
 )
 
@@ -28,10 +32,71 @@ type DockerCheck struct {
 
 const dockerCheckTimeout = 15 * time.Second
 
+// dockerFallbackDirs are where Docker's CLI is installed on a desktop. A
+// double-click starts with a minimal PATH that can leave them out, so they are
+// searched only after PATH lookup fails.
+var dockerFallbackDirs = defaultDockerFallbackDirs()
+
+func defaultDockerFallbackDirs() []string {
+	dirs := []string{"/usr/local/bin"}
+	if runtime.GOOS == "darwin" {
+		if home, err := os.UserHomeDir(); err == nil {
+			dirs = append(dirs, filepath.Join(home, ".docker", "bin"))
+		}
+	}
+	return dirs
+}
+
+// findDocker returns the docker executable. When PATH does not hold it, it
+// returns the fallback directory that does, so the child PATH can include it.
+func findDocker() (path, dir string, found bool) {
+	if path, err := exec.LookPath("docker"); err == nil {
+		return path, "", true
+	}
+	for _, dir := range dockerFallbackDirs {
+		candidate := filepath.Join(dir, "docker")
+		info, err := os.Stat(candidate)
+		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return candidate, dir, true
+		}
+	}
+	return "docker", "", false
+}
+
+// dockerCommand builds a docker invocation with no shell. A nil env inherits
+// the process environment. A fallback directory is prepended to the child PATH,
+// so the Compose plugin and credential helpers beside docker are found too.
+func dockerCommand(ctx context.Context, env []string, args ...string) *exec.Cmd {
+	path, dir, _ := findDocker()
+	if env == nil {
+		env = os.Environ()
+	}
+	if dir != "" {
+		env = prependPath(env, dir)
+	}
+	command := exec.CommandContext(ctx, path, args...)
+	command.Env = env
+	return command
+}
+
+// prependPath puts dir first on the PATH entry of env, adding one if needed.
+func prependPath(env []string, dir string) []string {
+	for i, entry := range env {
+		if value, ok := strings.CutPrefix(entry, "PATH="); ok {
+			if value != "" {
+				dir += string(os.PathListSeparator) + value
+			}
+			env[i] = "PATH=" + dir
+			return env
+		}
+	}
+	return append(env, "PATH="+dir)
+}
+
 // CheckDocker runs `docker version` and `docker compose version`, each with a
 // timeout and no shell.
 func CheckDocker(ctx context.Context) DockerCheck {
-	if _, err := exec.LookPath("docker"); err != nil {
+	if _, _, found := findDocker(); !found {
 		return DockerCheck{DockerMissing, "Docker is not installed. Install Docker Desktop (macOS) or Docker Engine with the Compose plugin (Linux), then run Factory again."}
 	}
 	if err := runDocker(ctx, "version", "--format", "{{.Server.Version}}"); err != nil {
@@ -77,7 +142,7 @@ func problemOf(err error) problemKind {
 func runDocker(parent context.Context, args ...string) error {
 	ctx, cancel := context.WithTimeout(parent, dockerCheckTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, "docker", args...)
+	command := dockerCommand(ctx, nil, args...)
 	command.WaitDelay = 2 * time.Second
 	return command.Run()
 }

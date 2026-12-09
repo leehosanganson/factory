@@ -1,14 +1,32 @@
 version: 2
 project_name: factory
 
+before:
+  hooks:
+    # GoReleaser OSS cannot template archive files, so the macOS Info.plist version
+    # is filled in here, in build/ only.
+    - sh -c 'mkdir -p build/macos && sed "s/@VERSION@/{{ .Version }}/g" packaging/macos/Info.plist > build/macos/Info.plist'
+
 builds:
-  - id: factory
+  - id: factory-linux
     main: ./cmd/factory
     binary: factory
     env:
       - CGO_ENABLED=0
     goos:
       - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version=v{{ .Version }}
+
+  - id: factory-darwin
+    main: ./cmd/factory
+    binary: factory
+    env:
+      - CGO_ENABLED=0
+    goos:
       - darwin
     goarch:
       - amd64
@@ -16,14 +34,48 @@ builds:
     ldflags:
       - -s -w -X main.version=v{{ .Version }}
 
+# One universal macOS binary, placed where the app bundle expects it. The per-arch
+# darwin binaries remain for the darwin tarball.
+universal_binaries:
+  - id: factory-macos
+    ids:
+      - factory-darwin
+    replace: false
+    name_template: Factory.app/Contents/MacOS/factory
+
 archives:
   - id: factory
-    ids: [factory]
+    ids: [factory-darwin]
     formats:
       - tar.gz
     name_template: >-
       {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
     files:
+      - LICENSE
+      - README.md
+
+  - id: factory-linux
+    ids: [factory-linux]
+    formats:
+      - tar.gz
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+    files:
+      - LICENSE
+      - README.md
+      - src: packaging/linux/factory.desktop
+        dst: factory.desktop
+      - src: packaging/linux/INSTALL.txt
+        dst: INSTALL.txt
+
+  - id: factory-macos
+    ids: [factory-macos]
+    formats:
+      - zip
+    name_template: Factory-macOS_{{ .Version }}
+    files:
+      - src: build/macos/Info.plist
+        dst: Factory.app/Contents/Info.plist
       - LICENSE
       - README.md
 

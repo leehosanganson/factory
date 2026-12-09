@@ -1,0 +1,19 @@
+Factory for Linux
+
+Factory needs Docker with the Compose plugin running.
+
+1. Install the program:
+
+   install -Dm755 factory ~/.local/bin/factory
+
+2. Install the launcher. The sed line writes this user's absolute path into Exec,
+   so the desktop session does not need ~/.local/bin on its PATH:
+
+   mkdir -p ~/.local/share/applications
+   sed "s|^Exec=.*|Exec=\"$HOME/.local/bin/factory\"|" factory.desktop > ~/.local/share/applications/factory.desktop
+
+3. Open Factory from your application menu, or run `factory start` in a terminal.
+   Factory opens its status page in your browser.
+
+To remove it, delete ~/.local/bin/factory and ~/.local/share/applications/factory.desktop.
+Your data stays in the Factory configuration directory until you delete it.

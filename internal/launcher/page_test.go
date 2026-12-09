@@ -160,6 +160,7 @@ echo "$*" >> "$FAKE_BROWSER_LOG"
 
 func TestStatusPageShowsDockerMissing(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	setDockerFallback(t)
 	options, _ := testOptions(t)
 	startStatusPage(t, options)
 	address := statusAddressFromLog(t, options.Home)
@@ -206,6 +207,7 @@ func TestStatusPageShowsDockerNotRunningAndTryAgainRecovers(t *testing.T) {
 
 func TestStatusPageRejectsRequestsWithoutTheTokenOrTheLoopbackHost(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	setDockerFallback(t)
 	options, _ := testOptions(t)
 	startStatusPage(t, options)
 	address := statusAddressFromLog(t, options.Home)
@@ -305,6 +307,7 @@ func TestStatusPageStopsAfterFactoryIsReady(t *testing.T) {
 
 func TestStatusPageExitsWhenAProblemIsLeftUnvisited(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	setDockerFallback(t)
 	setPageTimers(t, 300*time.Millisecond, time.Minute)
 	options, _ := testOptions(t)
 	done := startStatusPage(t, options)
@@ -436,6 +439,7 @@ func TestStatusPageRetryReturnsConflictWhileARunIsBlocked(t *testing.T) {
 
 func TestStatusPageExitsAndStopsListeningWhenCancelled(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	setDockerFallback(t)
 	options, _ := testOptions(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -393,7 +393,7 @@ func pullImage(ctx context.Context, image string, out io.Writer, session *sessio
 func runDockerStreaming(ctx context.Context, timeout time.Duration, session *session, stdout, stderr io.Writer, args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, "docker", args...)
+	command := dockerCommand(ctx, nil, args...)
 	command.WaitDelay = 5 * time.Second
 	command.Stdout = stdout
 	command.Stderr = stderr
