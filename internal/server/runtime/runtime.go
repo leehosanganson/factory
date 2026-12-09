@@ -641,6 +641,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	go dispatchSchedules(scheduleCtx, scheduleDone, gatedScheduleDispatcher{scheduleDispatcher, apiHandler.CanExecute}, options.SchedulePoll, logger)
 	alertsDone := make(chan struct{})
 	go apiHandler.RunPhoneAlerts(scheduleCtx, alertsDone, options.PhoneAlertPoll, logger)
+	intakeDone := make(chan struct{})
+	go apiHandler.RunIssueIntake(scheduleCtx, intakeDone, logger)
 	if workerServer != nil {
 		go func() { serveDone <- workerServer.Serve(workerListener) }()
 	}
@@ -684,6 +686,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	scheduleErr := waitForSweep(shutdownCtx, scheduleDone)
 	if alertsErr := waitForSweep(shutdownCtx, alertsDone); scheduleErr == nil {
 		scheduleErr = alertsErr
+	}
+	if intakeErr := waitForSweep(shutdownCtx, intakeDone); scheduleErr == nil {
+		scheduleErr = intakeErr
 	}
 	var httpServers []*http.Server
 	httpServers = append(httpServers, server)

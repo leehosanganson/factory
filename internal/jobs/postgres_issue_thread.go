@@ -24,7 +24,7 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 		return ThreadSnapshot{}, false, err
 	}
 	principalID, err = normalizePrincipalID(principalID)
-	if err != nil || principalID != "github-issue-poller" {
+	if err != nil || principalID != "github-issue-poller" && len(owners) != 1 {
 		return ThreadSnapshot{}, false, ErrInvalidInput
 	}
 	if err := s.checkAccepting(); err != nil {
@@ -45,6 +45,15 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 	}
 	if err := s.checkIntakeOwnerTx(ctx, tx, owners[0].SourceRepository, owners[0].TriggerLabel, IntakeOwnerPoller, owners[0].Generation); err != nil {
 		return ThreadSnapshot{}, false, err
+	}
+	// The in-process Controller poller admits as the operator who enabled the
+	// source. Only an enabled UI setting for this exact source and label, owned
+	// by that operator, may stand in for the CLI poller principal.
+	if principalID != "github-issue-poller" {
+		var enabled bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_intake_sources WHERE tracker='github' AND source=$1 AND label=$2 AND owner=$3 AND enabled)`, owners[0].SourceRepository, triggerLabel, principalID).Scan(&enabled); err != nil || !enabled {
+			return ThreadSnapshot{}, false, ErrInvalidInput
+		}
 	}
 
 	p := request.IssueProvenance

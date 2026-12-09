@@ -322,6 +322,9 @@ func dashboardRoute(path, method string) bool {
 	if isGitHubPath(path) {
 		return githubDashboardRoute(path, method)
 	}
+	if isIntakePath(path) {
+		return intakeDashboardRoute(path, method)
+	}
 	if path == "/v1/harness" || path == "/v1/phone-alerts" || path == "/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
@@ -395,7 +398,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -431,6 +434,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		h.serveGitHub(w, r)
+	case isIntakePath(path):
+		if !isDashboardOperator(r) {
+			writeError(w, 404, "not_found", "Resource not found.")
+			return
+		}
+		h.serveIntake(w, r)
 	case path == "/v1/harness":
 		if caller.Role != "operator" {
 			writeError(w, 404, "not_found", "Resource not found.")

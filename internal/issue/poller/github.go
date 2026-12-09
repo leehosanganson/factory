@@ -41,7 +41,7 @@ func (g *GitHub) Candidates(ctx context.Context, repository, label string, limit
 	endpoint := "repos/" + repository + "/issues"
 	data, err := g.run(ctx, g.token, endpoint, "-f", "state=open", "-f", "labels="+label, "-F", "per_page="+fmt.Sprint(limit), "-F", "page="+fmt.Sprint(page))
 	if err != nil {
-		return CandidatePage{}, errors.New("GitHub candidate query failed")
+		return CandidatePage{}, providerError("GitHub candidate query failed", err)
 	}
 	var entries []githubIssue
 	if json.Unmarshal(data, &entries) != nil {
@@ -68,7 +68,7 @@ func (g *GitHub) GetIssue(ctx context.Context, repository string, number int) (i
 	endpoint := fmt.Sprintf("repos/%s/issues/%d", repository, number)
 	data, err := g.run(ctx, g.token, endpoint)
 	if err != nil {
-		return issuepkg.IssueSnapshot{}, nil, false, errors.New("GitHub issue re-fetch failed")
+		return issuepkg.IssueSnapshot{}, nil, false, providerError("GitHub issue re-fetch failed", err)
 	}
 	var entry githubIssue
 	if json.Unmarshal(data, &entry) != nil {
@@ -171,8 +171,13 @@ func runGH(ctx context.Context, token, endpoint string, extra ...string) ([]byte
 	command.Env = append(command.Env, "GH_TOKEN="+token, "GH_CONFIG_DIR="+filepath.Clean(directory), "GH_PROMPT_DISABLED=1")
 	output := &boundedBuffer{limit: 2 << 20}
 	command.Stdout = output
-	command.Stderr = &boundedBuffer{limit: 8192}
+	stderr := &boundedBuffer{limit: 8192}
+	command.Stderr = stderr
 	if err := command.Run(); err != nil {
+		// gh reports the HTTP status in stderr; only the class leaves this function.
+		if bytes.Contains(stderr.data, []byte("HTTP 403")) {
+			return nil, ErrIssuesForbidden
+		}
 		return nil, errors.New("GitHub CLI request failed")
 	}
 	if output.overflow {
