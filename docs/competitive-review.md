@@ -46,6 +46,8 @@ Each reviewer gives a weighted score per product, which is the weighted mean of 
 
 The council agrees Factory is better when every reviewer answers yes for both competitors, Factory's weighted score is higher than each competitor's for every reviewer, and no reviewer names an unresolved blocker in Factory (data loss, a misleading outcome, a credential leak, or a core journey that fails). Anything less is a no, and the reasons become the next work items.
 
+From run 6, the owner set a higher bar: Factory should be a clear choice to switch to, not a narrow win. Each reviewer also answers "Would you tell a current Orca or T3 Code user to switch to Factory?" with yes or no and the top three reasons. The council agrees switching is a clear choice when every reviewer answers yes to that question, Factory's weighted score is at least 1.0 higher than each competitor's for every reviewer, and no reviewer names an unresolved blocker. The earlier "better" verdict is still recorded for each run.
+
 Keep the criteria and weights fixed between runs. Do not change them to reach a verdict.
 
 ## Results
