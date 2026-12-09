@@ -235,6 +235,24 @@ func TestDashboardScheduleCreateUsesSameOriginCSRFAndIdempotency(t *testing.T) {
 		t.Fatalf("explicit schedule detail status=%d ETag=%q body=%s", getResponse.Code, getResponse.Header().Get("ETag"), getResponse.Body.String())
 	}
 
+	runNow := func(csrf string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/ui/api/v1/schedules/"+created.Schedule.ID+"/run", nil)
+		request.Host = "factory.example"
+		request.Header.Set("Origin", "https://factory.example")
+		if csrf != "" {
+			request.Header.Set("X-CSRF-Token", csrf)
+		}
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	if missing := runNow(""); missing.Code != http.StatusForbidden {
+		t.Fatalf("run now without CSRF status=%d body=%s; want 403", missing.Code, missing.Body.String())
+	}
+	if run := runNow(sessionData.CSRF); run.Code != http.StatusCreated || !strings.Contains(run.Body.String(), `"job_url":"/v1/jobs/`) || strings.Contains(run.Body.String(), "private scheduled task") {
+		t.Fatalf("run now through the operator proxy status=%d body=%s", run.Code, run.Body.String())
+	}
 	mutate := func(method, body, etag string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, "/ui/api/v1/schedules/"+created.Schedule.ID, strings.NewReader(body))
 		request.Host = "factory.example"

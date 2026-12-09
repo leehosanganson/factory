@@ -46,3 +46,45 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   await expect(detail.getByText('succeeded', { exact: true })).toBeVisible();
   await expect(detail.getByText('Check 1: passed', { exact: true })).toBeVisible();
 });
+
+test('operator runs a schedule now once and sees the new run under Recent runs', async ({ page }) => {
+  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
+  const runsURL = `${fixture.url}/ui/api/v1/schedules/${scheduleID}/runs?limit=5`;
+  const jobIDs = async () => {
+    const response = await page.request.get(runsURL);
+    expect(response.ok()).toBe(true);
+    const { runs } = await response.json() as { runs: { job_id: string }[] };
+    return runs.map((entry) => entry.job_id);
+  };
+  const before = await jobIDs();
+
+  let runRequests = 0;
+  await page.route(`**/ui/api/v1/schedules/${scheduleID}/run`, async (route) => {
+    if (route.request().method() === 'POST') {
+      runRequests += 1;
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    }
+    await route.continue();
+  });
+
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+
+  const schedule = page.getByRole('region', { name: 'Schedules' }).getByRole('article').filter({
+    has: page.locator(`.schedule-id[title="${scheduleID}"]`),
+  });
+  const runNow = schedule.getByRole('button', { name: 'Run now', exact: true });
+  await runNow.dblclick();
+  await expect(runNow).toBeDisabled();
+  await expect(page.locator('.notice')).toHaveText('Run started now. It appears under Recent runs.');
+  await page.waitForTimeout(200);
+  expect(runRequests).toBe(1);
+
+  const added = (await jobIDs()).filter((id) => !before.includes(id));
+  expect(added).toHaveLength(1);
+  await expect(schedule.getByRole('link', { name: `Open job ${added[0]}`, exact: true })).toBeVisible({ timeout: 20_000 });
+});

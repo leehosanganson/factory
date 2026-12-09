@@ -232,6 +232,25 @@
         }
       }
     },
+    "/v1/schedules/{id}/run": {
+      "post": {
+        "operationId": "runScheduleNow",
+        "summary": "Start one run of a schedule now",
+        "description": "Admits one Job for the schedule immediately, through the same capacity, readiness, and provenance rules as a timed occurrence. The run is recorded as a schedule run, so it appears in the schedule's runs listing with the usual status and Job link. A paused schedule may run now; a removed schedule returns 409 schedule_not_mutable. Submitters may run only their own schedules; named operators and the legacy shared operator credential may run any schedule, following the same ownership rules as PATCH. Foreign and unknown IDs both return 404. The request body must be empty. Each request admits a separate run, so retries after a lost response can start another run; clients should disable repeated submission while a request is in flight. Requires SQLite or PostgreSQL. When execution is not ready, the request is refused with the same 503 execution_not_ready error that schedule creation returns, and no run is admitted.",
+        "security": [ { "bearerAuth": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/ScheduleId" } ],
+        "responses": {
+          "201": { "description": "The admitted run, with the same fields as a schedule run.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduleRun" } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only POST is supported." },
+          "409": { "description": "The schedule has been removed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/NotReady" }
+        }
+      }
+    },
     "/v1/schedules/{id}/history": {
       "get": {
         "operationId": "getScheduleHistory",

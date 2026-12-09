@@ -61,6 +61,7 @@ type ScheduleStore interface {
 	ListScheduleRuns(id, actor string, operator bool, beforeSequence uint64, limit int) (ScheduleRunPage, error)
 	MutateSchedule(id, owner string, revision int64, mutation ScheduleMutation, input *ScheduleInput) (Schedule, error)
 	MutateScheduleAs(id, actor string, operator bool, revision int64, mutation ScheduleMutation, input *ScheduleInput) (Schedule, error)
+	RunScheduleNow(id, actor string, operator bool) (ScheduleRun, error)
 }
 
 type ScheduleAuditEvent struct {

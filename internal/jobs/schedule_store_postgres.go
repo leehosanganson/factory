@@ -451,3 +451,48 @@ func scanPostgresSchedule(row scheduleRow) (Schedule, error) {
 	}
 	return schedule, nil
 }
+
+// RunScheduleNow admits one run of the schedule immediately, through the same
+// capacity and provenance rules as a timed occurrence.
+func (s *PostgresStore) RunScheduleNow(id, actor string, operator bool) (ScheduleRun, error) {
+	owner, err := normalizePrincipalID(actor)
+	if err != nil {
+		return ScheduleRun{}, ErrNotFound
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.dbClosed {
+		return ScheduleRun{}, ErrManagerClosed
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return ScheduleRun{}, errors.New("PostgreSQL schedule store unavailable")
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
+		return ScheduleRun{}, errors.New("lock PostgreSQL schedule admission")
+	}
+	schedule, err := scanPostgresSchedule(tx.QueryRow(`SELECT id,owner,cron,repository,task,status,revision,created_at,updated_at,next_occurrence_at,pending_occurrence_at,skipped_revision,skipped_first_at,skipped_last_at,skipped_count FROM factory_schedules WHERE id=$1 FOR UPDATE`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ScheduleRun{}, ErrNotFound
+	}
+	if err != nil {
+		return ScheduleRun{}, errors.New("lock PostgreSQL schedule run")
+	}
+	if !operator && schedule.Owner != owner {
+		return ScheduleRun{}, ErrNotFound
+	}
+	if schedule.Status == ScheduleRemoved {
+		return ScheduleRun{}, ErrScheduleTransition
+	}
+	now := time.Now().UTC()
+	key := scheduleRunNowKey(schedule.ID, schedule.Revision, now)
+	jobID, err := admitPostgresScheduleJob(context.Background(), tx, s.config, schedule, now, key)
+	if err != nil {
+		return ScheduleRun{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return ScheduleRun{}, errors.New("commit PostgreSQL schedule run")
+	}
+	return ScheduleRun{OccurrenceAt: now, JobID: jobID, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}, nil
+}
