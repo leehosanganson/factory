@@ -31,6 +31,23 @@ func runLauncher(command string, args []string, out io.Writer) error {
 	}
 }
 
+// runDoubleClick is the no-argument route without a terminal. It serves the
+// status page in the browser, so the person sees progress and problems there
+// rather than in output nobody reads.
+func runDoubleClick(out io.Writer) error {
+	options, err := launcher.OptionsFromEnv(os.Getenv, version)
+	if err != nil {
+		return err
+	}
+	options.Out = out
+	ctx, stop := foregroundContext()
+	defer stop()
+	return runStatusPage(ctx, options)
+}
+
+// runStatusPage is a variable so tests can check the routing without serving a page.
+var runStatusPage = launcher.RunStatusPage
+
 // launcherByDefault reports whether a run with no arguments is a double-click:
 // both standard streams are files that are not terminals, and no container
 // image role is set. A terminal keeps the interactive default.

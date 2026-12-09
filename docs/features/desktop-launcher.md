@@ -1,6 +1,6 @@
 # Desktop launcher core
 
-The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) behaves like `factory start`; with a terminal, the no-argument behaviour is unchanged. Status pages, launcher CI, and packaging are not implemented yet; this document covers the Go core and the image publishing workflow.
+The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. Images are published only with a stable release, and no release or double-click package exists yet.
 
 ## What `factory start` does
 
@@ -14,6 +14,16 @@ The `factory` binary can start the local Compose stack without a terminal: `fact
 8. Prints `https://localhost:<port>/ui` and opens it with `xdg-open` on Linux or `open` on macOS. `FACTORY_NO_BROWSER=1` skips opening.
 
 `factory stop` runs `compose down` and keeps the volumes. `factory status` prints the address, whether Factory answers there, and says plainly when another program holds the recorded port.
+
+## Double-click status page
+
+A double-click opens a status page in the browser at once, before Docker is checked. The page listens on `127.0.0.1` at a random port, and its path holds a random token. It shows the steps in plain words: checking Docker, downloading Factory (the first time can take a few minutes), setting up, starting, and opening Factory. A problem appears on the same page with one action, Try again, which runs the start again in the same process. A missing Docker names Docker Desktop and links to its download page. When Docker is installed but not running, macOS also gets a request to open Docker Desktop with `open -a Docker`, and the page says whether that request was made. Another program holding the port gets a plain explanation. A failed download or any other failure shows fixed plain text and the path to `launcher.log`; the error itself is never sent to the page.
+
+When Factory is ready the page redirects to `https://localhost:<port>/ui` after a short pause. Before it redirects, the page says briefly that the browser may warn about Factory's local certificate, that this is expected because Factory runs on this computer, and which button continues.
+
+The helper exits after the redirect. A problem page that nobody has looked at for five minutes also ends the helper. A start that is still working keeps going after the page closes, and the helper exits when it finishes. Reopening a running Factory reaches the same page; reopen skips the download and setup steps and redirects once Factory answers.
+
+With `FACTORY_NO_BROWSER=1` the page is not opened. Its address is printed and written to `launcher.log` as `status page: http://127.0.0.1:<port>/<token>/`. Every request must carry the token and the exact `127.0.0.1` Host, and the page sends no cross-origin headers and a strict Content-Security-Policy. `factory start` keeps its text output and opens the browser itself, with or without a terminal.
 
 ## Images and tags
 
@@ -44,14 +54,17 @@ To pull other images, set `FACTORY_REGISTRY` to another image name prefix and `F
 ## Verified
 
 - Unit tests in `internal/launcher` use a fake `docker` and browser opener on `PATH` for: Docker missing, not running, and ok; the release-version tag rule and the dev tag rule; the home path check; state permissions; port fallback, the explicit-port rule and a recorded port held by another app; reopen before any pull or setup, with no `docker pull`, `docker run` or init call; pull skipping; the setup container's arguments; stop keeping volumes; status; and secret redaction. The unit tests run the setup in process, because a fake `docker` cannot run the container.
-- `cmd/factory` tests cover the no-terminal default routing, the image-role restriction, and extra-argument rejection.
+- `cmd/factory` tests cover the no-terminal default routing to the status page, the image-role restriction, and extra-argument rejection.
+- `internal/launcher/page_test.go` covers the status page with the same fake docker and browser: the page opens before any Docker check; Docker missing and not running reach the status JSON; Try again recovers after Docker is started; the token, the Host check and POST-only retry; the redirect URL on success; reopening a running Factory; shutdown after success and after an unvisited problem; the port-in-use screen; the macOS Docker Desktop path; and that failure screens carry no secret.
 - `internal/localstack` tests cover `SetEnvValue`; the runtime setup itself is covered there and is unchanged for `make up`.
 - `make compose-check` renders `docker-compose.yaml` and `internal/launcher/compose.yaml` and fails if their services, networks or volumes differ, apart from image and build settings.
 - Linux only: the real stack was run on a local development build with `FACTORY_IMAGE_TAG=dev`, not on published images.
+- Linux only: the double-click status page was run with those images, followed with curl from the first step to success, and checked with an empty PATH for the Docker missing screen.
 
 ## Not done
 
 - macOS has not been run; only the `open` command selection is in place.
 - Images are published only on stable release tags after the tests pass, and no release has been made yet; no packaging exists.
-- Status pages, CI for the launcher, and a double-click package are later slices.
+- A double-click package is a later slice.
+- The status page was not checked in a real browser for its certificate warning, and its screens were checked only by screenshot.
 - Identity is the page title, so a different app that uses the same title would be taken as Factory.

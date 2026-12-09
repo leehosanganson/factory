@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory setup</title>
+<style nonce="{{nonce}}">
+:root {
+  color-scheme: light dark;
+  --bg: #f5f6f8;
+  --card: #ffffff;
+  --text: #1c2230;
+  --muted: #4a5366;
+  --line: #d4dae4;
+  --accent: #1a4fb8;
+  --accent-text: #ffffff;
+  --done: #15803d;
+  --active: #1a4fb8;
+  --failed: #b42318;
+  --focus: #1a4fb8;
+  --error-bg: #fdf1ef;
+  --error-line: #e9b9b1;
+  --caution-bg: #fff8e6;
+  --caution-line: #e8c778;
+  --caution-text: #5c4300;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171d;
+    --card: #1e232c;
+    --text: #e7eaf0;
+    --muted: #b4bccb;
+    --line: #3a4252;
+    --accent: #7ba8ff;
+    --accent-text: #0e1420;
+    --done: #4ade80;
+    --active: #7ba8ff;
+    --failed: #ff9b90;
+    --focus: #9dbcff;
+    --error-bg: #3a2320;
+    --error-line: #6b3a33;
+    --caution-bg: #3a3012;
+    --caution-line: #7a6424;
+    --caution-text: #ffe39a;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14171d;
+  --card: #1e232c;
+  --text: #e7eaf0;
+  --muted: #b4bccb;
+  --line: #3a4252;
+  --accent: #7ba8ff;
+  --accent-text: #0e1420;
+  --done: #4ade80;
+  --active: #7ba8ff;
+  --failed: #ff9b90;
+  --focus: #9dbcff;
+  --error-bg: #3a2320;
+  --error-line: #6b3a33;
+  --caution-bg: #3a3012;
+  --caution-line: #7a6424;
+  --caution-text: #ffe39a;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 34rem; margin: 0 auto; padding: 2.5rem 1rem; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.5rem; }
+h1 { font-size: 1.5rem; margin: 0 0 0.25rem; }
+h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
+p { margin: 0.5rem 0; }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.sr {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
+ol.steps { list-style: none; padding: 0; margin: 1.25rem 0 0; }
+ol.steps li {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+ol.steps li:first-child { border-top: 0; }
+.dot {
+  flex: 0 0 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffffff;
+  margin-top: 0.1rem;
+}
+.step-body { display: flex; flex-direction: column; }
+.step-label { color: var(--muted); }
+.hint { color: var(--muted); font-size: 0.875rem; margin-top: 0.1rem; }
+li[data-state="active"] .step-label, li[data-state="done"] .step-label { color: var(--text); }
+li[data-state="active"] .step-label { font-weight: 600; }
+li[data-state="active"] .dot { border-color: var(--active); border-top-color: transparent; animation: spin 0.9s linear infinite; }
+li[data-state="done"] .dot { background: var(--done); border-color: var(--done); }
+li[data-state="failed"] .dot { background: var(--failed); border-color: var(--failed); }
+li[data-state="failed"] .step-label { color: var(--failed); font-weight: 600; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.problem { margin-top: 1.25rem; padding: 1rem 1.1rem; border-radius: 10px; border: 1px solid var(--caution-line); background: var(--caution-bg); color: var(--caution-text); }
+.problem.error { border-color: var(--error-line); background: var(--error-bg); color: var(--text); }
+.problem p { color: inherit; }
+.problem .muted { color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.85rem; }
+.btn {
+  display: inline-block;
+  font: inherit;
+  padding: 0.55rem 1.1rem;
+  border-radius: 8px;
+  border: 2px solid var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+  line-height: 1.3;
+}
+.btn-primary { background: var(--accent); color: var(--accent-text); }
+.btn-secondary { background: transparent; color: var(--accent); }
+.btn[aria-busy="true"] { opacity: 0.6; cursor: progress; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+a { color: var(--accent); }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  li[data-state="active"] .dot { animation: none; }
+}
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Factory</h1>
+    <p id="lead">Getting Factory ready. Keep this page open until it finishes.</p>
+    <ol id="steps" class="steps"></ol>
+
+    <section id="problem" class="problem" hidden>
+      <h2 id="problem-title"></h2>
+      <p id="problem-body"></p>
+      <p class="muted" id="log-line" hidden></p>
+      <div class="actions">
+        <a id="get-docker" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer" hidden>Get Docker Desktop</a>
+        <button id="retry" class="btn btn-primary" type="button">Try again</button>
+      </div>
+    </section>
+
+    <section id="ready" hidden>
+      <p>Opening Factory now. Your browser may warn about a certificate. That's expected, because Factory runs on your own computer. Choose Advanced or Show Details, then continue to localhost.</p>
+      <div class="actions">
+        <a id="open-link" class="btn btn-primary" href="#">Open Factory</a>
+      </div>
+    </section>
+  </div>
+</main>
+<script nonce="{{nonce}}">
+(function () {
+  "use strict";
+  var base = location.pathname;
+  var lead = document.getElementById("lead");
+  var steps = document.getElementById("steps");
+  var problem = document.getElementById("problem");
+  var problemTitle = document.getElementById("problem-title");
+  var problemBody = document.getElementById("problem-body");
+  var logLine = document.getElementById("log-line");
+  var getDocker = document.getElementById("get-docker");
+  var retry = document.getElementById("retry");
+  var ready = document.getElementById("ready");
+  var openLink = document.getElementById("open-link");
+  var redirected = false;
+  var busy = false;
+  var glyph = { done: "✓", failed: "!", active: "", pending: "" };
+  var word = { done: "Done", active: "In progress", pending: "Waiting", failed: "Needs attention" };
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) { node.className = className; }
+    if (text !== undefined) { node.textContent = text; }
+    return node;
+  }
+
+  function renderSteps(list) {
+    steps.textContent = "";
+    list.forEach(function (step) {
+      var item = el("li");
+      item.setAttribute("data-state", step.state);
+      var dot = el("span", "dot", glyph[step.state] || "");
+      dot.setAttribute("aria-hidden", "true");
+      var body = el("div", "step-body");
+      var label = el("span", "step-label", step.label);
+      label.appendChild(el("span", "sr", " (" + (word[step.state] || step.state) + ")"));
+      body.appendChild(label);
+      if (step.hint) { body.appendChild(el("span", "hint", step.hint)); }
+      item.appendChild(dot);
+      item.appendChild(body);
+      steps.appendChild(item);
+    });
+  }
+
+  function render(s) {
+    renderSteps(s.steps);
+    if (s.problem) {
+      var p = s.problem;
+      lead.textContent = "Factory could not start yet.";
+      problemTitle.textContent = p.title;
+      problemBody.textContent = p.body;
+      problem.className = "problem" + (p.kind === "failed" || p.kind === "download" ? " error" : "");
+      getDocker.hidden = !p.link;
+      if (p.link) { getDocker.href = p.link; }
+      retry.className = "btn " + (p.link ? "btn-secondary" : "btn-primary");
+      problem.hidden = false;
+    } else {
+      problem.hidden = true;
+      if (s.phase !== "ready") { lead.textContent = "Getting Factory ready. Keep this page open until it finishes."; }
+    }
+    logLine.hidden = !s.log;
+    if (s.log) { logLine.textContent = "Details are in " + s.log + "."; }
+    if (s.phase === "ready" && s.url) {
+      lead.textContent = "Factory is ready.";
+      openLink.href = s.url;
+      ready.hidden = false;
+      if (!redirected) {
+        redirected = true;
+        setTimeout(function () { location.replace(s.url); }, 3000);
+      }
+    }
+  }
+
+  function poll() {
+    fetch(base + "status", { cache: "no-store" })
+      .then(function (response) {
+        if (!response.ok) { throw new Error("status " + response.status); }
+        return response.json();
+      })
+      .then(function (s) {
+        render(s);
+        if (s.phase !== "ready") { setTimeout(poll, 1000); }
+      })
+      .catch(function () {
+        if (!redirected) { setTimeout(poll, 2000); }
+      });
+  }
+
+  retry.addEventListener("click", function () {
+    if (busy) { return; }
+    busy = true;
+    retry.setAttribute("aria-busy", "true");
+    fetch(base + "retry", { method: "POST", cache: "no-store" })
+      .catch(function () { })
+      .then(function () {
+        busy = false;
+        retry.removeAttribute("aria-busy");
+      });
+  });
+
+  poll();
+})();
+</script>
+</body>
+</html>
