@@ -1045,7 +1045,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" {
+		if name != "repository" && name != "task" && name != "agent" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -1058,6 +1058,14 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	request.Repository = strings.TrimSpace(request.Repository)
+	if !restjobs.ValidAgentName(request.Agent) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	if message := h.agentChoiceError(request.Agent); message != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+		return
+	}
 	if len(request.Task) > h.config.MaxTaskBytes {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -1121,14 +1129,15 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	}
 	if isDashboardOperator(r) {
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: h.markDownloads(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID)),
+			Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: h.markDownloads(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())),
 		})
 		return
 	}
 	if isDashboardSubmitter(r) {
 		jobs := make([]submitterThreadJobResponse, 0, len(snapshot.Jobs))
+		statuses := h.agentStatuses()
 		for _, job := range snapshot.Jobs {
-			projected := projectSubmitterThreadJob(job)
+			projected := projectSubmitterThreadJob(job, statuses)
 			projected.Download = h.jobHasDownload(job)
 			jobs = append(jobs, projected)
 		}
@@ -1180,7 +1189,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "issue" && name != "issue_provenance" {
+		if name != "repository" && name != "task" && name != "issue" && name != "issue_provenance" && name != "agent" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -1193,6 +1202,14 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		return
 	}
 	request.Repository = strings.TrimSpace(request.Repository)
+	if !restjobs.ValidAgentName(request.Agent) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	if message := h.agentChoiceError(request.Agent); message != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+		return
+	}
 	if len(request.Task) > h.config.MaxTaskBytes {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -1303,7 +1320,7 @@ func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitte
 		status = http.StatusOK
 	}
 	if submitterID != "" {
-		writeJSON(w, status, projectSubmitterDashboardJob(snapshot))
+		writeJSON(w, status, projectSubmitterDashboardJob(snapshot, h.agentStatuses()))
 		return
 	}
 	writeJSON(w, status, snapshot)
@@ -1357,7 +1374,7 @@ func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id,
 		}
 	}
 	if isDashboardSubmitter(r) {
-		projected := projectSubmitterDashboardJob(snapshot)
+		projected := projectSubmitterDashboardJob(snapshot, h.agentStatuses())
 		projected.Download = h.jobHasDownload(snapshot)
 		writeJSON(w, http.StatusOK, projected)
 		return

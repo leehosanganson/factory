@@ -13,7 +13,7 @@ func TestOwnerRecordedProgressAllowlist(t *testing.T) {
 		for _, state := range []string{"started", "completed", "failed", "secret transcript"} {
 			t.Run(stage+"/"+state, func(t *testing.T) {
 				source := &restjobs.ProgressSummary{Stage: stage, State: state}
-				response := projectSubmitterDashboardJob(restjobs.Snapshot{Progress: source})
+				response := projectSubmitterDashboardJob(restjobs.Snapshot{Progress: source}, nil)
 				encoded, err := json.Marshal(response)
 				if err != nil {
 					t.Fatal(err)

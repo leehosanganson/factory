@@ -294,11 +294,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		workerReady = func(name string) bool { return slices.Contains(request.ReadyAgents, name) }
 	}
 	h.harness.mu.Lock()
-	selected, agentName, found := h.defaultHarnessLocked(workerReady)
-	ready := found || (len(h.visibleAgentsLocked()) == 0 && h.config.HarnessSettingsFile == "")
-	var selection *restjobs.HarnessSelection
-	if ready {
-		selection = &restjobs.HarnessSelection{Agent: agentName, Revision: selected.Revision, Provider: selected.Provider, Model: selected.Model, Validation: selected.Validation}
+	selections := h.claimableHarnessSelectionsLocked(workerReady)
+	// With no agent configured at all, the claim keeps the legacy agent "" selection.
+	legacy := len(selections) == 0 && len(h.visibleAgentsLocked()) == 0 && h.config.HarnessSettingsFile == ""
+	if legacy {
+		selections = []restjobs.HarnessSelection{{}}
 	}
 	// The connection stays read-locked from the capability list through the
 	// claim and the token lookup, so a token disconnected meanwhile is never
@@ -311,10 +311,10 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var claim restjobs.AttemptClaim
 	var err error
 	if bound, ok := store.(interface {
-		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, *restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
+		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
 	}); ok {
-		claim, err = bound.ClaimRemoteAttemptWithHarness(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions, request.ReadyAgents, selection)
-	} else if selected.Revision == 0 && ready {
+		claim, err = bound.ClaimRemoteAttemptWithHarness(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions, request.ReadyAgents, selections)
+	} else if legacy {
 		claim, err = store.ClaimRemoteAttempt(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions)
 	} else {
 		err = restjobs.ErrNoQueuedJobs
