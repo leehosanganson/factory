@@ -1,13 +1,14 @@
 # Run Factory locally with Docker Compose
 
-Factory runs as four containers: `controller` (API, accounts, scheduling, PostgreSQL state), `worker` (runs a coding agent, Claude Code or Pi, against a Git checkout), `ui` (HTTPS browser interface), and `postgres`. See the [service layout](three-service-compose.md) for how they fit together.
+Factory runs as four containers: `controller` (API, accounts, scheduling, PostgreSQL state), `worker` (runs a coding agent, Claude Code, Pi, or Codex, against a Git checkout), `ui` (HTTPS browser interface), and `postgres`. See the [service layout](three-service-compose.md) for how they fit together.
 
 ## Requirements
 
 - Docker with the Compose plugin (`docker compose`), and `make`.
 - A coding agent login. By default the Worker runs Claude Code and mounts your Claude Code login, `~/.claude/.credentials.json` (set `CLAUDE_CREDENTIALS=<file>` to use another file). Only that one file is mounted, read-write so a token refresh reaches your copy; nothing else from `~/.claude` enters the container. An `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` set on the Worker also works.
 - Or Pi: `make up HARNESS=pi PI_DIR=~/.pi/agent` copies only `auth.json` and `models.json` from that directory into the Worker's private state.
-- The first build needs network access for Go modules, npm packages, and the Claude Code and Pi CLIs.
+- Or Codex: `make up HARNESS=codex` runs the OpenAI Codex CLI. There is no login file to mount; paste an OpenAI API key into AI model settings, and the Controller gives it only to the Worker. Each Thread's Codex home stays under the Worker's state directory, which is persistent, not `/tmp`.
+- The first build needs network access for Go modules, npm packages, and the Claude Code, Pi, and Codex CLIs.
 
 ## Start
 

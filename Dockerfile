@@ -25,11 +25,12 @@ ENV FACTORY_IMAGE_ROLE=worker
 USER 65532:65532
 ENTRYPOINT ["/factory", "worker", "--config", "/etc/factory/worker.json"]
 
-# The Compose Worker image carries both native harnesses; remote-worker.json
-# selects Pi or Claude Code.
+# The Compose Worker image carries the native harnesses (Pi, Claude Code and
+# Codex); remote-worker.json selects one.
 FROM node:24-alpine AS agent-worker
 RUN apk add --no-cache git && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory \
-    && npm install --global @earendil-works/pi-coding-agent@1.3.0 @anthropic-ai/claude-code@2.1.337
+    && npm install --global @earendil-works/pi-coding-agent@1.3.0 @anthropic-ai/claude-code@2.1.337 @openai/codex@0.175.0 \
+    && npm cache clean --force
 COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=remote-worker
 USER 65532:65532

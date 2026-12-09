@@ -19,7 +19,7 @@
 
 ## The fake model
 
-`fake-model.mjs` is a small server that speaks both the Anthropic Messages API and the OpenAI API. By default the Worker's real Claude Code talks to it through `ANTHROPIC_BASE_URL` (set in `e2e/compose.yaml`); with `make e2e HARNESS=pi`, the real Pi agent talks to it through `e2e/pi/models.json`. The whole path is real except the model's answers. It needs no credentials or network access, and it gives the same answers every run:
+`fake-model.mjs` is a small server that speaks the Anthropic Messages API, the OpenAI chat-completions API (Pi), and the OpenAI Responses API (Codex). By default the Worker's real Claude Code talks to it through `ANTHROPIC_BASE_URL` (set in `e2e/compose.yaml`); with `make e2e HARNESS=pi`, the real Pi agent talks to it through `e2e/pi/models.json`; with `make e2e HARNESS=codex`, the real Codex CLI posts to `/v1/responses` at `CODEX_BASE_URL` (set in `e2e/compose.yaml`) and must present `Bearer fake-key`. The whole path is real except the model's answers. It needs no credentials or network access, and it gives the same answers every run:
 
 - "Reply only OK." (the readiness check) gets "OK".
 - `create FILE containing "TEXT"` makes the agent call its write tool, then replies "Created FILE.".
@@ -39,6 +39,7 @@ The fake records pushed branches and pull requests, and counts requests that car
 ## Options
 
 - `make e2e HARNESS=pi` runs the same suite through Pi instead of Claude Code.
+- `make e2e HARNESS=codex` runs the same suite through the Codex CLI. It is tested against this fake model only; the live OpenAI API is not exercised.
 - `make e2e-tour` runs the same suite and saves a full-page screenshot of each step (including one phone-sized view) to `.local/tour`, for visual review. Without `E2E_TOUR`, the specs take no screenshots.
 - `E2E_PORT=18500 make e2e` publishes the UI on another host port.
 - After a failure, open `e2e/report/index.html` for screenshots and traces, and read service logs with `docker compose -p factory-e2e logs`.

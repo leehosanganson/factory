@@ -379,9 +379,25 @@ func TestInitUsesClaudeCodeByDefaultAndSwitchesHarnessOnRequest(t *testing.T) {
 	if report, _ := Init(options); len(report.Updated) != 0 {
 		t.Fatalf("repeating the same harness updated %v", report.Updated)
 	}
-	options.Harness = "codex"
+	options.Harness = "nope"
 	if _, err := Init(options); err == nil {
 		t.Fatal("an unknown harness was accepted")
+	}
+}
+
+func TestInitSelectsTheCodexAdapter(t *testing.T) {
+	options := testOptions(t)
+	options.Harness = "codex"
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	adapter, config := workerAdapter(t, options)
+	if adapter != "codex" {
+		t.Fatalf("adapter = %s, want codex", adapter)
+	}
+	profiles := config["harness_profiles"].(map[string]any)
+	if profile := profiles["compose"].(map[string]any); profile["executable"] != "/usr/local/bin/codex" {
+		t.Fatalf("codex profile = %v", profile)
 	}
 }
 

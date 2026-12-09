@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
@@ -50,6 +51,9 @@ type Runner struct {
 // keeps one Codex session, whose ID is stored in the Thread's state directory
 // together with a private CODEX_HOME that holds the session's history.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	if err := r.checkModel(); err != nil {
+		return harness.Reply{}, err
+	}
 	overrides, err := r.configArgs()
 	if err != nil {
 		return harness.Reply{}, err
@@ -127,6 +131,9 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	if r.Model == "" {
 		return errors.New("model required")
 	}
+	if err := r.checkModel(); err != nil {
+		return err
+	}
 	if r.key() == "" {
 		return harness.ValidationError{Reason: harness.ReasonCredentialsUnavailable}
 	}
@@ -166,6 +173,15 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 // key. Each thread has a private CODEX_HOME, so no operator sign-in file is read.
 func CredentialsReady() bool {
 	return os.Getenv("CODEX_API_KEY") != ""
+}
+
+// checkModel rejects a model ID that is not a bounded choice. The model is
+// passed as an argument, so a value such as "--flag" must never reach Codex.
+func (r Runner) checkModel() error {
+	if r.Model != "" && !restapi.ValidHarnessChoice(r.Model) {
+		return errors.New("invalid Codex model")
+	}
+	return nil
 }
 
 // configArgs turns off Codex's update checks, analytics, and OpenTelemetry

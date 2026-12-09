@@ -6,9 +6,14 @@ async function openAiModelSettings(page: Page) {
   await page.getByRole("banner").getByRole("link", { name: "Settings", exact: true }).click();
 }
 
-// Claude Code offers its tier aliases; Pi lists e2e/pi/models.json. Either way
-// the fake model answers.
-const workerModel = process.env.E2E_HARNESS === "pi" ? "fake / scripted" : "anthropic / sonnet";
+// Claude Code offers its tier aliases; Pi lists e2e/pi/models.json; Codex lists
+// its own models under the openai provider. Either way the fake model answers.
+const harness = process.env.E2E_HARNESS ?? "claude";
+const keyProvider = harness === "codex" ? "openai" : "anthropic";
+const workerModel = { pi: "fake / scripted", codex: "openai / gpt-6.2-sol" }[harness] ?? "anthropic / sonnet";
+const noKeySaved = harness === "codex"
+  ? "No key saved. The Worker needs one: create a key at platform.openai.com."
+  : "No key saved. Without one, the Worker uses its own sign-in, if it has one.";
 
 const readiness = (page: Page) => page.getByRole("region", { name: "AI model settings", exact: true }).getByRole("status");
 
@@ -34,21 +39,21 @@ test("a model the Worker cannot use fails with a specific reason", async ({ page
 });
 
 // The fake model accepts only the Worker's own key, "fake-key". A different key
-// saved in the browser must reach Claude Code and replace it, so the test fails.
+// saved in the browser must reach the agent and replace it, so the test fails.
 test("an API key saved in the browser reaches the Worker and can be removed", async ({ page }) => {
-  test.skip(process.env.E2E_HARNESS === "pi", "Pi does not use keys saved in the browser yet");
+  test.skip(harness === "pi", "Pi does not use keys saved in the browser yet");
   await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
-  await page.getByLabel("API key for anthropic").fill("sk-e2e-not-the-fake-key");
+  await page.getByLabel(`API key for ${keyProvider}`).fill("sk-e2e-not-the-fake-key");
   await page.getByRole("button", { name: "Save and test this model" }).click();
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
   await expect(page.getByText(/did not accept the Worker's login or key/)).toBeVisible();
   await expect(page.getByText(/^A key is saved \(since/)).toBeVisible();
-  await expect(page.getByLabel("API key for anthropic")).toHaveValue("");
+  await expect(page.getByLabel(`API key for ${keyProvider}`)).toHaveValue("");
   await shot(page, "14-api-key-saved");
 
   await page.getByRole("button", { name: "Remove saved key" }).click();
-  await expect(page.getByText("No key saved. Without one, the Worker uses its own sign-in, if it has one.")).toBeVisible();
+  await expect(page.getByText(noKeySaved)).toBeVisible();
 });
 
 test("the operator picks an installed model, tests it, and uses it for new work", async ({ page }) => {

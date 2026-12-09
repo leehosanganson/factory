@@ -6,7 +6,7 @@ type SavedKey = { provider: string; saved_at: string };
 type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[] };
 
 const failureMessages: Record<string, (provider: string, model: string) => string> = {
-  credentials_unavailable: (provider) => `The Worker has no login or key for ${provider}. If this page shows an API key box, paste your key there and save. Otherwise, for Claude Code, sign in with claude on this computer, then restart the Worker with make up. For Pi, add the key to the Worker's Pi models.json or auth.json file, then restart the Worker with make up.`,
+  credentials_unavailable: (provider) => provider === 'openai' ? 'The Worker has no OpenAI key. Create a key at platform.openai.com, paste it in the API key box, and save.' : `The Worker has no login or key for ${provider}. If this page shows an API key box, paste your key there and save. Otherwise, for Claude Code, sign in with claude on this computer, then restart the Worker with make up. For Pi, add the key to the Worker's Pi models.json or auth.json file, then restart the Worker with make up.`,
   authentication_rejected: (provider) => `${provider} did not accept the Worker's login or key. Replace the API key, or ask whoever runs Factory to sign the Worker in again. Then test this model again.`,
   model_unavailable: (provider, model) => `${provider} does not offer ${model}. Pick a different model from the list, then test it.`,
   provider_unreachable: (provider) => `The Worker could not connect to ${provider}. Check the Worker's internet connection and the AI service address, then test again.`,
@@ -143,7 +143,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
         <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="harness-api-key-help" />
         <p id="harness-api-key-help" className="muted">{savedKey
           ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). It is never shown again. Leave this box empty to keep it.`
-          : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.'}</p>
+          : provider === 'openai' ? 'No key saved. The Worker needs one: create a key at platform.openai.com.' : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.'}</p>
         {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={pending} onClick={removeKey}>Remove saved key</button></div>}
       </>}
       <p className="muted">Changing the model pauses new tasks until you test the new model and confirm it. Tasks already running keep the model they started with.</p>
