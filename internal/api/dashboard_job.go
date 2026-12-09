@@ -36,6 +36,8 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 		evidence := *job.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.Changes, evidence.ChangesTruncated = nil, false
+		// The question the agent asked is shown only to the Thread owner's projection.
+		evidence.AwaitingAnswer = nil
 		job.Verification = &evidence
 	}
 	writeJSON(w, http.StatusOK, dashboardJobDetail{

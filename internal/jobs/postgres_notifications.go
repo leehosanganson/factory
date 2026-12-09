@@ -37,6 +37,7 @@ func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, princ
 			page.HasMore = true
 			break
 		}
+		item.NeedsAnswer = item.Status == ThreadStatusNeedsAnswer
 		page.Notifications = append(page.Notifications, item)
 	}
 	if err := rows.Err(); err != nil {
@@ -48,7 +49,7 @@ func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, princ
 	return page, nil
 }
 
-func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID string) error {
+func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID string, status ThreadStatus) error {
 	var owner string
 	var closed sql.NullTime
 	var cycle int64
@@ -64,7 +65,7 @@ func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID 
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET done_cycle=$2 WHERE id=$1`, threadID, cycle); err != nil {
 		return errors.New("advance PostgreSQL Thread Done cycle")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status) VALUES($1,$2,$3,'done')`, threadID, cycle, owner); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_notifications(thread_id,done_cycle,owner,status) VALUES($1,$2,$3,$4)`, threadID, cycle, owner, string(status)); err != nil {
 		return errors.New("persist PostgreSQL Thread notification")
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_notifications WHERE id NOT IN (SELECT id FROM factory_thread_notifications ORDER BY id DESC LIMIT $1)`, maxRecordsLimit); err != nil {
@@ -73,41 +74,56 @@ func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID 
 	return nil
 }
 
-func postgresThreadDoneTransition(ctx context.Context, tx *sql.Tx, jobID string) (string, bool, error) {
+// postgresThreadStatusSQL derives a Thread status with the precedence of
+// DeriveThreadStatus. $1 is the Thread ID.
+const postgresThreadStatusSQL = `SELECT CASE
+		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status IN ('queued','running')) THEN 'in_progress'
+		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status NOT IN ('succeeded','failed','canceled')) THEN 'need_attention'
+		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id JOIN factory_job_verification_evidence e ON e.job_id=j.id WHERE m.thread_id=$1 AND m.position=(SELECT MAX(position) FROM factory_thread_jobs WHERE thread_id=$1) AND j.status='succeeded' AND (e.evidence_json::jsonb #>> '{awaiting_answer,question}') IS NOT NULL) THEN 'needs_answer'
+		ELSE 'done' END FROM factory_threads WHERE id=$1`
+
+func postgresThreadStatus(ctx context.Context, tx *sql.Tx, threadID string) (ThreadStatus, error) {
+	var status string
+	if err := tx.QueryRowContext(ctx, postgresThreadStatusSQL, threadID).Scan(&status); err != nil {
+		return "", err
+	}
+	return ThreadStatus(status), nil
+}
+
+// postgresThreadDoneTransition returns the Thread of jobID, locked for the
+// transaction, and its status before the caller changes the Job.
+func postgresThreadDoneTransition(ctx context.Context, tx *sql.Tx, jobID string) (string, ThreadStatus, error) {
 	var threadID string
 	err := tx.QueryRowContext(ctx, `SELECT thread_id FROM factory_thread_jobs WHERE job_id=$1`, jobID).Scan(&threadID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
+		return "", "", nil
 	}
 	if err != nil {
-		return "", false, errors.New("read PostgreSQL Thread membership for completion")
+		return "", "", errors.New("read PostgreSQL Thread membership for completion")
 	}
 	var locked string
 	if err := tx.QueryRowContext(ctx, `SELECT id FROM factory_threads WHERE id=$1 FOR UPDATE`, threadID).Scan(&locked); err != nil {
-		return "", false, errors.New("lock PostgreSQL Thread completion")
+		return "", "", errors.New("lock PostgreSQL Thread completion")
 	}
-	var before string
-	err = tx.QueryRowContext(ctx, `SELECT CASE
-		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status IN ('queued','running')) THEN 'in_progress'
-		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status NOT IN ('succeeded','failed','canceled')) THEN 'need_attention'
-		ELSE 'done' END FROM factory_threads WHERE id=$1`, threadID).Scan(&before)
+	before, err := postgresThreadStatus(ctx, tx, threadID)
 	if err != nil {
-		return "", false, errors.New("read prior PostgreSQL Thread status")
+		return "", "", errors.New("read prior PostgreSQL Thread status")
 	}
-	return threadID, before == string(ThreadStatusDone), nil
+	return threadID, before, nil
 }
 
-func recordPostgresDoneTransition(ctx context.Context, tx *sql.Tx, threadID string, wasDone bool) error {
-	if threadID == "" || wasDone {
+// recordPostgresDoneTransition notifies the owner when the Thread enters a
+// notifiable status it did not have before the Job changed.
+func recordPostgresDoneTransition(ctx context.Context, tx *sql.Tx, threadID string, before ThreadStatus) error {
+	if threadID == "" {
 		return nil
 	}
-	var after bool
-	err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND (j.status IN ('queued','running') OR j.status NOT IN ('succeeded','failed','canceled')))`, threadID).Scan(&after)
+	after, err := postgresThreadStatus(ctx, tx, threadID)
 	if err != nil {
 		return errors.New("read updated PostgreSQL Thread status")
 	}
-	if after {
-		return insertPostgresThreadNotification(ctx, tx, threadID)
+	if after == before || !threadNotifies(after) {
+		return nil
 	}
-	return nil
+	return insertPostgresThreadNotification(ctx, tx, threadID, after)
 }

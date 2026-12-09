@@ -791,7 +791,7 @@ func (s *PostgresStore) Close() {
 		}
 		_ = rows.Close()
 		for _, id := range ids {
-			threadID, wasDone, transitionErr := postgresThreadDoneTransition(ctx, tx, id)
+			threadID, priorStatus, transitionErr := postgresThreadDoneTransition(ctx, tx, id)
 			if transitionErr != nil {
 				return
 			}
@@ -801,7 +801,7 @@ func (s *PostgresStore) Close() {
 			if err := insertPostgresEvent(ctx, tx, id, "canceled", "Manager closed before job started", s.config.MaxEventsPerJob); err != nil {
 				return
 			}
-			if transitionErr := recordPostgresDoneTransition(ctx, tx, threadID, wasDone); transitionErr != nil {
+			if transitionErr := recordPostgresDoneTransition(ctx, tx, threadID, priorStatus); transitionErr != nil {
 				return
 			}
 		}
@@ -1537,7 +1537,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			}
 		}
 	}
-	threadID, wasDone, err := postgresThreadDoneTransition(ctx, tx, a.JobID)
+	threadID, priorStatus, err := postgresThreadDoneTransition(ctx, tx, a.JobID)
 	if err != nil {
 		return err
 	}
@@ -1572,7 +1572,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp() WHERE job_id=$1 AND generation=$2 AND owner_token=$3`, a.JobID, a.Generation, a.OwnerToken); err != nil {
 		return errors.New("release PostgreSQL remote worker ownership")
 	}
-	if err := recordPostgresDoneTransition(ctx, tx, threadID, wasDone); err != nil {
+	if err := recordPostgresDoneTransition(ctx, tx, threadID, priorStatus); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1637,7 +1637,7 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 		return err
 	}
 	defer tx.Rollback()
-	threadID, wasDone, err := postgresThreadDoneTransition(ctx, tx, id)
+	threadID, priorStatus, err := postgresThreadDoneTransition(ctx, tx, id)
 	if err != nil {
 		return err
 	}
@@ -1681,7 +1681,7 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 			return errors.New("release PostgreSQL worker ownership")
 		}
 	}
-	if err := recordPostgresDoneTransition(ctx, tx, threadID, wasDone); err != nil {
+	if err := recordPostgresDoneTransition(ctx, tx, threadID, priorStatus); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1709,7 +1709,7 @@ func (s *PostgresStore) Cancel(id string) (Snapshot, error) {
 	}
 	switch Status(status) {
 	case StatusQueued:
-		threadID, wasDone, transitionErr := postgresThreadDoneTransition(ctx, tx, id)
+		threadID, priorStatus, transitionErr := postgresThreadDoneTransition(ctx, tx, id)
 		if transitionErr != nil {
 			return Snapshot{}, transitionErr
 		}
@@ -1719,7 +1719,7 @@ func (s *PostgresStore) Cancel(id string) (Snapshot, error) {
 		if err = insertPostgresEvent(ctx, tx, id, "canceled", "Job canceled before start", s.config.MaxEventsPerJob); err != nil {
 			return Snapshot{}, errors.New("record PostgreSQL cancellation")
 		}
-		if err := recordPostgresDoneTransition(ctx, tx, threadID, wasDone); err != nil {
+		if err := recordPostgresDoneTransition(ctx, tx, threadID, priorStatus); err != nil {
 			return Snapshot{}, err
 		}
 	case StatusRunning:
@@ -1810,7 +1810,7 @@ func (s *PostgresStore) ResolveInterrupted(id string, d InterruptedDisposition) 
 	if status != string(StatusRunning) || !needed {
 		return ErrInvalidTransition
 	}
-	threadID, wasDone, transitionErr := postgresThreadDoneTransition(ctx, tx, id)
+	threadID, priorStatus, transitionErr := postgresThreadDoneTransition(ctx, tx, id)
 	if transitionErr != nil {
 		return transitionErr
 	}
@@ -1830,7 +1830,7 @@ func (s *PostgresStore) ResolveInterrupted(id string, d InterruptedDisposition) 
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_job_operator_dispositions(job_id,disposition,updated_at) VALUES($1,$2,clock_timestamp())`, id, d); err != nil {
 		return errors.New("persist PostgreSQL disposition")
 	}
-	if err := recordPostgresDoneTransition(ctx, tx, threadID, wasDone); err != nil {
+	if err := recordPostgresDoneTransition(ctx, tx, threadID, priorStatus); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

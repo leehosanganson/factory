@@ -820,7 +820,7 @@ func (s *SQLiteStore) Close() {
 		_ = rows.Close()
 		for _, id := range queued {
 			now := time.Now().UTC()
-			threadID, wasDone, transitionErr := sqliteThreadDoneTransition(ctx, tx, id)
+			threadID, priorStatus, transitionErr := sqliteThreadDoneTransition(ctx, tx, id)
 			if transitionErr != nil {
 				_ = tx.Rollback()
 				return
@@ -833,7 +833,7 @@ func (s *SQLiteStore) Close() {
 				_ = tx.Rollback()
 				return
 			}
-			if transitionErr := recordSQLiteDoneTransition(ctx, tx, threadID, wasDone, now); transitionErr != nil {
+			if transitionErr := recordSQLiteDoneTransition(ctx, tx, threadID, priorStatus, now); transitionErr != nil {
 				_ = tx.Rollback()
 				return
 			}
@@ -1129,7 +1129,7 @@ func (s *SQLiteStore) FinishAttempt(handle AttemptHandle, status Status) error {
 	}
 	defer cancel()
 	defer tx.Rollback()
-	threadID, wasDone, err := sqliteThreadDoneTransition(ctx, tx, handle.JobID)
+	threadID, priorStatus, err := sqliteThreadDoneTransition(ctx, tx, handle.JobID)
 	if err != nil {
 		return err
 	}
@@ -1147,7 +1147,7 @@ func (s *SQLiteStore) FinishAttempt(handle AttemptHandle, status Status) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_worker_ownership SET lease_until=? WHERE job_id=? AND generation=? AND owner_token=?`, now.Format(time.RFC3339Nano), handle.JobID, handle.Generation, handle.OwnerToken); err != nil {
 		return errors.New("release SQLite worker ownership")
 	}
-	if err := recordSQLiteDoneTransition(ctx, tx, threadID, wasDone, now); err != nil {
+	if err := recordSQLiteDoneTransition(ctx, tx, threadID, priorStatus, now); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -1863,7 +1863,7 @@ func (s *SQLiteStore) ResolveInterrupted(id string, disposition InterruptedDispo
 	if !requiresOperator {
 		return ErrInvalidTransition
 	}
-	threadID, wasDone, err := sqliteThreadDoneTransition(ctx, tx, id)
+	threadID, priorStatus, err := sqliteThreadDoneTransition(ctx, tx, id)
 	if err != nil {
 		return err
 	}
@@ -1889,7 +1889,7 @@ func (s *SQLiteStore) ResolveInterrupted(id string, disposition InterruptedDispo
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_operator_dispositions(job_id,disposition,updated_at) VALUES(?,?,?)`, id, string(disposition), stamp); err != nil {
 		return errors.New("persist SQLite interrupted disposition")
 	}
-	if err := recordSQLiteDoneTransition(ctx, tx, threadID, wasDone, now); err != nil {
+	if err := recordSQLiteDoneTransition(ctx, tx, threadID, priorStatus, now); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1921,7 +1921,7 @@ func (s *SQLiteStore) Cancel(id string) (Snapshot, error) {
 	stamp := now.Format(time.RFC3339Nano)
 	switch Status(status) {
 	case StatusQueued:
-		threadID, wasDone, transitionErr := sqliteThreadDoneTransition(ctx, tx, id)
+		threadID, priorStatus, transitionErr := sqliteThreadDoneTransition(ctx, tx, id)
 		if transitionErr != nil {
 			return Snapshot{}, transitionErr
 		}
@@ -1931,7 +1931,7 @@ func (s *SQLiteStore) Cancel(id string) (Snapshot, error) {
 		if err := insertEvent(ctx, tx, id, string(StatusCanceled), "Job canceled before start", now, s.config.MaxEventsPerJob); err != nil {
 			return Snapshot{}, errors.New("record SQLite queued cancellation")
 		}
-		if err := recordSQLiteDoneTransition(ctx, tx, threadID, wasDone, now); err != nil {
+		if err := recordSQLiteDoneTransition(ctx, tx, threadID, priorStatus, now); err != nil {
 			return Snapshot{}, err
 		}
 	case StatusRunning:
@@ -1983,7 +1983,7 @@ func (s *SQLiteStore) Finish(id string, status Status) error {
 	if owned {
 		return ErrStaleAttempt
 	}
-	threadID, wasDone, err := sqliteThreadDoneTransition(ctx, tx, id)
+	threadID, priorStatus, err := sqliteThreadDoneTransition(ctx, tx, id)
 	if err != nil {
 		return err
 	}
@@ -2010,7 +2010,7 @@ func (s *SQLiteStore) Finish(id string, status Status) error {
 	if _, interrupted := s.recoveryNeeded[id]; interrupted {
 		return ErrInvalidTransition
 	}
-	if err := recordSQLiteDoneTransition(ctx, tx, threadID, wasDone, now); err != nil {
+	if err := recordSQLiteDoneTransition(ctx, tx, threadID, priorStatus, now); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

@@ -336,3 +336,17 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
   .brand, .workspace-logo, .rail-link, .topbar a:not(.brand), .thread-select, .job-link, .schedule-run-link, .download-link, .phone-alerts .quiet, .alerts-control .quiet { display: inline-flex; align-items: center; min-height: 44px; }
   .phone-alerts-links, .alerts-links { gap: 4px 12px; }
 }
+
+.stop-trigger.stop-hard { color: var(--red); border-color: var(--red); background: #fff0ed; font-weight: 800; }
+.stop-trigger.stop-hard:hover { background: #fff0ed; }
+.ticket-badge-answer { background: #fff4df; color: var(--amber); font-weight: 750; }
+.answer-request { grid-column: 1/-1; margin: 12px 0; padding: 16px; border: 2px solid var(--amber); border-radius: 10px; background: #fff9ee; }
+.answer-request h3 { margin: 0 0 6px; font-size: 1rem; }
+.answer-question { margin: 4px 0 12px; font-weight: 650; white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer-form { display: grid; gap: 8px; max-width: 720px; }
+.answer-form textarea { min-height: 96px; }
+.workbench .ticket-state.is-stopping, .workbench .ticket-state.ticket-badge-answer { background: #fff4df; color: var(--amber); font-weight: 750; }
+.status.needs_answer { background: #fff6e7; color: #785014; }
+.answer-request.answered { border-color: var(--line); background: #f6f7f9; }
+.thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: #eef0f3; color: #7a818f; border-color: #c4cad4; cursor: not-allowed; }
+.workbench .answer-jump { border-color: var(--amber); background: #fff4df; color: var(--amber); font-weight: 750; }

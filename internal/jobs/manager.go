@@ -260,6 +260,25 @@ type VerificationEvidence struct {
 	ReplyTruncated   bool                `json:"reply_truncated,omitempty"`
 	Changes          []ChangedFile       `json:"changes,omitempty"`
 	ChangesTruncated bool                `json:"changes_truncated,omitempty"`
+	AwaitingAnswer   *AwaitingAnswer     `json:"awaiting_answer,omitempty"`
+}
+
+// MaxAwaitingQuestionRunes bounds the question an agent asks the person.
+const MaxAwaitingQuestionRunes = 500
+
+// AwaitingAnswer records that a finished attempt needs a decision from the
+// person. Its presence is the flag; the Question is private to the owner.
+type AwaitingAnswer struct {
+	Question string `json:"question"`
+}
+
+// ValidAwaitingAnswer reports whether an optional question is a bounded,
+// single-line text with no control characters.
+func ValidAwaitingAnswer(answer *AwaitingAnswer) bool {
+	if answer == nil {
+		return true
+	}
+	return utf8.RuneCountInString(answer.Question) >= 1 && utf8.RuneCountInString(answer.Question) <= MaxAwaitingQuestionRunes && validText(answer.Question, 1, 4*MaxAwaitingQuestionRunes, false)
 }
 
 func ValidTaskReply(reply string, truncated bool) bool {
@@ -309,7 +328,7 @@ func validateVerificationEvidence(evidence VerificationEvidence) error {
 	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) {
 		return ErrInvalidInput
 	}
-	if !ValidVerificationChecks(evidence.Checks) || !ValidVerificationLimitations(evidence.Limitations) {
+	if !ValidVerificationChecks(evidence.Checks) || !ValidVerificationLimitations(evidence.Limitations) || !ValidAwaitingAnswer(evidence.AwaitingAnswer) {
 		return ErrInvalidInput
 	}
 	return nil
@@ -445,6 +464,7 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 		evidence := *s.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.Changes, evidence.ChangesTruncated = nil, false
+		evidence.AwaitingAnswer = nil
 		s.Verification = &evidence
 	}
 	return json.Marshal(publicSnapshot(s))
@@ -2011,6 +2031,10 @@ func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEviden
 	evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
 	evidence.Limitations = append([]string(nil), evidence.Limitations...)
 	evidence.Changes = append([]ChangedFile(nil), evidence.Changes...)
+	if evidence.AwaitingAnswer != nil {
+		answer := *evidence.AwaitingAnswer
+		evidence.AwaitingAnswer = &answer
+	}
 	return evidence
 }
 

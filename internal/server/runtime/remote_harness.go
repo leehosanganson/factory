@@ -48,6 +48,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 	}
+	// Only Thread Jobs can ask the owner a question, so only they get the ask instruction and marker parsing.
+	prompt, nonce := job.Request.Task, ""
+	if thread {
+		var nonceErr error
+		nonce, nonceErr = harness.NewAskNonce()
+		if nonceErr != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+		}
+		prompt = harness.WithAskInstruction(job.Request.Task, nonce)
+	}
 	stateDir := ws.StatePath
 	if stateAgent != "" {
 		stateDir = filepath.Join(ws.StatePath, "agents", stateAgent)
@@ -57,12 +67,18 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	reply, err := runHarnessTask(ctx, runner, harness.Task{
 		WorkDir: ws.WorktreePath, StateDir: stateDir,
-		Prompt: job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
+		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	})
 	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
 		client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
 	}
 	harnessSucceeded := err == nil
+	var awaitingAnswer *restjobs.AwaitingAnswer
+	if harnessSucceeded && thread {
+		if question, asked := harness.ParseAsk(reply.Text, nonce); asked {
+			awaitingAnswer = &restjobs.AwaitingAnswer{Question: question}
+		}
+	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	var plan remoteCheckPlan
 	if err == nil {
@@ -108,6 +124,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if thread {
 		evidence.Reply, evidence.ReplyTruncated = reply.Text, reply.Truncated
+	}
+	if err == nil {
+		evidence.AwaitingAnswer = awaitingAnswer
 	}
 	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication)
 }
