@@ -90,7 +90,7 @@ async function openRequest(page: Page, threads: ThreadState[], seen: Seen, id: s
 async function capture(page: Page, label: string, name: string) {
   const folder = process.env.NEEDS_ANSWER_SHOTS ?? 'test-results/needs-answer-shots';
   await mkdir(folder, { recursive: true });
-  await page.screenshot({ path: `${folder}/${name}-${label}.png`, fullPage: true });
+  await page.screenshot({ path: `${folder}/${name}-${label}.png` });
 }
 
 async function noSideScroll(page: Page, width: number) {
@@ -122,6 +122,15 @@ for (const [label, viewport] of viewports) {
       await expect(jump).toBeVisible();
       if (label === 'phone') expect((await jump.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       await capture(page, label, 'board');
+      if (label === 'desktop') {
+        const oneLine = 30;
+        const requestWord = attention.locator('.ticket').first().locator('.ticket-label > span').first();
+        const badge = attention.locator('.ticket').first().locator('.ticket-state');
+        expect((await requestWord.evaluate((el) => el.getClientRects().length))).toBe(1);
+        expect((await badge.boundingBox())?.height ?? 0).toBeLessThan(oneLine);
+        const when = attention.locator('.ticket').first().locator('.ticket-when');
+        expect((await when.evaluate((el) => el.getClientRects().length))).toBe(1);
+      }
       await noSideScroll(page, viewport.width);
       await jump.click();
       await expect(page.getByRole('heading', { level: 2, name: 'Parser request' })).toBeVisible();
@@ -132,16 +141,21 @@ for (const [label, viewport] of viewports) {
       await openRequest(page, freshThreads(), seen, 'ask-thread', 'Parser request');
       await expect(page.getByText('The agent asked you:')).toBeVisible();
       await expect(page.getByText(question, { exact: true })).toBeVisible();
-      await expect(page.locator('.thread-job .status', { hasText: 'Waiting for you' })).toBeVisible();
+      await expect(page.locator('.thread-job .status', { hasText: 'Needs your answer' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Ask Factory to check this work/ })).toHaveCount(0);
       const sendAnswer = page.getByRole('button', { name: 'Send answer', exact: true });
+      await capture(page, label, 'answer-box-disabled');
       await page.getByLabel('Your answer', { exact: true }).fill('Switch to the new grammar.');
       await expect(sendAnswer).toHaveCSS('background-color', primaryGreen);
       await expect(sendAnswer).toHaveCSS('color', 'rgb(255, 255, 255)');
       const card = await page.locator('.answer-request').boundingBox();
       const field = await page.getByLabel('Your answer', { exact: true }).boundingBox();
-      if (label === 'desktop') expect(field?.width ?? 0).toBeGreaterThanOrEqual((card?.width ?? 0) - 40);
+      const send = await sendAnswer.boundingBox();
+      if (label === 'desktop') {
+        expect(field?.width ?? 0).toBeGreaterThanOrEqual((card?.width ?? 0) - 40);
+        expect(send?.width ?? 0).toBeGreaterThanOrEqual((card?.width ?? 0) - 40);
+      }
       await capture(page, label, 'answer-box');
       await noSideScroll(page, viewport.width);
       await page.getByRole('button', { name: 'Send answer', exact: true }).click();
@@ -151,7 +165,7 @@ for (const [label, viewport] of viewports) {
       await expect(page.getByRole('heading', { name: 'Answer sent', exact: true })).toBeVisible();
       await expect(page.getByText('You answered: Switch to the new grammar.')).toBeVisible();
       await expect(page.getByText('The agent asked you:')).toHaveCount(0);
-      await expect(page.locator('.thread-job .status', { hasText: 'Waiting for you' })).toHaveCount(0);
+      await expect(page.locator('.thread-job .status', { hasText: 'Needs your answer' })).toHaveCount(0);
       await capture(page, label, 'answer-sent');
     });
 
@@ -188,6 +202,36 @@ for (const [label, viewport] of viewports) {
       const pill = page.locator('.thread-job .status', { hasText: 'Finished' });
       await expect(pill).toHaveCSS('background-color', neutralGrey);
       await expect(pill).not.toHaveCSS('color', amber);
+      await capture(page, label, 'finished-pill');
+      await noSideScroll(page, viewport.width);
+    });
+
+    test('a follow-up draft typed before the request was queued is restored when the folded form opens', async ({ page }) => {
+      const seen: Seen = { followups: [] };
+      const threads = freshThreads();
+      await openRequest(page, threads, seen, 'running-thread', 'Running request');
+      await page.getByLabel('Follow-up task', { exact: true }).fill('Keep this draft for later.');
+      const row = threads.find((item) => item.id === 'running-thread')!;
+      row.status = 'in_progress';
+      row.job = { id: 'running-job-queued', status: 'queued', stopping: false, waiting: 'Waiting for a Worker with Claude Code ready' };
+      await page.getByRole('button', { name: 'Close request review', exact: true }).click();
+      await page.locator('[data-thread-id="running-thread"]').click();
+      await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Send more instructions', exact: true }).click();
+      await expect(page.getByLabel('Follow-up task', { exact: true })).toHaveValue('Keep this draft for later.');
+      await noSideScroll(page, viewport.width);
+    });
+
+    test('a queued request that is also stopping explains why there is no follow-up form', async ({ page }) => {
+      const seen: Seen = { followups: [] };
+      const threads = freshThreads();
+      const row = threads.find((item) => item.id === 'queued-thread')!;
+      row.stopping = true;
+      row.job = { ...row.job, stopping: true };
+      await openRequest(page, threads, seen, 'queued-thread', 'Queued request');
+      await expect(page.getByText('You can send new instructions once the request has stopped.')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Send more instructions', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
       await noSideScroll(page, viewport.width);
     });
 
@@ -204,10 +248,11 @@ for (const [label, viewport] of viewports) {
       await expect(page.locator('[role="status"]', { hasText: 'Waiting for a Worker' })).toHaveText('Waiting for a Worker with Claude Code ready to start this.');
       await expect(page.getByText('Waiting for a Worker to start this.')).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
+      await capture(page, label, 'queued-followup-folded');
       await page.getByRole('button', { name: 'Send more instructions', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();
       await expect(page.getByLabel('Follow-up task', { exact: true })).toBeVisible();
-      await capture(page, label, 'queued-followup');
+      await capture(page, label, 'queued-followup-open');
       await page.getByRole('button', { name: 'Stop this request', exact: true }).click();
       await expect(page.getByText('The request will not start. Nothing is deleted, and you can send new instructions afterwards.')).toBeVisible();
       await capture(page, label, 'stop-queued-confirm');

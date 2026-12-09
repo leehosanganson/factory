@@ -91,7 +91,7 @@ button.setup-blocked:disabled { background: #e6e9ee; color: #5c6370; opacity: 1;
 .workbench .board-search { display: flex; align-items: center; gap: 10px; font-size: .875rem; color: var(--muted); }
 .workbench .board-search input { width: 200px; margin: 0; }
 .workbench .ticket-board { display: grid; grid-template-columns: minmax(0, 1.15fr) repeat(3, minmax(0, 1fr)); align-items: start; gap: 16px; margin-top: 18px; }
-.workbench .ticket-lane { --lane-accent: #727d90; --lane-surface: #f1f3f6; --lane-copy: #535e70; min-width: 0; padding-bottom: 16px; border-radius: 6px; overflow-wrap: anywhere; }
+.workbench .ticket-lane { --lane-accent: #727d90; --lane-surface: #f1f3f6; --lane-copy: #535e70; min-width: 0; padding-bottom: 16px; border-radius: 6px; overflow-wrap: break-word; }
 .workbench .ticket-lane[data-lane="work"] { --lane-accent: #245ac7; --lane-surface: #edf2ff; --lane-copy: #204fae; }
 .workbench .ticket-lane[data-lane="attention"] { --lane-accent: #a46d17; --lane-surface: #fff6e7; --lane-copy: #785014; }
 .workbench .ticket-lane[data-lane="finished"] { --lane-accent: #47775d; --lane-surface: #eef5f0; --lane-copy: #356047; }
@@ -120,8 +120,10 @@ button.setup-blocked:disabled { background: #e6e9ee; color: #5c6370; opacity: 1;
 .workbench .draft-ticket { border-left: 3px solid var(--lane-accent); }
 .workbench .draft-ticket[draggable="true"] { cursor: grab; }
 .workbench .draft-ticket.is-dragging { opacity: .55; }
-.workbench .ticket-label { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; color: var(--muted); }
-.workbench .ticket-state { max-width: 76%; padding: 3px 5px; border-radius: 4px; background: var(--lane-surface); color: var(--lane-copy); font-weight: 600; text-align: right; }
+.workbench .ticket-label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; color: var(--muted); }
+.workbench .ticket-state { max-width: 100%; padding: 3px 5px; border-radius: 4px; background: var(--lane-surface); color: var(--lane-copy); font-weight: 600; text-align: right; white-space: nowrap; }
+.workbench .ticket-label > span:first-child { white-space: nowrap; }
+.workbench .ticket-when { white-space: nowrap; }
 .workbench .drag-grip { width: 16px; height: 12px; flex: none; background: radial-gradient(circle, #667080 1px, transparent 1.5px) 0 0 / 4px 4px; }
 .workbench .ticket-open { display: block; width: 100%; min-height: 44px; font-size: .875rem; line-height: 1.6; }
 .workbench .ticket-meta { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
@@ -349,7 +351,9 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .status.needs_answer { background: #fff6e7; color: #785014; }
 .answer-request.answered { border-color: var(--line); background: #f6f7f9; }
 .thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: #eef0f3; color: #7a818f; border-color: #c4cad4; cursor: not-allowed; }
-.workbench .answer-jump { border-color: var(--amber); background: #fff4df; color: var(--amber); font-weight: 750; }
+.workbench .answer-jump { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; border: 1px solid var(--amber); background: #fff4df; color: var(--amber); font-weight: 750; text-align: left; }
+.workbench .answer-jump-mark { font-size: 1.25rem; line-height: 1; }
+.thread-job [role="status"] { text-wrap: pretty; }
 @media (max-width: 640px) {
   .worker-session-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .worker-session-table, .worker-session-table tbody, .worker-session-table tr, .worker-session-table td { display: block; width: 100%; }

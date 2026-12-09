@@ -10,13 +10,17 @@ async function runtime(): Promise<Runtime> {
 }
 
 // Screenshots go to POLISH_SHOTS when set, otherwise to test-results.
+function shots() {
+  return process.env.POLISH_SHOTS ?? 'test-results/polish-shots';
+}
+
 async function capture(page: Page, label: string, name: string) {
-  const folder = process.env.POLISH_SHOTS ?? 'test-results/polish-shots';
-  await mkdir(folder, { recursive: true });
-  await page.screenshot({ path: `${folder}/${name}-${label}.png`, fullPage: true });
+  await mkdir(shots(), { recursive: true });
+  await page.screenshot({ path: `${shots()}/${name}-${label}.png` });
 }
 
 async function openTasks(page: Page, width: number) {
+  await mkdir(shots(), { recursive: true });
   const fixture = await runtime();
   await page.setViewportSize({ width, height: 844 });
   await page.goto(fixture.url);
@@ -34,7 +38,7 @@ test('the Tasks and schedules selects are at least 44px tall on a phone', async 
     const box = await select.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
-  await capture(page, 'phone', 'tasks-selects');
+  await page.locator('form', { has: page.locator('select') }).first().screenshot({ path: `${shots()}/tasks-selects-phone.png` });
 });
 
 test('Worker sessions on a phone stack into labelled cards with no clipped cells', async ({ page }) => {
@@ -52,7 +56,12 @@ test('Worker sessions on a phone stack into labelled cards with no clipped cells
   expect(overflow).toBeLessThanOrEqual(0);
   const pageScroll = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(pageScroll).toBeLessThanOrEqual(390);
-  await capture(page, 'phone', 'worker-sessions');
+  await expect(panel.getByRole('table')).toHaveCount(1);
+  await expect(panel.getByRole('rowgroup')).toHaveCount(2);
+  await expect(panel.getByRole('columnheader')).toHaveCount(6);
+  expect(await panel.getByRole('row').count()).toBeGreaterThanOrEqual(2);
+  expect(await panel.getByRole('cell').count()).toBeGreaterThanOrEqual(6);
+  await panel.screenshot({ path: `${shots()}/worker-sessions-phone.png` });
 });
 
 test('Tasks and schedules on a desktop is captured for the polish record', async ({ page }) => {
