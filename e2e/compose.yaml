@@ -44,7 +44,10 @@ services:
       github-fake:
         condition: service_healthy
     # Claude Code talks to the fake model as if it were the Anthropic API.
+    # Codex calls the fake's Responses API under /v1 (CODEX_BASE_URL is operator-only).
     # Pi ignores these and reads e2e/pi/models.json instead.
     environment:
       ANTHROPIC_BASE_URL: http://model:8080
       ANTHROPIC_API_KEY: fake-key
+      CODEX_BASE_URL: http://model:8080/v1
+      CODEX_API_KEY: fake-key

@@ -23,7 +23,7 @@ type RemoteWorkerConfig struct {
 	Provider             ProviderConfig `json:"provider,omitempty"`
 	RequirePiCredentials bool           `json:"require_pi_credentials,omitempty"`
 	// RequireCredentials makes the Worker report whether its native harness
-	// (Pi or Claude Code) has credentials, and run Harness settings checks.
+	// (Pi, Claude Code, or Codex) has credentials, and run Harness settings checks.
 	RequireCredentials bool                           `json:"require_harness_credentials,omitempty"`
 	ControllerBaseURL  string                         `json:"controller_base_url"`
 	AllowInsecureHTTP  bool                           `json:"allow_insecure_http,omitempty"`
@@ -144,12 +144,12 @@ func (c RemoteWorkerConfig) Validate() error {
 		switch profile.Adapter {
 		case "":
 			if c.MaxConcurrentJobs > 1 {
-				return errors.New("max_concurrent_jobs greater than 1 requires the pi, a2a-pi, or claude adapter")
+				return errors.New("max_concurrent_jobs greater than 1 requires the pi, a2a-pi, claude, or codex adapter")
 			}
 			if err := validateHarnessArgs(profile.Args); err != nil {
 				return fmt.Errorf("harness profile %q: %w", name, err)
 			}
-		case "pi", "a2a-pi", "claude":
+		case "pi", "a2a-pi", "claude", "codex":
 			if !filepath.IsAbs(profile.Executable) || len(profile.Args) != 0 || len(c.HarnessProfiles) != 1 {
 				return fmt.Errorf("%s requires an absolute executable, no args, and a single harness profile", profile.Adapter)
 			}
@@ -179,8 +179,8 @@ func (c RemoteWorkerConfig) Validate() error {
 			return errors.New("invalid remote Worker provider configuration")
 		}
 		for _, profile := range c.HarnessProfiles {
-			if profile.Adapter != "pi" && profile.Adapter != "a2a-pi" && profile.Adapter != "claude" {
-				return errors.New("remote Worker publication requires pi, a2a-pi, or claude")
+			if !isPublishableAdapter(profile.Adapter) {
+				return errors.New("remote Worker publication requires pi, a2a-pi, claude, or codex")
 			}
 		}
 		for alias, repository := range c.Provider.Repositories {
@@ -264,6 +264,11 @@ func consumeUniqueJSONValue(decoder *json.Decoder) error {
 	default:
 		return errors.New("invalid JSON delimiter")
 	}
+}
+
+// isPublishableAdapter lists the native adapters whose runs can be published to GitHub.
+func isPublishableAdapter(adapter string) bool {
+	return adapter == "pi" || adapter == "a2a-pi" || adapter == "claude" || adapter == "codex"
 }
 
 // RequireHarnessCredentials accepts the original Pi-specific key as an alias.

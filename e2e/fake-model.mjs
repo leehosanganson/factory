@@ -1,6 +1,7 @@
 // A deterministic model for end-to-end tests. It speaks the OpenAI-compatible API
-// (Pi, /v1/chat/completions) and the Anthropic Messages API (Claude Code, `claude -p`,
-// /v1/messages). Neither needs real credentials or network access.
+// (Pi, /v1/chat/completions), the Anthropic Messages API (Claude Code, `claude -p`,
+// /v1/messages) and the OpenAI Responses API (Codex, /v1/responses). None needs real
+// credentials or network access.
 //
 //   "Reply only OK."                       -> "OK" (the Worker readiness check)
 //   'create FILE containing "TEXT"'        -> the agent's write tool, then "Created FILE."
@@ -90,6 +91,87 @@ function anthropicTurn(body) {
   return textTurn('Done. No files changed.');
 }
 
+// OpenAI Responses API (Codex). Codex sends the whole Thread as `input` on every
+// turn. A file write is a call to Codex's `exec` tool, whose nested `exec_command`
+// runs the shell command, so Codex itself changes the Thread's worktree.
+const responseText = (content) => typeof content === 'string'
+  ? content
+  : (content ?? []).map((part) => part.text ?? '').join('');
+
+const codexModels = new Set(['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-terra']);
+
+// Codex lists its tools in the request, some nested in namespaces and some in an
+// `additional_tools` input item. The write goes through the `exec` tool.
+const toolNames = (tools) => tools.flatMap((tool) => (tool.tools ? toolNames(tool.tools) : [tool.name]));
+const hasExecTool = (body) => toolNames([
+  ...(body.tools ?? []),
+  ...(body.input ?? []).filter((item) => item.type === 'additional_tools').flatMap((item) => item.tools ?? []),
+]).includes('exec');
+
+function codexCall(command) {
+  return { type: 'custom_tool_call', id: 'ctc_fake_write', call_id: 'call_fake_write', name: 'exec', input: `await tools.exec_command({ cmd: ${JSON.stringify(command)} });`, status: 'completed' };
+}
+
+// The shell command that writes FILE, quoted so that TEXT is written as is.
+const writeCommand = (file, text) => `printf '%s\\n' '${text.replaceAll("'", "'\\''")}' > ${file}`;
+
+function responsesTurn(body) {
+  const input = body.input ?? [];
+  const last = input.at(-1);
+  if (last?.type === 'custom_tool_call_output') {
+    const command = input.findLast((item) => item.type === 'custom_tool_call')?.input.match(/cmd: (".*")/)?.[1];
+    const file = command ? JSON.parse(command).split(' > ').at(-1) : 'the file';
+    const failed = /Process exited with code [1-9]|exit code: [1-9]/i.test(responseText(last.output));
+    return [assistantText(failed ? `Could not create ${file}.` : `Created ${file}.`)];
+  }
+  const task = input.filter((item) => item.type === 'message' && item.role === 'user').map((item) => responseText(item.content)).at(-1) ?? '';
+  if (/Reply only OK\./.test(task)) return [assistantText('OK')];
+  const create = task.match(/create (\S+) containing "([^"]*)"/i);
+  if (create) {
+    if (!hasExecTool(body)) return [assistantText(`Could not create ${create[1]}: no shell tool.`)];
+    return [codexCall(writeCommand(create[1], create[2]))];
+  }
+  if (/what did you create\?/i.test(task)) {
+    const earlier = input.filter((item) => item.role === 'assistant').map((item) => responseText(item.content).trim()).reverse()
+      .find((content) => /^Created \S+\.$/.test(content));
+    return [assistantText(earlier ? `Earlier in this Thread: ${earlier}` : 'I have not created anything in this Thread.')];
+  }
+  return [assistantText('Done. No files changed.')];
+}
+
+const assistantText = (text) => ({ type: 'message', id: 'msg_fake', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] });
+
+function streamResponses(response, model, items) {
+  response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  const send = (data) => response.write(`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`);
+  const id = `resp_fake_${++messageCount}`;
+  send({ type: 'response.created', response: { id, object: 'response', status: 'in_progress', model, output: [] } });
+  items.forEach((item, output_index) => send({ type: 'response.output_item.done', output_index, item }));
+  send({ type: 'response.completed', response: { id, object: 'response', status: 'completed', model, output: items, usage: { input_tokens: 0, output_tokens: 1, total_tokens: 1 } } });
+  response.end();
+}
+
+function responsesError(response, status, code, message) {
+  response.writeHead(status, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify({ error: { message, type: 'invalid_request_error', code } }));
+}
+
+async function responses(request, response) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch {
+    return responsesError(response, 400, 'invalid_json', 'request body is not JSON');
+  }
+  if (request.headers.authorization !== 'Bearer fake-key') return responsesError(response, 401, 'invalid_api_key', 'Incorrect API key provided.');
+  if (!codexModels.has(body.model)) return responsesError(response, 404, 'model_not_found', `The model ${body.model} does not exist.`);
+  const items = responsesTurn(body);
+  console.log(JSON.stringify({ task: JSON.stringify(body.input ?? []).slice(-120), reply: items.map((item) => item.content?.[0]?.text ?? `tool ${item.name}`).join('') }));
+  return streamResponses(response, body.model, items);
+}
+
 let messageCount = 0;
 
 function anthropicMessage(model, turn) {
@@ -164,6 +246,7 @@ createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/health') return response.end('ok');
   if (request.url.startsWith('/alerts/')) return alert(request, response);
   if (request.method === 'POST' && request.url.startsWith('/v1/messages')) return anthropic(request, response);
+  if (request.method === 'POST' && request.url.split('?')[0] === '/v1/responses') return responses(request, response);
   if (request.method !== 'POST' || request.url !== '/v1/chat/completions') return response.writeHead(404).end();
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);

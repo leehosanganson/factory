@@ -225,6 +225,33 @@ func TestInvalidBaseURLIsRefusedBeforeRunning(t *testing.T) {
 	}
 }
 
+// Each case would let a base URL escape its single -c override, or break the
+// argument, so every one must be refused before Codex starts, from Run and Validate.
+func TestBaseURLWithBackslashNewlineOrControlCharacterIsRefused(t *testing.T) {
+	exe, log := fakeCodex(t, startedThread+replyWith("ok")+"exit 0\n")
+	for _, bad := range []string{`http://127.0.0.1:8080\\evil`, "http://127.0.0.1:8080/v1\nexit", "http://127.0.0.1:8080/\x01v1", "http://127.0.0.1:8080/v1\x7f"} {
+		if _, err := (Runner{Executable: exe, BaseURL: bad, APIKey: "key"}).Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err == nil {
+			t.Fatalf("Run accepted base URL %q", bad)
+		}
+		if err := (Runner{Executable: exe, Model: "gpt-6.2-sol", BaseURL: bad, APIKey: "key"}).Validate(context.Background(), Provider); err == nil {
+			t.Fatalf("Validate accepted base URL %q", bad)
+		}
+	}
+	if _, err := os.Stat(log + ".args"); err == nil {
+		t.Fatal("Codex ran with a refused base URL")
+	}
+}
+
+func TestModelThatLooksLikeAFlagIsRefusedBeforeRunning(t *testing.T) {
+	exe, log := fakeCodex(t, startedThread+replyWith("ok")+"exit 0\n")
+	if _, err := (Runner{Executable: exe, Model: "--dangerously-do-something", APIKey: "key"}).Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err == nil {
+		t.Fatal("a model that looks like a flag was accepted")
+	}
+	if _, err := os.Stat(log + ".args"); err == nil {
+		t.Fatal("Codex ran with a refused model")
+	}
+}
+
 func TestCredentialsReadyNeedsAKey(t *testing.T) {
 	t.Setenv("CODEX_API_KEY", "")
 	if CredentialsReady() {
