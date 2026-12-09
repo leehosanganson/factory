@@ -9,7 +9,7 @@ browser ──HTTPS──▶ ui ──HTTP──▶ controller ◀──HTTP pol
 ```
 
 - `controller` owns accounts, sessions, authorization, Threads, Jobs, schedules, and Worker coordination. It is the only service that talks to PostgreSQL, and it has no published host port. Image: distroless, CLI restricted to `server`, `setup-token`, `probe`, and `version`.
-- `worker` polls the Controller for Jobs over the remote Worker API, authenticated by a shared secret. It runs Claude Code (the default), Pi (through the bundled A2A adapter), Codex, OpenCode, or Gemini CLI in a private copy of its checkout, with a five-minute limit per Job. The Pi, Claude Code, Codex, and OpenCode CLIs are installed in the `agent-worker` image; `remote-worker.json` selects one. It never sees the database password or the Controller configuration.
+- `worker` polls the Controller for Jobs over the remote Worker API, authenticated by a shared secret. It runs Claude Code (the default), Pi (through the bundled A2A adapter), Codex, OpenCode, or Gemini CLI in a private copy of its checkout, with a five-minute limit per Job. The Pi, Claude Code, Codex, OpenCode, and Gemini CLIs are installed in the `agent-worker` image; `remote-worker.json` selects one. It never sees the database password or the Controller configuration.
 - `ui` is Caddy serving the browser interface on loopback HTTPS (`127.0.0.1:${FACTORY_UI_PORT:-8443}`) and forwarding same-origin API requests to `controller`. It shares a private `web` network with `controller` only, so `worker` cannot reach it over Compose networks.
 - `postgres` stores all durable state in the `postgres-data` volume.
 

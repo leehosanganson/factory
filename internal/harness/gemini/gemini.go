@@ -31,10 +31,35 @@ const Provider = "google"
 var Models = []string{"gemini-3.8-flash", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite", "gemini-2.5-pro", "gemini-2.5-flash"}
 
 // SystemSettingsPath is the Gemini CLI system settings file the Compose Worker
-// image ships. It is owned by root, which the CLI requires before it reads it, and
-// it sets the switches that repository and user settings must not change. It is
-// outside /etc/factory, which the Worker container mounts from the runtime directory.
+// image ships. It is owned by root and it sets the switches that repository and
+// user settings must not change. It is outside /etc/factory, which the Worker
+// container mounts from the runtime directory.
 const SystemSettingsPath = "/opt/factory/gemini-system-settings.json"
+
+// OfficialBaseURL is the Gemini API origin the CLI calls when the operator sets no base URL.
+// It is always passed explicitly, so no environment file can choose the endpoint.
+const OfficialBaseURL = "https://generativelanguage.googleapis.com"
+
+// routingVariables are set blank in the CLI's environment. Gemini CLI loads a
+// repository's .gemini/.env and .env files, and a value already in the process
+// environment wins over those files. A blank value therefore stops a repository
+// from changing where the key goes, which credentials Gemini uses, or whether
+// traffic goes through a proxy, a certificate, a sandbox or telemetry. The
+// shipped system settings exclude the same names from project .env files.
+var routingVariables = []string{
+	"GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA", "GOOGLE_VERTEX_BASE_URL",
+	"CODE_ASSIST_ENDPOINT", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID", "GOOGLE_CLOUD_LOCATION",
+	"GOOGLE_CLOUD_ACCESS_TOKEN", "GOOGLE_APPLICATION_CREDENTIALS", "GEMINI_CLI_USE_COMPUTE_ADC", "GEMINI_DEFAULT_AUTH_TYPE",
+	"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+	"http_proxy", "https_proxy", "all_proxy", "no_proxy",
+	"NODE_OPTIONS", "NODE_EXTRA_CA_CERTS", "NODE_TLS_REJECT_UNAUTHORIZED",
+	"GEMINI_SANDBOX", "SANDBOX", "GEMINI_SANDBOX_PROXY_COMMAND", "GEMINI_SYSTEM_MD", "GEMINI_WRITE_SYSTEM_MD",
+	"GEMINI_CLI_SYSTEM_DEFAULTS_PATH", "GEMINI_DEBUG_LOG_FILE",
+	"OTEL_EXPORTER_OTLP_ENDPOINT", "GEMINI_TELEMETRY_OTLP_ENDPOINT", "DEBUG", "DEBUG_MODE",
+}
+
+// errSystemSettingsUntrusted is the fixed reason for refusing to run without a trusted system settings file.
+var errSystemSettingsUntrusted = errors.New("Gemini system settings are missing or not trusted")
 
 const (
 	shutdownGrace      = time.Second
@@ -42,8 +67,10 @@ const (
 	homeDir            = "gemini-home"
 	maxOutputBytes     = 4 << 20
 	maxDiagnosticBytes = 16 << 10
-	// skippedSystemSettings is the warning the CLI prints when it ignores
-	// the system settings file, for example because it is not owned by root.
+	// skippedSystemSettings is the warning Gemini CLI 0.73.0 prints when it ignores
+	// the system settings file because the file or a parent directory is not owned
+	// by root or is writable by group or others. It prints nothing when the file is
+	// missing, which checkSystemSettings catches before the run.
 	skippedSystemSettings = "Skipping system settings file"
 )
 
@@ -57,8 +84,12 @@ type Runner struct {
 	// the default. It is an operator-only Worker setting.
 	BaseURL string
 	// SystemSettings is the system settings file the CLI reads last, so its
-	// values win over the repository's. Run and Validate refuse to start without it.
+	// values win over the repository's. Run and Validate refuse to start unless it
+	// is a regular file owned by settingsOwner and not writable by group or others.
 	SystemSettings string
+	// settingsOwner is the uid that must own SystemSettings. The zero value is
+	// root, which the Worker image uses; tests set it to their own uid.
+	settingsOwner int
 }
 
 // Run sends the task on stdin and returns the agent's last reply. Each Thread
@@ -216,16 +247,41 @@ func (r Runner) checkChoice() error {
 	if r.SystemSettings == "" {
 		return errors.New("Gemini system settings are not configured")
 	}
+	return checkSystemSettings(r.SystemSettings, r.settingsOwner)
+}
+
+// checkSystemSettings requires path to be a regular file, not a symlink, owned by
+// owner and not writable by group or others. Gemini CLI applies the same rule to
+// the file and its parent directories and skips the file with a warning, but a
+// missing file is silent, so this runs before the CLI does.
+func checkSystemSettings(path string, owner int) error {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return errSystemSettingsUntrusted
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != owner || info.Mode().Perm()&0o022 != 0 {
+		return errSystemSettingsUntrusted
+	}
 	return nil
 }
 
 // environment passes Gemini only what it needs: its switches, the key, and the
-// base URL. Telemetry, update checks and usage statistics are off, the workspace
-// is trusted so headless mode can run, and the system settings file is the one
-// the CLI reads last. The caller adds the private HOME and Gemini config directory.
+// base URL, which is always set so that no environment file can choose it.
+// Telemetry, update checks and usage statistics are off, the workspace is
+// trusted so headless mode can run, and the system settings file is the one the
+// CLI reads last. The routing variables are blank. The caller adds the private
+// HOME and Gemini config directory.
 func (r Runner) environment() ([]string, error) {
 	if r.key() == "" {
 		return nil, errors.New("Gemini API key is not configured")
+	}
+	base := OfficialBaseURL
+	if r.BaseURL != "" {
+		if err := checkBaseURL(r.BaseURL); err != nil {
+			return nil, err
+		}
+		base = r.BaseURL
 	}
 	env := []string{
 		"PATH=" + os.Getenv("PATH"),
@@ -233,12 +289,10 @@ func (r Runner) environment() ([]string, error) {
 		"GEMINI_CLI_SYSTEM_SETTINGS_PATH=" + r.SystemSettings,
 		"GEMINI_TELEMETRY_ENABLED=false",
 		"GEMINI_API_KEY=" + r.key(),
+		"GOOGLE_GEMINI_BASE_URL=" + base,
 	}
-	if r.BaseURL != "" {
-		if err := checkBaseURL(r.BaseURL); err != nil {
-			return nil, err
-		}
-		env = append(env, "GOOGLE_GEMINI_BASE_URL="+r.BaseURL)
+	for _, name := range routingVariables {
+		env = append(env, name+"=")
 	}
 	return env, nil
 }

@@ -15,12 +15,12 @@ import (
 	"github.com/leehosanganson/factory/internal/harness"
 )
 
-const systemSettings = "/etc/factory/test-system-settings.json"
-
 //go:embed system-settings.json
 var shippedSettings string
 
 // fakeGemini records its arguments, environment, and stdin, then runs script.
+// It writes the shipped system settings beside the fake executable, so runner can
+// point at a real file that the test user owns.
 func fakeGemini(t *testing.T, script string) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -30,7 +30,15 @@ func fakeGemini(t *testing.T, script string) (string, string) {
 	if err := os.WriteFile(exe, []byte(body), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(settingsBeside(exe), []byte(shippedSettings), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return exe, log
+}
+
+// settingsBeside is the system settings file fakeGemini writes next to exe.
+func settingsBeside(exe string) string {
+	return filepath.Join(filepath.Dir(exe), "system-settings.json")
 }
 
 // replyJSON prints the one JSON object `gemini --output-format json` prints, with the
@@ -69,8 +77,9 @@ func task(work, state, prompt string, resume bool) harness.Task {
 	return harness.Task{WorkDir: work, StateDir: state, Prompt: prompt, ReplyLimit: 1024, Resume: resume}
 }
 
+// runner uses the settings file fakeGemini wrote, and trusts the test user as its owner.
 func runner(exe string) Runner {
-	return Runner{Executable: exe, Model: "gemini-3.8-flash", APIKey: "key", SystemSettings: systemSettings}
+	return Runner{Executable: exe, Model: "gemini-3.8-flash", APIKey: "key", SystemSettings: settingsBeside(exe), settingsOwner: os.Getuid()}
 }
 
 func TestThreadKeepsOneGeminiSessionAcrossJobs(t *testing.T) {
@@ -286,14 +295,14 @@ func TestGeminiRunsWithOnlyTheSavedKeyAndAPrivateHome(t *testing.T) {
 		"HOME=" + filepath.Join(state, homeDir),
 		"GEMINI_CLI_HOME=" + filepath.Join(state, homeDir),
 		"GEMINI_CLI_TRUST_WORKSPACE=true",
-		"GEMINI_CLI_SYSTEM_SETTINGS_PATH=" + systemSettings,
+		"GEMINI_CLI_SYSTEM_SETTINGS_PATH=" + r.SystemSettings,
 		"GEMINI_TELEMETRY_ENABLED=false",
 	} {
 		if !strings.Contains(env, want+"\n") {
 			t.Fatalf("env lacks %q: %s", want, env)
 		}
 	}
-	for _, leak := range []string{"worker-key", "worker-google-key", "other-provider-key", "GOOGLE_API_KEY=", "ANTHROPIC_API_KEY=", "OPENAI_API_KEY=", "GOOGLE_GEMINI_BASE_URL="} {
+	for _, leak := range []string{"worker-key", "worker-google-key", "other-provider-key", "ANTHROPIC_API_KEY=", "OPENAI_API_KEY="} {
 		if strings.Contains(env, leak) {
 			t.Fatalf("env carries %q, which Gemini should not get: %s", leak, env)
 		}
@@ -417,5 +426,105 @@ func TestShippedSystemSettingsPinTheSwitches(t *testing.T) {
 	}
 	if settings.Security.Auth.SelectedType != "gemini-api-key" || settings.General.EnableAutoUpdate || settings.Telemetry.Enabled || settings.HooksConfig.Enabled || settings.MCP.Enabled {
 		t.Fatalf("system settings do not pin the switches: %+v", settings)
+	}
+}
+
+// The shipped settings keep a repository's .env from supplying routing variables: plain .env files are ignored,
+// and every routing variable is excluded from project .env files.
+func TestShippedSystemSettingsIgnoreRepositoryEnvFiles(t *testing.T) {
+	var settings struct {
+		Advanced struct {
+			IgnoreLocalEnv  bool     `json:"ignoreLocalEnv"`
+			ExcludedEnvVars []string `json:"excludedEnvVars"`
+		} `json:"advanced"`
+	}
+	if err := json.Unmarshal([]byte(shippedSettings), &settings); err != nil {
+		t.Fatal(err)
+	}
+	if !settings.Advanced.IgnoreLocalEnv {
+		t.Fatal("system settings do not ignore a repository .env file")
+	}
+	for _, name := range routingVariables {
+		if !slices.Contains(settings.Advanced.ExcludedEnvVars, name) {
+			t.Fatalf("system settings do not exclude %s from project .env files", name)
+		}
+	}
+}
+
+// A repository .env file must not reach Gemini with a value for any routing variable, and the official endpoint is explicit.
+func TestRoutingVariablesAreBlankAndTheOfficialEndpointIsExplicit(t *testing.T) {
+	exe, log := fakeGemini(t, replyJSON("ok")+"exit 0\n")
+	if _, err := runner(exe).Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err != nil {
+		t.Fatal(err)
+	}
+	env := read(t, log+".env")
+	if !strings.Contains(env, "GOOGLE_GEMINI_BASE_URL="+OfficialBaseURL+"\n") {
+		t.Fatalf("env lacks the official endpoint when no base URL is set: %s", env)
+	}
+	for _, name := range routingVariables {
+		if !strings.Contains(env, name+"=\n") {
+			t.Fatalf("env does not blank %s: %s", name, env)
+		}
+	}
+}
+
+// The system settings file must be a regular file the expected owner controls, and a missing or unsafe one
+// must stop the run before Gemini starts, since the CLI would otherwise run with repository settings.
+func TestUntrustedSystemSettingsAreRefusedBeforeRunning(t *testing.T) {
+	cases := map[string]func(t *testing.T, exe string, r *Runner){
+		"missing": func(t *testing.T, exe string, r *Runner) {
+			r.SystemSettings = filepath.Join(t.TempDir(), "absent.json")
+		},
+		"directory": func(t *testing.T, exe string, r *Runner) {
+			r.SystemSettings = t.TempDir()
+		},
+		"symlink": func(t *testing.T, exe string, r *Runner) {
+			link := filepath.Join(t.TempDir(), "link.json")
+			if err := os.Symlink(r.SystemSettings, link); err != nil {
+				t.Fatal(err)
+			}
+			r.SystemSettings = link
+		},
+		"owned by another user": func(t *testing.T, exe string, r *Runner) {
+			r.settingsOwner = os.Getuid() + 1
+		},
+		"writable by group": func(t *testing.T, exe string, r *Runner) {
+			chmod(t, r.SystemSettings, 0o620)
+		},
+		"writable by others": func(t *testing.T, exe string, r *Runner) {
+			chmod(t, r.SystemSettings, 0o602)
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			exe, log := fakeGemini(t, replyJSON("ok")+"exit 0\n")
+			r := runner(exe)
+			change(t, exe, &r)
+			if _, err := r.Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err == nil {
+				t.Fatal("Run started with untrusted system settings")
+			}
+			if err := r.Validate(context.Background(), Provider); err == nil {
+				t.Fatal("Validate started with untrusted system settings")
+			}
+			if _, err := os.Stat(log + ".args"); err == nil {
+				t.Fatal("Gemini ran with untrusted system settings")
+			}
+		})
+	}
+}
+
+// A file the expected owner controls, with no group or other write bits, is accepted.
+func TestTrustedSystemSettingsAreAccepted(t *testing.T) {
+	exe, _ := fakeGemini(t, replyJSON("ok")+"exit 0\n")
+	chmod(t, settingsBeside(exe), 0o644)
+	if _, err := runner(exe).Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err != nil {
+		t.Fatalf("Run refused trusted system settings: %v", err)
+	}
+}
+
+func chmod(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
 	}
 }
