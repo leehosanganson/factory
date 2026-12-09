@@ -437,6 +437,9 @@ func submitterProxyAllowed(path, method string) bool {
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/jobs/"), "/")
+		if method == http.MethodPost {
+			return len(parts) == 2 && parts[0] != "" && parts[1] == "cancel"
+		}
 		return method == http.MethodGet && (len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && parts[1] == "download")
 	}
 	return false

@@ -2,8 +2,13 @@ package harness
 
 import (
 	"context"
+	"errors"
 	"sync"
 )
+
+// ErrSessionUnavailable reports that a resumed Task found no usable retained
+// session. Adapters wrap it; callers test it with errors.Is.
+var ErrSessionUnavailable = errors.New("session is unavailable")
 
 // Runner executes a task in its assigned workspace, with optional retained state.
 type Runner interface {

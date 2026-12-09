@@ -50,6 +50,7 @@ services:
     # Claude Code talks to the fake model as if it were the Anthropic API.
     # Codex calls the fake's Responses API under /v1 (CODEX_BASE_URL is operator-only).
     # OpenCode calls the fake's Anthropic Messages API under /v1 (OPENCODE_BASE_URL is operator-only).
+    # Gemini CLI calls the fake's Gemini API under the origin (GEMINI_BASE_URL is operator-only).
     # Pi ignores these and reads e2e/pi/models.json instead.
     environment:
       ANTHROPIC_BASE_URL: http://model:8080
@@ -57,3 +58,5 @@ services:
       CODEX_BASE_URL: http://model:8080/v1
       CODEX_API_KEY: fake-key
       OPENCODE_BASE_URL: http://model:8080/v1
+      GEMINI_BASE_URL: http://model:8080
+      GEMINI_API_KEY: fake-key

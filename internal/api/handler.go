@@ -306,6 +306,9 @@ func dashboardSubmitterRoute(path, method string) bool {
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
+		if method == http.MethodPost {
+			return len(parts) == 2 && parts[0] != "" && parts[1] == "cancel"
+		}
 		return method == http.MethodGet && (len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && parts[1] == "download")
 	}
 	return false
@@ -626,7 +629,11 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 				methodNotAllowed(w, http.MethodPost)
 				return
 			}
-			h.cancelJob(w, r, parts[0])
+			if caller.Role == "submitter" {
+				h.cancelJob(w, r, parts[0], caller.ID)
+			} else {
+				h.cancelJob(w, r, parts[0], "")
+			}
 			return
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "reconcile" {
@@ -696,10 +703,16 @@ func submitterRoute(path, method string) bool {
 	if path == "/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if !strings.HasPrefix(path, "/v1/jobs/") || method != http.MethodGet {
+	if !strings.HasPrefix(path, "/v1/jobs/") {
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
+	if method == http.MethodPost {
+		return len(parts) == 2 && parts[0] != "" && parts[1] == "cancel"
+	}
+	if method != http.MethodGet {
+		return false
+	}
 	return len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "events" || parts[1] == "issue-provenance" || parts[1] == "download")
 }
 
@@ -1257,7 +1270,15 @@ func (h *Handler) resolveInterrupted(w http.ResponseWriter, r *http.Request, id,
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
-func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id string) {
+// cancelJob requests cancellation. A non-empty submitterID limits the request to
+// that submitter's own Jobs; another submitter's Job gets the same not-found as a read.
+func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id, submitterID string) {
+	if submitterID != "" {
+		if _, err := h.manager.GetForPrincipal(id, submitterID); err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+	}
 	if !bodyless(r) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -1280,6 +1301,10 @@ func (h *Handler) cancelJob(w http.ResponseWriter, r *http.Request, id string) {
 	status := http.StatusAccepted
 	if snapshot.Status == restjobs.StatusCanceled {
 		status = http.StatusOK
+	}
+	if submitterID != "" {
+		writeJSON(w, status, projectSubmitterDashboardJob(snapshot))
+		return
 	}
 	writeJSON(w, status, snapshot)
 }
