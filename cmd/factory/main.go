@@ -281,7 +281,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 		}
 	}
 	if launcherByDefault(in, out) {
-		return runLauncher("start", nil, out)
+		return runDoubleClick(out)
 	}
 	ctx, stop := foregroundContext()
 	defer stop()

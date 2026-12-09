@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"time"
 )
@@ -40,6 +41,36 @@ func CheckDocker(ctx context.Context) DockerCheck {
 		return DockerCheck{DockerMissing, "The Docker Compose plugin is missing. Install Docker Compose, then run Factory again."}
 	}
 	return DockerCheck{DockerOK, "Docker is running."}
+}
+
+// problemKind classifies a launcher failure so the status page can show the right screen.
+type problemKind string
+
+const (
+	problemDockerMissing    problemKind = "docker_missing"
+	problemDockerNotRunning problemKind = "docker_not_running"
+	problemPort             problemKind = "port"
+	problemDownload         problemKind = "download"
+	problemFailed           problemKind = "failed"
+)
+
+// startError wraps a failure with its kind. Its message is the wrapped error's.
+type startError struct {
+	kind problemKind
+	err  error
+}
+
+func (e *startError) Error() string { return e.err.Error() }
+
+func (e *startError) Unwrap() error { return e.err }
+
+// problemOf returns the kind of a Start failure, or problemFailed for any other error.
+func problemOf(err error) problemKind {
+	var start *startError
+	if errors.As(err, &start) {
+		return start.kind
+	}
+	return problemFailed
 }
 
 // runDocker runs one quiet docker command and reports only whether it succeeded.
