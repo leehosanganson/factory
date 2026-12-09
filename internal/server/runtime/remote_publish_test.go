@@ -74,7 +74,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 	if !checkPasses {
 		config.VerificationChecks = [][]string{{"test", "-f", "missing-result"}}
 	}
-	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, resolvedTempDir(t))
+	err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, resolvedTempDir(t), client.publisher)
 	if len(finished.Evidence.Changes) != 1 || finished.Evidence.Changes[0] != (restjobs.ChangedFile{Path: "verified-result", Added: 1, Preview: "@@ -0,0 +1 @@\n+actual change\n\\ No newline at end of file\n"}) || finished.Evidence.ChangesTruncated {
 		t.Fatalf("finished evidence does not list verified-result: %+v", finished.Evidence)
 	}
@@ -142,7 +142,7 @@ func TestRemoteHarnessCancellationDoesNotInvalidateReadiness(t *testing.T) {
 				wantReports, wantStatus = 0, restjobs.StatusCanceled
 			}
 			config := restserver.RemoteWorkerConfig{Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
-			err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteErrorRunner{err: runErr}, root, resolvedTempDir(t))
+			err = runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteErrorRunner{err: runErr}, root, resolvedTempDir(t), client.publisher)
 			if err != nil || reports != wantReports || finished.Status != wantStatus {
 				t.Fatalf("reports=%d finish=%+v err=%v", reports, finished, err)
 			}

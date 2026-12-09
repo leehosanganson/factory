@@ -365,7 +365,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, caller 
 		writeError(w, http.StatusBadRequest, "invalid_cron", "Cron must be a valid five-field UTC expression.")
 		return
 	}
-	if _, ok := h.config.RepositoryAliases[strings.TrimSpace(body.Repository)]; !ok {
+	if !h.repositoryAllowed(strings.TrimSpace(body.Repository)) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -423,7 +423,7 @@ func (h *Handler) mutateSchedule(w http.ResponseWriter, r *http.Request, id stri
 			writeError(w, http.StatusBadRequest, "invalid_cron", "Cron must be a valid five-field UTC expression.")
 			return
 		}
-		if _, ok := h.config.RepositoryAliases[strings.TrimSpace(body.Repository)]; !ok {
+		if !h.repositoryAllowed(strings.TrimSpace(body.Repository)) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}

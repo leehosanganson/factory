@@ -51,7 +51,14 @@ func NewGitHubPublisher(token string, client *http.Client, push func(context.Con
 }
 
 func NewGitHubPublisherWithTokenPush(token string, client *http.Client, push func(context.Context, string, string, string, string) error) *GitHubPublisher {
-	publisher := newGitHubPublisher(token, client, "https://api.github.com", nil)
+	return NewGitHubPublisherWithTokenPushAt("https://api.github.com", token, client, push)
+}
+
+// NewGitHubPublisherWithTokenPushAt is NewGitHubPublisherWithTokenPush for a
+// given API origin. Production passes api.github.com; the origin must still
+// pass the provider URL check.
+func NewGitHubPublisherWithTokenPushAt(apiURL, token string, client *http.Client, push func(context.Context, string, string, string, string) error) *GitHubPublisher {
+	publisher := newGitHubPublisher(token, client, apiURL, nil)
 	publisher.pushWithToken = push
 	return publisher
 }

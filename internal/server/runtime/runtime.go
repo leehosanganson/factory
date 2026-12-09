@@ -454,6 +454,22 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			}
 			return ""
 		}(),
+		// Connected projects need a remote Worker: the in-process executor cannot
+		// clone them, so they are offered only when the Worker API is on and no
+		// in-process workers would claim them.
+		GitHubProjectsRemote: remoteWorkerAPI != nil && !config.WorkersEnabledValue(),
+		GitHubTokenFile: func() string {
+			if modelKeysFile != "" {
+				return filepath.Join(config.WebUI.SetupDirectory, "github-token.json")
+			}
+			return ""
+		}(),
+		GitHubProjectsFile: func() string {
+			if modelKeysFile != "" {
+				return filepath.Join(config.WebUI.SetupDirectory, "projects.json")
+			}
+			return ""
+		}(),
 		DownloadsDir: func() string {
 			if config.WebUI.SetupDirectory != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "downloads")

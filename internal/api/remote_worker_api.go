@@ -42,6 +42,9 @@ type remoteClaimRequest struct {
 	Repositories   []string `json:"repositories"`
 	ThreadSessions bool     `json:"thread_sessions"`
 	ExecutionReady *bool    `json:"execution_ready,omitempty"`
+	// GitHubProjects is set by a Worker that can clone connected GitHub projects.
+	// Only such a Worker may claim a project job, and it receives the token.
+	GitHubProjects bool `json:"github_projects,omitempty"`
 }
 
 type remoteAttemptRequest struct {
@@ -52,10 +55,23 @@ type remoteAttemptRequest struct {
 }
 
 type remoteClaimResponse struct {
-	Harness     *WorkerHarnessReply               `json:"harness,omitempty"`
-	Publication *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
-	Job         remoteJobDTO                      `json:"job"`
-	Attempt     remoteAttemptDTO                  `json:"attempt"`
+	Harness       *WorkerHarnessReply               `json:"harness,omitempty"`
+	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
+	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
+	Job           remoteJobDTO                      `json:"job"`
+	Attempt       remoteAttemptDTO                  `json:"attempt"`
+}
+
+// remoteGitHubProjectDTO carries a connected project's clone target and the
+// one token the Worker needs to clone, fetch, and push it. The token is sent
+// only in this authenticated claim response and is never part of the job.
+type remoteGitHubProjectDTO struct {
+	Alias       string `json:"alias"`
+	Repository  string `json:"repository"`
+	BaseBranch  string `json:"base_branch"`
+	Token       string `json:"token"`
+	CommitName  string `json:"commit_name"`
+	CommitEmail string `json:"commit_email"`
 }
 
 type remoteJobDTO struct {
@@ -263,6 +279,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	sort.Strings(request.Repositories)
+	projectsClaimable := request.GitHubProjects && h.config.GitHubProjectsRemote
 	h.harness.mu.Lock()
 	selected := h.harness.settings
 	ready := h.harnessReadyLocked(selected)
@@ -270,17 +287,34 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if ready {
 		selection = &restjobs.HarnessSelection{Revision: selected.Revision, Provider: selected.Provider, Model: selected.Model, Validation: selected.Validation}
 	}
+	// The connection stays read-locked from the capability list through the
+	// claim and the token lookup, so a token disconnected meanwhile is never
+	// handed out with a job.
+	releaseGitHub := h.github.lockForClaim()
+	repositories := request.Repositories
+	if projectsClaimable {
+		repositories = append(append([]string(nil), request.Repositories...), h.github.projectAliasesLocked()...)
+	}
 	var claim restjobs.AttemptClaim
 	var err error
 	if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, *restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
 	}); ok {
-		claim, err = bound.ClaimRemoteAttemptWithHarness(r.Context(), request.ClaimID, request.WorkerID, request.BootID, request.Repositories, request.ThreadSessions, selection)
+		claim, err = bound.ClaimRemoteAttemptWithHarness(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions, selection)
 	} else if selected.Revision == 0 && ready {
-		claim, err = store.ClaimRemoteAttempt(r.Context(), request.ClaimID, request.WorkerID, request.BootID, request.Repositories, request.ThreadSessions)
+		claim, err = store.ClaimRemoteAttempt(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions)
 	} else {
 		err = restjobs.ErrNoQueuedJobs
 	}
+	var project *GitHubProject
+	var projectToken string
+	var projectIdentity gitHubIdentity
+	if err == nil && projectsClaimable {
+		if found, token, ok := h.github.projectLocked(claim.Job.Request.Repository); ok {
+			project, projectToken, projectIdentity = &found, token, h.github.identityLocked()
+		}
+	}
+	releaseGitHub()
 	h.harness.mu.Unlock()
 	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
@@ -290,7 +324,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
-	if _, configured := h.config.RepositoryAliases[claim.Job.Request.Repository]; !configured {
+	_, configured := h.config.RepositoryAliases[claim.Job.Request.Repository]
+	if configured == (project != nil) {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
@@ -303,9 +338,22 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		job.ThreadID, job.ThreadPosition = claim.ThreadID, claim.ThreadPosition
 	}
 	var publication *restjobs.RemotePublicationPolicy
-	if policyStore, ok := store.(interface {
+	policyStore, bindable := store.(interface {
 		BindRemotePublicationPolicy(restjobs.AttemptHandle, restjobs.RemotePublicationPolicy) (restjobs.RemotePublicationPolicy, error)
-	}); ok {
+	})
+	if project != nil {
+		// A project job always publishes to its connected repository.
+		if !bindable {
+			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
+			return
+		}
+		policy, err := policyStore.BindRemotePublicationPolicy(claim.Attempt, restjobs.RemotePublicationPolicy{Provider: "github", Repository: project.Repository, BaseBranch: project.BaseBranch})
+		if err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		publication = &policy
+	} else if bindable {
 		policy, err := policyStore.BindRemotePublicationPolicy(claim.Attempt, h.config.RemoteWorkerAPI.PublicationPolicies[claim.Job.Request.Repository])
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
@@ -323,11 +371,16 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		h.harness.mu.Unlock()
 		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey}
 	}
+	var githubProject *remoteGitHubProjectDTO
+	if project != nil {
+		githubProject = &remoteGitHubProjectDTO{Alias: project.Alias, Repository: project.Repository, BaseBranch: project.BaseBranch, Token: projectToken, CommitName: projectIdentity.Name, CommitEmail: projectIdentity.Email}
+	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
-		Harness:     harnessSettings,
-		Publication: publication,
-		Job:         job,
-		Attempt:     remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
+		Harness:       harnessSettings,
+		Publication:   publication,
+		GitHubProject: githubProject,
+		Job:           job,
+		Attempt:       remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
 }
 

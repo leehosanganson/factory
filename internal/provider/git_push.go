@@ -15,17 +15,30 @@ func GitPushBranch(ctx context.Context, repository, worktree, branch string) err
 }
 
 func GitPushBranchWithToken(ctx context.Context, token, repository, worktree, branch string) error {
+	return gitPushBranch(ctx, token, "", repository, worktree, branch)
+}
+
+// GitPushBranchToClone pushes like GitPushBranchWithToken for a project the
+// Worker cloned itself. clonedRemote is the origin URL that clone was made
+// from; it is accepted as the publication remote in place of a GitHub URL.
+func GitPushBranchToClone(ctx context.Context, token, clonedRemote, repository, worktree, branch string) error {
+	if clonedRemote == "" {
+		return errors.New("invalid GitHub branch push request")
+	}
+	return gitPushBranch(ctx, token, clonedRemote, repository, worktree, branch)
+}
+
+func gitPushBranch(ctx context.Context, token, clonedRemote, repository, worktree, branch string) error {
 	if ctx == nil || ctx.Err() != nil || !ValidRepository(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) {
 		return errors.New("invalid GitHub branch push request")
 	}
-	remote, err := publicationRemote(ctx, repository, worktree)
+	remote, err := publicationRemoteFor(ctx, repository, clonedRemote, worktree)
 	if err != nil {
 		return err
 	}
 	args := []string{"push", "--porcelain", "--no-follow-tags", remote, "HEAD:refs/heads/" + branch}
 	if token != "" {
-		helper := "!f() { printf 'username=x-access-token\\npassword=%s\\n' \"$FACTORY_GITHUB_TOKEN\"; }; f"
-		args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "credential.helper=" + helper}, args...)
+		args = append(gitCredentialArgs(), args...)
 	}
 	if _, err := gitOutputWithToken(ctx, worktree, token, args...); err != nil {
 		return errors.New("GitHub branch push failed")
@@ -33,18 +46,85 @@ func GitPushBranchWithToken(ctx context.Context, token, repository, worktree, br
 	return nil
 }
 
-func publicationRemote(ctx context.Context, repository, worktree string) (string, error) {
-	if !ValidRepository(repository) {
-		return "", errors.New("invalid publication repository")
+// credentialProtocol and credentialHost are the only endpoint the token helper
+// answers for. Git asks a credential helper about the URL it is about to use, so
+// other hosts and plain http receive no credential.
+var (
+	credentialProtocol = "https"
+	credentialHost     = "github.com"
+)
+
+// gitCredentialArgs disables hooks and supplies a credential helper that reads
+// the token from FACTORY_GITHUB_TOKEN, so the token never appears in argv,
+// remote URLs, or repository config. Callers must set that variable with
+// gitCommand.
+func gitCredentialArgs() []string {
+	helper := "!f() { p=; h=; while IFS='=' read -r k v; do case $k in protocol) p=$v;; host) h=$v;; esac; done; [ \"$p\" = '" + credentialProtocol + "' ] && [ \"$h\" = '" + credentialHost + "' ] || exit 0; printf 'username=x-access-token\\npassword=%s\\n' \"$FACTORY_GITHUB_TOKEN\"; }; f"
+	return []string{"-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "credential.helper=" + helper}
+}
+
+// GitRunWithToken runs git in dir with the hardened provider environment and
+// the token credential helper. It returns a generic error that never includes
+// git's output, so the token cannot reach logs through errors.
+func GitRunWithToken(ctx context.Context, token, dir string, args ...string) error {
+	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(dir) {
+		return errors.New("invalid Git request")
 	}
+	prefix := []string{"-c", "core.hooksPath=/dev/null"}
+	if token != "" {
+		prefix = gitCredentialArgs()
+	}
+	if _, err := gitOutputWithToken(ctx, dir, token, append(prefix, args...)...); err != nil {
+		return errors.New("Git operation failed")
+	}
+	return nil
+}
+
+// VerifyCloneOrigin fails unless dir's fetch and push origin are exactly origin
+// and no URL rewrite is configured. The Worker runs it before any call that
+// sends a token, because worktrees share their checkout's configuration.
+func VerifyCloneOrigin(ctx context.Context, dir, origin string) error {
+	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(dir) || origin == "" {
+		return errors.New("invalid project origin check")
+	}
+	if err := rejectURLRewrites(ctx, dir); err != nil {
+		return err
+	}
+	for _, args := range [][]string{{"remote", "get-url", "--all", "origin"}, {"remote", "get-url", "--push", "--all", "origin"}} {
+		output, err := gitOutput(ctx, dir, args...)
+		if err != nil || output != origin+"\n" {
+			return errors.New("project origin does not match its repository")
+		}
+	}
+	return nil
+}
+
+func rejectURLRewrites(ctx context.Context, worktree string) error {
 	config, err := gitOutput(ctx, worktree, "config", "--includes", "--name-only", "--list")
 	if err != nil {
-		return "", errors.New("publication repository configuration unavailable")
+		return errors.New("publication repository configuration unavailable")
 	}
 	for _, key := range strings.Split(strings.ToLower(config), "\n") {
 		if strings.HasPrefix(key, "url.") && (strings.HasSuffix(key, ".insteadof") || strings.HasSuffix(key, ".pushinsteadof")) {
-			return "", errors.New("publication URL rewrites are not allowed")
+			return errors.New("publication URL rewrites are not allowed")
 		}
+	}
+	return nil
+}
+
+func publicationRemote(ctx context.Context, repository, worktree string) (string, error) {
+	return publicationRemoteFor(ctx, repository, "", worktree)
+}
+
+// publicationRemoteFor resolves the push remote. clonedRemote, when set, is the
+// exact origin URL of a project the Worker cloned; it is accepted in place of a
+// GitHub URL for that repository.
+func publicationRemoteFor(ctx context.Context, repository, clonedRemote, worktree string) (string, error) {
+	if !ValidRepository(repository) {
+		return "", errors.New("invalid publication repository")
+	}
+	if err := rejectURLRewrites(ctx, worktree); err != nil {
+		return "", err
 	}
 	names, err := gitOutput(ctx, worktree, "remote")
 	if err != nil {
@@ -58,6 +138,9 @@ func publicationRemote(ctx context.Context, repository, worktree string) (string
 	}
 	// Private workspaces intentionally do not inherit source repository config.
 	if !hasOrigin {
+		if clonedRemote != "" {
+			return clonedRemote, nil
+		}
 		return "https://github.com/" + repository + ".git", nil
 	}
 	remote, err := gitOutput(ctx, worktree, "remote", "get-url", "--push", "--all", "origin")
@@ -65,6 +148,9 @@ func publicationRemote(ctx context.Context, repository, worktree string) (string
 		return "", errors.New("GitHub branch push remote is ambiguous")
 	}
 	remote = strings.TrimSuffix(remote, "\n")
+	if clonedRemote != "" && remote == clonedRemote {
+		return remote, nil
+	}
 	if !MatchesGitHubRepository(remote, repository) {
 		return "", errors.New("GitHub branch push remote does not match the configured repository")
 	}
@@ -81,8 +167,7 @@ func GitDeleteBranchWithToken(ctx context.Context, token, repository, worktree, 
 	}
 	args := []string{"push", "--porcelain", "--no-follow-tags", "--force-with-lease=refs/heads/" + branch + ":" + expectedSHA, remote, ":refs/heads/" + branch}
 	if token != "" {
-		helper := "!f() { printf 'username=x-access-token\\npassword=%s\\n' \"$FACTORY_GITHUB_TOKEN\"; }; f"
-		args = append([]string{"-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "credential.helper=" + helper}, args...)
+		args = append(gitCredentialArgs(), args...)
 	}
 	if _, err := gitOutputWithToken(ctx, worktree, token, args...); err != nil {
 		return errors.New("GitHub branch deletion failed")
