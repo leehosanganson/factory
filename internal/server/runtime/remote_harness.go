@@ -45,14 +45,24 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 	}
+	nonce, nonceErr := harness.NewAskNonce()
+	if nonceErr != nil {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+	}
 	reply, err := runHarnessTask(ctx, runner, harness.Task{
 		WorkDir: ws.WorktreePath, StateDir: ws.StatePath,
-		Prompt: job.Request.Task, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
+		Prompt: harness.WithAskInstruction(job.Request.Task, nonce), ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	})
 	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
 		client.reportHarnessExecutionFailure(parent, claim.Harness.HarnessSettings)
 	}
 	harnessSucceeded := err == nil
+	var awaitingAnswer *restjobs.AwaitingAnswer
+	if harnessSucceeded {
+		if question, asked := harness.ParseAsk(reply.Text, nonce); asked {
+			awaitingAnswer = &restjobs.AwaitingAnswer{Question: question}
+		}
+	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	var plan remoteCheckPlan
 	if err == nil {
@@ -98,6 +108,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if thread {
 		evidence.Reply, evidence.ReplyTruncated = reply.Text, reply.Truncated
+	}
+	if err == nil {
+		evidence.AwaitingAnswer = awaitingAnswer
 	}
 	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication)
 }

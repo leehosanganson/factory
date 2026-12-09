@@ -14,6 +14,7 @@ type ThreadStatus string
 const (
 	ThreadStatusNeedAttention ThreadStatus = "need_attention"
 	ThreadStatusInProgress    ThreadStatus = "in_progress"
+	ThreadStatusNeedsAnswer   ThreadStatus = "needs_answer"
 	ThreadStatusDone          ThreadStatus = "done"
 )
 
@@ -47,6 +48,19 @@ type ThreadSummary struct {
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
 	Submitter   string       `json:"-"`
 	Title       string       `json:"-"`
+	// Stopping is an owner-scoped projection input, never serialized here.
+	Stopping bool `json:"-"`
+}
+
+// ThreadStopping reports whether a cancellation requested for a Job is still
+// being applied, so the Thread is winding down rather than working.
+func ThreadStopping(jobs []Snapshot) bool {
+	for _, job := range jobs {
+		if !job.Status.Terminal() && job.CancellationRequested {
+			return true
+		}
+	}
+	return false
 }
 
 // ThreadTitleMaxRunes caps a derived Thread title, including its ellipsis.
@@ -196,7 +210,7 @@ func (m *LocalManager) listThreads(ctx context.Context, principalID string, befo
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-		Submitter: snapshot.Thread.Submitter, Title: ThreadTitle(snapshot.Jobs),
+		Submitter: snapshot.Thread.Submitter, Title: ThreadTitle(snapshot.Jobs), Stopping: ThreadStopping(snapshot.Jobs),
 	}
 	if snapshot.Thread.CompletedAt != nil {
 		completed := *snapshot.Thread.CompletedAt
@@ -428,7 +442,16 @@ func DeriveThreadStatus(jobs []Snapshot, recoveryNeeded func(string) bool) Threa
 		return ThreadStatusNeedAttention
 	case inProgress:
 		return ThreadStatusInProgress
+	case jobs[len(jobs)-1].AwaitingAnswer():
+		return ThreadStatusNeedsAnswer
 	default:
 		return ThreadStatusDone
 	}
+}
+
+// AwaitingAnswer reports whether this Job finished and its agent asked the
+// person a question. A follow-up Job replaces it as the Thread's latest Job, so
+// the flag stops applying once the person sends an answer.
+func (s Snapshot) AwaitingAnswer() bool {
+	return s.Status == StatusSucceeded && s.Verification != nil && s.Verification.AwaitingAnswer != nil
 }

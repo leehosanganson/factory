@@ -102,6 +102,7 @@ type remoteWorkerEvidence struct {
 	Limitations      []string                     `json:"limitations"`
 	Changes          []restjobs.ChangedFile       `json:"changes,omitempty"`
 	ChangesTruncated bool                         `json:"changes_truncated,omitempty"`
+	AwaitingAnswer   *restjobs.AwaitingAnswer     `json:"awaiting_answer,omitempty"`
 }
 type remoteWorkerFinish struct {
 	remoteWorkerAttemptRequest
@@ -803,7 +804,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if status != restjobs.StatusSucceeded {
 		evidence.Reply, evidence.ReplyTruncated = "", false
 	}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated, AwaitingAnswer: evidence.AwaitingAnswer}}
 	if err := retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true); err != nil && parent.Err() == nil {
 		return err
 	}

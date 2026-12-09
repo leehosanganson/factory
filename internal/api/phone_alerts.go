@@ -407,7 +407,7 @@ func (h *Handler) newestNotification(ctx context.Context, owner string) (int64, 
 
 // alertForThread words a message about one finished request. Only the owner's
 // own request is described, so the title is theirs to see.
-func (h *Handler) alertForThread(owner, threadID, origin string) alertMessage {
+func (h *Handler) alertForThread(owner, threadID, origin string, needsAnswer bool) alertMessage {
 	title := "A request"
 	outcome := "finished"
 	if store, ok := h.manager.(interface {
@@ -428,6 +428,11 @@ func (h *Handler) alertForThread(owner, threadID, origin string) alertMessage {
 		}
 	}
 	message := alertMessage{Link: alertLink(origin)}
+	// The question stays in Factory: alert services are outside the Controller.
+	if needsAnswer {
+		message.Title, message.Body = title+" needs your answer", "Open Factory to read the question and reply."
+		return message
+	}
 	switch outcome {
 	case "failed":
 		message.Title, message.Body = title+" stopped with a problem", "Open Factory to see what went wrong."
@@ -475,7 +480,7 @@ func (h *Handler) SendPhoneAlerts(ctx context.Context) error {
 		}
 	}
 	for _, entry := range pending {
-		sendErr := alerts.send(ctx, target.URL, h.alertForThread(target.Owner, entry.ThreadID, target.Origin))
+		sendErr := alerts.send(ctx, target.URL, h.alertForThread(target.Owner, entry.ThreadID, target.Origin, entry.NeedsAnswer))
 		alerts.mu.Lock()
 		if alerts.target == nil || alerts.target.URL != target.URL || alerts.target.SavedAt != target.SavedAt {
 			alerts.mu.Unlock()

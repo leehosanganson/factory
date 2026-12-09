@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
 import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
 
-export type Thread = { id: string; title?: string; status: string; created_at: string; updated_at: string; completed_at?: string };
+export type Thread = { id: string; title?: string; status: string; stopping?: boolean; created_at: string; updated_at: string; completed_at?: string };
 export type ThreadRequest = { repository: string; task: string };
 type Draft = { key: string; requestKey: string; request: ThreadRequest; error?: string };
 
@@ -17,12 +17,15 @@ function matchesThreadQuery(thread: Thread, query: string) {
   return !needle || thread.id.toLowerCase().includes(needle) || (thread.title ?? '').toLowerCase().includes(needle);
 }
 
-const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', done: 'Finished', queued: 'Waiting to start', running: 'Running', succeeded: 'Done', failed: 'Failed', canceled: 'Canceled' };
+const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', needs_answer: 'Needs your answer', done: 'Finished', queued: 'Waiting to start', running: 'Running', succeeded: 'Done', failed: 'Failed', canceled: 'Canceled' };
 // statusWords turns a server status code into words; unknown codes stay as sent.
 export const statusWords = (status: string) => statusNames[status] ?? status;
+// threadWords is the request's status in words, saying Stopping while a stop is still being applied.
+export const threadWords = (thread: Pick<Thread, 'status' | 'stopping'>) => thread.stopping ? 'Stopping' : statusWords(thread.status);
 
 const submittedLanes = [
   { id: 'work', title: 'Work', status: 'in_progress', description: 'Being worked on now.' },
+  { id: 'answer', title: 'Needs your answer', status: 'needs_answer', description: 'The agent asked you a question. Answer it to continue.' },
   { id: 'attention', title: 'Needs attention', status: 'need_attention', description: 'Needs your attention.' },
   { id: 'finished', title: 'Finished', status: 'done', description: 'Finished. Check the result before you use it.' },
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
@@ -168,7 +171,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       if (status === null && !rows.length) return null;
       return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
         <div className="lane-heading">
-          {id === 'attention' && <span className="attention-mark" aria-hidden="true">!</span>}
+          {(id === 'attention' || id === 'answer') && <span className="attention-mark" aria-hidden="true">!</span>}
           <h3 id={`lane-${id}`}>{title}</h3><span className="lane-count">{rows.length}</span>
         </div>
         <p className="lane-caption">{description}</p>
@@ -187,7 +190,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
         </div>}
         <div className="ticket-stack">
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}`} key={thread.id}>
-            <div className="ticket-label"><span>Request</span><span className="ticket-state">{statusWords(thread.status)}</span></div>
+            <div className="ticket-label"><span>Request</span><span className={`ticket-state${thread.status === 'needs_answer' && !thread.stopping ? ' ticket-badge-answer' : ''}`}>{threadWords(thread)}</span></div>
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated {new Date(thread.updated_at).toLocaleString()}</time>
           </article>) : <p className="lane-empty">No requests here.</p>}

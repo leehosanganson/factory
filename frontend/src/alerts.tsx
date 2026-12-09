@@ -8,6 +8,8 @@ const baseTitle = document.title;
 const alertWords: Record<string, { title: string; body: string }> = {
   done: { title: 'is finished', body: 'Check the result before you use it.' },
   need_attention: { title: 'needs your attention', body: 'Open Factory to see what it needs.' },
+  // The question itself is never shown in an alert; the person reads it in Factory.
+  needs_answer: { title: 'needs your answer', body: 'Open Factory to read the question and reply.' },
 };
 
 type Permission = NotificationPermission | 'unsupported';
@@ -145,7 +147,9 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
         document.title = `(${unseen.current}) ${baseTitle}`;
       }
       // With push on, the Controller already sends a finished request to this browser.
-      if (enabled && permission() === 'granted' && document.hidden && !(push === 'on' && thread.status === 'done')) {
+      // The Controller already sends these to pushed browsers, so a local notification would duplicate them.
+      const sentByPush = thread.status === 'done' || thread.status === 'needs_answer';
+      if (enabled && permission() === 'granted' && document.hidden && !(push === 'on' && sentByPush)) {
         const note = new window.Notification(`"${threadLabel(thread)}" ${words.title}`, { body: words.body, tag: thread.id });
         note.onclick = () => { window.focus(); open.current(thread.id); note.close(); };
       }
