@@ -61,10 +61,16 @@ test('Worker sessions on a phone stack into labelled cards with no clipped cells
   await expect(panel.getByRole('columnheader')).toHaveCount(6);
   expect(await panel.getByRole('row').count()).toBeGreaterThanOrEqual(2);
   expect(await panel.getByRole('cell').count()).toBeGreaterThanOrEqual(6);
-  await panel.screenshot({ path: `${shots()}/worker-sessions-phone.png` });
+  // A taller viewport keeps the first three cards inside the captured area, which a 844px phone viewport would cut.
+  await page.setViewportSize({ width: 390, height: 1200 });
+  await panel.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  const top = await panel.boundingBox();
+  const third = await panel.locator('.worker-session-table tbody tr').nth(2).boundingBox();
+  await page.screenshot({ path: `${shots()}/worker-sessions-phone.png`, clip: { x: top?.x ?? 0, y: top?.y ?? 0, width: top?.width ?? 390, height: (third?.y ?? 0) + (third?.height ?? 0) - (top?.y ?? 0) } });
 });
 
 test('Tasks and schedules on a desktop is captured for the polish record', async ({ page }) => {
   await openTasks(page, 1280);
-  await capture(page, 'desktop', 'tasks-worker-sessions');
+  await page.getByRole('region', { name: 'Worker sessions' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await page.getByRole('region', { name: 'Worker sessions' }).screenshot({ path: `${shots()}/tasks-worker-sessions-desktop.png` });
 });

@@ -87,10 +87,19 @@ async function openRequest(page: Page, threads: ThreadState[], seen: Seen, id: s
 }
 
 // Screenshots go to NEEDS_ANSWER_SHOTS when set (the container run sets it), otherwise to test-results.
+// Request-page states are shot as the whole request detail, so the status line, job pill and follow-up area are all in the image.
 async function capture(page: Page, label: string, name: string) {
   const folder = process.env.NEEDS_ANSWER_SHOTS ?? 'test-results/needs-answer-shots';
   await mkdir(folder, { recursive: true });
-  await page.screenshot({ path: `${folder}/${name}-${label}.png` });
+  await page.locator('.thread-review').scrollIntoViewIfNeeded();
+  await page.locator('.thread-review').screenshot({ path: `${folder}/${name}-${label}.png`, animations: 'disabled' });
+}
+
+// The board is shot as the viewport, with lane animations finished so no column looks faded.
+async function captureBoard(page: Page, label: string, name: string) {
+  const folder = process.env.NEEDS_ANSWER_SHOTS ?? 'test-results/needs-answer-shots';
+  await mkdir(folder, { recursive: true });
+  await page.screenshot({ path: `${folder}/${name}-${label}.png`, animations: 'disabled' });
 }
 
 async function noSideScroll(page: Page, width: number) {
@@ -121,7 +130,7 @@ for (const [label, viewport] of viewports) {
       const jump = page.getByRole('button', { name: '1 request needs your answer', exact: true });
       await expect(jump).toBeVisible();
       if (label === 'phone') expect((await jump.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-      await capture(page, label, 'board');
+      await captureBoard(page, label, 'board');
       if (label === 'desktop') {
         const oneLine = 30;
         const requestWord = attention.locator('.ticket').first().locator('.ticket-label > span').first();
@@ -152,10 +161,8 @@ for (const [label, viewport] of viewports) {
       const card = await page.locator('.answer-request').boundingBox();
       const field = await page.getByLabel('Your answer', { exact: true }).boundingBox();
       const send = await sendAnswer.boundingBox();
-      if (label === 'desktop') {
-        expect(field?.width ?? 0).toBeGreaterThanOrEqual((card?.width ?? 0) - 40);
-        expect(send?.width ?? 0).toBeGreaterThanOrEqual((card?.width ?? 0) - 40);
-      }
+      expect(field?.width ?? 0).toBeGreaterThanOrEqual((card?.width ?? 0) - 40);
+      expect(send?.width ?? 0).toBeGreaterThanOrEqual((card?.width ?? 0) - 40);
       await capture(page, label, 'answer-box');
       await noSideScroll(page, viewport.width);
       await page.getByRole('button', { name: 'Send answer', exact: true }).click();
@@ -193,6 +200,9 @@ for (const [label, viewport] of viewports) {
       await expect(stop).toHaveCSS('border-color', stopRed);
       await expect(stop).toHaveCSS('background-color', redTint);
       await expect(stop).toHaveCSS('font-weight', '800');
+      const redirect = page.getByRole('button', { name: 'Stop and send new instructions' });
+      expect((await redirect.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(await redirect.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
       await capture(page, label, 'stop-running');
     });
 
@@ -232,6 +242,34 @@ for (const [label, viewport] of viewports) {
       await expect(page.getByText('You can send new instructions once the request has stopped.')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Send more instructions', exact: true })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
+      await noSideScroll(page, viewport.width);
+    });
+
+    test('a follow-up being typed keeps its text and caret across a re-render', async ({ page }) => {
+      const seen: Seen = { followups: [] };
+      await openRequest(page, freshThreads(), seen, 'running-thread', 'Running request');
+      const field = page.getByLabel('Follow-up task', { exact: true });
+      await field.fill('Half-written follow-up');
+      await field.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(5, 5));
+      await page.getByRole('button', { name: 'Refresh', exact: true }).first().click();
+      await expect(page.getByRole('button', { name: 'Refresh', exact: true }).first()).toBeEnabled();
+      await expect(field).toHaveValue('Half-written follow-up');
+      expect(await field.evaluate((el) => (el as HTMLTextAreaElement).selectionStart)).toBe(5);
+      await noSideScroll(page, viewport.width);
+    });
+
+    test('a follow-up being typed keeps its text across a re-render when browser storage is blocked', async ({ page }) => {
+      await page.addInitScript(() => {
+        const blocked = () => { throw new Error('storage blocked'); };
+        Object.defineProperty(window, 'sessionStorage', { get: blocked });
+        Object.defineProperty(window, 'localStorage', { get: blocked });
+      });
+      const seen: Seen = { followups: [] };
+      await openRequest(page, freshThreads(), seen, 'running-thread', 'Running request');
+      const field = page.getByLabel('Follow-up task', { exact: true });
+      await field.fill('Typed while storage is blocked');
+      await page.getByRole('button', { name: 'Refresh', exact: true }).first().click();
+      await expect(field).toHaveValue('Typed while storage is blocked');
       await noSideScroll(page, viewport.width);
     });
 
