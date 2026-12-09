@@ -30,15 +30,16 @@ func isNativeAdapter(adapter string) bool {
 	return false
 }
 
-// configuredNativeHarness returns the Worker's native harness, if it has one.
-// Validation allows at most one profile when a native adapter is configured.
-func configuredNativeHarness(config restserver.RemoteWorkerConfig) (nativeHarness, bool) {
-	for _, profile := range config.HarnessProfiles {
+// configuredNativeHarnesses returns the Worker's native harnesses keyed by
+// profile name. Validation keeps each adapter family to one profile.
+func configuredNativeHarnesses(config restserver.RemoteWorkerConfig) map[string]nativeHarness {
+	harnesses := make(map[string]nativeHarness)
+	for name, profile := range config.HarnessProfiles {
 		if isNativeAdapter(profile.Adapter) {
-			return nativeHarness{adapter: profile.Adapter, executable: profile.Executable}, true
+			harnesses[name] = nativeHarness{adapter: profile.Adapter, executable: profile.Executable}
 		}
 	}
-	return nativeHarness{}, false
+	return harnesses
 }
 
 func (h nativeHarness) name() string {

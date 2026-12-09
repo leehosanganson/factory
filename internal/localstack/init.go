@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -35,7 +36,8 @@ type Options struct {
 	// PiDir optionally names a Pi agent directory; only auth.json and
 	// models.json are copied, and only when absent from the runtime.
 	PiDir string
-	// Harness selects the Worker's coding agent: "claude" (the default), "pi", "codex" or "opencode".
+	// Harness selects the Worker's coding agents: "claude" (the default), a
+	// comma list such as "claude,codex", or "all".
 	// Rerunning with a different harness switches an existing runtime.
 	Harness string
 	// ClaudeCredentials is the host path of a Claude Code credentials file to
@@ -68,8 +70,9 @@ func Init(options Options) (Report, error) {
 	if options.Harness == "" {
 		options.Harness = "claude"
 	}
-	if _, ok := harnessProfiles[options.Harness]; !ok {
-		return Report{}, fmt.Errorf("unknown harness %q; use claude, pi, codex or opencode", options.Harness)
+	agents, err := parseHarnessList(options.Harness)
+	if err != nil {
+		return Report{}, err
 	}
 	if options.ClaudeCredentials != "" && !filepath.IsAbs(options.ClaudeCredentials) {
 		return Report{}, errors.New("Claude credentials path must be absolute")
@@ -115,7 +118,7 @@ func Init(options Options) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	workerConfig, err := json.MarshalIndent(remoteWorkerConfig(options.Harness), "", "  ")
+	workerConfig, err := json.MarshalIndent(remoteWorkerConfig(agents), "", "  ")
 	if err != nil {
 		return Report{}, err
 	}
@@ -164,11 +167,11 @@ func Init(options Options) (Report, error) {
 	if err := addModelKeySecret(filepath.Join(root, "controller", "server.json"), &report); err != nil {
 		return Report{}, err
 	}
-	if err := selectHarness(filepath.Join(root, "worker", "remote-worker.json"), options.Harness, &report); err != nil {
+	if err := selectHarness(filepath.Join(root, "worker", "remote-worker.json"), agents, &report); err != nil {
 		return Report{}, err
 	}
 	login := options.ClaudeCredentials
-	if options.Harness != "claude" {
+	if !slices.Contains(agents, "claude") {
 		login = ""
 	}
 	if err := setEnvValue(options.EnvFile, "CLAUDE_CREDENTIALS_FILE", login, &report); err != nil {
@@ -256,7 +259,44 @@ var harnessProfiles = map[string]map[string]any{
 	"opencode": {"adapter": "opencode", "executable": "/usr/local/bin/opencode", "repositories": []string{"local"}},
 }
 
-func remoteWorkerConfig(harness string) map[string]any {
+// parseHarnessList reads "claude", a comma list of agent IDs, or "all".
+func parseHarnessList(value string) ([]string, error) {
+	if value == "all" {
+		agents := make([]string, 0, len(harnessProfiles))
+		for agent := range harnessProfiles {
+			agents = append(agents, agent)
+		}
+		sort.Strings(agents)
+		return agents, nil
+	}
+	var agents []string
+	for _, part := range strings.Split(value, ",") {
+		agent := strings.TrimSpace(part)
+		if _, ok := harnessProfiles[agent]; !ok {
+			return nil, fmt.Errorf("unknown harness %q; use claude, pi, codex, opencode, a comma list of them, or all", agent)
+		}
+		if slices.Contains(agents, agent) {
+			return nil, fmt.Errorf("harness %q is listed more than once", agent)
+		}
+		agents = append(agents, agent)
+	}
+	return agents, nil
+}
+
+// harnessAdapterFamily groups adapters that run the same coding agent.
+func harnessAdapterFamily(adapter string) string {
+	if adapter == "a2a-pi" {
+		return "pi"
+	}
+	return adapter
+}
+
+// remoteWorkerConfig writes one harness profile per agent, named by agent ID.
+func remoteWorkerConfig(agents []string) map[string]any {
+	profiles := make(map[string]any, len(agents))
+	for _, agent := range agents {
+		profiles[agent] = harnessProfiles[agent]
+	}
 	return map[string]any{
 		"controller_base_url":         "http://controller:8080",
 		"allow_insecure_http":         true,
@@ -265,7 +305,7 @@ func remoteWorkerConfig(harness string) map[string]any {
 		"max_concurrent_jobs":         1,
 		"require_harness_credentials": true,
 		"repositories":                map[string]string{"local": "/var/lib/factory/checkouts/local"},
-		"harness_profiles":            map[string]any{"compose": harnessProfiles[harness]},
+		"harness_profiles":            profiles,
 		"limits":                      map[string]any{"job_timeout": "5m0s", "harness_output_bytes": 1048576},
 	}
 }
@@ -307,7 +347,7 @@ func addModelKeySecret(path string, report *Report) error {
 	return nil
 }
 
-func selectHarness(path, harness string, report *Report) error {
+func selectHarness(path string, agents []string, report *Report) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read Worker config: %w", err)
@@ -320,14 +360,19 @@ func selectHarness(path, harness string, report *Report) error {
 		Adapter string `json:"adapter"`
 	}
 	_ = json.Unmarshal(config["harness_profiles"], &profiles)
-	current, ok := profiles["compose"]
-	if len(profiles) != 1 || !ok {
-		return fmt.Errorf("%s has harness profiles other than \"compose\"; edit it by hand to change harness", path)
+	for name, profile := range profiles {
+		if !createdHarnessProfile(name, profile.Adapter) {
+			return fmt.Errorf("%s has harness profiles this command did not create; edit it by hand to change harness", path)
+		}
 	}
-	if current.Adapter == harnessProfiles[harness]["adapter"] || (harness == "pi" && current.Adapter == "pi") {
+	if sameHarnessProfiles(profiles, agents) {
 		return nil
 	}
-	if config["harness_profiles"], err = json.Marshal(map[string]any{"compose": harnessProfiles[harness]}); err != nil {
+	desired := make(map[string]any, len(agents))
+	for _, agent := range agents {
+		desired[agent] = harnessProfiles[agent]
+	}
+	if config["harness_profiles"], err = json.Marshal(desired); err != nil {
 		return err
 	}
 	if _, ok := config["require_pi_credentials"]; !ok {
@@ -530,4 +575,35 @@ func constant(contents []byte) func() ([]byte, error) {
 func SetEnvValue(path, key, value string) error {
 	var report Report
 	return setEnvValue(path, key, value, &report)
+}
+
+// createdHarnessProfile reports whether a profile is one this command writes:
+// the earlier single "compose" profile, or an agent ID profile for its adapter.
+func createdHarnessProfile(name, adapter string) bool {
+	if name == "compose" {
+		return true
+	}
+	profile, ok := harnessProfiles[name]
+	return ok && harnessAdapterFamily(adapter) == harnessAdapterFamily(profile["adapter"].(string))
+}
+
+// sameHarnessProfiles reports whether the existing profiles already run the requested agents.
+func sameHarnessProfiles(profiles map[string]struct {
+	Adapter string `json:"adapter"`
+}, agents []string) bool {
+	if len(profiles) == 1 && len(agents) == 1 {
+		for _, profile := range profiles {
+			return harnessAdapterFamily(profile.Adapter) == harnessAdapterFamily(harnessProfiles[agents[0]]["adapter"].(string))
+		}
+	}
+	if len(profiles) != len(agents) {
+		return false
+	}
+	for _, agent := range agents {
+		profile, ok := profiles[agent]
+		if !ok || harnessAdapterFamily(profile.Adapter) != harnessAdapterFamily(harnessProfiles[agent]["adapter"].(string)) {
+			return false
+		}
+	}
+	return true
 }

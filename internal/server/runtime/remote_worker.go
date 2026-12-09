@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -37,11 +38,9 @@ const remoteWorkerHTTPTimeout = 15 * time.Second
 const remoteWorkerResponseLimit = 512 << 10
 
 type remoteWorkerClient struct {
-	harnessMu       sync.Mutex
-	harnessSettings restapi.HarnessSettings
-	// harnessKey is the saved API key for harnessSettings.Provider, if any.
-	harnessKey         string
-	harnessModels      []restapi.HarnessModel
+	// harnessMu guards harnessRuns, which the control loop and claims share.
+	harnessMu          sync.Mutex
+	harnessRuns        map[string]*harnessAgentRun
 	baseURL            string
 	workerID           string
 	bootID             string
@@ -50,7 +49,6 @@ type remoteWorkerClient struct {
 	secret             string
 	client             *http.Client
 	requireCredentials bool
-	native             nativeHarness
 	publisher          restprovider.Publisher
 	publicationConfig  restserver.ProviderConfig
 	// githubProjects advertises that this Worker clones connected projects.
@@ -152,7 +150,7 @@ func newRemoteWorkerClient(config restserver.RemoteWorkerConfig, secret []byte) 
 		repositories = append(repositories, alias)
 	}
 	sort.Strings(repositories)
-	return &remoteWorkerClient{baseURL: strings.TrimRight(parsed.String(), "/"), workerID: config.WorkerID, repositories: repositories, threadSessions: threadSessions, secret: string(secret), client: &http.Client{Timeout: remoteWorkerHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &remoteWorkerClient{baseURL: strings.TrimRight(parsed.String(), "/"), workerID: config.WorkerID, repositories: repositories, threadSessions: threadSessions, harnessRuns: newHarnessRuns(configuredNativeHarnesses(config)), secret: string(secret), client: &http.Client{Timeout: remoteWorkerHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 
 func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body any, response any) (int, error) {
@@ -215,14 +213,18 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	return res.StatusCode, nil
 }
 
+// credentialReadiness reports whether any configured agent can run work. It
+// is nil when this Worker does not require credential checks.
 func (c *remoteWorkerClient) credentialReadiness() *bool {
 	if !c.requireCredentials {
 		return nil
 	}
 	c.harnessMu.Lock()
-	saved := c.harnessKey != ""
-	c.harnessMu.Unlock()
-	ready := saved || c.native.credentialsReady()
+	defer c.harnessMu.Unlock()
+	ready := false
+	for _, run := range c.harnessRuns {
+		ready = ready || c.runCredentialsReadyLocked(run)
+	}
 	return &ready
 }
 
@@ -236,7 +238,8 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		ThreadSessions bool     `json:"thread_sessions,omitempty"`
 		ExecutionReady *bool    `json:"execution_ready,omitempty"`
 		GitHubProjects bool     `json:"github_projects,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects}, &claim)
+		ReadyAgents    []string `json:"ready_agents,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.claimReadyAgents()}, &claim)
 	if err != nil {
 		return nil, err
 	}
@@ -385,6 +388,39 @@ func retryRemoteFinishAfterStop(ctx context.Context, client *remoteWorkerClient,
 	}
 }
 
+// claimReadyAgents lists the named native agents a claim may use. Workers
+// without native agents send nothing, so Controllers keep the single-agent path.
+func (c *remoteWorkerClient) claimReadyAgents() []string {
+	if !c.hasNativeRuns() {
+		return nil
+	}
+	ready := c.readyAgents()
+	if ready == nil {
+		ready = []string{}
+	}
+	return ready
+}
+
+// selectClaimedHarness returns the profile a claim names, or the job's
+// profile for a claim without a named agent.
+func selectClaimedHarness(config restserver.RemoteWorkerConfig, claim remoteWorkerClaim, project bool) (string, restserver.RemoteHarnessConfig, error) {
+	if claim.Harness != nil && claim.Harness.Agent != "" {
+		name := claim.Harness.Agent
+		profile, ok := config.HarnessProfiles[name]
+		if !ok || !isNativeAdapter(profile.Adapter) {
+			return "", restserver.RemoteHarnessConfig{}, errors.New("claimed agent is not configured on this Worker")
+		}
+		if !project && !slices.Contains(profile.Repositories, claim.Job.Request.Repository) {
+			return "", restserver.RemoteHarnessConfig{}, errors.New("claimed agent does not support the assigned repository")
+		}
+		return name, profile, nil
+	}
+	if project {
+		return selectRemoteProjectHarness(config, claim.Job.ID)
+	}
+	return SelectRemoteHarness(config, claim.Job.ID, claim.Job.Request.Repository)
+}
+
 // SelectRemoteHarness maps a Job to one locally configured compatible profile.
 func SelectRemoteHarness(config restserver.RemoteWorkerConfig, jobID, repository string) (string, restserver.RemoteHarnessConfig, error) {
 	return selectRemoteHarness(config, jobID, "no local harness supports the assigned repository", func(profile restserver.RemoteHarnessConfig) bool {
@@ -434,9 +470,12 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	if err := config.Validate(); err != nil {
 		return fmt.Errorf("invalid remote Worker config: %w", err)
 	}
-	if native, ok := configuredNativeHarness(config); ok {
-		if _, err := exec.LookPath(native.executable); err != nil {
-			return fmt.Errorf("configured %s executable is unavailable", native.name())
+	if natives := configuredNativeHarnesses(config); len(natives) > 0 {
+		for _, name := range sortedNativeNames(natives) {
+			native := natives[name]
+			if _, err := exec.LookPath(native.executable); err != nil {
+				return fmt.Errorf("configured %s executable is unavailable", native.name())
+			}
 		}
 		lock, err := lockNativeWorker()
 		if err != nil {
@@ -459,7 +498,6 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 		}
 	}()
 	client.requireCredentials = config.RequireHarnessCredentials()
-	client.native, _ = configuredNativeHarness(config)
 	client.publicationConfig = config.Provider
 	client.githubProjects = servesGitHubProjects(config)
 	if config.Provider.Backend == "github" {
@@ -481,7 +519,7 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 	controlCtx, stopControl := context.WithCancel(ctx)
 	defer stopControl()
 	if config.RequireHarnessCredentials() {
-		go client.runHarnessControl(controlCtx, config)
+		go client.runHarnessControl(controlCtx)
 	}
 	if config.MaxConcurrentJobs <= 1 {
 		return runRemoteWorkerSlot(ctx, ctx, config, client)
@@ -667,13 +705,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		// Drop the token from this attempt's claim once the attempt returns.
 		defer func() { project.Token = "" }()
 	}
-	var profile restserver.RemoteHarnessConfig
-	var err error
-	if project != nil {
-		_, profile, err = selectRemoteProjectHarness(config, claim.Job.ID)
-	} else {
-		_, profile, err = SelectRemoteHarness(config, claim.Job.ID, claim.Job.Request.Repository)
-	}
+	profileName, profile, err := selectClaimedHarness(config, claim, project != nil)
 	if err != nil || project != nil && !isNativeAdapter(profile.Adapter) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
@@ -713,7 +745,12 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 			// Project commits belong to the person who connected GitHub, not to the Worker operator.
 			attemptConfig.CommitName, attemptConfig.CommitEmail = project.CommitName, project.CommitEmail
 		}
-		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, native.runner(settings, apiKey), root, resultsBase, publisher)
+		// A Worker with one native agent keeps its state where it always was; with several, each agent gets its own directory.
+		stateAgent := ""
+		if len(configuredNativeHarnesses(config)) > 1 {
+			stateAgent = profileName
+		}
+		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, native.runner(settings, apiKey), root, resultsBase, publisher, stateAgent)
 	}
 	workspace, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(claim.Job.Request.Repository), "results")})
 	if err != nil {
@@ -808,4 +845,13 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 		return err
 	}
 	return nil
+}
+
+func sortedNativeNames(natives map[string]nativeHarness) []string {
+	names := make([]string, 0, len(natives))
+	for name := range natives {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }

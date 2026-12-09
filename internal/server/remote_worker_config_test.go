@@ -169,3 +169,33 @@ func TestRemoteWorkerAutoChecksConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoteWorkerConfigAcceptsSeveralNativeAgentsOnePerFamily(t *testing.T) {
+	native := func(adapter, executable string, repository string) RemoteHarnessConfig {
+		return RemoteHarnessConfig{Adapter: adapter, Executable: executable, Repositories: []string{repository}}
+	}
+	base := func(profiles map[string]RemoteHarnessConfig) RemoteWorkerConfig {
+		return RemoteWorkerConfig{ControllerBaseURL: "https://controller.example", SharedSecretFile: "/run/worker-secret", WorkerID: "worker-a", Repositories: map[string]string{"widget": "/srv/widget"}, HarnessProfiles: profiles, Limits: RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 1024}}
+	}
+	valid := map[string]RemoteHarnessConfig{
+		"claude":   native("claude", "/usr/local/bin/claude", "widget"),
+		"codex":    native("codex", "/usr/local/bin/codex", "widget"),
+		"opencode": native("opencode", "/usr/local/bin/opencode", "widget"),
+		"pi":       native("a2a-pi", "/usr/local/bin/pi", "widget"),
+	}
+	if err := base(valid).Validate(); err != nil {
+		t.Fatalf("four native agents, one per family, rejected: %v", err)
+	}
+	if err := base(map[string]RemoteHarnessConfig{"compose": native("a2a-pi", "/usr/local/bin/pi", "widget")}).Validate(); err != nil {
+		t.Fatalf("single native profile rejected: %v", err)
+	}
+	for name, profiles := range map[string]map[string]RemoteHarnessConfig{
+		"two profiles in the pi family": {"pi": native("pi", "/usr/local/bin/pi", "widget"), "a2a": native("a2a-pi", "/usr/local/bin/pi", "widget")},
+		"relative native executable":    {"claude": native("claude", "claude", "widget")},
+		"generic mixed with native":     {"claude": native("claude", "/usr/local/bin/claude", "widget"), "shell": {Executable: "sh", Args: []string{"{task}"}, Repositories: []string{"widget"}}},
+	} {
+		if err := base(profiles).Validate(); err == nil {
+			t.Fatalf("%s validated", name)
+		}
+	}
+}

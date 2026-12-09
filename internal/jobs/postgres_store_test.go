@@ -89,7 +89,7 @@ func TestPostgresRemoteClaimFiltersRepositoryCapabilities(t *testing.T) {
 	}
 	ctx := context.Background()
 	selection := HarnessSelection{Revision: 1, Provider: "local", Model: "original"}
-	claim, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"widget", "other"}, false, &selection)
+	claim, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"widget", "other"}, false, nil, &selection)
 	if err != nil || claim.Job.ID != compatible.ID {
 		t.Fatalf("claim with other-only capability=(%+v,%v), want matching job %s", claim, err, compatible.ID)
 	}
@@ -101,7 +101,7 @@ func TestPostgresRemoteClaimFiltersRepositoryCapabilities(t *testing.T) {
 		t.Fatalf("claim retry with changed capability set=%v, want conflict", err)
 	}
 	selection.Model = "changed"
-	retry, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "widget"}, false, &selection)
+	retry, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "widget"}, false, nil, &selection)
 	if err != nil || retry.Harness.Model != "original" {
 		t.Fatalf("retry changed harness: %+v %v", retry.Harness, err)
 	}
@@ -110,11 +110,11 @@ func TestPostgresRemoteClaimFiltersRepositoryCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restarted.CloseStore()
-	retry, err = restarted.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "widget"}, false, nil)
+	retry, err = restarted.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "widget"}, false, nil, nil)
 	if err != nil || retry.Harness.Model != "original" {
 		t.Fatalf("blocked readiness prevented exact replay: %+v %v", retry, err)
 	}
-	if _, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-new-blocked", "worker-capability", "boot-capability", []string{"widget"}, false, nil); !errors.Is(err, ErrNoQueuedJobs) {
+	if _, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-new-blocked", "worker-capability", "boot-capability", []string{"widget"}, false, nil, nil); !errors.Is(err, ErrNoQueuedJobs) {
 		t.Fatalf("unready allocation: %v", err)
 	}
 	if err != nil || retry.Job.ID != compatible.ID || retry.Attempt != claim.Attempt {

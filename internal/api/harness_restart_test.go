@@ -34,7 +34,7 @@ func (f *harnessFixture) operator(body string) {
 
 func (f *harnessFixture) worker(boot, result string) {
 	f.t.Helper()
-	s := f.h.harness.settings
+	s := testAgentFor(f.h).settings
 	body := fmt.Sprintf(`{"worker_id":"worker-1","boot_id":%q,"revision":%d,"validation":%d,"result":%q}`, boot, s.Revision, s.Validation, result)
 	if code := remoteRequest(f.h, "/v1/worker/harness", body, remoteTestSecret).Code; code != 200 {
 		f.t.Fatalf("worker report: status %d", code)
@@ -45,7 +45,7 @@ func (f *harnessFixture) confirmModel() {
 	f.operator(`{"action":"save","revision":0,"provider":"fake","model":"scripted"}`)
 	f.operator(`{"action":"validate","revision":1}`)
 	f.worker("boot-1", "passed")
-	f.operator(fmt.Sprintf(`{"action":"confirm","revision":1,"validation":%d}`, f.h.harness.settings.Validation))
+	f.operator(fmt.Sprintf(`{"action":"confirm","revision":1,"validation":%d}`, testAgentFor(f.h).settings.Validation))
 	if !f.h.CanExecute() {
 		f.t.Fatal("confirmed model is not ready")
 	}
@@ -56,12 +56,12 @@ func TestConfirmedModelIsReadyAgainAfterControllerRestartOnceTheWorkerPasses(t *
 	newHarnessFixture(t, file).confirmModel()
 
 	restarted := newHarnessFixture(t, file)
-	if restarted.h.CanExecute() || restarted.h.harness.settings.Status != "pending" {
-		t.Fatalf("restarted Controller must re-check before running work: %+v", restarted.h.harness.settings)
+	if restarted.h.CanExecute() || testAgentFor(restarted.h).settings.Status != "pending" {
+		t.Fatalf("restarted Controller must re-check before running work: %+v", testAgentFor(restarted.h).settings)
 	}
 	restarted.worker("boot-1", "passed")
 	if !restarted.h.CanExecute() {
-		t.Fatalf("passing re-check did not restore readiness: %+v", restarted.h.harness.settings)
+		t.Fatalf("passing re-check did not restore readiness: %+v", testAgentFor(restarted.h).settings)
 	}
 }
 
@@ -71,8 +71,8 @@ func TestFailedRecheckAfterRestartKeepsWorkBlocked(t *testing.T) {
 
 	restarted := newHarnessFixture(t, file)
 	restarted.worker("boot-1", "failed")
-	if restarted.h.CanExecute() || restarted.h.harness.settings.Status != "failed" {
-		t.Fatalf("failed re-check must block work: %+v", restarted.h.harness.settings)
+	if restarted.h.CanExecute() || testAgentFor(restarted.h).settings.Status != "failed" {
+		t.Fatalf("failed re-check must block work: %+v", testAgentFor(restarted.h).settings)
 	}
 	restarted.operator(`{"action":"validate","revision":1}`)
 	restarted.worker("boot-1", "passed")
@@ -87,8 +87,8 @@ func TestFailedRecheckWithdrawsTheSavedConfirmation(t *testing.T) {
 	newHarnessFixture(t, file).worker("boot-1", "failed")
 
 	again := newHarnessFixture(t, file)
-	if again.h.harness.settings.Status != "unvalidated" {
-		t.Fatalf("a model that failed its re-check must not be re-checked and confirmed automatically: %+v", again.h.harness.settings)
+	if testAgentFor(again.h).settings.Status != "unvalidated" {
+		t.Fatalf("a model that failed its re-check must not be re-checked and confirmed automatically: %+v", testAgentFor(again.h).settings)
 	}
 }
 
@@ -110,12 +110,12 @@ func TestNewWorkerBootRechecksAndRestoresAConfirmedModel(t *testing.T) {
 	f.confirmModel()
 
 	f.worker("boot-2", "idle")
-	if f.h.CanExecute() || f.h.harness.settings.Status != "pending" {
-		t.Fatalf("new Worker boot must re-check: %+v", f.h.harness.settings)
+	if f.h.CanExecute() || testAgentFor(f.h).settings.Status != "pending" {
+		t.Fatalf("new Worker boot must re-check: %+v", testAgentFor(f.h).settings)
 	}
 	f.worker("boot-2", "passed")
 	if !f.h.CanExecute() {
-		t.Fatalf("passing re-check on the new Worker did not restore readiness: %+v", f.h.harness.settings)
+		t.Fatalf("passing re-check on the new Worker did not restore readiness: %+v", testAgentFor(f.h).settings)
 	}
 }
 
@@ -125,7 +125,7 @@ func TestUnconfirmedModelStaysUnconfirmedAfterRestart(t *testing.T) {
 	f.operator(`{"action":"save","revision":0,"provider":"fake","model":"scripted"}`)
 
 	restarted := newHarnessFixture(t, file)
-	if restarted.h.harness.settings.Status != "unvalidated" {
-		t.Fatalf("unconfirmed choice must not be checked automatically: %+v", restarted.h.harness.settings)
+	if testAgentFor(restarted.h).settings.Status != "unvalidated" {
+		t.Fatalf("unconfirmed choice must not be checked automatically: %+v", testAgentFor(restarted.h).settings)
 	}
 }

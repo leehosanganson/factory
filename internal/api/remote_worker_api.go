@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -44,6 +45,9 @@ type remoteClaimRequest struct {
 	// GitHubProjects is set by a Worker that can clone connected GitHub projects.
 	// Only such a Worker may claim a project job, and it receives the token.
 	GitHubProjects bool `json:"github_projects,omitempty"`
+	// ReadyAgents lists the named agents this Worker can run now. Only a
+	// Worker that sends it may claim with an agent selection.
+	ReadyAgents []string `json:"ready_agents,omitempty"`
 }
 
 type remoteAttemptRequest struct {
@@ -279,12 +283,21 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	sort.Strings(request.Repositories)
 	projectsClaimable := request.GitHubProjects && h.config.GitHubProjectsRemote
+	if request.ReadyAgents != nil && !validRemoteReadyAgents(request.ReadyAgents) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	// A Worker that sends no ready_agents predates named agents and runs the agent "".
+	workerReady := func(name string) bool { return name == "" && request.ReadyAgents == nil }
+	if request.ReadyAgents != nil {
+		workerReady = func(name string) bool { return slices.Contains(request.ReadyAgents, name) }
+	}
 	h.harness.mu.Lock()
-	selected := h.harness.settings
-	ready := h.harnessReadyLocked(selected)
+	selected, agentName, found := h.defaultHarnessLocked(workerReady)
+	ready := found || (len(h.visibleAgentsLocked()) == 0 && h.config.HarnessSettingsFile == "")
 	var selection *restjobs.HarnessSelection
 	if ready {
-		selection = &restjobs.HarnessSelection{Revision: selected.Revision, Provider: selected.Provider, Model: selected.Model, Validation: selected.Validation}
+		selection = &restjobs.HarnessSelection{Agent: agentName, Revision: selected.Revision, Provider: selected.Provider, Model: selected.Model, Validation: selected.Validation}
 	}
 	// The connection stays read-locked from the capability list through the
 	// claim and the token lookup, so a token disconnected meanwhile is never
@@ -297,9 +310,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var claim restjobs.AttemptClaim
 	var err error
 	if bound, ok := store.(interface {
-		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, *restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
+		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, *restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
 	}); ok {
-		claim, err = bound.ClaimRemoteAttemptWithHarness(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions, selection)
+		claim, err = bound.ClaimRemoteAttemptWithHarness(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions, request.ReadyAgents, selection)
 	} else if selected.Revision == 0 && ready {
 		claim, err = store.ClaimRemoteAttempt(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions)
 	} else {
@@ -364,11 +377,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	var harnessSettings *WorkerHarnessReply
-	if claim.Harness.Revision != 0 {
+	if claim.Harness.Revision != 0 || claim.Harness.Agent != "" {
 		h.harness.mu.Lock()
 		apiKey := h.harness.keys[claim.Harness.Provider].value
 		h.harness.mu.Unlock()
-		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey}
+		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey, Agent: claim.Harness.Agent}
 	}
 	var githubProject *remoteGitHubProjectDTO
 	if project != nil {
@@ -523,4 +536,19 @@ func writeRemoteWorkerStoreError(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 	}
+}
+
+// validRemoteReadyAgents accepts a bounded list of distinct named agents.
+func validRemoteReadyAgents(names []string) bool {
+	if len(names) > maxHarnessAgents {
+		return false
+	}
+	seen := make(map[string]bool, len(names))
+	for _, name := range names {
+		if name == "" || !agentNamePattern.MatchString(name) || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
+	return true
 }
