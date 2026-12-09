@@ -3,6 +3,7 @@ package pi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,6 +23,31 @@ type Runner struct {
 	Model      string
 }
 
+// removeStalePiSessions deletes leftover thread transcripts in stateDir. Only
+// regular files matching the transcript pattern are removed; anything else is kept.
+func removeStalePiSessions(stateDir string) error {
+	matches, err := filepath.Glob(filepath.Join(stateDir, "*_thread.jsonl"))
+	if err != nil {
+		return err
+	}
+	for _, path := range matches {
+		info, err := os.Lstat(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 // Run captures Pi print-mode stdout only. The task goes through stdin so Pi
 // cannot interpret its contents as an option or an @file argument.
 // On cancellation Pi gets a chance to clean up tool groups it tracks. The
@@ -31,14 +57,18 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if task.Resume {
 		matches, err := filepath.Glob(filepath.Join(task.StateDir, "*_thread.jsonl"))
 		if err != nil || len(matches) != 1 {
-			return harness.Reply{}, errors.New("retained Pi session is unavailable")
+			return harness.Reply{}, fmt.Errorf("retained Pi %w", harness.ErrSessionUnavailable)
 		}
 		info, err := os.Lstat(matches[0])
 		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-			return harness.Reply{}, errors.New("retained Pi session is unavailable")
+			return harness.Reply{}, fmt.Errorf("retained Pi %w", harness.ErrSessionUnavailable)
 		}
 		args = append(args, "--session", matches[0])
 	} else {
+		// A fresh session must not sit beside an unusable retained transcript.
+		if err := removeStalePiSessions(task.StateDir); err != nil {
+			return harness.Reply{}, err
+		}
 		args = append(args, "--session-id", "thread")
 	}
 	if r.Provider != "" && r.Model != "" {

@@ -55,7 +55,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		data, err := os.ReadFile(path)
 		id := strings.TrimSpace(string(data))
 		if err != nil || !sessionIDPattern.MatchString(id) {
-			return harness.Reply{}, errors.New("retained Claude session is unavailable")
+			return harness.Reply{}, fmt.Errorf("retained Claude %w", harness.ErrSessionUnavailable)
 		}
 		args = append(args, "--resume", id)
 	} else {

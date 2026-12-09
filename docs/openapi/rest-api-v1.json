@@ -968,8 +968,8 @@
       "post": {
         "operationId": "cancelJob",
         "summary": "Request cooperative cancellation",
-        "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
-        "description": "Bodyless, job-scoped cancellation request. A queued job is canceled before execution and returns 200; a running job remains running with cancellation_requested=true and returns 202 while its worker exits. Cancellation does not erase workspaces or reverse provider side effects. If provider effects may have occurred, the outcome remains failed/inspectable for operator recovery rather than being reported as canceled or successful. This action is not a correctness verdict.",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own jobs only)" ],
+        "description": "Bodyless, job-scoped cancellation request. A submitter can cancel only a Job it submitted; any other Job, including one another submitter owns, returns the same 404 as an unknown Job. A submitter receives the owner projection, the same safe fields as its job snapshot except the download flag, with a boolean stopping field that is true while a running job's cancellation is pending and omitted otherwise. A queued job is canceled before execution and returns 200; a running job remains running with cancellation_requested=true and returns 202 while its worker exits. Cancellation does not erase workspaces or reverse provider side effects. If provider effects may have occurred, the outcome remains failed/inspectable for operator recovery rather than being reported as canceled or successful. This action is not a correctness verdict.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "responses": {
@@ -985,7 +985,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "409": {
-            "description": "The job is terminal or otherwise cannot be canceled.",
+            "description": "The job is terminal or otherwise cannot be canceled. The error code is job_not_cancelable and nothing changes.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
           },
           "500": { "$ref": "#/components/responses/InternalError" },

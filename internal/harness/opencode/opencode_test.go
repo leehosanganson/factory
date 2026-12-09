@@ -2,6 +2,7 @@ package opencode
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -135,6 +136,9 @@ func TestResumeWithoutARetainedSessionFails(t *testing.T) {
 	_, err := Runner{Executable: exe, Provider: "anthropic", Model: "claude-sonnet-5"}.Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", true))
 	if err == nil {
 		t.Fatal("resume without a session file succeeded")
+	}
+	if !errors.Is(err, harness.ErrSessionUnavailable) {
+		t.Fatalf("err=%v, want wrapped harness.ErrSessionUnavailable", err)
 	}
 }
 

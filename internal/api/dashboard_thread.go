@@ -58,11 +58,13 @@ type submitterDashboardJobResponse struct {
 	CreatedAt        time.Time                      `json:"created_at"`
 	UpdatedAt        time.Time                      `json:"updated_at"`
 	Verification     *restjobs.VerificationEvidence `json:"verification,omitempty"`
-	Reply            string                         `json:"reply,omitempty"`
-	ReplyTruncated   bool                           `json:"reply_truncated,omitempty"`
-	Changes          []restjobs.ChangedFile         `json:"changes,omitempty"`
-	ChangesTruncated bool                           `json:"changes_truncated,omitempty"`
-	PullRequest      *ownerPullRequest              `json:"pull_request,omitempty"`
+	// Stopping is true while a cancellation the owner asked for is still being applied.
+	Stopping         bool                   `json:"stopping,omitempty"`
+	Reply            string                 `json:"reply,omitempty"`
+	ReplyTruncated   bool                   `json:"reply_truncated,omitempty"`
+	Changes          []restjobs.ChangedFile `json:"changes,omitempty"`
+	ChangesTruncated bool                   `json:"changes_truncated,omitempty"`
+	PullRequest      *ownerPullRequest      `json:"pull_request,omitempty"`
 	// Download is true when the owner can download the change as a zip.
 	Download bool `json:"download,omitempty"`
 }
@@ -151,7 +153,7 @@ func projectSubmitterThreadJob(job restjobs.Snapshot) submitterThreadJobResponse
 }
 
 func projectSubmitterDashboardJob(job restjobs.Snapshot) submitterDashboardJobResponse {
-	result := submitterDashboardJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
+	result := submitterDashboardJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job), Stopping: !job.Status.Terminal() && job.CancellationRequested}
 	if job.Progress != nil {
 		stage, state := job.Progress.Stage, job.Progress.State
 		validStage := stage == "requirements" || stage == "implement" || stage == "review" || stage == "document"

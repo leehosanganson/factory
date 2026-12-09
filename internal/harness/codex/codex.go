@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -66,7 +67,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if task.Resume {
 		id, err := storedSession(task.StateDir)
 		if err != nil {
-			return harness.Reply{}, errors.New("retained Codex session is unavailable")
+			return harness.Reply{}, fmt.Errorf("retained Codex %w", err)
 		}
 		args = append(args, "resume", id)
 	}
@@ -234,7 +235,7 @@ func storedSession(stateDir string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(stateDir, sessionFile))
 	id := strings.TrimSpace(string(data))
 	if err != nil || !sessionIDPattern.MatchString(id) {
-		return "", errors.New("retained Codex session is unavailable")
+		return "", harness.ErrSessionUnavailable
 	}
 	return id, nil
 }
