@@ -336,7 +336,7 @@ func dashboardRoute(path, method string) bool {
 		if len(parts) == 1 && parts[0] != "" {
 			return method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete
 		}
-		return len(parts) == 2 && parts[0] != "" && parts[1] == "runs" && method == http.MethodGet
+		return len(parts) == 2 && parts[0] != "" && (parts[1] == "runs" && method == http.MethodGet || parts[1] == "run" && method == http.MethodPost)
 	}
 	if path == "/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -420,7 +420,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if !h.executionReady() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" || strings.HasSuffix(path, "/jobs") || path == "/v1/schedules") {
+	if !h.executionReady() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" || strings.HasSuffix(path, "/jobs") || path == "/v1/schedules" || isScheduleRunPath(path)) {
 		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "Configure and validate Worker credentials before submitting work.")
 		return
 	}
@@ -525,6 +525,8 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "history" {
 			h.handleScheduleHistory(w, r, parts[0], caller)
+		} else if len(parts) == 2 && parts[0] != "" && parts[1] == "run" {
+			h.handleScheduleRun(w, r, parts[0], caller)
 		} else if len(parts) == 2 && parts[0] != "" && parts[1] == "runs" {
 			h.handleScheduleRuns(w, r, parts[0], caller)
 		} else if len(parts) == 1 && parts[0] != "" {
@@ -652,7 +654,11 @@ func operatorScheduleRoute(path string) bool {
 	if len(parts) == 1 && parts[0] != "" {
 		return true
 	}
-	return len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "runs")
+	return len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "runs" || parts[1] == "run")
+}
+
+func isScheduleRunPath(path string) bool {
+	return strings.HasPrefix(path, "/v1/schedules/") && strings.HasSuffix(path, "/run") && strings.Count(path, "/") == 4
 }
 
 func submitterRoute(path, method string) bool {
@@ -662,7 +668,7 @@ func submitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/schedules/") {
 		tail := strings.TrimPrefix(path, "/v1/schedules/")
 		parts := strings.Split(tail, "/")
-		return len(parts) == 1 && parts[0] != "" && (method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete) || len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "runs") && method == http.MethodGet
+		return len(parts) == 1 && parts[0] != "" && (method == http.MethodGet || method == http.MethodPatch || method == http.MethodDelete) || len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "runs") && method == http.MethodGet || len(parts) == 2 && parts[0] != "" && parts[1] == "run" && method == http.MethodPost
 	}
 	if path == "/v1/notifications" {
 		return method == http.MethodGet

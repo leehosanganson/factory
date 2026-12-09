@@ -272,7 +272,7 @@ func dispatchSQLiteSchedule(ctx context.Context, tx *sql.Tx, config Config, sche
 	if err != nil {
 		return err
 	}
-	admitErr := admitSQLiteScheduleJob(ctx, tx, config, schedule, occurrence)
+	_, admitErr := admitSQLiteScheduleJob(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
 	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) && !errors.Is(admitErr, ErrRegistryFull) {
 		return admitErr
 	}
@@ -372,7 +372,7 @@ func dispatchPostgresSchedule(ctx context.Context, tx *sql.Tx, config Config, sc
 	if err != nil {
 		return err
 	}
-	admitErr := admitPostgresScheduleJob(ctx, tx, config, schedule, occurrence)
+	_, admitErr := admitPostgresScheduleJob(ctx, tx, config, schedule, occurrence, scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence))
 	if admitErr != nil && !errors.Is(admitErr, ErrQueueFull) && !errors.Is(admitErr, ErrRegistryFull) {
 		return admitErr
 	}
@@ -441,92 +441,90 @@ func skipMissedPostgresOccurrences(ctx context.Context, tx *sql.Tx, schedule Sch
 	return schedule, nil
 }
 
-func admitSQLiteScheduleJob(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time) error {
-	key := scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence)
+func admitSQLiteScheduleJob(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time, key string) (string, error) {
 	request, err := normalizeScheduleRequest(schedule, config.MaxTaskBytes)
 	if err != nil {
-		return err
+		return "", err
 	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
-		return ErrInvalidInput
+		return "", ErrInvalidInput
 	}
 	var retained, active int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-		return errors.New("check SQLite schedule Job capacity")
+		return "", errors.New("check SQLite schedule Job capacity")
 	}
 	if retained >= config.MaxRecords {
-		return ErrRegistryFull
+		return "", ErrRegistryFull
 	}
 	if active >= config.QueueCapacity+config.MaxConcurrentJobs {
-		return ErrQueueFull
+		return "", ErrQueueFull
 	}
 	var sequence int64
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(queue_sequence),0)+1 FROM factory_jobs`).Scan(&sequence); err != nil {
-		return errors.New("allocate SQLite schedule Job position")
+		return "", errors.New("allocate SQLite schedule Job position")
 	}
 	id, err := newJobID()
 	if err != nil {
-		return errors.New("create SQLite schedule Job identifier")
+		return "", errors.New("create SQLite schedule Job identifier")
 	}
 	now := time.Now().UTC()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,history_truncated,submitter) VALUES(?,?,?,?,?,?,0,?)`, id, string(encoded), StatusQueued, now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano), sequence, schedule.Owner); err != nil {
-		return errors.New("persist SQLite scheduled Job")
+		return "", errors.New("persist SQLite scheduled Job")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_idempotency(principal_id,key,job_id,request_json) VALUES(?,?,?,?)`, schedule.Owner, key, id, string(encoded)); err != nil {
-		return errors.New("persist SQLite scheduled Job identity")
+		return "", errors.New("persist SQLite scheduled Job identity")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,job_id) VALUES(?,?,?,?)`, schedule.ID, occurrence.UTC().Format(time.RFC3339Nano), schedule.Revision, id); err != nil {
-		return errors.New("persist SQLite schedule run provenance")
+		return "", errors.New("persist SQLite schedule run provenance")
 	}
 	if err := insertEvent(ctx, tx, id, "queued", "Job admitted", now, config.MaxEventsPerJob); err != nil {
-		return errors.New("persist SQLite scheduled Job history")
+		return "", errors.New("persist SQLite scheduled Job history")
 	}
-	return nil
+	return id, nil
 }
 
-func admitPostgresScheduleJob(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time) error {
-	key := scheduleOccurrenceKey(schedule.ID, schedule.Revision, occurrence)
+func admitPostgresScheduleJob(ctx context.Context, tx *sql.Tx, config Config, schedule Schedule, occurrence time.Time, key string) (string, error) {
 	request, err := normalizeScheduleRequest(schedule, config.MaxTaskBytes)
 	if err != nil {
-		return err
+		return "", err
 	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
-		return ErrInvalidInput
+		return "", ErrInvalidInput
 	}
 	var retained, active int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*),COUNT(*) FILTER (WHERE status IN ('queued','running')) FROM factory_jobs`).Scan(&retained, &active); err != nil {
-		return errors.New("check PostgreSQL schedule Job capacity")
+		return "", errors.New("check PostgreSQL schedule Job capacity")
 	}
 	if retained >= config.MaxRecords {
-		return ErrRegistryFull
+		return "", ErrRegistryFull
 	}
 	if active >= config.QueueCapacity+config.MaxConcurrentJobs {
-		return ErrQueueFull
+		return "", ErrQueueFull
 	}
 	var sequence int64
 	if err := tx.QueryRowContext(ctx, `SELECT nextval('factory_rest_job_sequence')`).Scan(&sequence); err != nil {
-		return errors.New("allocate PostgreSQL schedule Job position")
+		return "", errors.New("allocate PostgreSQL schedule Job position")
 	}
 	id, err := newJobID()
 	if err != nil {
-		return errors.New("create PostgreSQL schedule Job identifier")
+		return "", errors.New("create PostgreSQL schedule Job identifier")
 	}
 	var created, updated time.Time
 	if err := tx.QueryRowContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,submitter) VALUES($1,$2,'queued',clock_timestamp(),clock_timestamp(),$3,$4) RETURNING created_at,updated_at`, id, string(encoded), sequence, schedule.Owner).Scan(&created, &updated); err != nil {
-		return errors.New("persist PostgreSQL scheduled Job")
+		return "", errors.New("persist PostgreSQL scheduled Job")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_idempotency(principal_id,key,job_id,request_json) VALUES($1,$2,$3,$4)`, schedule.Owner, key, id, string(encoded)); err != nil {
-		return errors.New("persist PostgreSQL scheduled Job identity")
+		return "", errors.New("persist PostgreSQL scheduled Job identity")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_schedule_runs(schedule_id,occurrence_at,schedule_revision,job_id) VALUES($1,$2,$3,$4)`, schedule.ID, occurrence.UTC(), schedule.Revision, id); err != nil {
-		return errors.New("persist PostgreSQL schedule run provenance")
+		return "", errors.New("persist PostgreSQL schedule run provenance")
 	}
 	if err := insertPostgresEvent(ctx, tx, id, "queued", "Job admitted", config.MaxEventsPerJob); err != nil {
-		return errors.New("persist PostgreSQL scheduled Job history")
+		return "", errors.New("persist PostgreSQL scheduled Job history")
 	}
-	return nil
+	return id, nil
 }
 
 func normalizeScheduleRequest(schedule Schedule, maxTaskBytes int) (Request, error) {
@@ -536,6 +534,11 @@ func normalizeScheduleRequest(schedule Schedule, maxTaskBytes int) (Request, err
 
 func scheduleOccurrenceKey(id string, revision int64, occurrence time.Time) string {
 	return fmt.Sprintf("schedule:%s:%d:%s", id, revision, occurrence.UTC().Format(time.RFC3339))
+}
+
+// scheduleRunNowKey is nanosecond-precise so each explicit run gets its own identity.
+func scheduleRunNowKey(id string, revision int64, now time.Time) string {
+	return fmt.Sprintf("schedule-run-now:%s:%d:%d", id, revision, now.UTC().UnixNano())
 }
 func nullableSQLiteTime(value *time.Time) any {
 	if value == nil {

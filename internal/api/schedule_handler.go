@@ -215,6 +215,36 @@ func (h *Handler) handleScheduleRuns(w http.ResponseWriter, r *http.Request, id 
 	writeJSON(w, http.StatusOK, response)
 }
 
+// handleScheduleRun starts one run of the schedule now. It uses the same
+// admission path as a timed occurrence, and the run appears in Recent runs.
+func (h *Handler) handleScheduleRun(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if (caller.Role != "submitter" && caller.Role != "operator") || caller.ID == "legacy-shared" || id == "" || strings.Contains(id, "/") {
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	if !bodyless(r) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	store, ok := h.scheduleStore(w)
+	if !ok {
+		return
+	}
+	run, err := store.RunScheduleNow(id, caller.ID, caller.Role == "operator")
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, scheduleRunResponse{
+		OccurrenceAt: run.OccurrenceAt, JobID: run.JobID, Status: run.Status,
+		CreatedAt: run.CreatedAt, UpdatedAt: run.UpdatedAt, JobURL: "/v1/jobs/" + run.JobID,
+	})
+}
+
 func (h *Handler) handleScheduleHistory(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
 	if r.Method != http.MethodGet {
 		methodNotAllowed(w, http.MethodGet)

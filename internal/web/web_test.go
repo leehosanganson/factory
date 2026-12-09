@@ -235,6 +235,24 @@ func TestDashboardScheduleCreateUsesSameOriginCSRFAndIdempotency(t *testing.T) {
 		t.Fatalf("explicit schedule detail status=%d ETag=%q body=%s", getResponse.Code, getResponse.Header().Get("ETag"), getResponse.Body.String())
 	}
 
+	runNow := func(csrf string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/ui/api/v1/schedules/"+created.Schedule.ID+"/run", nil)
+		request.Host = "factory.example"
+		request.Header.Set("Origin", "https://factory.example")
+		if csrf != "" {
+			request.Header.Set("X-CSRF-Token", csrf)
+		}
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	if missing := runNow(""); missing.Code != http.StatusForbidden {
+		t.Fatalf("run now without CSRF status=%d body=%s; want 403", missing.Code, missing.Body.String())
+	}
+	if run := runNow(sessionData.CSRF); run.Code != http.StatusCreated || !strings.Contains(run.Body.String(), `"job_url":"/v1/jobs/`) || strings.Contains(run.Body.String(), "private scheduled task") {
+		t.Fatalf("run now through the operator proxy status=%d body=%s", run.Code, run.Body.String())
+	}
 	mutate := func(method, body, etag string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, "/ui/api/v1/schedules/"+created.Schedule.ID, strings.NewReader(body))
 		request.Host = "factory.example"
@@ -707,5 +725,60 @@ func TestDashboardSessionListsRepositoriesOnlyAfterLogin(t *testing.T) {
 	loggedIn.Repositories = nil
 	if err := json.Unmarshal(current.Body.Bytes(), &loggedIn); err != nil || len(loggedIn.Repositories) != 1 || loggedIn.Repositories[0] != "widget" {
 		t.Fatalf("session response=%s err=%v", current.Body.String(), err)
+	}
+}
+
+// Mirrors the browser e2e fixture: the dashboard operator runs a schedule that
+// already exists, owned by that operator, with no prior API calls on it.
+func TestDashboardOperatorRunsSeededScheduleThroughProxy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := restjobs.OpenSQLiteStore(filepath.Join(dir, "seeded-run.db"), restjobs.Config{QueueCapacity: 8, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	schedule, _, err := store.CreateSchedule("admin", "seeded-run-now", restjobs.ScheduleInput{Cron: "0 0 1 1 *", Repository: "widget", Task: "seeded task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := testWebHandlerWithManager(t, store)
+
+	login := httptest.NewRequest(http.MethodPost, "/ui/login", strings.NewReader(url.Values{"token": {"web-test-token"}}.Encode()))
+	login.Host = "factory.example"
+	login.Header.Set("Origin", "https://factory.example")
+	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginResponse := httptest.NewRecorder()
+	handler.ServeHTTP(loginResponse, login)
+	if loginResponse.Code != http.StatusOK {
+		t.Fatalf("login status=%d body=%s", loginResponse.Code, loginResponse.Body.String())
+	}
+	cookie := loginResponse.Result().Cookies()[0]
+	var sessionData struct {
+		CSRF string `json:"csrf"`
+	}
+	if err := json.Unmarshal(loginResponse.Body.Bytes(), &sessionData); err != nil || sessionData.CSRF == "" {
+		t.Fatalf("login response=%s err=%v", loginResponse.Body.String(), err)
+	}
+
+	run := httptest.NewRequest(http.MethodPost, "/ui/api/v1/schedules/"+schedule.ID+"/run", nil)
+	run.Host = "factory.example"
+	run.Header.Set("Origin", "https://factory.example")
+	run.Header.Set("X-CSRF-Token", sessionData.CSRF)
+	run.AddCookie(cookie)
+	runResponse := httptest.NewRecorder()
+	handler.ServeHTTP(runResponse, run)
+	if runResponse.Code != http.StatusCreated {
+		t.Fatalf("run now status=%d body=%s; want 201", runResponse.Code, runResponse.Body.String())
+	}
+
+	list := httptest.NewRequest(http.MethodGet, "/ui/api/v1/schedules/"+schedule.ID+"/runs?limit=5", nil)
+	list.AddCookie(cookie)
+	listResponse := httptest.NewRecorder()
+	handler.ServeHTTP(listResponse, list)
+	if listResponse.Code != http.StatusOK || !strings.Contains(listResponse.Body.String(), `"job_url":"/v1/jobs/`) {
+		t.Fatalf("runs after run now status=%d body=%s", listResponse.Code, listResponse.Body.String())
 	}
 }

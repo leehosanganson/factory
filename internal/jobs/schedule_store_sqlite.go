@@ -482,3 +482,48 @@ func normalizeScheduleInput(input ScheduleInput, maxTask int) (ScheduleInput, er
 	input.Repository, input.Task = request.Repository, request.Task
 	return input, nil
 }
+
+// RunScheduleNow admits one run of the schedule immediately, through the same
+// capacity and provenance rules as a timed occurrence.
+func (s *SQLiteStore) RunScheduleNow(id, actor string, operator bool) (ScheduleRun, error) {
+	owner, err := normalizePrincipalID(actor)
+	if err != nil {
+		return ScheduleRun{}, ErrNotFound
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.dbClosed {
+		return ScheduleRun{}, ErrManagerClosed
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return ScheduleRun{}, errors.New("SQLite schedule store unavailable")
+	}
+	defer tx.Rollback()
+	if result, err := tx.Exec(`UPDATE factory_schedules SET revision=revision WHERE id=?`, id); err != nil {
+		return ScheduleRun{}, errors.New("lock SQLite schedule run")
+	} else if changed, _ := result.RowsAffected(); changed == 0 {
+		return ScheduleRun{}, ErrNotFound
+	}
+	schedule, err := getSQLiteSchedule(tx, id)
+	if err != nil {
+		return ScheduleRun{}, err
+	}
+	if !operator && schedule.Owner != owner {
+		return ScheduleRun{}, ErrNotFound
+	}
+	if schedule.Status == ScheduleRemoved {
+		return ScheduleRun{}, ErrScheduleTransition
+	}
+	// Truncate to microseconds, the precision PostgreSQL stores, so the 201 response matches the runs listing.
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	key := scheduleRunNowKey(schedule.ID, schedule.Revision, now)
+	jobID, err := admitSQLiteScheduleJob(context.Background(), tx, s.config, schedule, now, key)
+	if err != nil {
+		return ScheduleRun{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return ScheduleRun{}, errors.New("commit SQLite schedule run")
+	}
+	return ScheduleRun{OccurrenceAt: now, JobID: jobID, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}, nil
+}
