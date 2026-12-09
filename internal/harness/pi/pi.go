@@ -23,6 +23,31 @@ type Runner struct {
 	Model      string
 }
 
+// removeStalePiSessions deletes leftover thread transcripts in stateDir. Only
+// regular files matching the transcript pattern are removed; anything else is kept.
+func removeStalePiSessions(stateDir string) error {
+	matches, err := filepath.Glob(filepath.Join(stateDir, "*_thread.jsonl"))
+	if err != nil {
+		return err
+	}
+	for _, path := range matches {
+		info, err := os.Lstat(path)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 // Run captures Pi print-mode stdout only. The task goes through stdin so Pi
 // cannot interpret its contents as an option or an @file argument.
 // On cancellation Pi gets a chance to clean up tool groups it tracks. The
@@ -40,6 +65,10 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		}
 		args = append(args, "--session", matches[0])
 	} else {
+		// A fresh session must not sit beside an unusable retained transcript.
+		if err := removeStalePiSessions(task.StateDir); err != nil {
+			return harness.Reply{}, err
+		}
 		args = append(args, "--session-id", "thread")
 	}
 	if r.Provider != "" && r.Model != "" {

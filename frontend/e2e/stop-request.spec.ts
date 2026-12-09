@@ -106,9 +106,20 @@ test('stopping a queued request asks first, then cancels it at once', async ({ p
 test('a running request shows Stopping while the Worker applies the stop', async ({ page }) => {
   const mock = newMock('running', { stopping: true });
   await openRequest(page, mock);
-  await expect(page.getByText('Stopping… this can take a few seconds.')).toBeVisible();
+  await expect(page.getByText('Stopping… this can take a few seconds. The request will show as Stopped.')).toBeVisible();
+  await expect(page.locator('.thread-job .status.stopping')).toHaveText('Stopping');
   await expect(page.getByRole('button', { name: 'Stop this request', exact: true })).toHaveCount(0);
   await shot(page, 'stopping-running');
+});
+
+test('the stopping state reads clearly at phone width', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = newMock('running', { stopping: true });
+  await openRequest(page, mock);
+  await expect(page.getByText('Stopping… this can take a few seconds.')).toBeVisible();
+  const width = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(width).toBeLessThanOrEqual(390);
+  await shot(page, 'stopping-phone');
 });
 
 test('stop and send new instructions cancels, waits for the end, then sends the text as a follow-up', async ({ page }) => {
@@ -116,6 +127,9 @@ test('stop and send new instructions cancels, waits for the end, then sends the 
   await openRequest(page, mock);
   await page.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
   await page.getByLabel('New instructions', { exact: true }).fill('Use the staging notes instead.');
+  await expect(page.getByText('The agent stops first. Then your new instructions are sent, and the changes it already made stay.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Stop and send', exact: true })).toHaveClass(/danger/);
+  await expect(page.getByRole('button', { name: 'Keep going', exact: true })).toBeVisible();
   await shot(page, 'stop-and-send-running');
   await page.getByRole('button', { name: 'Stop and send', exact: true }).click();
   await expect.poll(() => mock.followups.length).toBe(1);
@@ -144,4 +158,7 @@ test('the stop controls keep 44px touch targets at phone width', async ({ page }
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
   await shot(page, 'stop-queued-phone');
+  await stop.click();
+  await expect(page.getByText('The agent stops. Nothing is deleted, and you can send new instructions afterwards.')).toBeVisible();
+  await shot(page, 'stop-confirm-phone');
 });

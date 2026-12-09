@@ -66,6 +66,9 @@ func TestResumeWithoutARetainedSessionFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("resume without a session file succeeded")
 	}
+	if !errors.Is(err, harness.ErrSessionUnavailable) {
+		t.Fatalf("err=%v, want wrapped harness.ErrSessionUnavailable", err)
+	}
 }
 
 func TestClaudeRunsIsolatedFromTheOperatorsSettingsAndEnvironment(t *testing.T) {
