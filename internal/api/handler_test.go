@@ -2348,11 +2348,16 @@ func TestSubmitterAuthorizationOwnershipAndOperatorCompatibility(t *testing.T) {
 			t.Errorf("submitter route %s = %d %s, want generic 404", path, response.Code, response.Body.String())
 		}
 	}
-	for _, method := range []string{http.MethodPost, http.MethodDelete} {
-		response := principalRequest(handler, method, "/v1/jobs/"+first.ID+"/cancel", "", aliceToken)
-		if response.Code != http.StatusNotFound {
-			t.Errorf("submitter %s cancel status=%d body=%s, want generic 404", method, response.Code, response.Body.String())
-		}
+	// Cancel is owner-scoped: alice's terminal Job is her own, so POST reaches the
+	// state check, while bob gets the same not-found as an unknown Job.
+	if response := principalRequest(handler, http.MethodDelete, "/v1/jobs/"+first.ID+"/cancel", "", aliceToken); response.Code != http.StatusNotFound {
+		t.Errorf("submitter DELETE cancel status=%d body=%s, want generic 404", response.Code, response.Body.String())
+	}
+	assertError(t, principalRequest(handler, http.MethodPost, "/v1/jobs/"+first.ID+"/cancel", "", aliceToken), http.StatusConflict, "job_not_cancelable")
+	otherCancel := principalRequest(handler, http.MethodPost, "/v1/jobs/"+first.ID+"/cancel", "", bobToken)
+	unknownCancel := principalRequest(handler, http.MethodPost, "/v1/jobs/not-a-job/cancel", "", bobToken)
+	if otherCancel.Code != http.StatusNotFound || otherCancel.Body.String() != unknownCancel.Body.String() {
+		t.Errorf("non-owner cancel disclosed job: other=%d %s unknown=%d %s", otherCancel.Code, otherCancel.Body.String(), unknownCancel.Code, unknownCancel.Body.String())
 	}
 	// Identity comes only from the resolved credential. The same idempotency key
 	// may be used by separate principals without colliding or transferring ownership.

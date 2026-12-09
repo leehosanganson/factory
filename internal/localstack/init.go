@@ -257,6 +257,8 @@ var harnessProfiles = map[string]map[string]any{
 	"codex": {"adapter": "codex", "executable": "/usr/local/bin/codex", "repositories": []string{"local"}},
 	// OpenCode keeps its private HOME under the Worker's state directory, the persistent state mount.
 	"opencode": {"adapter": "opencode", "executable": "/usr/local/bin/opencode", "repositories": []string{"local"}},
+	// Gemini CLI keeps its private HOME under the Worker's state directory, like OpenCode.
+	"gemini": {"adapter": "gemini", "executable": "/usr/local/bin/gemini", "repositories": []string{"local"}},
 }
 
 // parseHarnessList reads "claude", a comma list of agent IDs, or "all".

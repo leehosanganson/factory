@@ -89,9 +89,9 @@ test('the two-agent settings page for review', async ({ page }) => {
   await mkdir(screenshotDir as string, { recursive: true });
   await stubHarness(page);
   const viewports = [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const;
+  await signInAsOperator(page, fixture);
   for (const [label, viewport] of viewports) {
     await page.setViewportSize(viewport);
-    await signInAsOperator(page, fixture);
     await page.screenshot({ path: join(screenshotDir as string, `${label}-agent-claude.png`), fullPage: true });
     await aiRegion(page).getByLabel('Agent', { exact: true }).selectOption('pi');
     await expect(aiRegion(page).getByText('This key is also used by')).toHaveCount(0);

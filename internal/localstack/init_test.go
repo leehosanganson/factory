@@ -423,6 +423,22 @@ func TestInitSelectsTheOpenCodeAdapter(t *testing.T) {
 	}
 }
 
+func TestInitSelectsTheGeminiAdapter(t *testing.T) {
+	options := testOptions(t)
+	options.Harness = "gemini"
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	adapter, config := workerAdapter(t, options)
+	if adapter != "gemini" {
+		t.Fatalf("adapter = %s, want gemini", adapter)
+	}
+	profiles := config["harness_profiles"].(map[string]any)
+	if profile := profiles["gemini"].(map[string]any); profile["executable"] != "/usr/local/bin/gemini" {
+		t.Fatalf("gemini profile = %v", profile)
+	}
+}
+
 func TestInitRecordsTheClaudeLoginPathWithoutReadingIt(t *testing.T) {
 	options := testOptions(t)
 	options.ClaudeCredentials = "/home/someone/.claude/.credentials.json" // does not exist; only recorded
@@ -539,8 +555,8 @@ func TestInitAcceptsAllAgentsAndRejectsBadLists(t *testing.T) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		t.Fatal(err)
 	}
-	if profiles := config["harness_profiles"].(map[string]any); len(profiles) != 4 {
-		t.Fatalf("all wrote %d profiles, want 4", len(profiles))
+	if profiles := config["harness_profiles"].(map[string]any); len(profiles) != 5 {
+		t.Fatalf("all wrote %d profiles, want 5", len(profiles))
 	}
 	for _, bad := range []string{"claude,nope", "claude,claude", "claude,"} {
 		options.Harness = bad

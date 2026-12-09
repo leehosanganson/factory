@@ -77,7 +77,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
       </select>
     </div>}
     {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} agents={agents} setSnapshot={setSnapshot} />}
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && !snapshot && <p className="error" role="alert">{error}</p>}
   </section>;
 }
 

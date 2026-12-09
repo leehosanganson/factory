@@ -9,6 +9,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness/a2api"
 	"github.com/leehosanganson/factory/internal/harness/claude"
 	"github.com/leehosanganson/factory/internal/harness/codex"
+	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/harness/opencode"
 	"github.com/leehosanganson/factory/internal/harness/pi"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -24,7 +25,7 @@ type nativeHarness struct {
 
 func isNativeAdapter(adapter string) bool {
 	switch adapter {
-	case "pi", "a2a-pi", "claude", "codex", "opencode":
+	case "pi", "a2a-pi", "claude", "codex", "opencode", "gemini":
 		return true
 	}
 	return false
@@ -50,11 +51,13 @@ func (h nativeHarness) name() string {
 		return "Codex"
 	case "opencode":
 		return "OpenCode"
+	case "gemini":
+		return "Gemini CLI"
 	}
 	return "Pi"
 }
 
-// runner builds the adapter for one job. The Codex and OpenCode base URLs are
+// runner builds the adapter for one job. The Codex, OpenCode and Gemini base URLs are
 // operator-only: they come from the Worker's own environment, never from the browser or Controller.
 func (h nativeHarness) runner(settings restapi.HarnessSettings, apiKey string) harness.Runner {
 	switch h.adapter {
@@ -64,6 +67,8 @@ func (h nativeHarness) runner(settings restapi.HarnessSettings, apiKey string) h
 		return codex.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("CODEX_BASE_URL")}
 	case "opencode":
 		return opencode.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("OPENCODE_BASE_URL")}
+	case "gemini":
+		return gemini.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("GEMINI_BASE_URL"), SystemSettings: gemini.SystemSettingsPath}
 	case "a2a-pi":
 		return a2api.Runner{Native: pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model}}
 	default:
@@ -79,6 +84,8 @@ func (h nativeHarness) validate(ctx context.Context, settings restapi.HarnessSet
 		return codex.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("CODEX_BASE_URL")}.Validate(ctx, settings.Provider)
 	case "opencode":
 		return opencode.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("OPENCODE_BASE_URL")}.Validate(ctx, settings.Provider)
+	case "gemini":
+		return gemini.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey, BaseURL: os.Getenv("GEMINI_BASE_URL"), SystemSettings: gemini.SystemSettingsPath}.Validate(ctx, settings.Provider)
 	}
 	return pi.Runner{Executable: h.executable, Provider: settings.Provider, Model: settings.Model}.Validate(ctx)
 }
@@ -86,7 +93,8 @@ func (h nativeHarness) validate(ctx context.Context, settings restapi.HarnessSet
 // models lists the choices offered in Harness settings. Pi reads its local
 // catalog; Claude Code's tier aliases always resolve to current models; Codex
 // offers the models its pinned CLI lists as API-supported; OpenCode offers the
-// models its pinned CLI bundles for Anthropic and OpenAI.
+// models its pinned CLI bundles for Anthropic and OpenAI; Gemini CLI offers its
+// current Gemini models.
 func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 	models := []restapi.HarnessModel{}
 	switch h.adapter {
@@ -101,6 +109,10 @@ func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 	case "opencode":
 		for _, choice := range opencode.Models {
 			models = append(models, restapi.HarnessModel{Provider: choice.Provider, Model: choice.Model})
+		}
+	case "gemini":
+		for _, model := range gemini.Models {
+			models = append(models, restapi.HarnessModel{Provider: gemini.Provider, Model: model})
 		}
 	default:
 		if output, err := pi.ListModels(ctx, h.executable); err == nil {
@@ -120,6 +132,8 @@ func (h nativeHarness) apiKeyProviders() []string {
 		return []string{codex.Provider}
 	case "opencode":
 		return opencode.Providers
+	case "gemini":
+		return []string{gemini.Provider}
 	}
 	return nil
 }
@@ -132,6 +146,8 @@ func (h nativeHarness) credentialsReady() bool {
 		return codex.CredentialsReady()
 	case "opencode":
 		return opencode.CredentialsReady()
+	case "gemini":
+		return gemini.CredentialsReady()
 	}
 	return pi.CredentialsReady()
 }
