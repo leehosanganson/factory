@@ -1,0 +1,289 @@
+// Package codex runs OpenAI Codex CLI headless as a Worker harness.
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/workflow"
+)
+
+// Provider is the only provider ID the Codex adapter accepts.
+const Provider = "openai"
+
+// Models are the first three models that the pinned Codex CLI (0.175.0) lists
+// as visible and API-supported, in its own priority order. They come from the
+// model catalog bundled in the CLI and were not checked against the live API.
+var Models = []string{"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra"}
+
+const (
+	shutdownGrace      = time.Second
+	sessionFile        = "codex-session-id"
+	homeDir            = "codex-home"
+	maxEventBytes      = 64 << 10
+	maxDiagnosticBytes = 16 << 10
+)
+
+type Runner struct {
+	Executable string
+	Model      string
+	// APIKey, when set, is the OpenAI API key the operator saved in the
+	// browser. It replaces CODEX_API_KEY from the Worker's own environment.
+	APIKey string
+	// BaseURL, when set, is the Responses API endpoint Codex calls instead of
+	// the OpenAI default.
+	BaseURL string
+}
+
+// Run sends the task on stdin and returns the agent's last message. Each Thread
+// keeps one Codex session, whose ID is stored in the Thread's state directory
+// together with a private CODEX_HOME that holds the session's history.
+func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	overrides, err := r.configArgs()
+	if err != nil {
+		return harness.Reply{}, err
+	}
+	home := filepath.Join(task.StateDir, homeDir)
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return harness.Reply{}, err
+	}
+	args := []string{"exec"}
+	if task.Resume {
+		id, err := storedSession(task.StateDir)
+		if err != nil {
+			return harness.Reply{}, errors.New("retained Codex session is unavailable")
+		}
+		args = append(args, "resume", id)
+	}
+	scratch, err := os.MkdirTemp(task.StateDir, "run-")
+	if err != nil {
+		return harness.Reply{}, err
+	}
+	defer os.RemoveAll(scratch)
+	last := filepath.Join(scratch, "last-message")
+	args = append(args, "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "-o", last)
+	if r.Model != "" {
+		args = append(args, "-m", r.Model)
+	}
+	args = append(append(args, overrides...), "-")
+
+	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd.Dir = task.WorkDir
+	cmd.Stdin = strings.NewReader(task.Prompt)
+	cmd.Env = r.environment(home)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
+	cmd.WaitDelay = 2 * time.Second
+	events := &harness.BoundedCapture{Max: maxEventBytes}
+	cmd.Stdout = events
+	runErr := cmd.Run()
+
+	// The thread ID arrives first in the event stream, so it is kept even when
+	// the turn fails; a later Resume can then continue that session.
+	id := threadID(events.String())
+	if id != "" && !task.Resume {
+		if err := os.WriteFile(filepath.Join(task.StateDir, sessionFile), []byte(id+"\n"), 0o600); err != nil {
+			return harness.Reply{}, err
+		}
+	}
+	if runErr != nil {
+		if ctx.Err() != nil {
+			return harness.Reply{}, ctx.Err()
+		}
+		return harness.Reply{}, errors.New("Codex did not complete successfully")
+	}
+	if !task.Resume && id == "" {
+		return harness.Reply{}, errors.New("Codex did not report a session")
+	}
+	reply, truncated, err := readReply(last, task.ReplyLimit)
+	if err != nil {
+		return harness.Reply{}, errors.New("Codex did not write a reply")
+	}
+	if reply == "" {
+		return harness.Reply{}, errors.New("Codex returned an empty reply")
+	}
+	return harness.Reply{Text: reply, Truncated: truncated}, nil
+}
+
+// Validate makes one tool-free, unsaved request. Like the other harnesses, a
+// failure leaves the Worker only as a fixed reason; Codex output is never kept.
+func (r Runner) Validate(ctx context.Context, provider string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if provider != Provider {
+		return harness.ValidationError{Reason: harness.ReasonUnknownProvider}
+	}
+	if r.Model == "" {
+		return errors.New("model required")
+	}
+	if r.key() == "" {
+		return harness.ValidationError{Reason: harness.ReasonCredentialsUnavailable}
+	}
+	overrides, err := r.configArgs()
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "factory-model-check-")
+	if err != nil {
+		return errors.New("validation unavailable")
+	}
+	defer os.RemoveAll(dir)
+	last := filepath.Join(dir, "last-message")
+	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox", "--disable", "shell_tool", "-o", last, "-m", r.Model}
+	args = append(append(args, overrides...), "-")
+	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
+	cmd := exec.CommandContext(ctx, r.Executable, args...)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader("Reply only OK.")
+	cmd.Env = r.environment(dir)
+	cmd.Stdout = output
+	cmd.Stderr = output
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
+	cmd.WaitDelay = time.Second
+	runErr := cmd.Run()
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return ctx.Err()
+	}
+	if reply, _, err := readReply(last, maxDiagnosticBytes); runErr == nil && err == nil && reply != "" {
+		return nil
+	}
+	return harness.ValidationError{Reason: classifyFailure(output.String(), errors.Is(ctx.Err(), context.DeadlineExceeded))}
+}
+
+// CredentialsReady reports whether the Worker's environment has a Codex API
+// key. Each thread has a private CODEX_HOME, so no operator sign-in file is read.
+func CredentialsReady() bool {
+	return os.Getenv("CODEX_API_KEY") != ""
+}
+
+// configArgs turns off Codex's update checks, analytics, and OpenTelemetry
+// export, and points Codex at BaseURL when one is set. These are config
+// overrides, so Codex writes no config file of its own.
+func (r Runner) configArgs() ([]string, error) {
+	args := []string{"-c", "check_for_update_on_startup=false", "-c", "analytics.enabled=false", "-c", `otel.exporter="none"`}
+	if r.BaseURL == "" {
+		return args, nil
+	}
+	u, err := url.Parse(r.BaseURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.ContainsAny(r.BaseURL, "\"\\ \t\r\n") {
+		return nil, errors.New("invalid Codex base URL")
+	}
+	return append(args, "-c", `openai_base_url="`+r.BaseURL+`"`), nil
+}
+
+// environment passes Codex only what it needs: its private home and the API
+// key. Codex reads no other OpenAI variable, so none is passed.
+func (r Runner) environment(home string) []string {
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "CODEX_HOME=" + home}
+	if key := r.key(); key != "" {
+		env = append(env, "CODEX_API_KEY="+key)
+	}
+	return env
+}
+
+func (r Runner) key() string {
+	if r.APIKey != "" {
+		return r.APIKey
+	}
+	return os.Getenv("CODEX_API_KEY")
+}
+
+func killGroup(pid int) error {
+	group := -pid
+	if err := syscall.Kill(group, syscall.SIGTERM); errors.Is(err, syscall.ESRCH) {
+		return os.ErrProcessDone
+	}
+	time.Sleep(shutdownGrace)
+	if err := syscall.Kill(group, syscall.SIGKILL); !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
+}
+
+var sessionIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func storedSession(stateDir string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(stateDir, sessionFile))
+	id := strings.TrimSpace(string(data))
+	if err != nil || !sessionIDPattern.MatchString(id) {
+		return "", errors.New("retained Codex session is unavailable")
+	}
+	return id, nil
+}
+
+// threadID finds the session ID in the JSON event stream from `codex exec --json`.
+func threadID(events string) string {
+	for _, line := range strings.Split(events, "\n") {
+		var event struct {
+			Type     string `json:"type"`
+			ThreadID string `json:"thread_id"`
+		}
+		if json.Unmarshal([]byte(line), &event) == nil && event.Type == "thread.started" && sessionIDPattern.MatchString(event.ThreadID) {
+			return event.ThreadID
+		}
+	}
+	return ""
+}
+
+// readReply reads at most limit bytes of the last message Codex wrote.
+func readReply(path string, limit int) (string, bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil {
+		return "", false, err
+	}
+	truncated := len(data) > limit
+	if truncated {
+		data = data[:limit]
+	}
+	text := strings.ToValidUTF8(string(data), "")
+	return strings.TrimSpace(workflow.TerminalSafeText(text)), truncated, nil
+}
+
+var (
+	authRejected = regexp.MustCompile(`\b40[13]\b`)
+	modelMissing = regexp.MustCompile(`\b404\b`)
+)
+
+// classifyFailure maps Codex diagnostics to the shared fixed reasons.
+func classifyFailure(output string, timedOut bool) string {
+	text := strings.ToLower(output)
+	switch {
+	case timedOut:
+		return harness.ReasonTimeout
+	case containsAny(text, "missing bearer", "not logged in", "no api key"):
+		return harness.ReasonCredentialsUnavailable
+	case containsAny(text, "invalid_api_key", "incorrect api key", "unauthorized") || authRejected.MatchString(text):
+		return harness.ReasonAuthenticationRejected
+	case containsAny(text, "model_not_found", "model not found", "does not exist", "unsupported model") || modelMissing.MatchString(text):
+		return harness.ReasonModelUnavailable
+	case containsAny(text, "error sending request", "failed to connect", "connection failed", "connection refused", "dns error", "network unreachable"):
+		return harness.ReasonProviderUnreachable
+	}
+	return harness.ReasonUnknown
+}
+
+func containsAny(text string, needles ...string) bool {
+	for _, needle := range needles {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
+}
