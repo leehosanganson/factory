@@ -44,5 +44,5 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
 
   await expect(detail.getByRole('heading', { name: `Job ${jobID}`, exact: true })).toBeVisible();
   await expect(detail.getByText('succeeded', { exact: true })).toBeVisible();
-  await expect(detail.getByText('check-01: passed', { exact: true })).toBeVisible();
+  await expect(detail.getByText('Check 1: passed', { exact: true })).toBeVisible();
 });

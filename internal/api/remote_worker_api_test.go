@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -356,6 +357,10 @@ func TestRemoteWorkerHeartbeatSeparatesCancellationFromErrors(t *testing.T) {
 }
 
 func TestRemoteWorkerFinishRejectsInvalidPayloadBeforeStoreCall(t *testing.T) {
+	var overCap []string
+	for index := 1; index <= 17; index++ {
+		overCap = append(overCap, fmt.Sprintf(`{"name":"check-%02d","outcome":"passed"}`, index))
+	}
 	valid := `{"generation":1,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","status":"succeeded","evidence":{"checks":[{"name":"check-01","outcome":"passed"}],"limitations":["` + restjobs.LimitationAgentNotVerdict + `"]}}`
 	for _, tc := range []struct {
 		name string
@@ -372,6 +377,10 @@ func TestRemoteWorkerFinishRejectsInvalidPayloadBeforeStoreCall(t *testing.T) {
 		{"null limitations", `"limitations":["` + restjobs.LimitationAgentNotVerdict + `"]`, `"limitations":null`},
 		{"invalid check name", `"name":"check-01"`, `"name":"check-02"`},
 		{"invalid check outcome", `"outcome":"passed"`, `"outcome":"unknown"`},
+		{"unknown named check", `"name":"check-01"`, `"name":"typecheck"`},
+		{"duplicate named check", `"name":"check-01"`, `"name":"tests"},{"name":"tests"`},
+		{"mixed generated and named checks", `"name":"check-01"`, `"name":"tests"},{"name":"check-02"`},
+		{"over-cap check list", `"checks":[{"name":"check-01","outcome":"passed"}]`, `"checks":[` + strings.Join(overCap, ",") + `]`},
 		{"invalid limitation", `"` + restjobs.LimitationAgentNotVerdict + `"`, `"not an allowed limitation"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -389,6 +398,21 @@ func TestRemoteWorkerFinishRejectsInvalidPayloadBeforeStoreCall(t *testing.T) {
 				t.Fatalf("finish calls=%d, want 0 for rejected payload", store.finishCalls)
 			}
 		})
+	}
+}
+
+func TestRemoteWorkerFinishAcceptsNamedChecksAndNoProjectChecksLimitation(t *testing.T) {
+	evidence := `{"checks":[{"name":"tests","outcome":"passed"},{"name":"vet","outcome":"failed"}],"limitations":["` + restjobs.LimitationNoProjectChecksFound + `"]}`
+	body := `{"generation":1,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","status":"succeeded","evidence":` + evidence + `}`
+	store := &remoteWorkerStoreFake{}
+	handler := newRemoteWorkerHandler(t, store)
+	response := remoteRequest(handler, "/v1/worker/attempts/"+remoteTestJobID+"/finish", body, remoteTestSecret)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s, want named checks accepted", response.Code, response.Body.String())
+	}
+	want := []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed}, {Name: "vet", Outcome: restjobs.VerificationFailed}}
+	if store.finishCalls != 1 || !reflect.DeepEqual(store.storedEvidence.Checks, want) || !reflect.DeepEqual(store.storedEvidence.Limitations, []string{restjobs.LimitationNoProjectChecksFound}) {
+		t.Fatalf("finish calls=%d evidence=%+v, want named checks and limitation passed to the store", store.finishCalls, store.storedEvidence)
 	}
 }
 
