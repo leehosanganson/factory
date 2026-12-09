@@ -132,7 +132,7 @@ test('the full Settings page shows the GitHub card above the issue section', { t
 test('a request created from an issue appears on the board under Work', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const thread = { id: 'issue-thread', title: 'Issue 42: Fix the parser', status: 'in_progress', stopping: false, queued: true, created_at: minutesAgo(3), updated_at: minutesAgo(3) };
-  await page.route('**/ui/api/v1/threads', (route) => {
+  await page.route('**/ui/api/v1/threads*', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     return route.fulfill({ json: { threads: [thread], has_more: false } });
   });

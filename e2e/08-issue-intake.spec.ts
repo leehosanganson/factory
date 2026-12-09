@@ -52,10 +52,10 @@ test.describe("@github", () => {
     const intake = page.getByRole("region", { name: "Start work from GitHub issues", exact: true });
     await expect(intake.getByRole("heading", { level: 3, name: repository })).toBeVisible();
     // The switch follows the saved state, so wait for it to flip after the save returns.
-    const toggle = intake.getByRole("switch", { name: "Turn on for this project" });
+    const toggle = intake.locator(".issue-intake-project").filter({ hasText: repository }).getByRole("switch");
     await toggle.click();
     await expect(toggle).toBeChecked({ timeout: 30_000 });
-    await expect(intake.getByRole("status").filter({ hasText: `Watching ${repository} for the label factory.` })).toBeVisible({ timeout: 30_000 });
+    await expect(intake.getByRole("status").filter({ hasText: "Turned on." })).toBeVisible({ timeout: 30_000 });
     await regionShot(intake, "18-issue-intake");
     await page.setViewportSize({ width: 390, height: 844 });
     await regionShot(intake, "18-issue-intake-phone");
