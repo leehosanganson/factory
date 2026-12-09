@@ -26,7 +26,7 @@ func TestNeedsAnswerAlertSaysRequestNeedsAnswerWithoutQuestion(t *testing.T) {
 func TestOwnerProjectionShowsQuestionOnlyForSucceededJobs(t *testing.T) {
 	question := &restjobs.AwaitingAnswer{Question: "Keep the old grammar?"}
 	asked := restjobs.Snapshot{ID: "job-1", Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Limitations: []string{}, AwaitingAnswer: question}}
-	projected := projectSubmitterDashboardJob(asked)
+	projected := projectSubmitterDashboardJob(asked, nil)
 	if projected.AwaitingAnswer == nil || projected.AwaitingAnswer.Question != "Keep the old grammar?" {
 		t.Fatalf("owner projection = %+v; want the question", projected.AwaitingAnswer)
 	}
