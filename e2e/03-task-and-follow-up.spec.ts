@@ -48,6 +48,16 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   await expect(diff.locator(".diff-added")).toContainText("hello from e2e");
   // The tour's project has no GitHub connection, and the page says so.
   await expect(review.getByText("No pull request was opened, because this project is not connected to GitHub.", { exact: false })).toBeVisible();
+  // Without GitHub, the owner takes the change away as a zip.
+  const link = review.getByRole("link", { name: "Download the changed files (.zip)" });
+  await expect(link).toBeVisible();
+  const zip = await page.request.get((await link.getAttribute("href"))!);
+  expect(zip.status()).toBe(200);
+  expect(zip.headers()["content-type"]).toBe("application/zip");
+  const bytes = await zip.body();
+  expect(bytes.subarray(0, 4).toString("binary")).toBe("PK\x03\x04");
+  // The zip stores names as plain text, so they can be found in its bytes.
+  for (const name of ["READ-ME.txt", "changes.patch", "files/hello.txt"]) expect(bytes.includes(name)).toBe(true);
   await shot(page, "10-thread-reply");
 });
 

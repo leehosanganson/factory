@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"log"
 	"path/filepath"
 	"strings"
 	"time"
@@ -58,6 +59,17 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if harnessSucceeded {
 		evidence.Changes, evidence.ChangesTruncated = remoteChangesEvidence(ctx, ws.WorktreePath)
+	}
+	// Without GitHub there is no pull request, so the owner gets the change as
+	// a download instead. A failed upload leaves the Job's outcome unchanged.
+	if harnessSucceeded && len(evidence.Changes) > 0 && (claim.Publication == nil || claim.Publication.Provider == "") {
+		if content, zipErr := remoteDownloadZip(ctx, ws.WorktreePath, job.Request.Task); zipErr != nil {
+			log.Printf("change download not prepared for job %s", job.ID)
+		} else if content != nil {
+			if uploadErr := client.recordDownload(ctx, claim.Attempt, content); uploadErr != nil {
+				log.Printf("change download not sent for job %s", job.ID)
+			}
+		}
 	}
 	var publication *restjobs.RemotePublicationResult
 	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {

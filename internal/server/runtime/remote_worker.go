@@ -298,6 +298,27 @@ func (c *remoteWorkerClient) recordPublicationIntent(ctx context.Context, attemp
 	}
 }
 
+// recordDownload sends the zip of the attempt's change to the Controller.
+func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteWorkerAttempt, content []byte) error {
+	payload := struct {
+		remoteWorkerAttemptRequest
+		Zip []byte `json:"zip"`
+	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, content}
+	// A zip of up to 8 MiB can take longer than an ordinary Worker call.
+	requestCtx, cancel := context.WithTimeout(ctx, 4*remoteWorkerHTTPTimeout)
+	defer cancel()
+	var response struct {
+		Status string `json:"status"`
+	}
+	if _, err := c.do(requestCtx, http.MethodPost, remoteAttemptPath(attempt.JobID, "download"), payload, &response); err != nil {
+		return err
+	}
+	if response.Status != "recorded" {
+		return errors.New("change download acknowledgement is invalid")
+	}
+	return nil
+}
+
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome remoteWorkerFinish) error {
 	_, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	return err

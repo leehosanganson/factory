@@ -49,7 +49,10 @@ type Config struct {
 	PhoneAlertsFile string
 	// BrowserPushFile stores browser push subscriptions and the server's push
 	// signing key, sealed with ModelKeySecret.
-	BrowserPushFile        string
+	BrowserPushFile string
+	// DownloadsDir keeps the zip of each change the Worker sends for a
+	// project without GitHub, so its owner can download it.
+	DownloadsDir           string
 	MaxRequestBodyBytes    int
 	MaxTaskBytes           int
 	RepositoryAliases      map[string]struct{}
@@ -88,6 +91,7 @@ type Handler struct {
 	harness          harnessState
 	alerts           *phoneAlerts
 	push             *browserPush
+	downloads        *jobDownloads
 	manager          restjobs.Manager
 	key              restserver.APIKey
 	config           Config
@@ -188,6 +192,13 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		}
 		h.push = push
 	}
+	if config.DownloadsDir != "" {
+		downloads, err := newJobDownloads(config.DownloadsDir)
+		if err != nil {
+			return nil, err
+		}
+		h.downloads = downloads
+	}
 	return h, nil
 }
 
@@ -271,7 +282,7 @@ func dashboardSubmitterRoute(path, method string) bool {
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
-		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet
+		return method == http.MethodGet && (len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && parts[1] == "download")
 	}
 	return false
 }
@@ -318,7 +329,7 @@ func dashboardRoute(path, method string) bool {
 	if len(parts) == 1 && parts[0] != "" {
 		return method == http.MethodGet
 	}
-	return len(parts) == 2 && parts[0] != "" && ((parts[1] == "history" || parts[1] == "events") && method == http.MethodGet || parts[1] == "cancel" && method == http.MethodPost)
+	return len(parts) == 2 && parts[0] != "" && ((parts[1] == "history" || parts[1] == "events" || parts[1] == "download") && method == http.MethodGet || parts[1] == "cancel" && method == http.MethodPost)
 }
 
 func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticated *restserver.Principal) {
@@ -517,6 +528,11 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			}
 			return
 		}
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "download" {
+			// Only the person who asked for the change can download it.
+			h.serveJobDownload(w, r, parts[0], caller.ID)
+			return
+		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "provider-recovery" {
 			if r.Method != http.MethodGet {
 				methodNotAllowed(w, http.MethodGet)
@@ -636,7 +652,7 @@ func submitterRoute(path, method string) bool {
 		return false
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
-	return len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "events" || parts[1] == "issue-provenance")
+	return len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "events" || parts[1] == "issue-provenance" || parts[1] == "download")
 }
 
 func (h *Handler) listWorkerSessions(w http.ResponseWriter, r *http.Request) {
@@ -1044,14 +1060,16 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	}
 	if isDashboardOperator(r) {
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID),
+			Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: h.markDownloads(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID)),
 		})
 		return
 	}
 	if isDashboardSubmitter(r) {
 		jobs := make([]submitterThreadJobResponse, 0, len(snapshot.Jobs))
 		for _, job := range snapshot.Jobs {
-			jobs = append(jobs, projectSubmitterThreadJob(job))
+			projected := projectSubmitterThreadJob(job)
+			projected.Download = h.jobHasDownload(job)
+			jobs = append(jobs, projected)
 		}
 		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: jobs})
 		return
@@ -1266,7 +1284,9 @@ func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id,
 		}
 	}
 	if isDashboardSubmitter(r) {
-		writeJSON(w, http.StatusOK, projectSubmitterDashboardJob(snapshot))
+		projected := projectSubmitterDashboardJob(snapshot)
+		projected.Download = h.jobHasDownload(snapshot)
+		writeJSON(w, http.StatusOK, projected)
 		return
 	}
 	writeJSON(w, http.StatusOK, snapshot)

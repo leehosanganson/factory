@@ -1,0 +1,240 @@
+package runtime
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// newDownloadTestRepo commits a base with a kept, a deleted, and a renamed file,
+// and returns the repository root with a helper that runs git in it.
+func newDownloadTestRepo(t *testing.T) (string, func(args ...string) string) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=Test", "-c", "user.email=test@example.test"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return string(out)
+	}
+	run("init", "-q")
+	for name, content := range map[string]string{"keep.txt": "one\ntwo\n", "gone.txt": "x\ny\n", "old-name.txt": "same content\nacross rename\n"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+	return root, run
+}
+
+func readDownloadZip(t *testing.T, data []byte) map[string]string {
+	t.Helper()
+	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatalf("invalid zip: %v", err)
+	}
+	files := map[string]string{}
+	for _, file := range reader.File {
+		rc, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[file.Name] = string(content)
+	}
+	return files
+}
+
+func TestRemoteDownloadZipPacksEveryChangeKind(t *testing.T) {
+	root, run := newDownloadTestRepo(t)
+	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("one\ntwo\nthree\nfour\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("a\nb\nc\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "blob.bin"), []byte("\x00\x01binary\x00"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, "old-name.txt"), filepath.Join(root, "renamed.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("keep.txt", filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	statusBefore := run("status", "--porcelain")
+	indexBefore, err := os.ReadFile(filepath.Join(root, ".git", "index"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := remoteDownloadZip(context.Background(), root, "Add notes\nfor the team\x00")
+	if err != nil || data == nil {
+		t.Fatalf("zip=%d bytes err=%v", len(data), err)
+	}
+	again, err := remoteDownloadZip(context.Background(), root, "Add notes\nfor the team\x00")
+	if err != nil || !bytes.Equal(data, again) {
+		t.Fatalf("zip is not deterministic: err=%v", err)
+	}
+
+	files := readDownloadZip(t, data)
+	wantFiles := map[string]string{
+		"files/blob.bin":    "\x00\x01binary\x00",
+		"files/keep.txt":    "one\ntwo\nthree\nfour\n",
+		"files/new.txt":     "a\nb\nc\n",
+		"files/renamed.txt": "same content\nacross rename\n",
+	}
+	for name, want := range wantFiles {
+		if got, ok := files[name]; !ok || got != want {
+			t.Errorf("%s = %q (present %t), want %q", name, got, ok, want)
+		}
+	}
+	for _, name := range []string{"files/gone.txt", "files/link.txt", "files/old-name.txt"} {
+		if _, ok := files[name]; ok {
+			t.Errorf("%s should not be in the zip", name)
+		}
+	}
+	readme := files["READ-ME.txt"]
+	if !strings.HasPrefix(readme, "Factory change: Add notes for the team\n") {
+		t.Errorf("READ-ME title line wrong: %q", readme)
+	}
+	for _, want := range []string{"gone.txt", "old-name.txt", "link.txt", "Not included", "git apply changes.patch"} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("READ-ME missing %q:\n%s", want, readme)
+		}
+	}
+	if strings.Contains(readme, "\x00") {
+		t.Error("READ-ME contains NUL")
+	}
+
+	patchPath := filepath.Join(t.TempDir(), "changes.patch")
+	if err := os.WriteFile(patchPath, []byte(files["changes.patch"]), 0600); err != nil {
+		t.Fatal(err)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	if out, err := exec.Command("git", "clone", "-q", root, clone).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", clone, "apply", "--check", patchPath).CombinedOutput(); err != nil {
+		t.Fatalf("git apply --check: %v %s", err, out)
+	}
+
+	if got := run("status", "--porcelain"); got != statusBefore {
+		t.Fatalf("worktree status changed:\nbefore:\n%s\nafter:\n%s", statusBefore, got)
+	}
+	indexAfter, err := os.ReadFile(filepath.Join(root, ".git", "index"))
+	if err != nil || !bytes.Equal(indexBefore, indexAfter) {
+		t.Fatalf("real index changed: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", root, "diff", "--cached", "--quiet").CombinedOutput(); err != nil {
+		t.Fatalf("real index has staged changes: %v %s", err, out)
+	}
+}
+
+func TestRemoteDownloadZipIgnoresRepositoryFiltersAndTextconv(t *testing.T) {
+	root, run := newDownloadTestRepo(t)
+	marker := filepath.Join(t.TempDir(), "ran")
+	script := filepath.Join(t.TempDir(), "run.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch "+marker+"\ncat\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitattributes"), []byte("*.txt diff=marker filter=mark\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run("config", "diff.marker.textconv", script)
+	run("config", "filter.mark.clean", script)
+	run("config", "filter.mark.smudge", script)
+	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("changed\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := remoteDownloadZip(context.Background(), root, "Filter check")
+	if err != nil || data == nil {
+		t.Fatalf("zip=%d bytes err=%v", len(data), err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("repository-local filter or textconv was executed")
+	}
+	if got := readDownloadZip(t, data)["files/keep.txt"]; got != "changed\n" {
+		t.Fatalf("files/keep.txt = %q, want raw contents", got)
+	}
+}
+
+func TestRemoteDownloadZipAppliesOnBaseCommit(t *testing.T) {
+	root, _ := newDownloadTestRepo(t)
+	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("new line\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := remoteDownloadZip(context.Background(), root, "Patch check")
+	if err != nil || data == nil {
+		t.Fatalf("zip=%d bytes err=%v", len(data), err)
+	}
+	patchPath := filepath.Join(t.TempDir(), "changes.patch")
+	if err := os.WriteFile(patchPath, []byte(readDownloadZip(t, data)["changes.patch"]), 0600); err != nil {
+		t.Fatal(err)
+	}
+	clone := filepath.Join(t.TempDir(), "clone")
+	if out, err := exec.Command("git", "clone", "-q", root, clone).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v %s", err, out)
+	}
+	if out, err := exec.Command("git", "-C", clone, "apply", "--check", patchPath).CombinedOutput(); err != nil {
+		t.Fatalf("git apply --check: %v %s", err, out)
+	}
+}
+
+func TestRemoteDownloadZipWithoutChangesReturnsNil(t *testing.T) {
+	root, _ := newDownloadTestRepo(t)
+	data, err := remoteDownloadZip(context.Background(), root, "Nothing")
+	if err != nil || data != nil {
+		t.Fatalf("zip=%d bytes err=%v, want nil, nil", len(data), err)
+	}
+}
+
+func TestRemoteDownloadZipOversizedChangeReturnsNil(t *testing.T) {
+	root, _ := newDownloadTestRepo(t)
+	big := make([]byte, 9<<20)
+	if _, err := rand.Read(big); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "big.bin"), big, 0600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := remoteDownloadZip(context.Background(), root, "Too big")
+	if err != nil || data != nil {
+		t.Fatalf("zip=%d bytes err=%v, want nil, nil", len(data), err)
+	}
+}
+
+func TestRemoteDownloadTitleIsOneLineOfAtMost80Characters(t *testing.T) {
+	if got := remoteDownloadTitle("  a\x1b[0m\nb\u2028c  "); got != "a[0m b c" {
+		t.Fatalf("title = %q", got)
+	}
+	if got := remoteDownloadTitle(strings.Repeat("é", 100)); len([]rune(got)) != 80 {
+		t.Fatalf("long title has %d runes", len([]rune(got)))
+	}
+	if got := remoteDownloadTitle("\x00\n"); got != "(untitled)" {
+		t.Fatalf("empty title = %q", got)
+	}
+}

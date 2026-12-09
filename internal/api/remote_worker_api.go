@@ -165,6 +165,12 @@ func (h *Handler) serveRemoteWorkerHTTP(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 			h.remoteProviderIntent(w, r, config.Store, parts[0])
+		case "download":
+			if r.Method != http.MethodPost {
+				methodNotAllowed(w, http.MethodPost)
+				return
+			}
+			h.remoteDownload(w, r, config.Store, parts[0])
 		case "finish":
 			if r.Method != http.MethodPost {
 				methodNotAllowed(w, http.MethodPost)
