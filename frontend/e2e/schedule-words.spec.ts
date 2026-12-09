@@ -35,7 +35,7 @@ async function create(page: Page) {
   await page.getByLabel('Project', { exact: true }).last().selectOption('fixture');
   await page.locator('#schedule-task').fill('Check the links on the site.');
   await page.getByRole('button', { name: 'Create schedule' }).click();
-  await expect(page.getByText(/Schedule made-\d+ created\./)).toBeVisible();
+  await expect(page.getByText(/^Schedule created\. It runs .+\.$/)).toBeVisible();
 }
 
 const row = (cron: string, id = 'listed') => ({ id, status: 'active', cron, revision: 1 });

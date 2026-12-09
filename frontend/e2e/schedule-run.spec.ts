@@ -16,7 +16,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
 
   const schedule = page.getByRole('region', { name: 'Schedules' }).getByRole('article').filter({
-    has: page.getByRole('heading', { name: scheduleID, exact: true }),
+    has: page.locator(`.schedule-id[title="${scheduleID}"]`),
   });
   const shown = await page.evaluate((value) => new Date(value).toLocaleString(), occurrence);
   const run = schedule.getByRole('listitem').filter({ hasText: shown });
