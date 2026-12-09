@@ -1,6 +1,6 @@
 // A deterministic model for end-to-end tests. It speaks the OpenAI-compatible API
 // (Pi, /v1/chat/completions), the Anthropic Messages API (Claude Code, `claude -p`,
-// /v1/messages) and the OpenAI Responses API (Codex, /v1/responses). None needs real
+// and OpenCode, /v1/messages) and the OpenAI Responses API (Codex, /v1/responses). None needs real
 // credentials or network access.
 //
 //   "Reply only OK."                       -> "OK" (the Worker readiness check)
