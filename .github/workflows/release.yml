@@ -67,9 +67,21 @@ jobs:
       - name: Vet
         run: make vet
 
+  # Images are published after the tests pass and before the GitHub release, so the
+  # launcher in that release can pull them.
+  images:
+    name: Publish container images
+    needs: [validate, test, test-macos]
+    uses: ./.github/workflows/images.yml
+    with:
+      push: true
+    permissions:
+      contents: read
+      packages: write
+
   release:
     name: Publish stable release
-    needs: [test, test-macos, validate]
+    needs: [test, test-macos, validate, images]
     runs-on: ubuntu-latest
     permissions:
       contents: write
