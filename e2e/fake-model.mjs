@@ -146,8 +146,23 @@ async function anthropic(request, response) {
   response.end(JSON.stringify(message));
 }
 
+// Phone alerts from the Controller land here, ntfy style, so the tour can read them back.
+const alerts = new Map();
+async function alert(request, response) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const topic = request.url.slice('/alerts/'.length);
+  if (request.method === 'POST') {
+    alerts.set(topic, [...(alerts.get(topic) ?? []), { title: request.headers.title ?? '', body: Buffer.concat(chunks).toString('utf8'), click: request.headers.click ?? '' }]);
+    return response.end('{}');
+  }
+  response.writeHead(200, { 'Content-Type': 'application/json' });
+  response.end(JSON.stringify(alerts.get(topic) ?? []));
+}
+
 createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/health') return response.end('ok');
+  if (request.url.startsWith('/alerts/')) return alert(request, response);
   if (request.method === 'POST' && request.url.startsWith('/v1/messages')) return anthropic(request, response);
   if (request.method !== 'POST' || request.url !== '/v1/chat/completions') return response.writeHead(404).end();
   const chunks = [];

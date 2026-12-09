@@ -51,6 +51,7 @@ type runtimeOptions struct {
 	WorkspaceNow    func() time.Time
 	SweepInterval   time.Duration
 	SchedulePoll    time.Duration
+	PhoneAlertPoll  time.Duration
 	BootIDReader    io.Reader
 }
 
@@ -441,6 +442,12 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		RemoteWorkerAPI:     remoteWorkerAPI,
 		ModelKeysFile:       modelKeysFile,
 		ModelKeySecret:      modelKeySecret,
+		PhoneAlertsFile: func() string {
+			if modelKeysFile != "" {
+				return filepath.Join(config.WebUI.SetupDirectory, "phone-alerts.json")
+			}
+			return ""
+		}(),
 		HarnessSettingsFile: func() string {
 			if config.WebUI.SetupDirectory != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "harness-settings.json")
@@ -604,6 +611,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	scheduleCtx, cancelSchedules := context.WithCancel(context.Background())
 	scheduleDone := make(chan struct{})
 	go dispatchSchedules(scheduleCtx, scheduleDone, gatedScheduleDispatcher{scheduleDispatcher, apiHandler.CanExecute}, options.SchedulePoll, logger)
+	alertsDone := make(chan struct{})
+	go apiHandler.RunPhoneAlerts(scheduleCtx, alertsDone, options.PhoneAlertPoll, logger)
 	if workerServer != nil {
 		go func() { serveDone <- workerServer.Serve(workerListener) }()
 	}
@@ -645,6 +654,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	cancelSweep()
 	sweepErr := waitForSweep(shutdownCtx, sweepDone)
 	scheduleErr := waitForSweep(shutdownCtx, scheduleDone)
+	if alertsErr := waitForSweep(shutdownCtx, alertsDone); scheduleErr == nil {
+		scheduleErr = alertsErr
+	}
 	var httpServers []*http.Server
 	httpServers = append(httpServers, server)
 	if workerServer != nil {

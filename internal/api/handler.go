@@ -43,8 +43,10 @@ const (
 type Config struct {
 	HarnessSettingsFile string
 	// ModelKeysFile stores browser-entered API keys sealed with ModelKeySecret.
-	ModelKeysFile          string
-	ModelKeySecret         restserver.ModelKeySecret
+	ModelKeysFile  string
+	ModelKeySecret restserver.ModelKeySecret
+	// PhoneAlertsFile stores the operator's alert link, sealed with ModelKeySecret.
+	PhoneAlertsFile        string
 	MaxRequestBodyBytes    int
 	MaxTaskBytes           int
 	RepositoryAliases      map[string]struct{}
@@ -81,6 +83,7 @@ type RemoteWorkerAPIConfig struct {
 
 type Handler struct {
 	harness          harnessState
+	alerts           *phoneAlerts
 	manager          restjobs.Manager
 	key              restserver.APIKey
 	config           Config
@@ -158,6 +161,17 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 			return nil, err
 		}
 		h.harness.keyStore, h.harness.keys = store, keys
+	}
+	if config.PhoneAlertsFile != "" {
+		secret, ok := config.ModelKeySecret.Key()
+		if !ok {
+			return nil, errors.New("phone alerts need a model key secret")
+		}
+		alerts, err := newPhoneAlerts(config.PhoneAlertsFile, secret)
+		if err != nil {
+			return nil, err
+		}
+		h.alerts = alerts
 	}
 	return h, nil
 }
@@ -252,7 +266,7 @@ func isDashboardOperator(r *http.Request) bool {
 }
 
 func dashboardRoute(path, method string) bool {
-	if path == "/v1/harness" {
+	if path == "/v1/harness" || path == "/v1/phone-alerts" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
 	if path == "/v1/worker-sessions" || path == "/v1/operations" {
@@ -325,7 +339,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -361,6 +375,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		h.serveHarnessSettings(w, r)
+	case path == "/v1/phone-alerts":
+		if caller.Role != "operator" {
+			writeError(w, 404, "not_found", "Resource not found.")
+			return
+		}
+		h.servePhoneAlerts(w, r, caller.ID)
 	case path == "/v1/worker-sessions":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)

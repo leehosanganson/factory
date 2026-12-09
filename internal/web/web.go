@@ -351,7 +351,7 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func dashboardProxyAllowed(path, method string) bool {
-	if path == "/ui/api/v1/harness" {
+	if path == "/ui/api/v1/harness" || path == "/ui/api/v1/phone-alerts" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
 	if path == "/ui/api/v1/threads" {
