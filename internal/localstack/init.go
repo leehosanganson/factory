@@ -35,7 +35,7 @@ type Options struct {
 	// PiDir optionally names a Pi agent directory; only auth.json and
 	// models.json are copied, and only when absent from the runtime.
 	PiDir string
-	// Harness selects the Worker's coding agent: "claude" (the default), "pi" or "codex".
+	// Harness selects the Worker's coding agent: "claude" (the default), "pi", "codex" or "opencode".
 	// Rerunning with a different harness switches an existing runtime.
 	Harness string
 	// ClaudeCredentials is the host path of a Claude Code credentials file to
@@ -69,7 +69,7 @@ func Init(options Options) (Report, error) {
 		options.Harness = "claude"
 	}
 	if _, ok := harnessProfiles[options.Harness]; !ok {
-		return Report{}, fmt.Errorf("unknown harness %q; use claude, pi or codex", options.Harness)
+		return Report{}, fmt.Errorf("unknown harness %q; use claude, pi, codex or opencode", options.Harness)
 	}
 	if options.ClaudeCredentials != "" && !filepath.IsAbs(options.ClaudeCredentials) {
 		return Report{}, errors.New("Claude credentials path must be absolute")
@@ -252,6 +252,8 @@ var harnessProfiles = map[string]map[string]any{
 	// Codex keeps each Thread's CODEX_HOME under the Worker's state directory,
 	// which is the persistent state mount, not /tmp (Codex refuses helper binaries there).
 	"codex": {"adapter": "codex", "executable": "/usr/local/bin/codex", "repositories": []string{"local"}},
+	// OpenCode keeps its private HOME under the Worker's state directory, the persistent state mount.
+	"opencode": {"adapter": "opencode", "executable": "/usr/local/bin/opencode", "repositories": []string{"local"}},
 }
 
 func remoteWorkerConfig(harness string) map[string]any {
