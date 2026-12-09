@@ -62,6 +62,14 @@ type submitterDashboardJobResponse struct {
 	CreatedAt        time.Time                      `json:"created_at"`
 	UpdatedAt        time.Time                      `json:"updated_at"`
 	Verification     *restjobs.VerificationEvidence `json:"verification,omitempty"`
+	// AgentName is the agent the Job ran on, or the one it asked for before it ran. Owners only.
+	AgentName string `json:"agent_name,omitempty"`
+	// RequestedAgent is the explicit agent the Job asked for; empty means Automatic. Owners only.
+	RequestedAgent string `json:"requested_agent,omitempty"`
+	// Agent is the friendly name of the agent that ran the Job, such as "Claude Code".
+	Agent string `json:"agent,omitempty"`
+	// Waiting says why a queued Job has not started: it asks for an agent no Worker has ready.
+	Waiting string `json:"waiting,omitempty"`
 	// Stopping is true while a cancellation the owner asked for is still being applied.
 	Stopping       bool   `json:"stopping,omitempty"`
 	Reply          string `json:"reply,omitempty"`
@@ -73,6 +81,14 @@ type submitterDashboardJobResponse struct {
 	PullRequest      *ownerPullRequest        `json:"pull_request,omitempty"`
 	// Download is true when the owner can download the change as a zip.
 	Download bool `json:"download,omitempty"`
+}
+
+// agentWords is the friendly label for an agent, or its name when the Controller does not know it.
+func agentWords(name string, statuses map[string]agentStatus) string {
+	if status, ok := statuses[name]; ok {
+		return status.Label
+	}
+	return name
 }
 
 // ownerPullRequest is the published pull request a Job's owner can open.
@@ -140,11 +156,11 @@ func projectDashboardThreadJob(job restjobs.Snapshot) dashboardThreadJobResponse
 // projectDashboardOperatorThreadJobs redacts Jobs that another principal submitted.
 // Jobs owned by operatorID get the same specification and reply projection that
 // a submitter receives for their own Thread.
-func projectDashboardOperatorThreadJobs(jobs []restjobs.Snapshot, operatorID string) []any {
+func projectDashboardOperatorThreadJobs(jobs []restjobs.Snapshot, operatorID string, statuses map[string]agentStatus) []any {
 	result := make([]any, 0, len(jobs))
 	for _, job := range jobs {
 		if operatorID != "" && job.Submitter == operatorID {
-			result = append(result, projectSubmitterThreadJob(job))
+			result = append(result, projectSubmitterThreadJob(job, statuses))
 			continue
 		}
 		result = append(result, projectDashboardThreadJob(job))
@@ -152,15 +168,28 @@ func projectDashboardOperatorThreadJobs(jobs []restjobs.Snapshot, operatorID str
 	return result
 }
 
-func projectSubmitterThreadJob(job restjobs.Snapshot) submitterThreadJobResponse {
+func projectSubmitterThreadJob(job restjobs.Snapshot, statuses map[string]agentStatus) submitterThreadJobResponse {
 	return submitterThreadJobResponse{
-		submitterDashboardJobResponse: projectSubmitterDashboardJob(job),
+		submitterDashboardJobResponse: projectSubmitterDashboardJob(job, statuses),
 		Specification:                 ownerSpecification{Repository: job.Request.Repository, Task: job.Request.Task},
 	}
 }
 
-func projectSubmitterDashboardJob(job restjobs.Snapshot) submitterDashboardJobResponse {
+func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]agentStatus) submitterDashboardJobResponse {
 	result := submitterDashboardJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job), Stopping: !job.Status.Terminal() && job.CancellationRequested}
+	result.RequestedAgent = job.Request.Agent
+	result.AgentName = job.ClaimedAgent
+	if result.AgentName == "" {
+		result.AgentName = job.Request.Agent
+	}
+	if job.ClaimedAgent != "" {
+		result.Agent = agentWords(job.ClaimedAgent, statuses)
+	}
+	if job.Status == restjobs.StatusQueued && job.Request.Agent != "" {
+		if status, ok := statuses[job.Request.Agent]; !ok || !status.Ready {
+			result.Waiting = "Waiting for a Worker with " + agentWords(job.Request.Agent, statuses) + " ready"
+		}
+	}
 	if job.Progress != nil {
 		stage, state := job.Progress.Stage, job.Progress.State
 		validStage := stage == "requirements" || stage == "implement" || stage == "review" || stage == "document"

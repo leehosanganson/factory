@@ -89,7 +89,7 @@ func TestPostgresRemoteClaimFiltersRepositoryCapabilities(t *testing.T) {
 	}
 	ctx := context.Background()
 	selection := HarnessSelection{Revision: 1, Provider: "local", Model: "original"}
-	claim, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"widget", "other"}, false, nil, &selection)
+	claim, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"widget", "other"}, false, nil, []HarnessSelection{selection})
 	if err != nil || claim.Job.ID != compatible.ID {
 		t.Fatalf("claim with other-only capability=(%+v,%v), want matching job %s", claim, err, compatible.ID)
 	}
@@ -101,7 +101,7 @@ func TestPostgresRemoteClaimFiltersRepositoryCapabilities(t *testing.T) {
 		t.Fatalf("claim retry with changed capability set=%v, want conflict", err)
 	}
 	selection.Model = "changed"
-	retry, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "widget"}, false, nil, &selection)
+	retry, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "widget"}, false, nil, []HarnessSelection{selection})
 	if err != nil || retry.Harness.Model != "original" {
 		t.Fatalf("retry changed harness: %+v %v", retry.Harness, err)
 	}

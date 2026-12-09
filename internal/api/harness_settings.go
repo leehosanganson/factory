@@ -3,6 +3,7 @@ package restapi
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -10,8 +11,11 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 // HarnessSettings contains no secrets, paths, commands, or provider endpoints.
@@ -307,16 +311,87 @@ func (h *Handler) harnessReady() bool {
 	return false
 }
 
-// defaultHarnessLocked picks the agent a claim runs on: the first ready agent
-// in preference order that the Worker reports ready.
-func (h *Handler) defaultHarnessLocked(workerReady func(string) bool) (HarnessSettings, string, bool) {
+// claimableHarnessSelectionsLocked lists every agent that both the Controller
+// and the claiming Worker report ready, in default order. The first entry runs
+// Jobs that name no agent; a Job that names an agent runs only on its entry.
+func (h *Handler) claimableHarnessSelectionsLocked(workerReady func(string) bool) []restjobs.HarnessSelection {
+	var selections []restjobs.HarnessSelection
 	for _, name := range h.visibleAgentsLocked() {
 		agent := h.harness.agents[name]
 		if workerReady(name) && h.agentReadyLocked(agent) {
-			return agent.settings, name, true
+			s := agent.settings
+			selections = append(selections, restjobs.HarnessSelection{Agent: name, Revision: s.Revision, Provider: s.Provider, Model: s.Model, Validation: s.Validation})
 		}
 	}
-	return HarnessSettings{}, "", false
+	return selections
+}
+
+// agentStatus is what submitters may learn about an agent: a friendly label and readiness.
+type agentStatus struct {
+	Label string
+	Ready bool
+}
+
+// agentStatuses maps each named agent the Controller knows to its label and readiness.
+func (h *Handler) agentStatuses() map[string]agentStatus {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	statuses := make(map[string]agentStatus, len(h.harness.agents))
+	for name, agent := range h.harness.agents {
+		if name == "" {
+			continue
+		}
+		label := name
+		if agent.adapter != "" {
+			label = HarnessAgentLabel(agent.adapter)
+		}
+		statuses[name] = agentStatus{Label: label, Ready: h.agentReadyLocked(agent)}
+	}
+	return statuses
+}
+
+// agentChoiceError explains why the Controller cannot take a named agent, or returns "" when it can.
+// Automatic (the empty name) is always accepted. A Job that names an agent the Controller does not
+// know would queue forever, so it is refused at the boundary instead.
+func (h *Handler) agentChoiceError(name string) string {
+	if name == "" {
+		return ""
+	}
+	statuses := h.agentStatuses()
+	if len(statuses) == 0 {
+		return "This server can't choose an agent; leave it as Automatic."
+	}
+	if _, ok := statuses[name]; ok {
+		return ""
+	}
+	names := make([]string, 0, len(statuses))
+	for known := range statuses {
+		names = append(names, known)
+	}
+	sortAgentNames(names)
+	return fmt.Sprintf("Unknown agent %q. Choose one of: %s.", name, strings.Join(names, ", "))
+}
+
+// AgentChoice is one named agent a submitter may choose. It carries no models, keys, or Worker identity.
+type AgentChoice struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Ready bool   `json:"ready"`
+}
+
+// AgentChoices lists the named agents in default order for the request forms.
+func (h *Handler) AgentChoices() []AgentChoice {
+	statuses := h.agentStatuses()
+	names := make([]string, 0, len(statuses))
+	for name := range statuses {
+		names = append(names, name)
+	}
+	sortAgentNames(names)
+	choices := make([]AgentChoice, 0, len(names))
+	for _, name := range names {
+		choices = append(choices, AgentChoice{Name: name, Label: statuses[name].Label, Ready: statuses[name].Ready})
+	}
+	return choices
 }
 
 // startRevalidationLocked asks the Worker to check a previously confirmed

@@ -73,6 +73,42 @@ func setListTestCreatedAt(t *testing.T, store Store, ids ...string) {
 
 func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 	t.Helper()
+	t.Run("requested agent persists, is validated, and is part of idempotent replay", func(t *testing.T) {
+		store := newStore(t)
+		defer func() {
+			switch typed := store.(type) {
+			case *SQLiteStore:
+				_ = typed.CloseStore()
+			case *PostgresStore:
+				_ = typed.CloseStore()
+			default:
+				store.Close()
+			}
+		}()
+		admitted, _, err := store.AdmitAs("request-agent-codex", "alice", Request{Repository: "widget", Task: "use codex", Agent: "codex"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err := store.Get(admitted.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stored.Request.Agent != "codex" {
+			t.Fatalf("stored agent = %q, want codex", stored.Request.Agent)
+		}
+		for _, bad := range []string{"has space", "-leading", "../escape", strings.Repeat("a", 65)} {
+			if _, _, err := store.AdmitAs("request-agent-bad-"+bad[:1], "alice", Request{Repository: "widget", Task: "bad agent", Agent: bad}); !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("agent %q error = %v, want ErrInvalidInput", bad, err)
+			}
+		}
+		if _, _, err := store.AdmitAs("request-agent-codex", "alice", Request{Repository: "widget", Task: "use codex", Agent: "claude"}); !errors.Is(err, ErrIdempotencyConflict) {
+			t.Fatalf("replay with a different agent error = %v, want ErrIdempotencyConflict", err)
+		}
+		replay, replayed, err := store.AdmitAs("request-agent-codex", "alice", Request{Repository: "widget", Task: "use codex", Agent: "codex"})
+		if err != nil || !replayed || replay.ID != admitted.ID {
+			t.Fatalf("same agent replay = %+v replayed=%v err=%v", replay, replayed, err)
+		}
+	})
 	t.Run("public admission rejects the reserved schedule namespace", func(t *testing.T) {
 		store := newStore(t)
 		defer func() {
