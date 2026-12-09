@@ -1,6 +1,6 @@
 # Desktop launcher core
 
-The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) behaves like `factory start`; with a terminal, the no-argument behaviour is unchanged. Status pages, CI, and packaging are not implemented yet, and no images are published yet; this document covers only the Go core.
+The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) behaves like `factory start`; with a terminal, the no-argument behaviour is unchanged. Status pages, launcher CI, and packaging are not implemented yet; this document covers the Go core and the image publishing workflow.
 
 ## What `factory start` does
 
@@ -18,6 +18,12 @@ The `factory` binary can start the local Compose stack without a terminal: `fact
 ## Images and tags
 
 Images are `${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-{controller,worker,ui}:${FACTORY_IMAGE_TAG}`. The default tag is the build version, but only when that version is a release such as `v1.2.3` or `v1.2.3-rc.1`. Any other build (`dev`, a bare commit hash, or a dirty tree) must set `FACTORY_IMAGE_TAG`, or the launcher refuses to start.
+
+The release workflow (`.github/workflows/release.yml`) publishes the three images to GHCR at `ghcr.io/leehosanganson` for `linux/amd64` and `linux/arm64` only when a stable `vX.Y.Z` tag is pushed and the tests pass. The images are built by `.github/workflows/images.yml`, which the release workflow calls before it publishes the GitHub release. Each image gets the exact tag and also `latest`, which the launcher does not use. Pre-release tags such as `vX.Y.Z-pre` are refused by the release workflow, so no pre-release images are published, although the launcher accepts those tags. A manual `workflow_dispatch` run of `images.yml` builds both platforms and pushes nothing. No release has been made yet, so no images are published yet.
+
+GHCR packages default to private. After the first tagged push, an operator must set each of `factory-controller`, `factory-worker` and `factory-ui` to public once in the package settings, or a pull without a login fails.
+
+To pull other images, set `FACTORY_REGISTRY` to another image name prefix and `FACTORY_IMAGE_TAG` to the tag to pull, for example `FACTORY_IMAGE_TAG=v1.2.3`.
 
 ## Settings
 
@@ -46,6 +52,6 @@ Images are `${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-{controller,work
 ## Not done
 
 - macOS has not been run; only the `open` command selection is in place.
-- No images are published, and no release or packaging exists.
+- Images are published only on stable release tags after the tests pass, and no release has been made yet; no packaging exists.
 - Status pages, CI for the launcher, and a double-click package are later slices.
 - Identity is the page title, so a different app that uses the same title would be taken as Factory.

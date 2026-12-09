@@ -1,0 +1,128 @@
+name: Images
+
+# Builds the three Compose images for the desktop launcher. release.yml calls this
+# workflow with push: true after the release tests pass. A workflow_dispatch run is a
+# dry run: it builds both platforms and pushes nothing.
+
+on:
+  workflow_call:
+    inputs:
+      push:
+        description: Publish the images to GHCR. Only the release workflow passes true, for a stable v* tag.
+        type: boolean
+        required: false
+        default: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Must match DefaultRegistry in internal/launcher/launcher.go.
+  REGISTRY: ghcr.io/leehosanganson
+
+jobs:
+  prepare:
+    name: Resolve image version and push mode
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      latest: ${{ steps.version.outputs.latest }}
+      push: ${{ steps.version.outputs.push }}
+    steps:
+      - name: Resolve version
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_PUSH: ${{ inputs.push }}
+        run: |
+          set -euo pipefail
+          # The release workflow's validate job accepts only stable vX.Y.Z tags before it
+          # calls this workflow, so no tag pattern is checked here.
+          if [[ $EVENT_NAME != workflow_dispatch && $INPUT_PUSH == true ]]; then
+            if [[ $REF_TYPE != tag ]]; then
+              echo "Refusing to publish images from a $REF_TYPE ref; only tags are published" >&2
+              exit 1
+            fi
+            version=$REF_NAME
+            push=true
+            latest=true
+          else
+            version=dev
+            push=false
+            latest=false
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "push=$push" >> "$GITHUB_OUTPUT"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.image }}
+    needs: [prepare]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: factory-controller
+            target: controller
+          - image: factory-worker
+            target: agent-worker
+          - image: factory-ui
+            target: web
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: needs.prepare.outputs.push == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve image tags
+        id: tags
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          LATEST: ${{ needs.prepare.outputs.latest }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -euo pipefail
+          tags="$REGISTRY/$IMAGE:$VERSION"
+          if [[ $LATEST == true ]]; then
+            tags="$tags"$'\n'"$REGISTRY/$IMAGE:latest"
+          fi
+          {
+            echo "list<<EOF"
+            echo "$tags"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: ${{ needs.prepare.outputs.push == 'true' }}
+          build-args: |
+            VERSION=${{ needs.prepare.outputs.version }}
+            GO_TAGS=
+          tags: ${{ steps.tags.outputs.list }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
