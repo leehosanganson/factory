@@ -519,3 +519,10 @@ func newToken() ([]byte, error) {
 func constant(contents []byte) func() ([]byte, error) {
 	return func() ([]byte, error) { return contents, nil }
 }
+
+// SetEnvValue sets or removes one key in a Compose env file written by Init.
+// Launchers use it to record a choice, such as the UI port, for later starts.
+func SetEnvValue(path, key, value string) error {
+	var report Report
+	return setEnvValue(path, key, value, &report)
+}

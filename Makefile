@@ -68,6 +68,12 @@ compose-check:
 	@POSTGRES_PASSWORD=check $(COMPOSE) --env-file /dev/null -f docker-compose.yaml config --format json \
 		| jq -e '[.services | to_entries[] | select(.value.ports) | .key] == ["ui"]' >/dev/null || { echo 'A service other than ui publishes a port' >&2; exit 1; }
 	@POSTGRES_PASSWORD=check $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.dev.yaml config --quiet
+	@# The desktop launcher's Compose file must match docker-compose.yaml except for
+	@# image references, which it pulls instead of building.
+	@normalize='{services: (.services | with_entries(.value |= del(.image, .build))), networks, volumes}'; \
+	  root="$$(POSTGRES_PASSWORD=check FACTORY_RUNTIME_DIR=/factory-compose-check $(COMPOSE) --project-name factory-compose-check --env-file /dev/null -f docker-compose.yaml config --format json | jq -S "$$normalize")"; \
+	  launcher="$$(POSTGRES_PASSWORD=check FACTORY_RUNTIME_DIR=/factory-compose-check FACTORY_IMAGE_TAG=check $(COMPOSE) --project-name factory-compose-check --env-file /dev/null -f internal/launcher/compose.yaml config --format json | jq -S "$$normalize")"; \
+	  if [ "$$root" != "$$launcher" ]; then echo 'internal/launcher/compose.yaml has drifted from docker-compose.yaml; compare their services, networks and volumes' >&2; exit 1; fi
 
 # End-to-end suite: a disposable stack with a fake model, driven by Playwright
 # in Docker. See e2e/README.md. A failed run leaves the stack up for

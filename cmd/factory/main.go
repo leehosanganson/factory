@@ -78,6 +78,8 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 		case "version":
 			fmt.Fprintln(out, version)
 			return nil
+		case "start", "stop", "status":
+			return runLauncher(args[0], args[1:], out)
 		case "probe":
 			return runProbe(args[1:], out)
 		case "compose":
@@ -278,6 +280,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			return fmt.Errorf("unknown command %q (try factory help)", args[0])
 		}
 	}
+	if launcherByDefault(in, out) {
+		return runLauncher("start", nil, out)
+	}
 	ctx, stop := foregroundContext()
 	defer stop()
 	return runPipelineContext(ctx, nil, false, in, out)
@@ -388,7 +393,7 @@ func commandHelpRequested(args []string) bool {
 		return len(args) == 4 && args[1] == "bundle" && (args[2] == "create" || args[2] == "verify" || args[2] == "inspect" || args[2] == "restore") && (args[3] == "-h" || args[3] == "--help" || args[3] == "help")
 	}
 	switch args[0] {
-	case "implement", "tidy", "job", "run", "monitor", "work", "rest", "doctor", "worker", "issue-poller", "intake-owner", "probe", "compose":
+	case "implement", "tidy", "job", "run", "monitor", "work", "rest", "doctor", "worker", "issue-poller", "intake-owner", "probe", "compose", "start", "stop", "status":
 		for _, arg := range args[1:] {
 			if arg == "-h" || arg == "--help" || arg == "help" && len(args) == 2 {
 				return true
@@ -415,6 +420,14 @@ func printCommandHelp(out io.Writer, args []string) {
 	case "rest":
 		title = "REST job client"
 		commands = restClientHelp()
+	case "start", "stop", "status":
+		title = "Desktop launcher"
+		commands = []helpCommand{
+			{"factory start", "Prepare Factory's private state, pull or reuse its images, start the stack, and open the setup page."},
+			{"factory stop", "Stop the stack and keep its volumes."},
+			{"factory status", "Show the address and whether Factory answers."},
+		}
+		paragraphs = []string{"State lives in FACTORY_HOME, or the user configuration directory's Factory folder. FACTORY_IMAGE_TAG selects the image tag (a development build needs it set), FACTORY_REGISTRY the registry, FACTORY_UI_PORT the port (otherwise 8443 or the next free port), FACTORY_SKIP_PULL=1 skips pulling, and FACTORY_NO_BROWSER=1 leaves the browser closed."}
 	case "compose":
 		title = "Local Compose stack"
 		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi] [--claude-credentials <file>] [--pi-dir <dir>]", "Create the private files the local Compose stack needs."}}
@@ -1023,6 +1036,9 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory issue-poller list|resolve --config <absolute-path>", "Inspect or resolve bounded issue-poller operator outcomes."},
 		{"factory rest <command>", "Submit and inspect jobs on a configured REST server."},
 		{"factory doctor", "Check local setup without starting work."},
+		{"factory start", "Start Factory in Docker and open the setup page; with no arguments, a double-click does the same."},
+		{"factory stop", "Stop Factory and keep its data."},
+		{"factory status", "Show the Factory address and whether it is running."},
 		{"factory compose init [--harness claude|pi]", "Create the private files the local Compose stack needs (used by make up)."},
 		{"factory probe --url <readyz-url>", "Check a readiness endpoint for container health checks."},
 		{"factory version", "Print the build version."},
