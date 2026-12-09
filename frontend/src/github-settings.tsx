@@ -129,7 +129,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       <p className="muted">Factory needs a token: a password-like code that lets Factory act on GitHub for you. Create one this way:</p>
       <ol>
         <li>Open <a href={tokenPage} target="_blank" rel="noreferrer">GitHub's token page</a> (it opens in a new tab) and choose "Generate new token".</li>
-        <li>Choose only the repositories you want, then set Contents: Read and write and Pull requests: Read and write.</li>
+        <li>Choose only the repositories you want, then set Contents: Read and write, Issues: Read and write, and Pull requests: Read and write.</li>
         <li>Click "Generate token" and copy it right away. GitHub shows it only once.</li>
         <li>Paste it below and choose "Connect GitHub".</li>
       </ol>

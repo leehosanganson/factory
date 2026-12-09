@@ -43,16 +43,46 @@ type Store interface {
 	IssuePollerOutcome(context.Context, string, int, string) (string, error)
 }
 
+// ErrIssuesForbidden reports that GitHub answered HTTP 403 to an issue read,
+// which means the token lacks Issues read permission for the source.
+var ErrIssuesForbidden = errors.New("GitHub would not let Factory read issues")
+
+// ErrGitHubUnauthorized reports that GitHub answered HTTP 401, so the saved token
+// was not accepted.
+var ErrGitHubUnauthorized = errors.New("GitHub rejected the token")
+
+// ErrGitHubRateLimited reports that GitHub asked Factory to slow down.
+var ErrGitHubRateLimited = errors.New("GitHub rate limit reached")
+
+// providerError keeps the fixed message and preserves only the access class.
+func providerError(message string, err error) error {
+	for _, class := range []error{ErrIssuesForbidden, ErrGitHubUnauthorized, ErrGitHubRateLimited} {
+		if errors.Is(err, class) {
+			return fmt.Errorf("%s: %w", message, class)
+		}
+	}
+	return errors.New(message)
+}
+
 type Poller struct {
 	Config     Config
 	Generation map[string]int64
 	Provider   Provider
 	Store      Store
 	Log        io.Writer
+	// Principal is the submitter for admitted Threads. Empty means the CLI poller principal.
+	Principal string
+}
+
+func (p Poller) principal() string {
+	if p.Principal != "" {
+		return p.Principal
+	}
+	return principalID
 }
 
 func (p Poller) Run(ctx context.Context) error {
-	if ctx == nil || p.Provider == nil || p.Store == nil || p.Config.Interval() <= 0 || p.Config.BatchSize < 1 || p.Config.BatchSize > maxCandidates || p.Config.TaskBytes < 1 || p.Config.TaskBytes > maxTaskBytes || p.Config.RegistryBytes < 1 || p.Config.RegistryBytes > 256<<20 || !safeLabel(p.Config.Trigger) || len(p.Config.Sources) == 0 {
+	if ctx == nil || p.Provider == nil || p.Store == nil || p.Config.Interval() <= 0 || p.Config.BatchSize < 1 || p.Config.BatchSize > maxCandidates || p.Config.TaskBytes < 1 || p.Config.TaskBytes > maxTaskBytes || p.Config.RegistryBytes < 1 || p.Config.RegistryBytes > 256<<20 || !ValidLabel(p.Config.Trigger) || len(p.Config.Sources) == 0 {
 		return errors.New("issue poller is not configured")
 	}
 	ticker := time.NewTicker(p.Config.Interval())
@@ -70,7 +100,7 @@ func (p Poller) Run(ctx context.Context) error {
 }
 
 func (p Poller) PollOnce(ctx context.Context) error {
-	if ctx == nil || p.Provider == nil || p.Store == nil || p.Config.TaskBytes < 1 || p.Config.TaskBytes > maxTaskBytes || p.Config.RegistryBytes < 1 || p.Config.RegistryBytes > 256<<20 || !safeLabel(p.Config.Trigger) {
+	if ctx == nil || p.Provider == nil || p.Store == nil || p.Config.TaskBytes < 1 || p.Config.TaskBytes > maxTaskBytes || p.Config.RegistryBytes < 1 || p.Config.RegistryBytes > 256<<20 || !ValidLabel(p.Config.Trigger) {
 		return errors.New("issue poller is not configured")
 	}
 	pending, err := p.Store.ListIssuePollerPending(ctx)
@@ -104,7 +134,7 @@ func (p Poller) PollOnce(ctx context.Context) error {
 		candidatePage, err := p.Provider.Candidates(ctx, source, p.Config.Trigger, p.Config.BatchSize, page)
 		if err != nil {
 			if firstErr == nil {
-				firstErr = errors.New("read GitHub issue candidates")
+				firstErr = providerError("read GitHub issue candidates", err)
 			}
 			continue
 		}
@@ -127,7 +157,7 @@ func (p Poller) PollOnce(ctx context.Context) error {
 			if err != nil {
 				pageSafe = false
 				if firstErr == nil {
-					firstErr = errors.New("recheck GitHub issue candidate")
+					firstErr = providerError("recheck GitHub issue candidate", err)
 				}
 				continue
 			}
@@ -216,7 +246,7 @@ func (p Poller) dispatch(ctx context.Context, destination string, snapshot issue
 	if generation < 1 {
 		generation = 1
 	}
-	thread, _, err := p.Store.AdmitIssuePollerThread(ctx, idempotencyKey(destination, snapshot.Repository, snapshot.Number, snapshot.Version), principalID, request, p.Config.Trigger, restjobs.IntakeOwner{SourceRepository: snapshot.Repository, TriggerLabel: p.Config.Trigger, Kind: restjobs.IntakeOwnerPoller, Generation: generation})
+	thread, _, err := p.Store.AdmitIssuePollerThread(ctx, idempotencyKey(destination, snapshot.Repository, snapshot.Number, snapshot.Version), p.principal(), request, p.Config.Trigger, restjobs.IntakeOwner{SourceRepository: snapshot.Repository, TriggerLabel: p.Config.Trigger, Kind: restjobs.IntakeOwnerPoller, Generation: generation})
 	if errors.Is(err, restjobs.ErrProvenanceConflict) {
 		if quarantineErr := p.Store.RecordIssuePollerQuarantine(ctx, snapshot.Repository, snapshot.Number, snapshot.Version, "provenance_conflict"); quarantineErr != nil {
 			return false, errors.New("issue provenance conflict quarantine was not durably confirmed; trigger label retained")
@@ -226,11 +256,11 @@ func (p Poller) dispatch(ctx context.Context, destination string, snapshot issue
 	if err != nil {
 		return false, errors.New("durable issue admission was not confirmed; trigger label retained")
 	}
-	if len(thread.Jobs) != 1 || len(thread.Thread.JobIDs) != 1 || thread.Thread.ID == "" || thread.Thread.Submitter != principalID || thread.Thread.JobIDs[0] != thread.Jobs[0].ID {
+	if len(thread.Jobs) != 1 || len(thread.Thread.JobIDs) != 1 || thread.Thread.ID == "" || thread.Thread.Submitter != p.principal() || thread.Thread.JobIDs[0] != thread.Jobs[0].ID {
 		return false, errors.New("durable issue Thread admission could not be verified; trigger label retained")
 	}
 	admitted := thread.Jobs[0]
-	if admitted.ID == "" || admitted.Request.Repository != destination || admitted.Request.Task != task || admitted.Request.Issue == nil || *admitted.Request.Issue != snapshot.Number || admitted.Request.IssueProvenance == nil || *admitted.Request.IssueProvenance != *request.IssueProvenance || admitted.Submitter != principalID || (admitted.Status != restjobs.StatusQueued && admitted.Status != restjobs.StatusRunning && !admitted.Status.Terminal()) {
+	if admitted.ID == "" || admitted.Request.Repository != destination || admitted.Request.Task != task || admitted.Request.Issue == nil || *admitted.Request.Issue != snapshot.Number || admitted.Request.IssueProvenance == nil || *admitted.Request.IssueProvenance != *request.IssueProvenance || admitted.Submitter != p.principal() || (admitted.Status != restjobs.StatusQueued && admitted.Status != restjobs.StatusRunning && !admitted.Status.Terminal()) {
 		return false, errors.New("durable issue Thread admission could not be verified; trigger label retained")
 	}
 	return true, p.finishLabel(ctx, snapshot.Repository, snapshot.Number, snapshot.Version, p.Config.Trigger)
@@ -330,8 +360,10 @@ func validVersion(value string) bool {
 	return true
 }
 
-func safeLabel(value string) bool {
-	if !labelPattern.MatchString(value) || strings.TrimSpace(value) != value {
+// ValidLabel reports whether value is a label name Factory can search and remove
+// exactly. Commas are refused because GitHub reads the labels query as a list.
+func ValidLabel(value string) bool {
+	if !labelPattern.MatchString(value) || strings.TrimSpace(value) != value || strings.ContainsRune(value, ',') {
 		return false
 	}
 	for _, char := range value {

@@ -6,6 +6,7 @@ import { ThreadBoard, statusWords, threadLabel } from './thread-board';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings } from './github-settings';
+import { IssueIntakeSettings } from './issue-intake-settings';
 import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { AlertsControl, useDoneAlerts } from './alerts';
@@ -669,6 +670,7 @@ function App() {
   if (route === 'harness') return frame(<>
     <HarnessSettings key={session.csrf} csrf={session.csrf || ''} />
     {session.role === 'operator' && <GitHubSettings key={session.csrf} csrf={session.csrf || ''} onRepositoriesChanged={() => void refreshReadiness()} />}
+    {session.role === 'operator' && <IssueIntakeSettings key={session.csrf} csrf={session.csrf || ''} />}
   </>);
   return frame(<>{readiness}
     <div className="welcome"><div><h1>Tasks and schedules</h1><p className="muted">Queue one-off requests, check recent requests and schedules, and look into anything that needs attention.</p></div><button className="secondary" type="button" onClick={() => { void refreshJobs(); void refreshSchedules(); setRecoveryRefresh((current) => current + 1); }}>Refresh</button></div>

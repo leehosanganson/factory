@@ -8,40 +8,61 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	issuepkg "github.com/leehosanganson/factory/internal/issue"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
 
-type ghCommand func(context.Context, string, string, ...string) ([]byte, error)
+const (
+	githubRequestTimeout = 20 * time.Second
+	githubResponseLimit  = 2 << 20
+)
 
 type GitHub struct {
-	token string
-	run   ghCommand
+	token  string
+	origin string
+	client *http.Client
 }
 
+// NewGitHub reads issues from the provider's fixed GitHub REST API origin.
 func NewGitHub(token string) (*GitHub, error) {
+	return NewGitHubAt(restprovider.GitHubAPIOrigin, token)
+}
+
+// NewGitHubAt reads issues from origin, the connected GitHub API base the Controller already uses for its other calls.
+func NewGitHubAt(origin, token string) (*GitHub, error) {
 	if strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n\x00") {
 		return nil, errors.New("GitHub issue-poller token is invalid")
 	}
-	return &GitHub{token: token, run: runGH}, nil
+	parsed, err := url.Parse(origin)
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" || parsed.Path != "" || parsed.RawQuery != "" {
+		return nil, errors.New("GitHub API origin is invalid")
+	}
+	client := &http.Client{Timeout: githubRequestTimeout, CheckRedirect: refuseRedirect}
+	return newGitHub(token, origin, client), nil
 }
 
-func newGitHub(token string, run ghCommand) *GitHub { return &GitHub{token: token, run: run} }
+func newGitHub(token, origin string, client *http.Client) *GitHub {
+	return &GitHub{token: token, origin: origin, client: client}
+}
+
+// refuseRedirect keeps the bearer token on the configured origin.
+func refuseRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 func (g *GitHub) Candidates(ctx context.Context, repository, label string, limit, page int) (CandidatePage, error) {
 	if !validSourceRepository(repository) || !labelPattern.MatchString(label) || limit < 1 || limit > maxCandidates || page < 1 {
 		return CandidatePage{}, errors.New("invalid GitHub candidate query")
 	}
-	endpoint := "repos/" + repository + "/issues"
-	data, err := g.run(ctx, g.token, endpoint, "-f", "state=open", "-f", "labels="+label, "-F", "per_page="+fmt.Sprint(limit), "-F", "page="+fmt.Sprint(page))
+	query := url.Values{"state": {"open"}, "labels": {label}, "per_page": {strconv.Itoa(limit)}, "page": {strconv.Itoa(page)}}
+	data, err := g.do(ctx, http.MethodGet, "/repos/"+repository+"/issues", query)
 	if err != nil {
-		return CandidatePage{}, errors.New("GitHub candidate query failed")
+		return CandidatePage{}, providerError("GitHub candidate query failed", err)
 	}
 	var entries []githubIssue
 	if json.Unmarshal(data, &entries) != nil {
@@ -65,10 +86,9 @@ func (g *GitHub) GetIssue(ctx context.Context, repository string, number int) (i
 	if !validSourceRepository(repository) || number < 1 {
 		return issuepkg.IssueSnapshot{}, nil, false, errors.New("invalid GitHub issue identity")
 	}
-	endpoint := fmt.Sprintf("repos/%s/issues/%d", repository, number)
-	data, err := g.run(ctx, g.token, endpoint)
+	data, err := g.do(ctx, http.MethodGet, fmt.Sprintf("/repos/%s/issues/%d", repository, number), nil)
 	if err != nil {
-		return issuepkg.IssueSnapshot{}, nil, false, errors.New("GitHub issue re-fetch failed")
+		return issuepkg.IssueSnapshot{}, nil, false, providerError("GitHub issue re-fetch failed", err)
 	}
 	var entry githubIssue
 	if json.Unmarshal(data, &entry) != nil {
@@ -92,11 +112,58 @@ func (g *GitHub) RemoveLabel(ctx context.Context, repository string, number int,
 	if !validSourceRepository(repository) || number < 1 || !labelPattern.MatchString(label) {
 		return errors.New("invalid GitHub label removal request")
 	}
-	endpoint := fmt.Sprintf("repos/%s/issues/%d/labels/%s", repository, number, urlPathEscape(label))
-	if _, err := g.run(ctx, g.token, endpoint, "--method", "DELETE"); err != nil {
+	endpoint := fmt.Sprintf("/repos/%s/issues/%d/labels/%s", repository, number, urlPathEscape(label))
+	if _, err := g.do(ctx, http.MethodDelete, endpoint, nil); err != nil {
 		return errors.New("GitHub trigger-label removal failed")
 	}
 	return nil
+}
+
+// do sends one authenticated request to the configured GitHub API origin and returns a bounded body on success.
+func (g *GitHub) do(ctx context.Context, method, endpoint string, query url.Values) ([]byte, error) {
+	target := g.origin + endpoint
+	if query != nil {
+		target += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, nil)
+	if err != nil {
+		return nil, errors.New("build GitHub request")
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Authorization", "Bearer "+g.token)
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return nil, errors.New("GitHub request transport failed")
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, githubResponseLimit+1))
+	if err != nil {
+		return nil, errors.New("GitHub response could not be read")
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, githubStatusError(resp)
+	}
+	if len(data) > githubResponseLimit {
+		return nil, errors.New("GitHub response too large")
+	}
+	return data, nil
+}
+
+// githubStatusError keeps only the permission and rate-limit classes. A rate-limited 403 is not a permission failure.
+func githubStatusError(resp *http.Response) error {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		return ErrGitHubUnauthorized
+	case resp.StatusCode == http.StatusTooManyRequests:
+		return ErrGitHubRateLimited
+	case resp.StatusCode == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0"):
+		return ErrGitHubRateLimited
+	case resp.StatusCode == http.StatusForbidden:
+		return ErrIssuesForbidden
+	default:
+		return fmt.Errorf("GitHub returned HTTP %d", resp.StatusCode)
+	}
 }
 
 func hasPullRequest(value json.RawMessage) bool {
@@ -152,63 +219,6 @@ func validSourceRepository(repository string) bool {
 
 func validIssueURL(value, repository string, number int) bool {
 	return value == fmt.Sprintf("https://github.com/%s/issues/%d", repository, number)
-}
-
-func runGH(ctx context.Context, token, endpoint string, extra ...string) ([]byte, error) {
-	directory, err := os.MkdirTemp("", "factory-issue-poller-gh-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(directory)
-	if err := os.Chmod(directory, 0o700); err != nil {
-		return nil, err
-	}
-	args := []string{"api", endpoint}
-	args = append(args, extra...)
-	command := exec.CommandContext(ctx, "gh", args...)
-	command.Env = cleanEnv(os.Environ())
-	command.Dir = directory
-	command.Env = append(command.Env, "GH_TOKEN="+token, "GH_CONFIG_DIR="+filepath.Clean(directory), "GH_PROMPT_DISABLED=1")
-	output := &boundedBuffer{limit: 2 << 20}
-	command.Stdout = output
-	command.Stderr = &boundedBuffer{limit: 8192}
-	if err := command.Run(); err != nil {
-		return nil, errors.New("GitHub CLI request failed")
-	}
-	if output.overflow {
-		return nil, errors.New("GitHub response too large")
-	}
-	return output.data, nil
-}
-
-type boundedBuffer struct {
-	limit    int
-	data     []byte
-	overflow bool
-}
-
-func (b *boundedBuffer) Write(p []byte) (int, error) {
-	original := len(p)
-	remaining := b.limit - len(b.data)
-	if remaining > 0 {
-		b.data = append(b.data, p[:min(remaining, len(p))]...)
-	}
-	if len(p) > remaining {
-		b.overflow = true
-	}
-	return original, nil
-}
-
-func cleanEnv(input []string) []string {
-	result := make([]string, 0, len(input))
-	for _, entry := range input {
-		key, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(key, "GH_") || key == "GITHUB_TOKEN" {
-			continue
-		}
-		result = append(result, entry)
-	}
-	return result
 }
 
 func urlPathEscape(value string) string {

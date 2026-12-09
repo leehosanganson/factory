@@ -3,18 +3,43 @@ package poller
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
 
-func TestGitHubCandidatesAreIssuesWithExactLabel(t *testing.T) {
+const issueListBody = `[{"id":1,"number":3,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/acme/repo/issues/3","updated_at":"2026-01-01T00:00:00Z","labels":[{"name":"needs work"}]},{"id":2,"number":4,"title":"PR","body":"","state":"open","html_url":"https://github.com/acme/repo/issues/4","updated_at":"2026-01-01T00:00:00Z","pull_request":{"url":"x"},"labels":[{"name":"needs work"}]},{"id":3,"number":5,"title":"Other","body":"","state":"open","html_url":"https://github.com/acme/repo/issues/5","updated_at":"2026-01-01T00:00:00Z","labels":[{"name":"Needs work"}]}]`
+
+func newTestGitHub(t *testing.T, token string, handler http.HandlerFunc) *GitHub {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	return newGitHub(token, server.URL, &http.Client{Timeout: 5 * time.Second, CheckRedirect: refuseRedirect})
+}
+
+func TestNewGitHubUsesTheProviderAPIOrigin(t *testing.T) {
+	client, err := NewGitHub("token")
+	if err != nil || client.origin != restprovider.GitHubAPIOrigin {
+		t.Fatalf("origin=%q err=%v, want %q", client.origin, err, restprovider.GitHubAPIOrigin)
+	}
+}
+
+func TestGitHubCandidatesQueryOpenIssuesWithExactLabelAndPage(t *testing.T) {
 	calls := 0
-	client := newGitHub("scoped-token", func(_ context.Context, token, endpoint string, extra ...string) ([]byte, error) {
+	client := newTestGitHub(t, "scoped-token", func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if token != "scoped-token" || endpoint != "repos/acme/repo/issues" || len(extra) != 8 || extra[3] != "labels=needs work" || extra[7] != "page=2" {
-			t.Fatalf("credential/query not scoped: token=%q endpoint=%q args=%v", token, endpoint, extra)
+		query := r.URL.Query()
+		if r.Method != http.MethodGet || r.URL.Path != "/repos/acme/repo/issues" || query.Get("state") != "open" || query.Get("labels") != "needs work" || query.Get("per_page") != "10" || query.Get("page") != "2" {
+			t.Errorf("unexpected list request: %s %s?%s", r.Method, r.URL.Path, r.URL.RawQuery)
 		}
-		return []byte(`[{"id":1,"number":3,"title":"Issue","body":"body","state":"open","html_url":"https://github.com/acme/repo/issues/3","updated_at":"2026-01-01T00:00:00Z","labels":[{"name":"needs work"}]},{"id":2,"number":4,"title":"PR","body":"","state":"open","html_url":"https://github.com/acme/repo/issues/4","updated_at":"2026-01-01T00:00:00Z","pull_request":{"url":"x"},"labels":[{"name":"needs work"}]},{"id":3,"number":5,"title":"Other","body":"","state":"open","html_url":"https://github.com/acme/repo/issues/5","updated_at":"2026-01-01T00:00:00Z","labels":[{"name":"Needs work"}]}]`), nil
+		if r.Header.Get("Authorization") != "Bearer scoped-token" || r.Header.Get("Accept") != "application/vnd.github+json" {
+			t.Errorf("unexpected headers: %v", r.Header)
+		}
+		_, _ = w.Write([]byte(issueListBody))
 	})
 	items, err := client.Candidates(context.Background(), "acme/repo", "needs work", 10, 2)
 	if err != nil || calls != 1 || len(items.Issues) != 1 || items.Issues[0].Number != 3 || items.HasNext {
@@ -22,49 +47,113 @@ func TestGitHubCandidatesAreIssuesWithExactLabel(t *testing.T) {
 	}
 }
 
-func TestGitHubRefetchRejectsPRAndRemoveUsesScopedExactLabel(t *testing.T) {
-	calls := 0
-	client := newGitHub("token", func(_ context.Context, _ string, endpoint string, extra ...string) ([]byte, error) {
-		calls++
-		if calls == 1 {
-			return []byte(`{"id":1,"number":2,"title":"PR","state":"open","html_url":"https://github.com/acme/repo/issues/2","updated_at":"2026-01-01T00:00:00Z","pull_request":{"url":"x"}}`), nil
+func TestGitHubCandidatesReportNextPageWhenThePageIsFull(t *testing.T) {
+	client := newTestGitHub(t, "token", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":1,"number":3,"title":"A","state":"open","html_url":"https://github.com/acme/repo/issues/3","updated_at":"2026-01-01T00:00:00Z","labels":[{"name":"ready"}]},{"id":2,"number":4,"title":"B","state":"open","html_url":"https://github.com/acme/repo/issues/4","updated_at":"2026-01-01T00:00:00Z","labels":[{"name":"ready"}]}]`))
+	})
+	items, err := client.Candidates(context.Background(), "acme/repo", "ready", 2, 1)
+	if err != nil || len(items.Issues) != 2 || !items.HasNext {
+		t.Fatalf("items=%+v err=%v, want a full page with HasNext", items, err)
+	}
+}
+
+func TestGitHubRefetchRejectsPRAndRemoveUsesEscapedExactLabel(t *testing.T) {
+	deletes := 0
+	client := newTestGitHub(t, "token", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/acme/repo/issues/2":
+			_, _ = w.Write([]byte(`{"id":1,"number":2,"title":"PR","state":"open","html_url":"https://github.com/acme/repo/issues/2","updated_at":"2026-01-01T00:00:00Z","pull_request":{"url":"x"}}`))
+		case r.Method == http.MethodDelete && r.URL.EscapedPath() == "/repos/acme/repo/issues/2/labels/needs%20work":
+			deletes++
+			_, _ = w.Write([]byte(`[]`))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.EscapedPath())
+			w.WriteHeader(http.StatusNotFound)
 		}
-		if endpoint != "repos/acme/repo/issues/2/labels/needs%20work" || len(extra) != 2 || extra[0] != "--method" || extra[1] != "DELETE" {
-			t.Fatalf("unexpected label DELETE request: endpoint=%q args=%v", endpoint, extra)
-		}
-		return nil, nil
 	})
 	if _, _, isPR, err := client.GetIssue(context.Background(), "acme/repo", 2); err != nil || !isPR {
 		t.Fatalf("PR refetch=(%t,%v)", isPR, err)
 	}
-	if err := client.RemoveLabel(context.Background(), "acme/repo", 2, "needs work"); err != nil {
-		t.Fatal(err)
+	if err := client.RemoveLabel(context.Background(), "acme/repo", 2, "needs work"); err != nil || deletes != 1 {
+		t.Fatalf("remove err=%v deletes=%d", err, deletes)
 	}
 }
 
-func TestGitHubErrorsDoNotExposeCredentialOrProviderDetails(t *testing.T) {
-	client := newGitHub("private-token", func(context.Context, string, string, ...string) ([]byte, error) {
-		return nil, errors.New("private-token provider internals")
+func TestGitHubStatusErrorsKeepOnlyTheirAccessClass(t *testing.T) {
+	const token = "secret-token-value"
+	tests := []struct {
+		name   string
+		status int
+		header map[string]string
+		want   error
+	}{
+		{name: "401 is a rejected token", status: http.StatusUnauthorized, want: ErrGitHubUnauthorized},
+		{name: "plain 403 is missing Issues permission", status: http.StatusForbidden, want: ErrIssuesForbidden},
+		{name: "403 with X-RateLimit-Remaining 0 is a rate limit", status: http.StatusForbidden, header: map[string]string{"X-RateLimit-Remaining": "0"}, want: ErrGitHubRateLimited},
+		{name: "403 with Retry-After is a rate limit", status: http.StatusForbidden, header: map[string]string{"Retry-After": "60"}, want: ErrGitHubRateLimited},
+		{name: "429 is a rate limit", status: http.StatusTooManyRequests, want: ErrGitHubRateLimited},
+		{name: "500 has no access class", status: http.StatusInternalServerError},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			client := newTestGitHub(t, token, func(w http.ResponseWriter, r *http.Request) {
+				for key, value := range test.header {
+					w.Header().Set(key, value)
+				}
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte("provider echoes " + token))
+			})
+			_, err := client.Candidates(context.Background(), "acme/repo", "ready", 10, 1)
+			if err == nil {
+				t.Fatal("status error was not reported")
+			}
+			for _, class := range []error{ErrIssuesForbidden, ErrGitHubUnauthorized, ErrGitHubRateLimited} {
+				if errors.Is(err, class) != (test.want == class) {
+					t.Fatalf("errors.Is(%v) = %t, want class %v: %v", class, errors.Is(err, class), test.want, err)
+				}
+			}
+			if strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "provider echoes") {
+				t.Fatalf("token or body leaked: %v", err)
+			}
+		})
+	}
+}
+
+func TestGitHubDoesNotFollowRedirectsWithTheToken(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("redirect target received a request with Authorization=%q", r.Header.Get("Authorization"))
+	}))
+	t.Cleanup(other.Close)
+	client := newTestGitHub(t, "token", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
 	})
-	if _, err := client.Candidates(context.Background(), "acme/repo", "ready", 10, 1); err == nil || strings.Contains(err.Error(), "private-token") || strings.Contains(err.Error(), "internals") {
-		t.Fatalf("provider detail leaked: %v", err)
+	if _, err := client.Candidates(context.Background(), "acme/repo", "ready", 10, 1); err == nil {
+		t.Fatal("redirect was accepted")
+	}
+}
+
+func TestGitHubResponseIsBoundedAndTransportErrorsAreGeneric(t *testing.T) {
+	large := newTestGitHub(t, "token", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("a", githubResponseLimit+1)))
+	})
+	if _, err := large.do(context.Background(), http.MethodGet, "/repos/acme/repo/issues", nil); err == nil || err.Error() != "GitHub response too large" {
+		t.Fatalf("oversized response err=%v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	closed := newGitHub("private-token", server.URL, &http.Client{Timeout: time.Second})
+	server.Close()
+	_, err := closed.Candidates(context.Background(), "acme/repo", "ready", 10, 1)
+	if err == nil || strings.Contains(err.Error(), "private-token") || strings.Contains(err.Error(), "127.0.0.1") {
+		t.Fatalf("transport error leaked detail: %v", err)
 	}
 }
 
 func TestGitHubCandidateResponseRejectsPullRequestNullMarker(t *testing.T) {
-	client := newGitHub("token", func(context.Context, string, string, ...string) ([]byte, error) {
-		return []byte(`[{"id":1,"number":2,"title":"Issue","state":"open","html_url":"https://github.com/acme/repo/issues/2","updated_at":"2026-01-01T00:00:00Z","pull_request":null,"labels":[{"name":"ready"}]}]`), nil
+	client := newTestGitHub(t, "token", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[{"id":1,"number":2,"title":"Issue","state":"open","html_url":"https://github.com/acme/repo/issues/2","updated_at":"2026-01-01T00:00:00Z","pull_request":null,"labels":[{"name":"ready"}]}]`))
 	})
 	items, err := client.Candidates(context.Background(), "acme/repo", "ready", 10, 1)
 	if err != nil || len(items.Issues) != 1 || items.HasNext {
 		t.Fatalf("candidate with null PR marker rejected: items=%v err=%v", items, err)
-	}
-}
-
-func TestCleanEnvDropsAmbientGitHubCredentials(t *testing.T) {
-	got := cleanEnv([]string{"PATH=/bin", "GH_TOKEN=ambient", "GH_CONFIG_DIR=/home/user/.config/gh", "GITHUB_TOKEN=other", "HOME=/home/user"})
-	joined := strings.Join(got, "\n")
-	if strings.Contains(joined, "GH_TOKEN") || strings.Contains(joined, "GH_CONFIG_DIR") || strings.Contains(joined, "GITHUB_TOKEN") || !strings.Contains(joined, "PATH=/bin") {
-		t.Fatalf("unexpected child environment %q", joined)
 	}
 }

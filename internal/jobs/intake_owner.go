@@ -24,6 +24,12 @@ type IntakeOwner struct {
 	Generation       int64           `json:"generation"`
 }
 
+// ErrIntakeOwnerConflict reports that a pair is already owned by the other adapter kind.
+var ErrIntakeOwnerConflict = errors.New("intake-owner pair is already assigned to another adapter")
+
+// ErrIntakeOwnerNotRegistered reports that no adapter owns the exact pair yet.
+var ErrIntakeOwnerNotRegistered = errors.New("intake-owner pair is not registered")
+
 // IntakeOwnerAudit records registration or transfer without mutating past events.
 type IntakeOwnerAudit struct {
 	IntakeOwner
@@ -89,7 +95,7 @@ func (s *PostgresStore) changeIntakeOwner(ctx context.Context, source, label str
 		return IntakeOwner{}, errors.New("read PostgreSQL intake owner")
 	} else if !transfer {
 		if current.Kind != kind {
-			return IntakeOwner{}, errors.New("intake-owner pair is already assigned to another adapter")
+			return IntakeOwner{}, ErrIntakeOwnerConflict
 		}
 	} else {
 		if current.Kind == kind {
@@ -153,7 +159,7 @@ func (s *PostgresStore) GetIntakeOwner(ctx context.Context, source, label string
 	var owner IntakeOwner
 	err := s.db.QueryRowContext(ctx, `SELECT source_repository,trigger_label,owner_kind,generation FROM factory_intake_owners WHERE source_repository=$1 AND trigger_label=$2`, source, label).Scan(&owner.SourceRepository, &owner.TriggerLabel, &owner.Kind, &owner.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
-		return IntakeOwner{}, errors.New("intake-owner pair is not registered")
+		return IntakeOwner{}, ErrIntakeOwnerNotRegistered
 	}
 	if err != nil {
 		return IntakeOwner{}, errors.New("read PostgreSQL intake owner")
