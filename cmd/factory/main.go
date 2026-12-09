@@ -430,7 +430,7 @@ func printCommandHelp(out io.Writer, args []string) {
 		paragraphs = []string{"State lives in FACTORY_HOME, or the user configuration directory's Factory folder. FACTORY_IMAGE_TAG selects the image tag (a development build needs it set), FACTORY_REGISTRY the registry, FACTORY_UI_PORT the port (otherwise 8443 or the next free port), FACTORY_SKIP_PULL=1 skips pulling, and FACTORY_NO_BROWSER=1 leaves the browser closed."}
 	case "compose":
 		title = "Local Compose stack"
-		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi|codex] [--claude-credentials <file>] [--pi-dir <dir>]", "Create the private files the local Compose stack needs."}}
+		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi|codex|opencode] [--claude-credentials <file>] [--pi-dir <dir>]", "Create the private files the local Compose stack needs."}}
 		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs this for you."}
 	case "doctor":
 		title = "Setup diagnostics"
@@ -1039,7 +1039,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory start", "Start Factory in Docker and open the setup page; with no arguments, a double-click does the same."},
 		{"factory stop", "Stop Factory and keep its data."},
 		{"factory status", "Show the Factory address and whether it is running."},
-		{"factory compose init [--harness claude|pi|codex]", "Create the private files the local Compose stack needs (used by make up)."},
+		{"factory compose init [--harness claude|pi|codex|opencode]", "Create the private files the local Compose stack needs (used by make up)."},
 		{"factory probe --url <readyz-url>", "Check a readiness endpoint for container health checks."},
 		{"factory version", "Print the build version."},
 		{"factory help, -h, --help", "Show this concise help."},

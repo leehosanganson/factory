@@ -401,6 +401,22 @@ func TestInitSelectsTheCodexAdapter(t *testing.T) {
 	}
 }
 
+func TestInitSelectsTheOpenCodeAdapter(t *testing.T) {
+	options := testOptions(t)
+	options.Harness = "opencode"
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	adapter, config := workerAdapter(t, options)
+	if adapter != "opencode" {
+		t.Fatalf("adapter = %s, want opencode", adapter)
+	}
+	profiles := config["harness_profiles"].(map[string]any)
+	if profile := profiles["compose"].(map[string]any); profile["executable"] != "/usr/local/bin/opencode" {
+		t.Fatalf("opencode profile = %v", profile)
+	}
+}
+
 func TestInitRecordsTheClaudeLoginPathWithoutReadingIt(t *testing.T) {
 	options := testOptions(t)
 	options.ClaudeCredentials = "/home/someone/.claude/.credentials.json" // does not exist; only recorded
