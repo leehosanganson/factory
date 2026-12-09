@@ -365,6 +365,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 }
 
 func dashboardProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/github" || path == "/ui/api/v1/github/token" || path == "/ui/api/v1/github/projects" || strings.HasPrefix(path, "/ui/api/v1/github/projects/") {
+		return githubDashboardProxyAllowed(path, method)
+	}
 	if path == "/ui/api/v1/harness" || path == "/ui/api/v1/phone-alerts" || path == "/ui/api/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
@@ -537,4 +540,17 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
+}
+
+// githubDashboardProxyAllowed lists the operator's GitHub connection calls.
+func githubDashboardProxyAllowed(path, method string) bool {
+	switch {
+	case path == "/ui/api/v1/github":
+		return method == http.MethodGet || method == http.MethodDelete
+	case path == "/ui/api/v1/github/token" || path == "/ui/api/v1/github/projects":
+		return method == http.MethodPost
+	case strings.HasPrefix(path, "/ui/api/v1/github/projects/"):
+		return method == http.MethodDelete
+	}
+	return false
 }
