@@ -47,11 +47,11 @@ func newGitHubPublisher(token string, client *http.Client, apiURL string, push f
 }
 
 func NewGitHubPublisher(token string, client *http.Client, push func(context.Context, string, string, string) error) *GitHubPublisher {
-	return newGitHubPublisher(token, client, "https://api.github.com", push)
+	return newGitHubPublisher(token, client, GitHubAPIOrigin, push)
 }
 
 func NewGitHubPublisherWithTokenPush(token string, client *http.Client, push func(context.Context, string, string, string, string) error) *GitHubPublisher {
-	return NewGitHubPublisherWithTokenPushAt("https://api.github.com", token, client, push)
+	return NewGitHubPublisherWithTokenPushAt(GitHubAPIOrigin, token, client, push)
 }
 
 // NewGitHubPublisherWithTokenPushAt is NewGitHubPublisherWithTokenPush for a
