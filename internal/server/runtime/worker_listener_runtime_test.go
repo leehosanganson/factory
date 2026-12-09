@@ -206,6 +206,8 @@ func TestRunStartsIndependentMutualTLSWorkerListenerAndDrainsBoth(t *testing.T) 
 
 func TestRunWorkerListenerBindFailureClosesAPIAndCleansUpBeforeReadiness(t *testing.T) {
 	config, _ := runtimeFixture(t)
+	// The default API address may be taken on a developer machine; this test needs the API bind to succeed.
+	config.ListenAddress = runtimeFreeAddress(t)
 	stateDir := filepath.Join(t.TempDir(), "state")
 	if err := os.Mkdir(stateDir, 0o700); err != nil {
 		t.Fatal(err)

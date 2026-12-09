@@ -66,6 +66,7 @@ test('a truncated change list says so and keeps the zip as the way to get the re
 test('the check button sends one follow-up with the fixed text and disables while sending', async ({ page }, testInfo) => {
   await openRequest(page, testInfo, { verification: { checks: [] } });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
+  await expect(page.locator('.check-next')).toHaveText('What to do next: Read the changes under "What changed" below and confirm they do what you asked. If you are unsure, ask Factory to check this work.');
   const followUp = page.getByLabel('Follow-up task', { exact: true });
   await followUp.fill('My own draft stays put');
 
@@ -94,4 +95,5 @@ test('no check button when every check passed', async ({ page }, testInfo) => {
   await openRequest(page, testInfo, {});
   await expect(page.locator('.check-headline')).toHaveText('Finished, and its check passed.');
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
+  await expect(page.locator('.check-next')).toHaveCount(0);
 });
