@@ -67,7 +67,8 @@ test.describe("@github", () => {
     await page.getByRole("banner").getByRole("link", { name: "Workbench", exact: true }).click();
     const finished = page.getByRole("region", { name: "Finished" });
     try {
-      await expect(finished.getByRole("article").filter({ hasText: "github-issue.txt" })).toHaveCount(1, { timeout: 240_000 });
+      // The card shows the start of the issue prompt, not the file name, so match the prompt's opening words.
+      await expect(finished.getByRole("article").filter({ hasText: "Implement the requested work for the source issue" })).toHaveCount(1, { timeout: 240_000 });
 
       // The label is removed only after the request was durably admitted, and the issue stays open.
       await expect.poll(() => labelsOn(page.request, issue.number), { timeout: 240_000 }).toEqual([]);
