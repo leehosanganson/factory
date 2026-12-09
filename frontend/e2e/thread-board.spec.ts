@@ -637,6 +637,8 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.route(firstPage, (route) => route.fulfill({ json: {
     threads: [{ id: 'alert-ticket', title: 'Fix the opening hours', status, created_at: now, updated_at: now }],
   } }));
+  // This test is about notifications in an open tab; browser push has its own spec.
+  await page.route('**/ui/api/v1/browser-push', (route) => route.fulfill({ json: { available: false } }));
   await page.addInitScript(() => {
     const shown: { title: string; body?: string }[] = [];
     let hidden = false;
@@ -657,7 +659,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await signIn(page, submitterToken);
   await expect(lane(page, 'Work').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
   await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
-  await expect(page.getByText('You will get a notification when a request finishes or needs you.')).toBeVisible();
+  await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
 
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(true));
   status = 'done';
@@ -670,7 +672,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(false));
   await expect(page).not.toHaveTitle(/^\(/);
   await page.reload();
-  await expect(page.getByText('You will get a notification when a request finishes or needs you.')).toBeVisible();
+  await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
   await page.getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
 });

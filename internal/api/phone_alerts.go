@@ -52,6 +52,62 @@ type sealedAlertFile struct {
 	Sealed  []byte `json:"sealed"`
 }
 
+// readSealedFile opens a file written by writeSealedFile. A missing file
+// returns nil and no error.
+func readSealedFile(path string, aead cipher.AEAD, additionalData string, limit int, name string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errors.New(name + " unavailable")
+	}
+	var file sealedAlertFile
+	if len(data) > limit || json.Unmarshal(data, &file) != nil || file.Version != 1 || len(file.Nonce) != aead.NonceSize() {
+		return nil, errors.New("invalid " + name + " file")
+	}
+	plain, err := aead.Open(nil, file.Nonce, file.Sealed, []byte(additionalData))
+	if err != nil {
+		return nil, errors.New(name + " cannot be opened with this model key secret")
+	}
+	return plain, nil
+}
+
+// writeSealedFile seals plain and replaces path atomically.
+func writeSealedFile(path string, aead cipher.AEAD, additionalData string, plain []byte) error {
+	nonce := make([]byte, aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return err
+	}
+	data, err := json.Marshal(sealedAlertFile{Version: 1, Nonce: nonce, Sealed: aead.Seal(nil, nonce, plain, []byte(additionalData))})
+	if err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(filepath.Dir(path), ".sealed-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	if _, err = temp.Write(data); err == nil {
+		err = temp.Sync()
+	}
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), path)
+}
+
+func newSealer(secret [32]byte) (cipher.AEAD, error) {
+	block, err := aes.NewCipher(secret[:])
+	if err != nil {
+		return nil, err
+	}
+	return cipher.NewGCM(block)
+}
+
 type phoneAlerts struct {
 	mu       sync.Mutex
 	path     string
@@ -76,11 +132,7 @@ type PhoneAlertStatus struct {
 }
 
 func newPhoneAlerts(path string, secret [32]byte) (*phoneAlerts, error) {
-	block, err := aes.NewCipher(secret[:])
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
+	aead, err := newSealer(secret)
 	if err != nil {
 		return nil, err
 	}
@@ -88,20 +140,9 @@ func newPhoneAlerts(path string, secret [32]byte) (*phoneAlerts, error) {
 		Timeout:       alertSendTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return alerts, nil
-	}
-	if err != nil {
-		return nil, errors.New("phone alerts unavailable")
-	}
-	var file sealedAlertFile
-	if len(data) > maxAlertFileBytes || json.Unmarshal(data, &file) != nil || file.Version != 1 || len(file.Nonce) != aead.NonceSize() {
-		return nil, errors.New("invalid phone alerts file")
-	}
-	plain, err := aead.Open(nil, file.Nonce, file.Sealed, []byte(alertAdditionalData))
-	if err != nil {
-		return nil, errors.New("phone alerts cannot be opened with this model key secret")
+	plain, err := readSealedFile(path, aead, alertAdditionalData, maxAlertFileBytes, "phone alerts")
+	if err != nil || plain == nil {
+		return alerts, err
 	}
 	var target alertTarget
 	if json.Unmarshal(plain, &target) != nil || validAlertURL(target.URL) != nil || target.Owner == "" {
@@ -123,29 +164,7 @@ func (a *phoneAlerts) saveLocked(target *alertTarget) error {
 	if err != nil {
 		return err
 	}
-	nonce := make([]byte, a.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return err
-	}
-	data, err := json.Marshal(sealedAlertFile{Version: 1, Nonce: nonce, Sealed: a.aead.Seal(nil, nonce, plain, []byte(alertAdditionalData))})
-	if err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(filepath.Dir(a.path), ".phone-alerts-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name())
-	if _, err = temp.Write(data); err == nil {
-		err = temp.Sync()
-	}
-	if closeErr := temp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(temp.Name(), a.path); err != nil {
+	if err := writeSealedFile(a.path, a.aead, alertAdditionalData, plain); err != nil {
 		return err
 	}
 	copied := *target
@@ -485,10 +504,10 @@ func (h *Handler) SendPhoneAlerts(ctx context.Context) error {
 	return nil
 }
 
-// RunPhoneAlerts sends phone alerts until ctx ends.
+// RunPhoneAlerts sends phone alerts and browser notifications until ctx ends.
 func (h *Handler) RunPhoneAlerts(ctx context.Context, done chan<- struct{}, interval time.Duration, logger *log.Logger) {
 	defer close(done)
-	if h.alerts == nil {
+	if h.alerts == nil && h.push == nil {
 		return
 	}
 	if interval <= 0 {
@@ -503,6 +522,9 @@ func (h *Handler) RunPhoneAlerts(ctx context.Context, done chan<- struct{}, inte
 		case <-timer.C:
 			if err := h.SendPhoneAlerts(ctx); err != nil && ctx.Err() == nil && logger != nil {
 				logger.Printf("phone alert not sent; it will be retried")
+			}
+			if err := h.SendBrowserPush(ctx); err != nil && ctx.Err() == nil && logger != nil {
+				logger.Printf("browser notification not sent; it will be retried")
 			}
 			timer.Reset(interval)
 		}

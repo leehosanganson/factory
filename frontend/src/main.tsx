@@ -218,7 +218,7 @@ function App() {
   const scheduleGeneration = useRef(0);
   const jobRefreshGeneration = useRef(0);
   const scheduleRefreshGeneration = useRef(0);
-  const alerts = useDoneAlerts(threads, (id) => selectThread(id));
+  const alerts = useDoneAlerts(threads, (id) => selectThread(id), session.csrf ?? '');
   // "Queued: …" and "Follow-up sent." describe the moment of sending; drop them once that
   // request has moved on and left Work. `since` is the request's update time when the notice
   // appeared, so a request still showing its old finished state does not clear it at once.

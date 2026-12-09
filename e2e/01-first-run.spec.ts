@@ -30,3 +30,18 @@ test("the operator can sign in and out", async ({ page }) => {
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
+
+// Browser push needs the service worker at /ui/ and the Home Screen manifest.
+test("the dashboard serves the notification worker and Home Screen files", async ({ page }) => {
+  const files: Record<string, string> = {
+    "/ui/sw.js": "text/javascript",
+    "/ui/assets/manifest.webmanifest": "application/manifest+json",
+    "/ui/assets/icon-192.png": "image/png",
+    "/ui/assets/icon-512.png": "image/png",
+  };
+  for (const [path, type] of Object.entries(files)) {
+    const response = await page.request.get(path);
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["content-type"], path).toContain(type);
+  }
+});

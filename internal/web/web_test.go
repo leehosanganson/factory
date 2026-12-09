@@ -102,6 +102,7 @@ func TestSubmitterProxyAllowsOnlyUserWorkAndChecksCSRFAndOrigin(t *testing.T) {
 	}{
 		{"/ui/api/v1/schedules", http.StatusNotFound},
 		{"/ui/api/v1/phone-alerts", http.StatusNotFound},
+		{"/ui/api/v1/browser-push", http.StatusOK},
 		{"/ui/api/v1/worker-sessions", http.StatusNotFound},
 		{"/ui/api/v1/operations", http.StatusNotFound},
 		{"/ui/api/v1/jobs/job-id/history", http.StatusNotFound},
@@ -361,7 +362,13 @@ func TestDashboardWorkerSessionListingUsesPairedCursorAndIsReadOnly(t *testing.T
 
 func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 	handler := testWebHandler(t)
-	for _, path := range []string{"/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js"} {
+	types := map[string]string{
+		"/ui/sw.js":                       "text/javascript; charset=utf-8",
+		"/ui/assets/manifest.webmanifest": "application/manifest+json",
+		"/ui/assets/icon-192.png":         "image/png",
+		"/ui/assets/icon-512.png":         "image/png",
+	}
+	for _, path := range []string{"/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png"} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
@@ -378,6 +385,9 @@ func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 		}
 		if path == "/ui/assets/dashboard.css" && recorder.Header().Get("Content-Type") != "text/css; charset=utf-8" {
 			t.Errorf("dashboard CSS content type=%q", recorder.Header().Get("Content-Type"))
+		}
+		if want, ok := types[path]; ok && recorder.Header().Get("Content-Type") != want {
+			t.Errorf("GET %s content type=%q, want %q", path, recorder.Header().Get("Content-Type"), want)
 		}
 		for _, header := range []string{"Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy", "Cache-Control"} {
 			if recorder.Header().Get(header) == "" {
@@ -576,6 +586,8 @@ func TestOperatorSessionUsesHttpOnlyCookieAndCSRFProtectedProxy(t *testing.T) {
 	}{
 		{http.MethodGet, "/ui/api/v1/operations", http.StatusOK},
 		{http.MethodGet, "/ui/api/v1/phone-alerts", http.StatusOK},
+		{http.MethodGet, "/ui/api/v1/browser-push", http.StatusOK},
+		{http.MethodPut, "/ui/api/v1/browser-push", http.StatusNotFound},
 		{http.MethodDelete, "/ui/api/v1/phone-alerts", http.StatusNotFound},
 		{http.MethodGet, "/ui/api/v1/phone-alerts/extra", http.StatusNotFound},
 		{http.MethodHead, "/ui/api/v1/operations", http.StatusNotFound},
