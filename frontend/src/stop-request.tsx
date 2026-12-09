@@ -165,7 +165,7 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
       {confirming ? (
         <div className="stop-confirm" role="group" aria-label="Confirm stop">
           <p><strong>Stop now?</strong></p>
-          <p className="muted">The agent stops. Nothing is deleted, and you can send new instructions afterwards.</p>
+          <p className="muted">{job.status === 'queued' ? 'The request will not start. Nothing is deleted, and you can send new instructions afterwards.' : 'The agent stops. Nothing is deleted, and you can send new instructions afterwards.'}</p>
           <div className="actions">
             <button type="button" className="danger" disabled={busy} onClick={() => void stopOnly()}>Stop</button>
             <button type="button" className="secondary" onClick={() => setConfirming(false)}>Keep going</button>
@@ -173,7 +173,7 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
         </div>
       ) : (
         <div className="actions">
-          <button type="button" className="secondary stop-trigger" disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}><span className="stop-cue" aria-hidden="true">■</span> Stop this request</button>
+          <button type="button" className="secondary stop-trigger stop-hard" disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}><span className="stop-cue" aria-hidden="true">■</span> Stop this request</button>
           <button type="button" className="secondary stop-trigger" disabled={busy} aria-expanded={redirecting} onClick={() => { setError(''); setRedirecting(!redirecting); }}><span className="stop-cue" aria-hidden="true">✎</span> Stop and send new instructions</button>
         </div>
       )}

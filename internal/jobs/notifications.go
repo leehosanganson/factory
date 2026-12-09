@@ -12,12 +12,24 @@ const (
 )
 
 // ThreadNotification is a safe inbox entry created when a Thread first becomes
-// Done in one completion cycle. It contains no job request or task payload.
+// Done, or first needs the person's answer, in one notification cycle. It
+// contains no job request, task payload, or agent question.
 type ThreadNotification struct {
-	ID        int64        `json:"id"`
-	ThreadID  string       `json:"thread_id"`
-	Status    ThreadStatus `json:"status"`
-	CreatedAt time.Time    `json:"created_at"`
+	ID          int64        `json:"id"`
+	ThreadID    string       `json:"thread_id"`
+	Status      ThreadStatus `json:"status"`
+	NeedsAnswer bool         `json:"needs_answer,omitempty"`
+	CreatedAt   time.Time    `json:"created_at"`
+}
+
+// threadNotifies reports whether a Thread status starts a notification.
+func threadNotifies(status ThreadStatus) bool {
+	return status == ThreadStatusDone || status == ThreadStatusNeedsAnswer
+}
+
+// notificationFor builds the inbox entry for a notifiable Thread status.
+func notificationFor(threadID string, status ThreadStatus, id int64, now time.Time) ThreadNotification {
+	return ThreadNotification{ID: id, ThreadID: threadID, Status: status, NeedsAnswer: status == ThreadStatusNeedsAnswer, CreatedAt: now}
 }
 
 // NotificationPage is ordered newest-first. NextCursor is supplied as the
@@ -82,17 +94,15 @@ func (m *LocalManager) ListNotificationsForPrincipal(ctx context.Context, princi
 	return page, nil
 }
 
-func (m *LocalManager) addThreadNotificationLocked(thread *threadRecord, now time.Time) {
+func (m *LocalManager) addThreadNotificationLocked(thread *threadRecord, status ThreadStatus, now time.Time) {
 	if thread == nil || thread.completedAt != nil {
 		return
 	}
 	thread.doneCycle++
 	m.nextNotificationID++
 	m.notifications = append(m.notifications, memoryNotification{
-		owner: thread.submitter,
-		ThreadNotification: ThreadNotification{
-			ID: m.nextNotificationID, ThreadID: thread.id, Status: ThreadStatusDone, CreatedAt: now,
-		},
+		owner:              thread.submitter,
+		ThreadNotification: notificationFor(thread.id, status, m.nextNotificationID, now),
 	})
 	if len(m.notifications) > m.config.MaxRecords {
 		copy(m.notifications, m.notifications[len(m.notifications)-m.config.MaxRecords:])
@@ -109,7 +119,10 @@ func (m *LocalManager) finishThreadTransitionLocked(entry *job, status Status, n
 	entry.snapshot.Status = status
 	entry.snapshot.CancellationRequested = false
 	entry.snapshot.UpdatedAt = now
-	if thread != nil && thread.completedAt == nil && prior != ThreadStatusDone && m.threadSnapshotLocked(thread).Thread.Status == ThreadStatusDone {
-		m.addThreadNotificationLocked(thread, now)
+	if thread == nil || thread.completedAt != nil {
+		return
+	}
+	if after := m.threadSnapshotLocked(thread).Thread.Status; after != prior && threadNotifies(after) {
+		m.addThreadNotificationLocked(thread, after, now)
 	}
 }
