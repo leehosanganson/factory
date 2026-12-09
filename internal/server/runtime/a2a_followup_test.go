@@ -58,7 +58,7 @@ while [ "$#" -gt 0 ]; do
  *) exit 21 ;;
  esac
 done
-task=$(cat)
+task=$(head -n 1)
 case "$task" in
  seed-thread)
   [ "$session_id" = thread ] && [ -z "$session" ]

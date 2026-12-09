@@ -126,6 +126,7 @@ type remoteEvidenceDTO struct {
 	Limitations      []string                     `json:"limitations"`
 	Changes          []restjobs.ChangedFile       `json:"changes,omitempty"`
 	ChangesTruncated bool                         `json:"changes_truncated,omitempty"`
+	AwaitingAnswer   *restjobs.AwaitingAnswer     `json:"awaiting_answer,omitempty"`
 }
 
 type remoteVerificationCheckDTO struct {
@@ -482,11 +483,11 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	evidence := restjobs.VerificationEvidence{Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated}
+	evidence := restjobs.VerificationEvidence{Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated, AwaitingAnswer: request.Evidence.AwaitingAnswer}
 	for index, check := range request.Evidence.Checks {
 		evidence.Checks[index] = restjobs.VerificationCheck{Name: check.Name, Outcome: check.Outcome}
 	}
-	if !validRemoteEvidence(evidence) || evidence.Reply != "" && request.Status != restjobs.StatusSucceeded {
+	if !validRemoteEvidence(evidence) || (evidence.Reply != "" || evidence.AwaitingAnswer != nil) && request.Status != restjobs.StatusSucceeded {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -522,7 +523,7 @@ var remoteJobIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{
 var remoteWorkerTokenPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func validRemoteEvidence(evidence restjobs.VerificationEvidence) bool {
-	return restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) && restjobs.ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) && evidence.Checks != nil && evidence.Limitations != nil && restjobs.ValidVerificationChecks(evidence.Checks) && restjobs.ValidVerificationLimitations(evidence.Limitations)
+	return restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) && restjobs.ValidAwaitingAnswer(evidence.AwaitingAnswer) && restjobs.ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) && evidence.Checks != nil && evidence.Limitations != nil && restjobs.ValidVerificationChecks(evidence.Checks) && restjobs.ValidVerificationLimitations(evidence.Limitations)
 }
 
 func writeRemoteWorkerStoreError(w http.ResponseWriter, err error) {

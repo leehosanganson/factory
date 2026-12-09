@@ -16,6 +16,10 @@ type dashboardThreadResponse struct {
 	UpdatedAt time.Time             `json:"updated_at"`
 	Completed *time.Time            `json:"completed_at,omitempty"`
 	Title     string                `json:"title,omitempty"`
+	// Stopping is true while a stop the owner requested is still being applied.
+	Stopping bool `json:"stopping,omitempty"`
+	// Queued is true while the owner's latest Job is still waiting for a Worker.
+	Queued bool `json:"queued,omitempty"`
 }
 
 type dashboardThreadPage struct {
@@ -59,12 +63,14 @@ type submitterDashboardJobResponse struct {
 	UpdatedAt        time.Time                      `json:"updated_at"`
 	Verification     *restjobs.VerificationEvidence `json:"verification,omitempty"`
 	// Stopping is true while a cancellation the owner asked for is still being applied.
-	Stopping         bool                   `json:"stopping,omitempty"`
-	Reply            string                 `json:"reply,omitempty"`
-	ReplyTruncated   bool                   `json:"reply_truncated,omitempty"`
-	Changes          []restjobs.ChangedFile `json:"changes,omitempty"`
-	ChangesTruncated bool                   `json:"changes_truncated,omitempty"`
-	PullRequest      *ownerPullRequest      `json:"pull_request,omitempty"`
+	Stopping       bool   `json:"stopping,omitempty"`
+	Reply          string `json:"reply,omitempty"`
+	ReplyTruncated bool   `json:"reply_truncated,omitempty"`
+	// AwaitingAnswer is the question the agent asked the owner; a follow-up answers it.
+	AwaitingAnswer   *restjobs.AwaitingAnswer `json:"awaiting_answer,omitempty"`
+	Changes          []restjobs.ChangedFile   `json:"changes,omitempty"`
+	ChangesTruncated bool                     `json:"changes_truncated,omitempty"`
+	PullRequest      *ownerPullRequest        `json:"pull_request,omitempty"`
 	// Download is true when the owner can download the change as a zip.
 	Download bool `json:"download,omitempty"`
 }
@@ -105,6 +111,7 @@ func projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID s
 		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt}
 		if ownerID != "" && thread.Submitter == ownerID {
 			row.Title = thread.Title
+			row.Stopping, row.Queued = thread.Stopping, thread.Queued
 		}
 		result = append(result, row)
 	}
@@ -164,6 +171,7 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot) submitterDashboardJobRe
 	}
 	if job.Status == restjobs.StatusSucceeded && job.Verification != nil {
 		result.Reply, result.ReplyTruncated = job.Verification.Reply, job.Verification.ReplyTruncated
+		result.AwaitingAnswer = job.Verification.AwaitingAnswer
 	}
 	if job.Status.Terminal() && job.Verification != nil {
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
@@ -179,6 +187,7 @@ func terminalVerification(job restjobs.Snapshot) *restjobs.VerificationEvidence 
 	if job.Status.Terminal() && job.Verification != nil {
 		evidence := *job.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
+		evidence.AwaitingAnswer = nil
 		evidence.Changes, evidence.ChangesTruncated = nil, false
 		return &evidence
 	}
