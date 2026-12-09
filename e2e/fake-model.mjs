@@ -1,6 +1,7 @@
 // A deterministic model for end-to-end tests. It speaks the OpenAI-compatible API
 // (Pi, /v1/chat/completions), the Anthropic Messages API (Claude Code, `claude -p`,
-// and OpenCode, /v1/messages) and the OpenAI Responses API (Codex, /v1/responses). None needs real
+// and OpenCode, /v1/messages), the OpenAI Responses API (Codex, /v1/responses) and the
+// Gemini API (Gemini CLI, /v1beta/models/*:generateContent). None needs real
 // credentials or network access.
 //
 //   "Reply only OK."                       -> "OK" (the Worker readiness check)
@@ -245,8 +246,70 @@ async function alert(request, response) {
   response.end(JSON.stringify(alerts.get(topic) ?? []));
 }
 
+// Gemini API (Gemini CLI, POST /v1beta/models/{model}:generateContent and
+// :streamGenerateContent). The CLI sends the whole Thread as `contents` on every
+// turn. A file write is a `write_file` functionCall, so the CLI itself changes the
+// Thread's worktree; its functionResponse turn is answered with the reply.
+const geminiModels = new Set(['gemini-3.8-flash', 'gemini-3.1-pro-preview', 'gemini-3.1-flash-lite', 'gemini-2.5-pro', 'gemini-2.5-flash']);
+const geminiText = (content) => (content?.parts ?? []).map((part) => part.text ?? '').join('');
+const geminiModelTurn = (parts) => ({ candidates: [{ content: { role: 'model', parts }, finishReason: 'STOP', index: 0 }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 } });
+
+function geminiTurn(body) {
+  const contents = body.contents ?? [];
+  const response = contents.at(-1)?.parts?.find((part) => part.functionResponse)?.functionResponse;
+  const task = geminiText(contents.findLast((content) => content.role === 'user' && geminiText(content).trim() !== ''));
+  if (response) {
+    const file = contents.map(geminiText).reverse().map((content) => content.match(/create (\S+) containing "/i)).find(Boolean)?.[1] ?? 'the file';
+    const failed = response.response?.error !== undefined;
+    return geminiModelTurn([{ text: failed ? `Could not create ${file}.` : `Created ${file}.` }]);
+  }
+  if (/Reply only OK\./.test(task)) return geminiModelTurn([{ text: 'OK' }]);
+  const create = task.match(/create (\S+) containing "([^"]*)"/i);
+  if (create) {
+    const declared = (body.tools ?? []).flatMap((tool) => tool.functionDeclarations ?? []).find((tool) => tool.name === 'write_file');
+    // The CLI's session context lists the workspace directory in the first user turn.
+    const cwd = contents.map(geminiText).join('\n').match(/Workspace Directories:\*\*\s*-\s*(\/\S+)/)?.[1];
+    if (!declared || !cwd) return geminiModelTurn([{ text: `Could not create ${create[1]}: no file-writing tool or working directory.` }]);
+    return geminiModelTurn([{ functionCall: { name: 'write_file', args: { file_path: resolve(cwd, create[1]), content: `${create[2]}\n` } } }]);
+  }
+  if (/what did you create\?/i.test(task)) {
+    const earlier = contents.filter((content) => content.role === 'model').map((content) => geminiText(content).trim()).reverse().find((content) => /^Created \S+\.$/.test(content));
+    return geminiModelTurn([{ text: earlier ? `Earlier in this Thread: ${earlier}` : 'I have not created anything in this Thread.' }]);
+  }
+  return geminiModelTurn([{ text: 'Done. No files changed.' }]);
+}
+
+async function gemini(request, response, path) {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  const error = (status, message, statusText) => {
+    response.writeHead(status, { 'Content-Type': 'application/json' });
+    response.end(JSON.stringify({ error: { code: status, message, status: statusText } }));
+  };
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+  } catch {
+    return error(400, 'request body is not JSON', 'INVALID_ARGUMENT');
+  }
+  if (request.headers['x-goog-api-key'] !== 'fake-key') return error(401, 'API key not valid. Please pass a valid API key.', 'UNAUTHENTICATED');
+  const [, model, method] = path.match(/^\/v1beta\/models\/([^:/]+):(\w+)$/) ?? [];
+  if (!geminiModels.has(model)) return error(404, `models/${model} is not found for API version v1beta`, 'NOT_FOUND');
+  if (method !== 'generateContent' && method !== 'streamGenerateContent') return error(404, `method ${method} is not supported`, 'NOT_FOUND');
+  const turn = geminiTurn(body);
+  const parts = turn.candidates[0].content.parts;
+  console.log(JSON.stringify({ task: geminiText(body.contents?.findLast((content) => content.role === 'user')).slice(-120), reply: parts.map((part) => part.text ?? `tool ${part.functionCall?.name}`).join('') }));
+  if (method === 'generateContent') {
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    return response.end(JSON.stringify(turn));
+  }
+  response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  response.end(`data: ${JSON.stringify(turn)}\r\n\r\n`);
+}
+
 createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/health') return response.end('ok');
+  if (request.method === 'POST' && request.url.startsWith('/v1beta/models/')) return gemini(request, response, request.url.split('?')[0]);
   if (request.url.startsWith('/alerts/')) return alert(request, response);
   if (request.method === 'POST' && request.url.startsWith('/v1/messages')) return anthropic(request, response);
   if (request.method === 'POST' && request.url.split('?')[0] === '/v1/responses') return responses(request, response);

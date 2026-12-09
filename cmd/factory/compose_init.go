@@ -11,7 +11,7 @@ import (
 	"github.com/leehosanganson/factory/internal/localstack"
 )
 
-const composeInitUsage = "usage: factory compose init [--runtime-dir DIR] [--env-file FILE] [--harness claude|pi|codex|opencode] [--claude-credentials FILE] [--pi-dir DIR]"
+const composeInitUsage = "usage: factory compose init [--runtime-dir DIR] [--env-file FILE] [--harness claude|pi|codex|opencode|gemini] [--claude-credentials FILE] [--pi-dir DIR]"
 
 func runCompose(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "init" {
@@ -22,7 +22,7 @@ func runCompose(args []string, out io.Writer) error {
 	runtimeDir := flags.String("runtime-dir", ".local/factory-runtime", "private runtime directory")
 	envFile := flags.String("env-file", ".env", "Compose environment file")
 	piDir := flags.String("pi-dir", "", "Pi agent directory to copy auth.json and models.json from")
-	harness := flags.String("harness", "claude", "Worker coding agent: claude, pi, codex or opencode")
+	harness := flags.String("harness", "claude", "Worker coding agent: claude, pi, codex, opencode or gemini")
 	claudeCredentials := flags.String("claude-credentials", "", "host path of a Claude Code credentials file to mount into the Worker")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 {
 		return fmt.Errorf("%s", composeInitUsage)

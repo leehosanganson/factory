@@ -26,7 +26,7 @@ test-dashboard-e2e: build
 # Claude Code login (~/.claude/.credentials.json) when it exists; set
 # CLAUDE_CREDENTIALS to use another file. `make up HARNESS=pi PI_DIR=~/.pi/agent`
 # runs Pi instead and copies its credentials. `make up HARNESS=codex` runs OpenAI
-# Codex, and `make up HARNESS=opencode` runs OpenCode; their API keys are pasted into
+# Codex, `make up HARNESS=opencode` runs OpenCode, and `make up HARNESS=gemini` runs Gemini CLI; their API keys are pasted into
 # AI model settings in the browser, not read from disk.
 # Recipes that use the generated .env unset POSTGRES_PASSWORD first: an
 # exported value would override the generated one and lock the Controller out.
@@ -189,7 +189,7 @@ clean:
 
 help:
 	@printf '%-20s %s\n' \
-		up 'Build and start Factory locally with Claude Code; HARNESS=pi PI_DIR=~/.pi/agent uses Pi; HARNESS=codex uses OpenAI Codex; HARNESS=opencode uses OpenCode' \
+		up 'Build and start Factory locally with Claude Code; HARNESS=pi PI_DIR=~/.pi/agent uses Pi; HARNESS=codex uses OpenAI Codex; HARNESS=opencode uses OpenCode; HARNESS=gemini uses Gemini CLI' \
 		watch 'Run the stack with rebuild-on-change (after make up)' \
 		down 'Stop the stack and keep its data' \
 		logs 'Follow service logs' \
@@ -200,7 +200,7 @@ help:
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
 		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port' \
-		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi, codex or opencode tests that agent' \
+		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi, codex, opencode or gemini tests that agent' \
 		e2e-up 'Start the end-to-end stack without running tests (for iterating on a spec)' \
 		e2e-down 'Remove the end-to-end stack and its runtime' \
 		e2e-tour 'Run the end-to-end suite and save screenshots of each step to .local/tour' \

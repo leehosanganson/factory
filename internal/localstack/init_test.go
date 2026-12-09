@@ -417,6 +417,22 @@ func TestInitSelectsTheOpenCodeAdapter(t *testing.T) {
 	}
 }
 
+func TestInitSelectsTheGeminiAdapter(t *testing.T) {
+	options := testOptions(t)
+	options.Harness = "gemini"
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	adapter, config := workerAdapter(t, options)
+	if adapter != "gemini" {
+		t.Fatalf("adapter = %s, want gemini", adapter)
+	}
+	profiles := config["harness_profiles"].(map[string]any)
+	if profile := profiles["compose"].(map[string]any); profile["executable"] != "/usr/local/bin/gemini" {
+		t.Fatalf("gemini profile = %v", profile)
+	}
+}
+
 func TestInitRecordsTheClaudeLoginPathWithoutReadingIt(t *testing.T) {
 	options := testOptions(t)
 	options.ClaudeCredentials = "/home/someone/.claude/.credentials.json" // does not exist; only recorded

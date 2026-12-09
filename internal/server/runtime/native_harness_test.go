@@ -7,6 +7,7 @@ import (
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness/codex"
+	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/harness/opencode"
 )
 
@@ -54,6 +55,29 @@ func TestOpenCodeIsADispatchedNativeHarness(t *testing.T) {
 	}
 	runner, ok := h.runner(restapi.HarnessSettings{Provider: "openai", Model: "gpt-5.6-sol"}, "saved-key").(opencode.Runner)
 	if !ok || runner.Provider != "openai" || runner.Model != "gpt-5.6-sol" || runner.APIKey != "saved-key" || runner.BaseURL != "http://model:8080/v1" || runner.Executable != h.executable {
+		t.Fatalf("runner() = %#v", runner)
+	}
+}
+
+func TestGeminiIsADispatchedNativeHarness(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("GEMINI_BASE_URL", "http://model:8080")
+	h := nativeHarness{adapter: "gemini", executable: "/usr/local/bin/gemini"}
+	if !isNativeAdapter("gemini") || h.name() != "Gemini CLI" {
+		t.Fatalf("gemini is not a named native adapter: name=%q", h.name())
+	}
+	if !slices.Equal(h.apiKeyProviders(), []string{gemini.Provider}) {
+		t.Fatalf("apiKeyProviders() = %v, want the Google provider", h.apiKeyProviders())
+	}
+	if h.credentialsReady() {
+		t.Fatal("gemini reported ready credentials with no key")
+	}
+	models := h.models(context.Background())
+	if len(models) != len(gemini.Models) || models[0] != (restapi.HarnessModel{Provider: gemini.Provider, Model: gemini.Models[0]}) {
+		t.Fatalf("models() = %v", models)
+	}
+	runner, ok := h.runner(restapi.HarnessSettings{Provider: gemini.Provider, Model: gemini.Models[0]}, "saved-key").(gemini.Runner)
+	if !ok || runner.Model != gemini.Models[0] || runner.APIKey != "saved-key" || runner.BaseURL != "http://model:8080" || runner.SystemSettings != gemini.SystemSettingsPath || runner.Executable != h.executable {
 		t.Fatalf("runner() = %#v", runner)
 	}
 }

@@ -25,12 +25,15 @@ ENV FACTORY_IMAGE_ROLE=worker
 USER 65532:65532
 ENTRYPOINT ["/factory", "worker", "--config", "/etc/factory/worker.json"]
 
-# The Compose Worker image carries the native harnesses (Pi, Claude Code, Codex
-# and OpenCode); remote-worker.json selects one.
+# The Compose Worker image carries the native harnesses (Pi, Claude Code, Codex,
+# OpenCode and Gemini CLI); remote-worker.json selects one. The Gemini CLI system
+# settings are root-owned here, outside /etc/factory (which Compose mounts over), so the CLI loads
+# them and a repository cannot override them.
 FROM node:24-alpine AS agent-worker
 RUN apk add --no-cache git && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory \
-    && npm install --global @earendil-works/pi-coding-agent@1.3.0 @anthropic-ai/claude-code@2.1.337 @openai/codex@0.175.0 opencode-ai@1.19.6 \
+    && npm install --global @earendil-works/pi-coding-agent@1.3.0 @anthropic-ai/claude-code@2.1.337 @openai/codex@0.175.0 opencode-ai@1.19.6 @google/gemini-cli@0.73.0 \
     && npm cache clean --force
+COPY internal/harness/gemini/system-settings.json /opt/factory/gemini-system-settings.json
 COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=remote-worker
 USER 65532:65532
