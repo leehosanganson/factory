@@ -28,12 +28,13 @@ const issueOneJSON = `{"id":101,"number":1,"title":"Fix the login page","body":"
 // intakeIssueFake answers the GitHub calls an intake poll makes for octo/gadgets, next to the
 // connection and project calls. It records trigger-label removals and can answer 403 to issue reads.
 type intakeIssueFake struct {
-	server      *httptest.Server
-	forbidden   atomic.Bool
-	issueStatus atomic.Int32
-	labeled     atomic.Bool
-	mu          sync.Mutex
-	removed     []string
+	server           *httptest.Server
+	forbidden        atomic.Bool
+	issueStatus      atomic.Int32
+	issueRateLimited atomic.Bool
+	labeled          atomic.Bool
+	mu               sync.Mutex
+	removed          []string
 }
 
 func newIntakeIssueFake(t *testing.T) *intakeIssueFake {
@@ -50,6 +51,9 @@ func newIntakeIssueFake(t *testing.T) *intakeIssueFake {
 			writeJSON(w, http.StatusOK, map[string]any{"login": "octo-user", "id": 4242, "name": "Octo User"})
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/octo/gadgets/issues":
 			if status := int(fake.issueStatus.Load()); status != 0 {
+				if fake.issueRateLimited.Load() {
+					w.Header().Set("X-RateLimit-Remaining", "0")
+				}
 				writeError(w, status, "failed", "GitHub answered with an error")
 				return
 			}
@@ -339,14 +343,17 @@ func TestPostgresIssueIntakeReportsIssuesPermissionAsLastError(t *testing.T) {
 
 func TestPostgresIssueIntakeReportsTokenAndRateLimitAsOwnLastErrors(t *testing.T) {
 	cases := []struct {
-		status int
-		code   string
+		name        string
+		status      int
+		rateLimited bool
+		code        string
 	}{
-		{http.StatusUnauthorized, "token_rejected"},
-		{http.StatusTooManyRequests, "rate_limited"},
+		{"unauthorized", http.StatusUnauthorized, false, "token_rejected"},
+		{"too many requests", http.StatusTooManyRequests, false, "rate_limited"},
+		{"forbidden with rate limit headers", http.StatusForbidden, true, "rate_limited"},
 	}
 	for _, tc := range cases {
-		t.Run(tc.code, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			_, h := newPostgresIntakeFixture(t)
 			fake := newIntakeIssueFake(t)
 			h.github.apiBase = fake.server.URL
@@ -359,6 +366,7 @@ func TestPostgresIssueIntakeReportsTokenAndRateLimitAsOwnLastErrors(t *testing.T
 				t.Fatalf("enable: %d %s", response.Code, response.Body.String())
 			}
 			fake.issueStatus.Store(int32(tc.status))
+			fake.issueRateLimited.Store(tc.rateLimited)
 			if err := h.pollIssueIntake(context.Background()); err == nil {
 				t.Fatal("failed poll succeeded")
 			}

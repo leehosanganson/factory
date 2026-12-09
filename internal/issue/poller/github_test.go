@@ -79,20 +79,20 @@ func TestGitHubRefetchRejectsPRAndRemoveUsesEscapedExactLabel(t *testing.T) {
 	}
 }
 
-func TestGitHubStatusErrorsKeepOnlyThePermissionClass(t *testing.T) {
+func TestGitHubStatusErrorsKeepOnlyTheirAccessClass(t *testing.T) {
 	const token = "secret-token-value"
 	tests := []struct {
-		name          string
-		status        int
-		header        map[string]string
-		wantForbidden bool
+		name   string
+		status int
+		header map[string]string
+		want   error
 	}{
-		{name: "unauthorized is generic", status: http.StatusUnauthorized},
-		{name: "plain forbidden is the permission class", status: http.StatusForbidden, wantForbidden: true},
-		{name: "primary rate limit is not a permission failure", status: http.StatusForbidden, header: map[string]string{"X-RateLimit-Remaining": "0"}},
-		{name: "secondary rate limit is not a permission failure", status: http.StatusForbidden, header: map[string]string{"Retry-After": "60"}},
-		{name: "too many requests is generic", status: http.StatusTooManyRequests},
-		{name: "server error is generic", status: http.StatusInternalServerError},
+		{name: "401 is a rejected token", status: http.StatusUnauthorized, want: ErrGitHubUnauthorized},
+		{name: "plain 403 is missing Issues permission", status: http.StatusForbidden, want: ErrIssuesForbidden},
+		{name: "403 with X-RateLimit-Remaining 0 is a rate limit", status: http.StatusForbidden, header: map[string]string{"X-RateLimit-Remaining": "0"}, want: ErrGitHubRateLimited},
+		{name: "403 with Retry-After is a rate limit", status: http.StatusForbidden, header: map[string]string{"Retry-After": "60"}, want: ErrGitHubRateLimited},
+		{name: "429 is a rate limit", status: http.StatusTooManyRequests, want: ErrGitHubRateLimited},
+		{name: "500 has no access class", status: http.StatusInternalServerError},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -107,8 +107,10 @@ func TestGitHubStatusErrorsKeepOnlyThePermissionClass(t *testing.T) {
 			if err == nil {
 				t.Fatal("status error was not reported")
 			}
-			if errors.Is(err, ErrIssuesForbidden) != test.wantForbidden {
-				t.Fatalf("forbidden=%t, want %t: %v", errors.Is(err, ErrIssuesForbidden), test.wantForbidden, err)
+			for _, class := range []error{ErrIssuesForbidden, ErrGitHubUnauthorized, ErrGitHubRateLimited} {
+				if errors.Is(err, class) != (test.want == class) {
+					t.Fatalf("errors.Is(%v) = %t, want class %v: %v", class, errors.Is(err, class), test.want, err)
+				}
 			}
 			if strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "provider echoes") {
 				t.Fatalf("token or body leaked: %v", err)

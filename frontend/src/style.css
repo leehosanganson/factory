@@ -350,8 +350,16 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .answer-request.answered { border-color: var(--line); background: #f6f7f9; }
 .thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: #eef0f3; color: #7a818f; border-color: #c4cad4; cursor: not-allowed; }
 .workbench .answer-jump { border-color: var(--amber); background: #fff4df; color: var(--amber); font-weight: 750; }
-.issue-intake h3 { font: 650 1rem/1.4 var(--display); margin: 22px 0 4px; }
-.issue-intake .issue-intake-project:first-of-type h3 { margin-top: 12px; }
-.issue-intake-toggle { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: fit-content; margin: 10px 0 2px; cursor: pointer; font-weight: 650; }
-.issue-intake-toggle input { width: 1.25rem; height: 1.25rem; margin: 0; padding: 0; flex: none; accent-color: var(--green); }
+.issue-intake h3 { font: 650 1rem/1.4 var(--display); margin: 0 0 4px; }
+.issue-intake-project { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.issue-intake-points { margin: 8px 0 12px; padding-left: 20px; }
+.issue-intake-points li + li { margin-top: 4px; }
+.issue-intake-toggle { display: flex; align-items: center; justify-content: flex-start; gap: 12px; width: 100%; min-height: 44px; font-size: 1rem; font-weight: 650; cursor: pointer; }
+.issue-intake-switch { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 44px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 999px; background: #747d8e; cursor: pointer; transition: background .15s; }
+.issue-intake-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #24272e40; transition: transform .15s; }
+.issue-intake-switch:checked { background: var(--green); }
+.issue-intake-switch:checked::after { transform: translateX(20px); }
+.issue-intake-switch:disabled { opacity: .5; cursor: not-allowed; }
+.issue-intake-state { min-width: 2.5ch; }
 .issue-intake-note { margin: 0 0 6px; font-size: .875rem; }
+.issue-intake .muted { color: var(--muted); }
