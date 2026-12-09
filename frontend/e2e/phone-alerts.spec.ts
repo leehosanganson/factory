@@ -42,7 +42,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
   await form.getByLabel('Alert link').fill('https://ntfy.sh/my-hard-to-guess-topic');
   await form.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
-  await expect(page.getByText('Phone alerts are on: when one of your requests finishes, Factory sends a message to ntfy.sh, even when no Factory tab is open.')).toBeVisible();
+  await expect(page.getByText('Phone alerts are on: when one of your requests finishes, Factory sends a message to your ntfy topic, even when no Factory tab is open.')).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin });
   expect(posted[1]).toEqual({ action: 'test' });
   await page.screenshot({ path: testInfo.outputPath('phone-alerts-on.png'), fullPage: false });
