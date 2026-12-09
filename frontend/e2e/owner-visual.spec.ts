@@ -49,7 +49,7 @@ for (const width of [1440, 1024, 390]) {
     await expect(releaseDiff.locator('.diff-added')).toHaveText('+Added: label: ready');
     await expect(changes.getByRole('group', { name: /^Change to docs\// })).toContainText("The rest of this file's change is not shown here.");
     await expect(changes.locator('li').nth(2)).toContainText('assets/logo.png binary file');
-    await expect(changes.getByText('The list is cut short: only the first 3 files are shown. Download the changed files (.zip) below to get the rest.', { exact: true })).toBeVisible();
+    await expect(changes.getByText('The list is cut short: only the first 3 files are shown.', { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`owner-${width}-full.png`), fullPage: true });
