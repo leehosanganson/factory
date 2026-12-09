@@ -262,7 +262,7 @@ test('screenshots of the GitHub states for review', async ({ page }) => {
   // The fixture does not proxy the AI model settings read, so the screenshots stub it to show the page as an operator sees it.
   await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings: { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false }, worker_online: false, execution_ready: false, worker_models: [] } }));
   const github = await stubGitHub(page, notConnected);
-  await page.route(intakePath, (route) => route.fulfill({ json: { connected: true, sources: [{ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: true, last_checked_at: new Date(Date.now() - 2 * 60_000).toISOString(), last_error: 'issues_forbidden' }] } }));
+  await page.route(intakePath, (route) => route.fulfill({ json: { sources: [{ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: true, last_checked_at: new Date(Date.now() - 2 * 60_000).toISOString(), last_error: 'issues_forbidden' }] } }));
   const shot = (label: string, name: string) => page.screenshot({ path: join(screenshotDir as string, `${label}-${name}.png`), fullPage: true });
   const viewports = [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const;
   for (const [label, viewport] of viewports) {
@@ -307,11 +307,12 @@ const intakeRegion = (page: Page) => page.getByRole('region', { name: 'Start wor
 test('issue intake shows the label, the toggle, the status line, and the permission explanation', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const checked = new Date(Date.now() - 2 * 60_000).toISOString();
-  await page.route(intakePath, (route) => route.fulfill({ json: { connected: true, sources: [{ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: true, last_checked_at: checked, last_error: 'issues_forbidden' }] } }));
+  await page.route(githubPath, (route) => route.fulfill({ json: connected }));
+  await page.route(intakePath, (route) => route.fulfill({ json: { sources: [{ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: true, last_checked_at: checked, last_error: 'issues_forbidden' }] } }));
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
   await expect(region.getByRole('heading', { name: 'Start work from GitHub issues', exact: true })).toBeVisible();
-    await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
+  await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
   await expect(region.getByLabel('Label to watch')).toHaveValue('factory');
   await expect(region.getByText('Last checked 2 minutes ago.')).toBeVisible();
   await expect(region.getByRole('alert').filter({ hasText: 'GitHub would not let Factory read issues. Your token needs Issues: Read and write.' })).toBeVisible();
@@ -320,9 +321,10 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
 
 test('issue intake explains a label already owned by another process, and leaves the toggle off', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
+  await page.route(githubPath, (route) => route.fulfill({ json: connected }));
   await page.route(intakePath, (route, request) => {
     if (request.method() === 'PUT') return route.fulfill({ status: 409, json: { error: { code: 'intake_owner_conflict', message: 'Another Factory process already watches this label. Ask your administrator.' } } });
-    return route.fulfill({ json: { connected: true, sources: [{ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: false, last_error: '' }] } });
+    return route.fulfill({ json: { sources: [{ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: false, last_error: '' }] } });
   });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);

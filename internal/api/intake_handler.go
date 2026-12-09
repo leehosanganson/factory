@@ -112,18 +112,15 @@ func (h *Handler) listIntake(w http.ResponseWriter, r *http.Request, store intak
 		return
 	}
 	views := []intakeSourceView{}
-	connected := false
 	if h.github != nil {
-		_, connected = h.github.currentToken()
 		_, _, _, projects := h.github.snapshot()
 		for _, project := range projects {
 			views = append(views, intakeViewFor(project, sources))
 		}
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Connected bool               `json:"connected"`
-		Sources   []intakeSourceView `json:"sources"`
-	}{connected, views})
+		Sources []intakeSourceView `json:"sources"`
+	}{views})
 }
 
 // intakeViewFor shows every connected project. An enabled setting wins over a

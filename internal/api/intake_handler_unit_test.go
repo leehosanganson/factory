@@ -104,7 +104,7 @@ func TestIntakeSettingsReadAndWriteWithFakeStore(t *testing.T) {
 	h := newIntakeUnitHandler(t, store)
 
 	list := intakeCall(h, http.MethodGet, "/v1/intake", "")
-	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"connected":true`) || !strings.Contains(list.Body.String(), `"label":"factory"`) || !strings.Contains(list.Body.String(), `"last_error":"issues_forbidden"`) {
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"label":"factory"`) || !strings.Contains(list.Body.String(), `"last_error":"issues_forbidden"`) {
 		t.Fatalf("list enabled row: %d %s", list.Code, list.Body.String())
 	}
 

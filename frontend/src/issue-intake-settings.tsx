@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 
 type IntakeSource = { alias: string; repository: string; label: string; enabled: boolean; last_checked_at?: string; last_error: string };
+type GitHubState = { available: boolean; connected: boolean };
 
 const base = '/ui/api/v1/intake';
+const githubBase = '/ui/api/v1/github';
 const loadFailure = 'Factory could not load issue settings. Refresh the page to try again.';
 const saveFailure = 'Factory could not save this issue setting. Try again.';
-const unavailableText = "This copy of Factory can't start work from GitHub issues. Ask whoever runs Factory to switch to the PostgreSQL store. (needs PostgreSQL)";
+const unavailableText = "This copy of Factory can't start work from GitHub issues yet. Ask whoever runs Factory to turn it on.";
+const notSetUpText = "GitHub isn't set up for this copy of Factory, so it can't watch issues. Ask whoever runs Factory.";
 
 // RequestFailure keeps the server's plain message for the screen.
 class RequestFailure extends Error {
@@ -48,7 +51,7 @@ function minutesAgo(iso: string, now: number): string {
 // IssueIntakeSettings lets the operator start Factory work from labelled GitHub issues, one block per connected project.
 export function IssueIntakeSettings({ csrf }: { csrf: string }) {
   const [sources, setSources] = useState<IntakeSource[]>();
-  const [connected, setConnected] = useState(false);
+  const [github, setGitHub] = useState<GitHubState>();
   const [unavailable, setUnavailable] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [labels, setLabels] = useState<Record<string, string>>({});
@@ -61,17 +64,20 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
     const controller = new AbortController();
     const load = async () => {
       try {
-        const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-        const value = await response.json().catch(() => ({}));
+        const [githubResponse, response] = await Promise.all([
+          fetch(githubBase, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+          fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+        ]);
+        if (controller.signal.aborted) return;
         if (response.status === 404) return;
         if (response.status === 503) { setUnavailable(true); return; }
-        if (!response.ok) throw new RequestFailure(response.status, loadFailure);
-        if (!controller.signal.aborted) {
-          const list: IntakeSource[] = value.sources || [];
-          setSources(list);
-          setConnected(Boolean(value.connected));
-          setLabels(Object.fromEntries(list.map((item) => [item.alias, item.label])));
-        }
+        const value = await response.json().catch(() => ({}));
+        const githubValue = await githubResponse.json().catch(() => ({}));
+        if (!response.ok || !githubResponse.ok) throw new RequestFailure(response.status, loadFailure);
+        const list: IntakeSource[] = value.sources || [];
+        setGitHub({ available: Boolean(githubValue.available), connected: Boolean(githubValue.connected) });
+        setSources(list);
+        setLabels(Object.fromEntries(list.map((item) => [item.alias, item.label])));
       } catch (cause) {
         if (!controller.signal.aborted) setLoadError(cause instanceof RequestFailure && cause.message ? cause.message : loadFailure);
       }
@@ -109,6 +115,15 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
     </section>;
   }
 
+  if (github && !github.available) {
+    return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
+      {heading}
+      <p>{notSetUpText}</p>
+    </section>;
+  }
+
+  const connected = Boolean(github?.connected);
+
   return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
     {heading}
     <p>Turn on a project to start work from its issues. Adding its label to an open issue starts a request from that issue.</p>
@@ -119,7 +134,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
     </ul>
     {loadError && <p className="error" role="alert">{loadError}</p>}
     {!sources && !loadError && <p role="status">Loading issue settings...</p>}
-    {sources && sources.length === 0 && <p className="muted">Connect GitHub and add a repository to start work from its issues.</p>}
+    {sources && sources.length === 0 && <p className="muted">Add a repository above to start work from its issues.</p>}
     {sources && sources.length > 0 && !connected && <p className="github-field-error" role="alert">Connect GitHub above first.</p>}
     {sources?.map((item) => {
       const label = labels[item.alias] ?? item.label;
@@ -129,7 +144,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
       const status = item.enabled ? [notices[item.alias], checked].filter(Boolean).join(' ') : [notices[item.alias], 'Off. Factory is not checking this project.'].filter(Boolean).join(' ');
       const switchDisabled = busy === item.alias || !connected;
       return <div className="issue-intake-project" key={item.alias}>
-        <h3>{item.repository}</h3>
+        <h2>{item.repository}</h2>
         <label className="issue-intake-toggle">
           <input
             type="checkbox"
@@ -140,6 +155,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
             disabled={switchDisabled}
             onChange={(event) => void save(item, event.target.checked, label.trim() || item.label, event.target.checked ? 'Turned on.' : 'Turned off.')}
           />
+          <span className="issue-intake-name">Start work from issues</span>
           <span className="issue-intake-state">{item.enabled ? 'On' : 'Off'}</span>
         </label>
         <form className="github-form" onSubmit={(event) => { event.preventDefault(); void save(item, item.enabled, label.trim(), 'Label saved.'); }}>
