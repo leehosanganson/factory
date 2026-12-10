@@ -398,8 +398,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .save-template > button, .request-templates-panel button, .request-templates-panel .actions button { min-height: 44px; }
 .save-template .template-form { max-width: none; }
 .request-templates-panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-/* Goals: a named group of related requests in one project. Kept above the
-   760px media query below, which is not closed in the base stylesheet. */
+/* Goals: a named group of related requests in one project. */
 .goals-page, .goal-page { display: grid; gap: 14px; max-width: 760px; padding: 16px 0; }
 .goal-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .goal-list, .goal-requests, .goal-pulls { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -432,6 +431,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 }
 @media (max-width: 760px) {
   .request-templates-panel .actions button, .save-template > button { width: 100%; }
+}
 
 /* Mine and Everyone on this project are one segmented control: the pressed option has the accent fill. */
 .workbench .board-scope { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid #747d8e; border-radius: 10px; background: #fff; }
