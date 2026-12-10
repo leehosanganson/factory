@@ -79,7 +79,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
       setStatus((previous) => previous && { ...previous, projects: [...previous.projects.filter((item) => item.alias !== added.alias), added] });
       setLink('');
       onProjectsChanged();
-      return `${added.alias} was added. When you ask for work on it, Factory copies the project first, so the first request can take a little longer. Finished work comes back as a download (a zip file), not a pull request.`;
+      return `${added.alias} was added. The first request for it can take a little longer while Factory copies the project.`;
     });
   };
 
@@ -91,12 +91,13 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
 
   if (hidden) return null;
 
-  return <section className="panel narrow git-link-settings" aria-labelledby="git-link-title">
-    <p className="eyebrow">Your code</p><h2 id="git-link-title">Add a project from a link</h2>
-    <p>Paste the link to a public repository, for example from GitLab. Factory copies it and works on the copy. Finished work comes back as a download, not a pull request.</p>
+  return <section className="panel narrow github-settings" aria-labelledby="git-link-title">
+    <p className="eyebrow">Your code</p><h1 id="git-link-title">Add a project from a link</h1>
+    <p>Paste the link to a public repository, for example from GitLab. Factory copies it and works on the copy. Finished work comes back as a download (.zip), not a pull request.</p>
     {!status && !loadError && <p role="status">Loading link projects...</p>}
     {loadError && <p className="error" role="alert">{loadError}</p>}
     {status && <>
+      <h2 className="github-subheading">Link projects</h2>
       {status.projects.length === 0 && <p className="muted">No link projects yet. Add one below.</p>}
       <ul className="github-repositories">
         {status.projects.map((item) => <li key={item.alias}>
@@ -109,7 +110,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
             : <div className="actions"><button type="button" className="github-danger" disabled={busy} onClick={() => setConfirm(item.alias)}>{`Remove ${item.alias}`}</button></div>}
         </li>)}
       </ul>
-      <form className="github-form" onSubmit={add}>
+      <form className="github-form git-link-form" onSubmit={add}>
         <label htmlFor="git-link-url">Public link</label>
         <input id="git-link-url" type="url" value={link} onChange={(event) => setLink(event.target.value)} placeholder="https://gitlab.com/group/project" autoComplete="off" spellCheck={false} aria-describedby="git-link-help" aria-invalid={errors.link ? true : undefined} disabled={busy}/>
         <p id="git-link-help" className="muted">Use a link that starts with https:// and opens without signing in.</p>

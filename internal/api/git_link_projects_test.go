@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -215,5 +216,70 @@ func TestGitLinkProjectsAreNotOfferedToWorkersWithoutTheCapability(t *testing.T)
 	}
 	if slices.Contains(store.claimRepositories, "site") {
 		t.Fatalf("Worker without git_projects was offered a link project: %v", store.claimRepositories)
+	}
+}
+
+func TestGitLinkProjectsAreNotReachableBySubmittersOrTeammates(t *testing.T) {
+	h := newGitHubTestHandler(t, "")
+	if response := addGitLink(h, "https://gitlab.com/group/site"); response.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", response.Code, response.Body.String())
+	}
+	calls := []struct{ method, path, body string }{
+		{http.MethodGet, "/v1/git/projects", ""},
+		{http.MethodPost, "/v1/git/projects", `{"url":"https://gitlab.com/group/other"}`},
+		{http.MethodDelete, "/v1/git/projects/site", ""},
+	}
+	for _, principal := range []restserver.Principal{{ID: "alice", Role: "submitter"}, {ID: "bob", Role: "submitter"}} {
+		for _, call := range calls {
+			response := httptest.NewRecorder()
+			request := httptest.NewRequest(call.method, call.path, strings.NewReader(call.body))
+			request.Header.Set("Content-Type", "application/json")
+			h.ServeAsDashboardSubmitter(response, request, principal)
+			if response.Code != http.StatusNotFound {
+				t.Fatalf("%s %s as %s: %d %s; want 404", call.method, call.path, principal.ID, response.Code, response.Body.String())
+			}
+		}
+	}
+	if projects := h.gitLinks.list(); len(projects) != 1 || projects[0].Alias != "site" {
+		t.Fatalf("non-operator calls changed the link list: %+v", projects)
+	}
+}
+
+func TestRemovingGitLinkCancelsItsQueuedJobsOnly(t *testing.T) {
+	h := newGitHubTestHandler(t, "")
+	if response := addGitLink(h, "https://gitlab.com/group/site"); response.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", response.Code, response.Body.String())
+	}
+	submit := func(repository, key string) string {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/v1/jobs", strings.NewReader(fmt.Sprintf(`{"repository":%q,"task":"make a change"}`, repository)))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Idempotency-Key", key)
+		h.ServeAsDashboardOperator(response, request)
+		if response.Code != http.StatusAccepted {
+			t.Fatalf("submit %s: %d %s", repository, response.Code, response.Body.String())
+		}
+		var created struct {
+			Job struct {
+				ID string `json:"id"`
+			} `json:"job"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil || created.Job.ID == "" {
+			t.Fatalf("submit response: %s", response.Body.String())
+		}
+		return created.Job.ID
+	}
+	linkJob := submit("site", "key-link-project")
+	otherJob := submit("widget", "key-link-widget")
+	if response := gitLinkCall(h, http.MethodDelete, "/v1/git/projects/site", ""); response.Code != http.StatusOK {
+		t.Fatalf("remove: %d %s", response.Code, response.Body.String())
+	}
+	job, err := h.manager.Get(linkJob)
+	if err != nil || job.Status != restjobs.StatusCanceled {
+		t.Fatalf("queued link job status = %v, %v; want canceled", job.Status, err)
+	}
+	other, err := h.manager.Get(otherJob)
+	if err != nil || other.Status != restjobs.StatusQueued {
+		t.Fatalf("other job status = %v, %v; want queued", other.Status, err)
 	}
 }

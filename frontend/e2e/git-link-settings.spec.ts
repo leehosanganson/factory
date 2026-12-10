@@ -141,5 +141,5 @@ test('screenshots of the link states at 1280 px', async ({ page }) => {
 
 test('screenshots of the link states at 390 px', async ({ page }) => {
   test.skip(!screenshotDir, 'GIT_LINK_UI_SHOT_DIR is not set');
-  await captureLinkStates(page, '390', 390, 844);
+  await captureLinkStates(page, '390', 390, 2400);
 });
