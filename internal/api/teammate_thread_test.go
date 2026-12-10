@@ -18,7 +18,19 @@ const teammateLink = "https://github.com/example/widget/pull/21"
 
 // finishedTeammateThread admits a Thread for owner with the given task and finishes
 // its first Job with a pull request, changes, a reply, a question and checks.
+// finishedTeammateThread finishes a Thread whose only Job asks the owner a question.
 func finishedTeammateThread(t *testing.T, manager *restjobs.LocalManager, owner, repository, task string, status restjobs.Status) string {
+	t.Helper()
+	return finishedTeammateThreadWithQuestion(t, manager, owner, repository, task, status, &restjobs.AwaitingAnswer{Question: "private question"})
+}
+
+// answeredTeammateThread finishes a Thread whose Job is done and asks nothing.
+func answeredTeammateThread(t *testing.T, manager *restjobs.LocalManager, owner, repository, task string, status restjobs.Status) string {
+	t.Helper()
+	return finishedTeammateThreadWithQuestion(t, manager, owner, repository, task, status, nil)
+}
+
+func finishedTeammateThreadWithQuestion(t *testing.T, manager *restjobs.LocalManager, owner, repository, task string, status restjobs.Status, question *restjobs.AwaitingAnswer) string {
 	t.Helper()
 	teammateSeq++
 	created, _, err := manager.AdmitThreadAs(fmt.Sprintf("teammate-%d", teammateSeq), owner, restjobs.Request{Repository: repository, Task: task})
@@ -38,7 +50,7 @@ func finishedTeammateThread(t *testing.T, manager *restjobs.LocalManager, owner,
 		Checks:         []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed}},
 		Reply:          "private reply",
 		Changes:        []restjobs.ChangedFile{{Path: "hello.txt", Added: 3, Deleted: 1, Preview: "+greeting"}},
-		AwaitingAnswer: &restjobs.AwaitingAnswer{Question: "private question"},
+		AwaitingAnswer: question,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +72,7 @@ func teammateGet(t *testing.T, handler *Handler, path string, principal restserv
 // specification.
 func TestTeammateSeesPullRequestAndChangesButNotOwnerFields(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
-	threadID := finishedTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
+	threadID := answeredTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
 	handler := newTestHandler(t, manager, nil)
 
 	res := teammateGet(t, handler, "/v1/threads/"+threadID, restserver.Principal{ID: "bob", Role: "submitter"})
@@ -283,6 +295,22 @@ func TestTeammateNeverLearnsOfAnOwnerQuestion(t *testing.T) {
 				t.Errorf("%s leaked %q: %s", name, leak, body)
 			}
 		}
+	}
+	// The latest Job reads as running and carries nothing the owner's pending question would reveal.
+	var view struct {
+		Jobs []struct {
+			Status       string `json:"status"`
+			Verification any    `json:"verification"`
+			Changes      any    `json:"changes"`
+			PullRequest  any    `json:"pull_request"`
+		} `json:"jobs"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	last := view.Jobs[len(view.Jobs)-1]
+	if last.Status != "running" || last.Verification != nil || last.Changes != nil || last.PullRequest != nil {
+		t.Errorf("latest teammate job = %+v, want running with no verification, changes or pull request", last)
 	}
 }
 

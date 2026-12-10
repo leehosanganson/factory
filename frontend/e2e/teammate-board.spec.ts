@@ -26,7 +26,7 @@ const otherDetail = {
 const waitingDetail = {
   thread: waitingThread,
   read_only: true,
-  jobs: [{ id: 'teammate-waiting-job', status: 'succeeded', created_at: created, updated_at: created, changes, verification: { checks: [{ name: 'tests', outcome: 'passed' }] } }],
+  jobs: [{ id: 'teammate-waiting-job', status: 'running', created_at: created, updated_at: created }],
 };
 
 // shot captures an element in page coordinates and stops at 900px, so phone shots stay short.

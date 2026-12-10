@@ -90,8 +90,8 @@ func projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) te
 
 func projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot) teammateThreadDetailResponse {
 	jobs := make([]teammateThreadJobResponse, 0, len(snapshot.Jobs))
-	for _, job := range snapshot.Jobs {
-		jobs = append(jobs, projectTeammateThreadJob(job))
+	for index, job := range snapshot.Jobs {
+		jobs = append(jobs, projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1))
 	}
 	row := teammateThreadRow{
 		dashboardThreadResponse: dashboardThreadResponse{
@@ -107,8 +107,13 @@ func projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot) teammateThrea
 
 // projectTeammateThreadJob mirrors the owner's rules for What changed and the
 // pull request: changes appear once the Job is terminal, and the pull request
-// appears only after the Job succeeded.
-func projectTeammateThreadJob(job restjobs.Snapshot) teammateThreadJobResponse {
+// appears only after the Job succeeded. The latest Job awaiting the owner's answer
+// reads as running, with no verification, changes or pull request, so the Job
+// status agrees with the Thread status and hints at nothing.
+func projectTeammateThreadJob(job restjobs.Snapshot, latest bool) teammateThreadJobResponse {
+	if latest && job.AwaitingAnswer() {
+		return teammateThreadJobResponse{ID: job.ID, Status: restjobs.StatusRunning, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
+	}
 	result := teammateThreadJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
 	if job.Status.Terminal() && job.Verification != nil {
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
