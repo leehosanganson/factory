@@ -64,6 +64,7 @@ type teammateThreadDetailResponse struct {
 	Thread   teammateThreadRow           `json:"thread"`
 	Jobs     []teammateThreadJobResponse `json:"jobs"`
 	ReadOnly bool                        `json:"read_only"`
+	Goal     *goalRef                    `json:"goal,omitempty"`
 }
 
 // teammateStatus is the Thread status a teammate sees. needs_answer means the owner's

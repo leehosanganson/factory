@@ -219,7 +219,7 @@ func (h *Handler) decodeRequestTemplateInput(w http.ResponseWriter, r *http.Requ
 		Task    string `json:"task"`
 		Agent   string `json:"agent"`
 	}
-	if !decodeTemplateJSON(w, r, h.config.MaxRequestBodyBytes, &body) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"project", "name", "task", "agent"}, &body) {
 		return restjobs.RequestTemplateInput{}, false
 	}
 	input := restjobs.RequestTemplateInput{Repository: strings.TrimSpace(body.Project), Name: strings.TrimSpace(body.Name), Task: strings.TrimSpace(body.Task), Agent: strings.TrimSpace(body.Agent)}
@@ -246,9 +246,9 @@ func (h *Handler) decodeRequestTemplateInput(w http.ResponseWriter, r *http.Requ
 	return input, true
 }
 
-// decodeTemplateJSON applies the same strict JSON rules as schedule bodies:
-// an application/json content type, no duplicate keys, and no unknown fields.
-func decodeTemplateJSON(w http.ResponseWriter, r *http.Request, max int, destination any) bool {
+// decodeStrictJSON applies the same strict JSON rules as schedule bodies:
+// an application/json content type, no duplicate keys, and only the allowed fields.
+func decodeStrictJSON(w http.ResponseWriter, r *http.Request, max int, allowedFields []string, destination any) bool {
 	contentTypes := r.Header.Values("Content-Type")
 	mediaType := ""
 	var err error
@@ -275,7 +275,10 @@ func decodeTemplateJSON(w http.ResponseWriter, r *http.Request, max int, destina
 		writeError(w, http.StatusBadRequest, "malformed_json", "Request body is invalid.")
 		return false
 	}
-	allowed := map[string]bool{"project": true, "name": true, "task": true, "agent": true}
+	allowed := make(map[string]bool, len(allowedFields))
+	for _, name := range allowedFields {
+		allowed[name] = true
+	}
 	for name := range fields {
 		if !allowed[name] {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")

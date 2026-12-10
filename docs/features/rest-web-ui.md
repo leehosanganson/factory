@@ -68,6 +68,14 @@ In either browser view, selecting a Thread moves keyboard focus to its detail he
 - The **Saved requests** panel on the Requests page (the workbench, for submitters and operators alike) lists saved requests by project. Only the person who saved one, or an operator, sees **Rename**, **Edit**, and **Delete**; anyone else sees who saved it and that they cannot change it. Renaming keeps the task and agent. Editing changes the name, task, and agent. Deleting asks for confirmation and does not change requests already queued from it.
 - Saved requests are durable in the memory, SQLite, and PostgreSQL stores. The REST endpoints are `GET /v1/templates` (optionally `?project=`), `POST /v1/templates`, `GET /v1/templates/{id}`, `PUT /v1/templates/{id}`, and `DELETE /v1/templates/{id}`, mirrored under `/ui/api/v1/templates` for the browser. The legacy shared credential cannot create, change, or delete saved requests.
 
+## Goals
+
+- **Goals** in the workspace rail lists goals you can read, with a project filter. **New goal** creates one in a project; a goal has a name and an optional description.
+- A goal page shows its progress (requests done, in progress, and needing attention), its requests, and the pull requests of finished requests. Its creator and operators see **Edit goal** and **Delete goal**; teammates see the same progress without edit controls.
+- The request composer shows a **Goal** picker when the chosen project has an open goal. The chosen goal is attached after the draft is queued, so a failed attach leaves the request in place with a notice.
+- A request page shows its goal as a link. Its owner can pick another open goal with **Change goal**.
+- The REST endpoints are described in [Goals](goals.md).
+
 ## Weekly digest ("This week")
 
 **This week** opens a digest of what got done in one calendar week. Submitters reach it from **This week** in the workspace rail; operators reach it from the top bar, where it sits between **Workbench** and **Tasks and schedules**. The page starts on the current week and has **Previous week**, **This week**, and **Next week** controls. **Next week** stops at the current week, and **This week** is disabled while the current week is shown, so the page never offers a week that has not started. A week runs Monday to the next Monday at midnight in the browser's own time zone, and the browser sends that zone to the server.
