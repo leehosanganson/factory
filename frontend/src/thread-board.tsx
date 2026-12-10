@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
+import { StartFromTemplate } from './request-templates';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string };
@@ -142,6 +143,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       <p className="lane-caption">Kept in this tab until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
         <RepositoryField id="draft-repository" label="Project" repositories={repositories}/>
+        <StartFromTemplate id="draft-template"/>
         <AgentField id="draft-agent" agents={agents}/>
         <label htmlFor="draft-task">Task</label>
         <textarea id="draft-task" name="task" rows={3} maxLength={262144} required value={composeTask} onChange={(event) => { setComposeTask(event.currentTarget.value); saveCompose(event.currentTarget.value); event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a task.'); }}/>

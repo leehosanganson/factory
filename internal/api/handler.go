@@ -290,6 +290,9 @@ func isDashboardSubmitter(r *http.Request) bool {
 }
 
 func dashboardSubmitterRoute(path, method string) bool {
+	if isTemplatesPath(path) {
+		return templateRouteAllowed(path, method)
+	}
 	if path == "/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
@@ -336,6 +339,9 @@ func dashboardRoute(path, method string) bool {
 	}
 	if path == "/v1/worker-sessions" || path == "/v1/operations" || path == "/v1/digest" {
 		return method == http.MethodGet
+	}
+	if isTemplatesPath(path) {
+		return templateRouteAllowed(path, method)
 	}
 	if path == "/v1/schedules" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -404,7 +410,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -531,6 +537,8 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+	case isTemplatesPath(path):
+		h.serveTemplates(w, r, caller)
 	case path == "/v1/schedules":
 		if isDashboardOperator(r) {
 			h.handleDashboardScheduleList(w, r)
@@ -687,6 +695,9 @@ func isScheduleRunPath(path string) bool {
 }
 
 func submitterRoute(path, method string) bool {
+	if isTemplatesPath(path) {
+		return templateRouteAllowed(path, method)
+	}
 	if path == "/v1/schedules" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
@@ -1903,6 +1914,10 @@ func validProvenanceShape(raw json.RawMessage) bool {
 
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, restjobs.ErrRequestTemplateForbidden):
+		writeError(w, http.StatusForbidden, "forbidden", "Only the person who saved this request, or an operator, can change it.")
+	case errors.Is(err, restjobs.ErrRequestTemplateLimit):
+		writeError(w, http.StatusConflict, "template_limit", "Factory already holds the most saved requests it can keep. Delete one you no longer need.")
 	case errors.Is(err, restjobs.ErrScheduleTransition):
 		writeError(w, http.StatusConflict, "schedule_not_mutable", "Schedule state does not allow this mutation.")
 	case errors.Is(err, restjobs.ErrScheduleConflict):
