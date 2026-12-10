@@ -74,15 +74,16 @@ func TestDashboardChangedFilesAreOwnerOnly(t *testing.T) {
 		name string
 		id   string
 		want int
-	}{{"owner", "alice", http.StatusOK}, {"other submitter", "bob", http.StatusNotFound}} {
+	}{{"owner", "alice", http.StatusOK}, {"same-project teammate", "bob", http.StatusOK}} {
 		res := httptest.NewRecorder()
 		handler.ServeAsDashboardSubmitter(res, httptest.NewRequest(http.MethodGet, "/v1/threads/"+owned.Thread.ID, nil), restserver.Principal{ID: tc.id, Role: "submitter"})
 		body := res.Body.String()
 		if res.Code != tc.want {
 			t.Fatalf("%s status=%d body=%s", tc.name, res.Code, body)
 		}
-		if got := strings.Contains(body, "changed-by-agent.txt"); got != (tc.id == "alice") {
-			t.Errorf("%s changed-file visibility=%t: %s", tc.name, got, body)
+		// A same-project teammate sees What changed; the reply stays with the owner.
+		if !strings.Contains(body, "changed-by-agent.txt") || (tc.id != "alice" && strings.Contains(body, "alice reply")) {
+			t.Errorf("%s changed-file or reply visibility is wrong: %s", tc.name, body)
 		}
 	}
 

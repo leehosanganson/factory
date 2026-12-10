@@ -248,6 +248,14 @@ function App() {
   const [scheduleLoading, setScheduleLoading] = useState('');
   const [scheduleRevision, setScheduleRevision] = useState(0);
   const [thread, setThread] = useState<Thread | null>(null);
+  // threadReadOnly is true while the open request is a teammate's: its detail carries no controls.
+  const [threadReadOnly, setThreadReadOnly] = useState(false);
+  const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
+  const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
+  const [projectCursor, setProjectCursor] = useState('');
+  const [projectHasMore, setProjectHasMore] = useState(false);
+  const [projectStatus, setProjectStatus] = useState('');
+  const projectRead = useRef(0);
   const [threadReads, setThreadReads] = useState<ThreadRead[]>([]);
   const threads = threadReads.map((row) => row.thread);
   const [threadPagination, setThreadPagination] = useState<ThreadPagination>({ page: {} });
@@ -513,6 +521,27 @@ function App() {
     selectThread(result.thread.id);
     void refreshThreads('quiet');
   }
+  // loadProjectThreads reads the teammate-visible listing of every request in the projects this submitter may read.
+  async function loadProjectThreads(older = false) {
+    const read = ++projectRead.current;
+    setProjectStatus(older ? 'Loading older requests…' : 'Loading requests…');
+    try {
+      const cursor = older && projectCursor ? `&cursor=${encodeURIComponent(projectCursor)}` : '';
+      const page = await api<{ threads: Thread[]; has_more: boolean; next_cursor?: string }>(`/v1/threads?scope=project${cursor}`, {}, session.csrf);
+      if (read !== projectRead.current || !mounted.current) return;
+      setProjectThreads((rows) => older ? [...rows, ...(page.threads ?? []).filter((row) => !rows.some((known) => known.id === row.id))] : page.threads ?? []);
+      setProjectCursor(page.next_cursor ?? '');
+      setProjectHasMore(page.has_more);
+      setProjectStatus('');
+    } catch (error) {
+      if (read === projectRead.current) setProjectStatus((error as Error).message);
+    }
+  }
+  function chooseScope(scope: 'mine' | 'project') {
+    setBoardScope(scope);
+    if (scope === 'project') void loadProjectThreads(false);
+  }
+
   async function inspectThread(id: string, selection?: { id: string }, quiet = false) {
     const generation = threadMutationGeneration.current;
     const order = ++threadReadOrder.current;
@@ -521,11 +550,12 @@ function App() {
     const current = () => generation === threadMutationGeneration.current && activeThreadID.current === id && mounted.current
       && order >= threadDetailForeground.current && order >= threadDetailApplied.current;
     try {
-      const result = await api<{ thread: Thread; jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
+      const result = await api<{ thread: Thread; jobs?: Job[]; read_only?: boolean }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
       if (!current()) return;
       if (result.thread.id !== id) throw new Error('Request details did not match the requested request.');
       threadDetailApplied.current = order;
       setThread(result.thread);
+      setThreadReadOnly(result.read_only === true);
       setThreadJobs(result.jobs || []);
       const incoming = { thread: result.thread, order };
       setThreadReads((rows) => rows.map((row) => row.thread.id === id ? newestThreadRead(row, incoming) : row));
@@ -646,8 +676,8 @@ function App() {
     <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
       <div className="section-heading"><h2 id="threads-title">Your requests</h2></div>
       <div className={`board-review-layout${thread ? ' has-selection' : ''}`}><div className="board-surface">
-      <ThreadBoard key={session.csrf} threads={threads} agents={session.agents} selectedID={thread?.id} onSelect={selectThread} onQueue={queueDraft} queueBlocked={session.role === 'operator' && session.execution_ready === false} repositories={session.repositories}/>
-      <div className="thread-pagination">
+      <ThreadBoard key={session.csrf} threads={boardScope === 'project' ? projectThreads : threads} scope={boardScope} onScope={session.role === 'submitter' ? chooseScope : undefined} agents={session.agents} selectedID={thread?.id} onSelect={selectThread} onQueue={queueDraft} queueBlocked={session.role === 'operator' && session.execution_ready === false} repositories={session.repositories}/>
+      {boardScope === 'mine' && <div className="thread-pagination">
         {(threadPagination.page.has_more || threadPagination.extended) && <button className="secondary" type="button"
           aria-disabled={Boolean(threadLoading || threadPagination.expired || !threadPagination.page.has_more)}
           onClick={() => { if (!threadLoading) void refreshThreads('older'); }}>Load older requests</button>}
@@ -655,10 +685,14 @@ function App() {
           ? 'This page link expired. Select Refresh to restart from the newest requests.'
           : threadPagination.extended && !threadPagination.page.has_more ? `No older requests in this view. ${threads.length} loaded.`
           : threadPagination.extended ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.` : '')}</span>
-      </div>
+      </div>}
+      {boardScope === 'project' && <div className="thread-pagination">
+        {projectHasMore && <button className="secondary" type="button" disabled={!!projectStatus} onClick={() => void loadProjectThreads(true)}>Load older requests</button>}
+        <span role="status" className="muted">{projectStatus}</span>
+      </div>}
       </div><section className="thread-review" aria-label="Request review">
-      <div className="thread-result" aria-live="polite">{thread && <><div className="review-header"><p className="review-kicker">Request</p><button type="button" className="secondary review-close" aria-label="Close request review" onClick={() => { const id = thread.id; activeThreadID.current = ''; threadSelection.current = null; setThreadFocus(null); setThread(null); setThreadJobs([]); window.requestAnimationFrame(() => { document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus(); }); }}>Back to board</button></div><h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>{threadLabel(thread)}</h2><p className={`status ${threadStopping ? 'stopping' : threadWaiting && thread.status === 'in_progress' ? 'queued' : thread.status}`}>Request status: {threadStopping ? 'Stopping' : threadWaiting && thread.status === 'in_progress' ? 'Waiting to start' : statusWords(thread.status)}</p>{threadWaiting && latestJob && progressLine(latestJob) && <p className="muted" role="status">{progressLine(latestJob)}</p>}{threadJobs.map((job, index) => { const askForCheck = session.role === 'submitter' && !thread.completed_at && !!threadRepository && index === threadJobs.length - 1 && job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer; const jobStopping = !!job.stopping && (job.status === 'running' || job.status === 'queued'); const pendingAnswer = !!job.awaiting_answer && index === threadJobs.length - 1 && !thread.completed_at; const answered = !!job.awaiting_answer && index < threadJobs.length - 1; return <article className="thread-job" key={job.id}><strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong><span className={`status ${jobStopping ? 'stopping' : pendingAnswer ? 'needs_answer' : job.status === 'succeeded' ? 'finished' : job.status}`}>{jobStopping ? 'Stopping' : pendingAnswer ? 'Needs your answer' : workStatus(job.status)}</span><span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span>{progressLine(job) && !(job.status === 'queued' && index === threadJobs.length - 1) && <p className="muted">{progressLine(job)}</p>}{job.agent && <p className="job-agent">Done by {job.agent}</p>}{session.role === 'submitter' && index === threadJobs.length - 1 && (job.status === 'queued' || job.status === 'running') && <StopRequest key={job.id} job={job} busy={threadPending} cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)} readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)} sendFollowup={(text, notice) => sendFollowup({ repository: threadRepository, task: text }, undefined, notice)} refresh={() => inspectThread(thread.id)}/>}{job.specification && <section className="submitted-specification"><h3>What you asked for</h3><p className="muted">Project: {job.specification.repository}</p><p className="specification-text">{job.specification.task}</p></section>}{job.reply && <div className="safe-outcome"><h3>Agent's reply</h3><p className="task-reply">{job.reply}</p>{job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}{job.awaiting_answer && pendingAnswer && session.role === 'submitter' && <AnswerBox question={job.awaiting_answer.question} busy={threadPending} send={(text) => sendFollowup({ repository: threadRepository, task: text }, undefined, 'Answer sent. The agent is working on it.')}/>}{job.awaiting_answer && answered && <section className="answer-request answered" aria-label="Answer sent"><h3>Answer sent</h3><p className="answer-question">{job.awaiting_answer.question}</p><p>You answered: <strong>{threadJobs[index + 1]?.specification?.task}</strong></p></section>}{job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>{job.verification.checks?.map((check) => <p key={check.name}>{checkLabel(check.name)} {checkWords[check.outcome] ?? check.outcome}.</p>)}{job.verification.limitations?.map((limitation) => <p className="muted" key={limitation}>{limitationWords[limitation] ?? limitation}</p>)}{job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer && <p className="check-next"><strong>What to do next:</strong> {uncheckedNextStep(job, askForCheck)}</p>}</div>}{askForCheck && <p><button type="button" className="secondary" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: checkRequestTask })}>Ask Factory to check this work</button></p>}<ChangedFiles job={job}/><details className="technical-details"><summary>Technical details</summary><p className="job-meta"><span className="job-id">ID {job.id}</span>{index === 0 && <> · Request <code>{thread.id}</code></>}</p></details></article>; })}</>}</div>
-      {thread && !thread.completed_at && !answerPending && <section className="thread-controls" aria-label="Current request actions">{threadWaiting && followupOpen !== thread.id ? (threadStopping ? <p className="muted">You can send new instructions once the request has stopped.</p> : <button type="button" className="secondary" onClick={() => setFollowupOpen(thread.id)}>Send more instructions</button>) : <><h3>Continue this request</h3><form key={`${thread.id}/${threadRepository}/${threadAgent}`} className="thread-form" onSubmit={appendThread}><RepositoryField id="thread-append-repository" label="Follow-up project" repositories={session.repositories} defaultValue={threadRepository} disabled={threadStopping}/><AgentField id="thread-append-agent" agents={session.agents} defaultValue={threadAgent} disabled={threadStopping}/><label htmlFor="thread-append-task">Follow-up task</label><textarea id="thread-append-task" name="task" rows={3} maxLength={262144} required disabled={threadStopping} ref={restoreFollowup} onChange={(event) => { if (thread) saveFollowup(thread.id, event.currentTarget.value); }}/>{threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}<button type="submit" disabled={threadPending || threadStopping}>Send follow-up</button></form></>}</section>}
+      <div className="thread-result" aria-live="polite">{thread && <><div className="review-header"><p className="review-kicker">Request</p><button type="button" className="secondary review-close" aria-label="Close request review" onClick={() => { const id = thread.id; activeThreadID.current = ''; threadSelection.current = null; setThreadFocus(null); setThread(null); setThreadJobs([]); window.requestAnimationFrame(() => { document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus(); }); }}>Back to board</button></div><h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>{threadLabel(thread)}</h2><p className={`status ${threadStopping ? 'stopping' : threadWaiting && thread.status === 'in_progress' ? 'queued' : thread.status}`}>Request status: {threadStopping ? 'Stopping' : threadWaiting && thread.status === 'in_progress' ? 'Waiting to start' : statusWords(thread.status)}</p>{threadWaiting && latestJob && progressLine(latestJob) && <p className="muted" role="status">{progressLine(latestJob)}</p>}{threadReadOnly ? <TeammateJobs jobs={threadJobs}/> : threadJobs.map((job, index) => { const askForCheck = session.role === 'submitter' && !thread.completed_at && !!threadRepository && index === threadJobs.length - 1 && job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer; const jobStopping = !!job.stopping && (job.status === 'running' || job.status === 'queued'); const pendingAnswer = !!job.awaiting_answer && index === threadJobs.length - 1 && !thread.completed_at; const answered = !!job.awaiting_answer && index < threadJobs.length - 1; return <article className="thread-job" key={job.id}><strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong><span className={`status ${jobStopping ? 'stopping' : pendingAnswer ? 'needs_answer' : job.status === 'succeeded' ? 'finished' : job.status}`}>{jobStopping ? 'Stopping' : pendingAnswer ? 'Needs your answer' : workStatus(job.status)}</span><span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span>{progressLine(job) && !(job.status === 'queued' && index === threadJobs.length - 1) && <p className="muted">{progressLine(job)}</p>}{job.agent && <p className="job-agent">Done by {job.agent}</p>}{session.role === 'submitter' && index === threadJobs.length - 1 && (job.status === 'queued' || job.status === 'running') && <StopRequest key={job.id} job={job} busy={threadPending} cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)} readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)} sendFollowup={(text, notice) => sendFollowup({ repository: threadRepository, task: text }, undefined, notice)} refresh={() => inspectThread(thread.id)}/>}{job.specification && <section className="submitted-specification"><h3>What you asked for</h3><p className="muted">Project: {job.specification.repository}</p><p className="specification-text">{job.specification.task}</p></section>}{job.reply && <div className="safe-outcome"><h3>Agent's reply</h3><p className="task-reply">{job.reply}</p>{job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}{job.awaiting_answer && pendingAnswer && session.role === 'submitter' && <AnswerBox question={job.awaiting_answer.question} busy={threadPending} send={(text) => sendFollowup({ repository: threadRepository, task: text }, undefined, 'Answer sent. The agent is working on it.')}/>}{job.awaiting_answer && answered && <section className="answer-request answered" aria-label="Answer sent"><h3>Answer sent</h3><p className="answer-question">{job.awaiting_answer.question}</p><p>You answered: <strong>{threadJobs[index + 1]?.specification?.task}</strong></p></section>}{job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>{job.verification.checks?.map((check) => <p key={check.name}>{checkLabel(check.name)} {checkWords[check.outcome] ?? check.outcome}.</p>)}{job.verification.limitations?.map((limitation) => <p className="muted" key={limitation}>{limitationWords[limitation] ?? limitation}</p>)}{job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer && <p className="check-next"><strong>What to do next:</strong> {uncheckedNextStep(job, askForCheck)}</p>}</div>}{askForCheck && <p><button type="button" className="secondary" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: checkRequestTask })}>Ask Factory to check this work</button></p>}<ChangedFiles job={job}/><details className="technical-details"><summary>Technical details</summary><p className="job-meta"><span className="job-id">ID {job.id}</span>{index === 0 && <> · Request <code>{thread.id}</code></>}</p></details></article>; })}</>}</div>
+      {thread && !threadReadOnly && !thread.completed_at && !answerPending && <section className="thread-controls" aria-label="Current request actions">{threadWaiting && followupOpen !== thread.id ? (threadStopping ? <p className="muted">You can send new instructions once the request has stopped.</p> : <button type="button" className="secondary" onClick={() => setFollowupOpen(thread.id)}>Send more instructions</button>) : <><h3>Continue this request</h3><form key={`${thread.id}/${threadRepository}/${threadAgent}`} className="thread-form" onSubmit={appendThread}><RepositoryField id="thread-append-repository" label="Follow-up project" repositories={session.repositories} defaultValue={threadRepository} disabled={threadStopping}/><AgentField id="thread-append-agent" agents={session.agents} defaultValue={threadAgent} disabled={threadStopping}/><label htmlFor="thread-append-task">Follow-up task</label><textarea id="thread-append-task" name="task" rows={3} maxLength={262144} required disabled={threadStopping} ref={restoreFollowup} onChange={(event) => { if (thread) saveFollowup(thread.id, event.currentTarget.value); }}/>{threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}<button type="submit" disabled={threadPending || threadStopping}>Send follow-up</button></form></>}</section>}
       {session.role === 'operator' && thread && !thread.completed_at && <section className="thread-controls" aria-label="Operator request actions"><h3>Complete this request</h3><p className="muted">Marks this request complete. Work already done is kept.</p><button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>Mark request complete</button></section>}
       {!thread && <div className="review-placeholder"><p className="review-kicker">Request review</p><h3>No request selected</h3><p>Select a card on the board to see its task, replies, and outcome, and to send a follow-up.</p></div>}
       </section></div>
@@ -683,6 +717,20 @@ function App() {
       <div className="schedule-list" aria-live="polite">{schedules.length ? schedules.map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} repositories={session.repositories} revision={scheduleRevision} csrf={session.csrf || ''} onInspect={(id) => void inspect(id)} onRefresh={refreshSchedules} onError={setNotice}/> ) : <p className="empty">No schedules are configured.</p>}</div></section>
     {detail && <JobDetail key={detail.job.id} job={detail.job} history={detail.history} csrf={session.csrf || ''} onRefresh={() => { void refreshJobs(); }} onError={setNotice} />}
   </>);
+}
+
+// TeammateJobs shows a teammate's request: the pull request, What changed and the checks. It shows no reply, question, agent, progress or controls.
+function TeammateJobs({ jobs }: { jobs: Job[] }) {
+  return <>
+    <p className="muted teammate-note">Read only. A teammate made this request, so you can see its result but not change it.</p>
+    {jobs.map((job, index) => <article className="thread-job teammate-job" key={job.id}>
+      <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
+      <span className={`status ${job.status === 'succeeded' ? 'finished' : job.status}`}>{workStatus(job.status)}</span>
+      <span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span>
+      {job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>{job.verification.checks?.map((check) => <p key={check.name}>{checkLabel(check.name)} {checkWords[check.outcome] ?? check.outcome}.</p>)}</div>}
+      <ChangedFiles job={job}/>
+    </article>)}
+  </>;
 }
 
 function RecoveryCount({ refresh }: { refresh: number }) {

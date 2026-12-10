@@ -1041,7 +1041,8 @@ func TestDashboardSubmitterBridgeRequiresSubmitterAndUsesOwnerSafeRoutes(t *test
 	}
 	foreignResponse := httptest.NewRecorder()
 	handler.ServeAsDashboardSubmitter(foreignResponse, httptest.NewRequest(http.MethodGet, "/v1/threads/"+foreign.Thread.ID, nil), restserver.Principal{ID: "alice", Role: "submitter"})
-	if foreignResponse.Code != http.StatusNotFound || strings.Contains(foreignResponse.Body.String(), "another user's private work") {
+	// A same-project teammate reads the Thread without its task text or owner fields.
+	if foreignResponse.Code != http.StatusOK || strings.Contains(foreignResponse.Body.String(), "another user's private work") || strings.Contains(foreignResponse.Body.String(), `"specification"`) {
 		t.Errorf("submitter bridge exposed another owner's Thread: status=%d body=%s", foreignResponse.Code, foreignResponse.Body.String())
 	}
 	blocked := httptest.NewRecorder()

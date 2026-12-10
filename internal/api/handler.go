@@ -1118,13 +1118,23 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	}
 	var snapshot restjobs.ThreadSnapshot
 	var err error
+	teammateView := false
 	if caller.Role == "submitter" {
 		snapshot, err = threadStore.GetThreadForPrincipal(id, caller.ID)
+		if errors.Is(err, restjobs.ErrNotFound) && isDashboardSubmitter(r) {
+			// A teammate reads a Thread from a project it may submit to, with no controls.
+			snapshot, err = threadStore.GetThreadForRepositories(id, h.readableProjects())
+			teammateView = err == nil
+		}
 	} else {
 		snapshot, err = threadStore.GetThread(id)
 	}
 	if err != nil {
 		h.writeManagerError(w, err)
+		return
+	}
+	if teammateView {
+		writeJSON(w, http.StatusOK, projectTeammateThreadDetail(snapshot))
 		return
 	}
 	if isDashboardOperator(r) {

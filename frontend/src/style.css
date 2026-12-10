@@ -378,3 +378,8 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
   .worker-session-table td::before { content: attr(data-label); display: block; font-size: 13px; color: var(--muted); }
   select { min-height: 44px; }
 }
+
+.workbench .board-scope { display: flex; flex-wrap: wrap; gap: 8px; }
+.workbench .board-scope button[aria-pressed="true"] { border-color: var(--accent, currentColor); font-weight: 750; }
+.workbench .teammate-note { margin: 0 0 12px; }
+.workbench .teammate-job { border-style: dashed; }
