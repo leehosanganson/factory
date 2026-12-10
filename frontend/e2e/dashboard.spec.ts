@@ -163,6 +163,24 @@ test('AI model settings picks the AI service and model from the Worker list', { 
   await expect(page.getByText(/does not report an AI service named/)).toHaveCount(0);
 });
 
+test('a saved AI service the Worker does not report keeps every model in the Model list', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const settings = { revision: 1, validation: 1, provider: 'openia', model: 'gpt-4o', status: 'failed', confirmed: false, failure_reason: 'unknown_provider' };
+  const workerModels = [{ provider: 'local', model: 'safe-model' }, { provider: 'litellm', model: 'chatgpt/gpt-6-astra' }];
+  await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: workerModels } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  // The saved name is typed, so the Model list still offers every reported model and a different one can be picked.
+  await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('other');
+  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveValue('openia');
+  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['local / safe-model', 'litellm / chatgpt/gpt-6-astra', 'Type a different model…']);
+  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'litellm / chatgpt/gpt-6-astra' });
+  await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('litellm');
+  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
+});
+
 test('a newer test started elsewhere stops this check without confirming', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   let settings = { revision: 1, validation: 0, provider: 'local', model: 'safe-model', status: '', confirmed: false };

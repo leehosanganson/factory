@@ -140,10 +140,11 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const typedProvider = !pickList || otherService || !providerNames.includes(provider);
   // A typo is common, so an unlisted service gets a hint. It is still allowed: local or self-hosted services are valid.
   const unlistedProvider = typedProvider && pickList && provider.trim() !== '' && !providerNames.includes(provider.trim());
-  // The Model list shows only the chosen service's models, keeping each option's index in the Worker's list.
-  const listedModels = workerModels.map((item, index) => ({ item, index })).filter(({ item }) => item.provider === provider);
+  // The Model list shows the chosen service's models. A service the Worker does not report, or none yet, gets every model, so a saved name never hides the list.
+  const serviceReported = providerNames.includes(provider);
+  const listedModels = workerModels.map((item, index) => ({ item, index })).filter(({ item }) => !serviceReported || item.provider === provider);
   const modelIndex = workerModels.findIndex((item) => item.provider === provider && item.model === model);
-  const showModelSelect = listedModels.length > 0;
+  const showModelSelect = workerModels.length > 0;
   const showModelInput = !showModelSelect || manual || modelIndex < 0;
   const noneReady = agents.length > 1 && !agents.some((item) => item.ready);
 
@@ -231,7 +232,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     if (value === 'other') { setManual(true); return; }
     const item = workerModels[Number(value)];
     if (!item) return;
-    setManual(false); setProvider(item.provider); setModel(item.model);
+    setManual(false); setOtherService(false); setProvider(item.provider); setModel(item.model);
   };
   const agentLabel = agents.length > 1 ? agents.find((item) => item.name === agentName)?.label : undefined;
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
