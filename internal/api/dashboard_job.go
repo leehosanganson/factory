@@ -34,6 +34,8 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 			}
 		}
 	}
+	// Read the folder result before the change list is stripped below; it needs the changes.
+	folderResult := h.folderResultFor(job)
 	if job.Verification != nil {
 		evidence := *job.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
@@ -46,7 +48,7 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 		ID: job.ID, Submitter: job.Submitter, Status: job.Status, CancellationRequested: job.CancellationRequested,
 		CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Provider: job.Provider,
 		Verification: job.Verification, Worker: job.Worker, Progress: job.Progress, RecoveryState: state,
-		FolderResult: h.folderResultFor(job.ID),
+		FolderResult: folderResult,
 	})
 }
 
@@ -57,13 +59,17 @@ type jobSnapshotView struct {
 }
 
 // folderResultFor returns the job's projects-folder result, or nil when it has none.
-func (h *Handler) folderResultFor(jobID string) *FolderResult {
+// The in-memory record carries the applied and undone hints when this Controller saw
+// the publish; otherwise the result is rebuilt from the stored job.
+func (h *Handler) folderResultFor(job restjobs.Snapshot) *FolderResult {
 	if h.folders == nil {
 		return nil
 	}
-	result, ok := h.folders.resultFor(jobID)
-	if !ok {
-		return nil
+	if result, ok := h.folders.resultFor(job.ID); ok {
+		return &result
 	}
-	return &result
+	if result, ok := h.folders.storedFolderResult(job); ok {
+		return &result
+	}
+	return nil
 }

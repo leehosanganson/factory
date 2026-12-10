@@ -117,7 +117,7 @@ A Worker with `projects_folder` set to an absolute path manages the folders unde
 
 A folder job runs in its project and never produces a zip. When the agent changes files, the Worker commits them as `Factory <factory@localhost>` and publishes the result to the branch `factory/<first 8 characters of the job ID>`. Apply merges that branch with `--no-ff`, and refuses when the project has uncommitted changes or the merge would overwrite an untracked or ignored file. Undo reverts the last Factory merge only while it is the tip. Factory never rewrites history or deletes files.
 
-Every Git call disables hooks and ignores system and global config. Symlinks are refused and each real path must stay under the project root. A project is limited to 200 MB and 5000 files. A project whose HEAD tracks secret-looking files is reported as "Secrets to remove" and is not offered for requests until those files are removed. The Controller keeps the latest result for each job in memory, so after a Controller restart the branch still exists, but the page may no longer show the result line.
+Every Git call disables hooks and ignores system and global config. Symlinks are refused and each real path must stay under the project root. A project is limited to 200 MB and 5000 files. A project whose HEAD tracks secret-looking files is reported as "Secrets to remove" and is not offered for requests until those files are removed. The Controller rebuilds the result line from the stored job, so it survives a Controller restart. Whether the last action was applied or undone is not stored: after a restart, both Apply and Undo are offered, and the Worker refuses the one that does not apply.
 
 ## Legacy direct-PostgreSQL Worker
 

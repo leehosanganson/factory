@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
@@ -131,6 +132,27 @@ func (f *folderRegistry) resultFor(jobID string) (FolderResult, bool) {
 		return FolderResult{}, false
 	}
 	return *result, true
+}
+
+// hasProject reports whether the last Worker report listed a project with this name.
+func (f *folderRegistry) hasProject(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.projects, func(project FolderProject) bool { return project.Name == name })
+}
+
+// storedFolderResult rebuilds a folder job's result from the stored job, so it is
+// still offered after a Controller restart. A succeeded job with recorded changes on
+// a folder project was published: the Worker publishes before it reports success,
+// and a failed publish fails the job. The applied and undone flags are not stored.
+func (f *folderRegistry) storedFolderResult(job restjobs.Snapshot) (FolderResult, bool) {
+	if job.Status != restjobs.StatusSucceeded || job.Verification == nil || len(job.Verification.Changes) == 0 {
+		return FolderResult{}, false
+	}
+	if len(job.ID) < 8 || !f.hasProject(job.Request.Repository) {
+		return FolderResult{}, false
+	}
+	return FolderResult{Project: job.Request.Repository, Branch: "factory/" + job.ID[:8]}, true
 }
 
 // freshLocked reports whether a Worker with the projects folder has synced recently.

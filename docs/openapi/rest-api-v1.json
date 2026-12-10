@@ -2262,7 +2262,7 @@
       },
       "FolderJobResult": {
         "type": "object", "additionalProperties": false, "required": [ "project", "branch", "applied", "undone" ],
-        "description": "Where a folder job's result is kept. The result is a branch in the project, never a zip. The Controller keeps this record in memory, so it can be missing after a Controller restart even though the branch still exists.",
+        "description": "Where a folder job's result is kept. The result is a branch in the project, never a zip. The result is rebuilt from the stored job, so it survives a Controller restart. The applied and undone flags are best-effort hints from the Controller that saw the last action; after a restart both are false and the Worker refuses an action that does not apply.",
         "properties": {
           "project": { "type": "string", "description": "Name of the project folder under the Worker's projects folder." },
           "branch": { "type": "string", "description": "Branch in the project that holds the result, factory/<first 8 characters of the job ID>." },

@@ -1469,6 +1469,7 @@ func (h *Handler) getJobForPrincipal(w http.ResponseWriter, r *http.Request, id,
 	if isDashboardSubmitter(r) {
 		projected := projectSubmitterDashboardJob(snapshot, h.agentStatuses())
 		projected.Download = h.jobHasDownload(snapshot)
+		projected.FolderResult = h.folderResultFor(snapshot)
 		writeJSON(w, http.StatusOK, projected)
 		return
 	}
@@ -1633,7 +1634,7 @@ func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, id string) {
 		h.writeDashboardJob(w, r.Context(), snapshot)
 		return
 	}
-	writeJSON(w, http.StatusOK, jobSnapshotView{Snapshot: snapshot, FolderResult: h.folderResultFor(snapshot.ID)})
+	writeJSON(w, http.StatusOK, jobSnapshotView{Snapshot: snapshot, FolderResult: h.folderResultFor(snapshot)})
 }
 
 func cloneWorkerSummary(worker *restjobs.WorkerSummary) *restjobs.WorkerSummary {

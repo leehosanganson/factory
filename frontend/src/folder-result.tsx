@@ -28,7 +28,7 @@ export function FolderResultLine({ jobID, result, operator, csrf, refresh }: { j
     <p className="folder-result-line">Your changes are saved in {result.project} on branch {result.branch}.</p>
     {operator && <p className="folder-result-actions">
       <button type="button" className="secondary" disabled={busy || result.applied} onClick={() => void act('apply')}>Apply to project</button>{' '}
-      <button type="button" className="secondary" disabled={busy || !result.applied} onClick={() => void act('undo')}>Undo</button>
+      <button type="button" className="secondary" disabled={busy || result.undone} onClick={() => void act('undo')}>Undo</button>
     </p>}
     {note && <p className="muted" role="status">{note}</p>}
     {error && <p className="error" role="alert">{error}</p>}
