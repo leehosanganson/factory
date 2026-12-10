@@ -685,6 +685,7 @@ type LocalManager struct {
 	threads            map[string]*threadRecord
 	threadIdempotency  map[idempotencyIdentity]string
 	threadJobKeys      map[threadJobIdentity]string
+	requestTemplates   map[string]RequestTemplate
 	notifications      []memoryNotification
 	nextNotificationID int64
 	queue              []string
@@ -729,6 +730,7 @@ func NewManager(config Config) (*LocalManager, error) {
 		threads:           make(map[string]*threadRecord),
 		threadIdempotency: make(map[idempotencyIdentity]string),
 		threadJobKeys:     make(map[threadJobIdentity]string),
+		requestTemplates:  make(map[string]RequestTemplate),
 		notify:            make(chan struct{}),
 	}, nil
 }

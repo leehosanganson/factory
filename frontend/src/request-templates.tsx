@@ -1,0 +1,269 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { AgentField, type AgentChoice } from './agent-field';
+
+// RequestTemplate is saved request wording for one project. can_edit is true for its creator and for operators.
+export type RequestTemplate = { id: string; project: string; name: string; task: string; agent: string; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
+
+const base = '/ui/api/v1/templates';
+const changedEvent = 'factory:request-templates-changed';
+const loadFailure = 'Factory could not load saved requests. Refresh the page to try again.';
+const saveFailure = 'Factory could not save this saved request. Try again.';
+
+// RequestFailure keeps the server's plain message for the screen.
+class RequestFailure extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+async function call<T>(csrf: string, path: string, method = 'GET', body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
+  const response = await fetch(`${base}${path}`, { method, headers, credentials: 'same-origin', cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body) });
+  if (method === 'DELETE' && response.ok) return undefined as T;
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) throw new RequestFailure(response.status, value.error?.message || '');
+  return value as T;
+}
+
+// announceTemplatesChanged tells every mounted template list to read the server again.
+export function announceTemplatesChanged() {
+  window.dispatchEvent(new Event(changedEvent));
+}
+
+// useRequestTemplates reads every template this person can see and refreshes when one changes.
+export function useRequestTemplates(): { templates?: RequestTemplate[]; failed: boolean } {
+  const [templates, setTemplates] = useState<RequestTemplate[]>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      call<{ templates: RequestTemplate[] }>('', '')
+        .then((value) => { if (active) { setTemplates(value.templates ?? []); setFailed(false); } })
+        .catch(() => { if (active) setFailed(true); });
+    };
+    load();
+    window.addEventListener(changedEvent, load);
+    return () => { active = false; window.removeEventListener(changedEvent, load); };
+  }, []);
+  return { templates, failed };
+}
+
+function formValue(form: HTMLFormElement, name: string): string {
+  const field = form.elements.namedItem(name);
+  return field instanceof HTMLInputElement || field instanceof HTMLSelectElement ? field.value : '';
+}
+
+// setTextareaValue changes a textarea the way a person typing would, so React-controlled fields see the change.
+function setTextareaValue(field: HTMLTextAreaElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+  setter?.call(field, value);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+// StartFromTemplate is a select placed inside a request form. It shows only when the
+// form's project has saved requests. Picking one fills the task and, when the template
+// names an agent the form offers, the agent. The person can still edit both before queueing.
+export function StartFromTemplate({ id }: { id: string }) {
+  const { templates } = useRequestTemplates();
+  const anchor = useRef<HTMLDivElement | null>(null);
+  const [project, setProject] = useState('');
+  useEffect(() => {
+    const form = anchor.current?.closest('form');
+    if (!form) return;
+    const read = () => setProject(formValue(form, 'repository'));
+    read();
+    // A reset form restores its project after this event, so read once more afterwards.
+    const readAfterReset = () => window.setTimeout(read, 0);
+    form.addEventListener('change', read);
+    form.addEventListener('input', read);
+    form.addEventListener('reset', readAfterReset);
+    return () => {
+      form.removeEventListener('change', read);
+      form.removeEventListener('input', read);
+      form.removeEventListener('reset', readAfterReset);
+    };
+  }, []);
+
+  const choices = (templates ?? []).filter((template) => template.project === project);
+  const fill = (template: RequestTemplate) => {
+    const form = anchor.current?.closest('form');
+    if (!form) return;
+    const task = form.elements.namedItem('task');
+    if (task instanceof HTMLTextAreaElement) {
+      setTextareaValue(task, template.task);
+      task.focus();
+    }
+    const agent = form.elements.namedItem('agent');
+    if (template.agent && agent instanceof HTMLSelectElement && [...agent.options].some((option) => option.value === template.agent)) {
+      agent.value = template.agent;
+      agent.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
+
+  // The picker is not rendered until the project has saved requests, so no hidden control is left behind.
+  return <div className="template-start" ref={anchor}>
+    {choices.length > 0 && <>
+      <label htmlFor={id}>Start from a template</label>
+      <select id={id} value="" onChange={(event) => {
+        const picked = choices.find((template) => template.id === event.currentTarget.value);
+        if (picked) fill(picked);
+      }}>
+        <option value="">Choose a saved request</option>
+        {choices.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+      </select>
+      <span className="muted" id={`${id}-hint`}>Fills in the task. You can still change it before you queue it.</span>
+    </>}
+  </div>;
+}
+
+// SaveAsTemplate turns a finished request's first task into a saved request for its project.
+export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: string; project: string; task: string; agent: string; agents?: AgentChoice[] }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  // An agent this server no longer offers is not kept, so the save still goes through as Automatic.
+  const keptAgent = agents?.some((choice) => choice.name === agent) ? agent : '';
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await call(csrf, '', 'POST', { project, name: trimmed, task, agent: keptAgent });
+      announceTemplatesChanged();
+      setSaved(`Saved as “${trimmed}”. Find it under Saved requests.`);
+      setName('');
+      setOpen(false);
+    } catch (failure) {
+      setError(failure instanceof RequestFailure && failure.message ? failure.message : saveFailure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return <div className="save-template">
+      <button type="button" className="secondary" onClick={() => { setSaved(''); setOpen(true); }}>Save as template</button>
+      {saved && <p className="muted" role="status">{saved}</p>}
+    </div>;
+  }
+  return <form className="save-template template-form" aria-label="Save as template" onSubmit={(event) => void submit(event)}>
+    <label htmlFor="save-template-name">Name for this saved request</label>
+    <input id="save-template-name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} aria-describedby="save-template-help"/>
+    <p className="muted" id="save-template-help">Keep it short, like “Update opening hours”. Anyone who can start requests in {project} can use it.</p>
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="actions">
+      <button type="submit" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save template'}</button>
+      <button type="button" className="secondary" disabled={busy} onClick={() => { setOpen(false); setError(''); }}>Cancel</button>
+    </div>
+  </form>;
+}
+
+type Editing = { id: string; mode: 'rename' | 'edit' };
+
+// RequestTemplatesPanel lists saved requests per project. Only the creator and operators see the change buttons.
+export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: string; repositories?: string[]; agents?: AgentChoice[] }) {
+  const { templates, failed } = useRequestTemplates();
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [name, setName] = useState('');
+  const [task, setTask] = useState('');
+  const [agent, setAgent] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const projects = [...new Set([...(repositories ?? []), ...(templates ?? []).map((template) => template.project)])];
+  const agentLabel = (name: string) => name ? agents?.find((choice) => choice.name === name)?.label ?? name : 'Automatic';
+
+  function startEditing(template: RequestTemplate, mode: Editing['mode']) {
+    setEditing({ id: template.id, mode });
+    setName(template.name);
+    setTask(template.task);
+    setAgent(template.agent);
+    setError('');
+    setNotice('');
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>, template: RequestTemplate) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      // The project is fixed; the change keeps the template's own task and agent unless the form changes them.
+      const body = editing?.mode === 'rename'
+        ? { project: template.project, name: name.trim(), task: template.task, agent: template.agent }
+        : { project: template.project, name: name.trim(), task: task.trim(), agent };
+      await call(csrf, `/${encodeURIComponent(template.id)}`, 'PUT', body);
+      announceTemplatesChanged();
+      setEditing(null);
+      setNotice(`Saved “${body.name}”.`);
+    } catch (failure) {
+      setError(failure instanceof RequestFailure && failure.message ? failure.message : saveFailure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(template: RequestTemplate) {
+    if (!window.confirm(`Delete “${template.name}”? Requests already queued from it are not changed.`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await call(csrf, `/${encodeURIComponent(template.id)}`, 'DELETE');
+      announceTemplatesChanged();
+      setNotice(`Deleted “${template.name}”.`);
+    } catch (failure) {
+      setError(failure instanceof RequestFailure && failure.message ? failure.message : saveFailure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const count = templates?.length ?? 0;
+  return <details className="panel request-templates-panel">
+    <summary><span className="templates-summary-title">Saved requests</span><span className="muted" role="status">{templates ? `${count} saved` : failed ? 'Unavailable' : 'Loading…'}</span></summary>
+    <p className="muted">Saved requests are wording you use again, such as “Update the opening hours on the contact page”. Start a new request from one in its project. Only the person who saved it, or an operator, can rename, edit or delete it.</p>
+    {failed && !templates && <p className="error" role="alert">{loadFailure}</p>}
+    {notice && <p className="muted" role="status">{notice}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+    {templates && count === 0 && <p className="empty">No saved requests yet. Open a finished request and choose Save as template.</p>}
+    {projects.map((project) => {
+      const rows = (templates ?? []).filter((template) => template.project === project);
+      if (rows.length === 0) return null;
+      return <section key={project} className="template-group" aria-labelledby={`templates-${project}`}>
+        <h3 id={`templates-${project}`}>{project}</h3>
+        <ul className="template-list">
+          {rows.map((template) => <li key={template.id} className="template-row" data-template-id={template.id}>
+            <div className="template-heading"><strong className="template-name">{template.name}</strong><span className="muted">Agent: {agentLabel(template.agent)}</span></div>
+            {editing?.id === template.id ? <form className="template-form" aria-label={editing.mode === 'rename' ? `Rename ${template.name}` : `Edit ${template.name}`} onSubmit={(event) => void save(event, template)}>
+              <label htmlFor={`template-name-${template.id}`}>Name</label>
+              <input id={`template-name-${template.id}`} maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
+              {editing.mode === 'edit' && <>
+                <AgentField id={`template-agent-${template.id}`} agents={agents} value={agent} onChange={setAgent}/>
+                <label htmlFor={`template-task-${template.id}`}>Task</label>
+                <textarea id={`template-task-${template.id}`} rows={4} maxLength={262144} required value={task} onChange={(event) => setTask(event.target.value)}/>
+              </>}
+              <div className="actions">
+                <button type="submit" disabled={busy || !name.trim() || (editing.mode === 'edit' && !task.trim())}>{busy ? 'Saving…' : 'Save changes'}</button>
+                <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
+              </div>
+            </form> : <>
+              <p className="template-task">{template.task}</p>
+              {template.can_edit ? <div className="actions">
+                <button type="button" className="secondary" disabled={busy} onClick={() => startEditing(template, 'rename')}>Rename</button>
+                <button type="button" className="secondary" disabled={busy} onClick={() => startEditing(template, 'edit')}>Edit</button>
+                <button type="button" className="danger" disabled={busy} onClick={() => void remove(template)}>Delete</button>
+              </div> : <p className="muted">Saved by someone else. Ask them or an operator to change it.</p>}
+            </>}
+          </li>)}
+        </ul>
+      </section>;
+    })}
+  </details>;
+}

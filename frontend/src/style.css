@@ -378,3 +378,25 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
   .worker-session-table td::before { content: attr(data-label); display: block; font-size: 13px; color: var(--muted); }
   select { min-height: 44px; }
 }
+.template-start { display: grid; gap: 6px; }
+.template-start select, .template-start .muted { min-width: 0; }
+.template-start select { min-height: 44px; width: 100%; }
+.request-templates-panel { margin-top: 20px; }
+.request-templates-panel > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; cursor: pointer; font-weight: 680; font-size: 1.2rem; }
+.request-templates-panel > summary:focus-visible { outline: 3px solid #245ac7; outline-offset: 2px; }
+.template-group h3 { font-size: 1rem; margin: 18px 0 4px; overflow-wrap: anywhere; }
+.template-list { list-style: none; padding: 0; margin: 0; }
+.template-row { padding: 12px 0; border-top: 1px solid var(--line); }
+.template-heading { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; justify-content: space-between; }
+.template-name { overflow-wrap: anywhere; }
+.template-task { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+.template-form { display: grid; gap: 8px; margin-top: 10px; max-width: 720px; }
+.template-form input, .template-form textarea, .template-form select { min-height: 44px; }
+.template-form textarea { min-height: 120px; }
+.save-template { margin-top: 14px; }
+.save-template > button, .request-templates-panel button, .request-templates-panel .actions button { min-height: 44px; }
+.save-template .template-form { max-width: none; }
+.request-templates-panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+@media (max-width: 760px) {
+  .request-templates-panel .actions button, .save-template > button { width: 100%; }
+}

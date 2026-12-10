@@ -317,6 +317,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/ui/api/v1/notifications" && r.URL.RawQuery != "" {
 		queryAllowed = notificationListQueryAllowed(query)
 	}
+	if r.URL.Path == "/ui/api/v1/templates" && r.URL.RawQuery != "" {
+		queryAllowed = r.Method == http.MethodGet && templateListQueryAllowed(query)
+	}
 	if r.URL.EscapedPath() != r.URL.Path || queryErr != nil || !queryAllowed || strings.HasPrefix(r.URL.Path, "/ui/api/v1/threads/") && r.URL.RawQuery != "" {
 		http.NotFound(w, r)
 		return
@@ -364,7 +367,30 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// templateProxyAllowed lists the dashboard routes for request templates. The
+// API enforces who may change a template; the proxy only shapes the routes.
+func templateProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/templates" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
+	tail := strings.TrimPrefix(path, "/ui/api/v1/templates/")
+	return tail != "" && !strings.Contains(tail, "/") && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
+}
+
+// templateListQueryAllowed accepts only one non-empty project filter.
+func templateListQueryAllowed(query map[string][]string) bool {
+	for key, values := range query {
+		if key != "project" || len(values) != 1 || values[0] == "" {
+			return false
+		}
+	}
+	return true
+}
+
 func dashboardProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/templates" || strings.HasPrefix(path, "/ui/api/v1/templates/") {
+		return templateProxyAllowed(path, method)
+	}
 	if path == "/ui/api/v1/github" || path == "/ui/api/v1/github/token" || path == "/ui/api/v1/github/projects" || strings.HasPrefix(path, "/ui/api/v1/github/projects/") {
 		return githubDashboardProxyAllowed(path, method)
 	}
@@ -421,6 +447,9 @@ func notificationListQueryAllowed(query map[string][]string) bool {
 }
 
 func submitterProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/templates" || strings.HasPrefix(path, "/ui/api/v1/templates/") {
+		return templateProxyAllowed(path, method)
+	}
 	if path == "/ui/api/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
 	}

@@ -85,6 +85,89 @@
         }
       }
     },
+    "/v1/templates": {
+      "get": {
+        "operationId": "listRequestTemplates",
+        "summary": "List saved requests",
+        "description": "Returns saved requests (templates) visible to the caller, ordered by project then creation time. Any named submitter or operator can read every template. The optional project query must name one project. The legacy shared credential can read templates but cannot change them. created_by is returned only to the creator and to operators; can_edit is true for the creator and for operators.",
+        "parameters": [
+          { "name": "project", "in": "query", "required": false, "description": "Only templates for this project alias.", "schema": { "type": "string", "maxLength": 64 } }
+        ],
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Templates visible to the caller.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RequestTemplateList" } } } },
+          "400": { "description": "Unknown or repeated query parameter, or an empty project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET and POST are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createRequestTemplate",
+        "summary": "Save a request as a template",
+        "description": "Creates a template for a project the caller can submit to. The name is 1 to 80 characters. The task uses the same limit as a request task. An empty agent means Automatic. Only named submitters and named operators can create templates; the legacy shared credential cannot.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RequestTemplateInput" } } } },
+        "responses": {
+          "201": { "description": "The saved template.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RequestTemplateResponse" } } } },
+          "400": { "description": "Invalid name, task, project, or agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET and POST are supported on this path." },
+          "409": { "description": "The template limit has been reached (code template_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/templates/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "description": "Template ID.", "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "getRequestTemplate",
+        "summary": "Read a saved request",
+        "description": "Returns one template the caller can see. Visibility follows the project rules for listing.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The template.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RequestTemplateResponse" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "put": {
+        "operationId": "updateRequestTemplate",
+        "summary": "Change a saved request",
+        "description": "Replaces the name, task, and agent of a template. The project cannot change. Only the template's creator or an operator can update it; anyone else gets 403 forbidden.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RequestTemplateInput" } } } },
+        "responses": {
+          "200": { "description": "The updated template.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RequestTemplateResponse" } } } },
+          "400": { "description": "Invalid name, task, project change, or agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Only the template's creator or an operator can change it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRequestTemplate",
+        "summary": "Delete a saved request",
+        "description": "Deletes a template. Requests already queued from it are not changed. Only the template's creator or an operator can delete it.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "Deleted." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Only the template's creator or an operator can delete it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/v1/schedules": {
       "get": {
         "operationId": "listSchedules",
@@ -1555,6 +1638,39 @@
           "status": { "type": "string", "enum": [ "need_attention", "needs_answer", "in_progress", "done" ], "description": "Aggregate projection from member Jobs; does not close the Thread." },
           "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit authenticated owner completion action." },
           "completed_by": { "type": "string", "description": "Authenticated principal that explicitly completed the Thread." }
+        }
+      },
+      "RequestTemplateInput": {
+        "type": "object",
+        "required": ["project", "name", "task"],
+        "additionalProperties": false,
+        "properties": {
+          "project": { "type": "string", "maxLength": 64, "description": "Project alias the template belongs to. Fixed after creation." },
+          "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Name shown in the picker. Trimmed; 1 to 80 characters." },
+          "task": { "type": "string", "minLength": 1, "description": "Request wording. Same limit as a request task." },
+          "agent": { "type": "string", "description": "Agent name to use, or an empty string for Automatic." }
+        }
+      },
+      "RequestTemplateResponse": {
+        "type": "object",
+        "required": ["id", "project", "name", "task", "agent", "can_edit", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string" },
+          "project": { "type": "string" },
+          "name": { "type": "string" },
+          "task": { "type": "string" },
+          "agent": { "type": "string", "description": "Empty means Automatic." },
+          "can_edit": { "type": "boolean", "description": "True for the creator and for operators." },
+          "created_by": { "type": "string", "description": "Returned only to the creator and to operators." },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RequestTemplateList": {
+        "type": "object",
+        "required": ["templates"],
+        "properties": {
+          "templates": { "type": "array", "items": { "$ref": "#/components/schemas/RequestTemplateResponse" } }
         }
       },
       "ScheduleAuditEvent": {

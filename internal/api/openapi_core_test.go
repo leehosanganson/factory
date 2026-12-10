@@ -159,6 +159,11 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"POST /v1/jobs/{id}/disposition/failed":   "dispositionJobFailed",
 		"POST /v1/jobs/{id}/disposition/canceled": "dispositionJobCanceled",
 		"GET /v1/operations":                      "getOperations",
+		"GET /v1/templates":                       "listRequestTemplates",
+		"POST /v1/templates":                      "createRequestTemplate",
+		"GET /v1/templates/{id}":                  "getRequestTemplate",
+		"PUT /v1/templates/{id}":                  "updateRequestTemplate",
+		"DELETE /v1/templates/{id}":               "deleteRequestTemplate",
 	}
 	methods := map[string]struct{}{
 		"get": {}, "put": {}, "post": {}, "delete": {}, "options": {},

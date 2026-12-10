@@ -57,6 +57,14 @@ The operator Job inspection shows **Recovery** separately from lifecycle status.
 
 In either browser view, selecting a Thread moves keyboard focus to its detail heading and scrolls it into view. Background refreshes update the details without moving focus or scrolling.
 
+## Saved requests (templates)
+
+- A saved request is reusable wording for one project: a name (1 to 80 characters), the task (the same limit as a request task), and an agent. An empty agent means Automatic. Anyone who can submit to a project, and any operator, can see and use every saved request for that project. There is no per-project permission beyond that.
+- In a finished request's review, a submitter or operator selects **Save as template**, types a name, and selects **Save template**. The saved request copies that request's task and the agent it asked for; if the agent is no longer offered, the saved request uses Automatic. The original request is not changed.
+- **Start from a template** appears in the Drafts form and in the **Queue a request** form on **Tasks and schedules**, only after a project with saved requests is chosen. Picking one fills in the task and the agent. Both stay editable before you add the draft or queue the request.
+- The **Saved requests** panel on the Requests page (the workbench, for submitters and operators alike) lists saved requests by project. Only the person who saved one, or an operator, sees **Rename**, **Edit**, and **Delete**; anyone else sees who saved it and that they cannot change it. Renaming keeps the task and agent. Editing changes the name, task, and agent. Deleting asks for confirmation and does not change requests already queued from it.
+- Saved requests are durable in the memory, SQLite, and PostgreSQL stores. The REST endpoints are `GET /v1/templates` (optionally `?project=`), `POST /v1/templates`, `GET /v1/templates/{id}`, `PUT /v1/templates/{id}`, and `DELETE /v1/templates/{id}`, mirrored under `/ui/api/v1/templates` for the browser. The legacy shared credential cannot create, change, or delete saved requests.
+
 ## Local read-only preview
 
 For a trusted local machine, set `web_ui.local_read_only_preview` to `true` in server JSON and restart Factory. It is off by default. Keep `web_ui.enabled` and the named operator configuration in place, and use a literal loopback `listen_address` such as `127.0.0.1:8080` or `[::1]:8080`. The server rejects the opt-in with a wildcard, non-loopback address, or hostname. The default Compose configuration is unchanged and does not support enabling this flag without changing its network layout.
