@@ -60,6 +60,14 @@ The operator Job inspection shows **Recovery** separately from lifecycle status.
 
 In either browser view, selecting a Thread moves keyboard focus to its detail heading and scrolls it into view. Background refreshes update the details without moving focus or scrolling.
 
+## Saved requests
+
+- A saved request is reusable wording for one project: a name (1 to 80 characters), the task (the same limit as a request task), and an agent. An empty agent means Automatic. Anyone who can submit to a project, and any operator, can see and use every saved request for that project. There is no per-project permission beyond that.
+- In a finished request's review, a submitter or operator selects **Save for reuse**, types a name, and selects **Save**. The saved request copies that request's task and the agent it asked for; if the agent is no longer offered, the saved request uses Automatic. The original request is not changed.
+- **Start from a saved request** appears in the Drafts form and in the **Queue a request** form on **Tasks and schedules**, only after a project with saved requests is chosen. Picking one fills in the task and the agent. Both stay editable before you add the draft or queue the request.
+- The **Saved requests** panel on the Requests page (the workbench, for submitters and operators alike) lists saved requests by project. Only the person who saved one, or an operator, sees **Rename**, **Edit**, and **Delete**; anyone else sees who saved it and that they cannot change it. Renaming keeps the task and agent. Editing changes the name, task, and agent. Deleting asks for confirmation and does not change requests already queued from it.
+- Saved requests are durable in the memory, SQLite, and PostgreSQL stores. The REST endpoints are `GET /v1/templates` (optionally `?project=`), `POST /v1/templates`, `GET /v1/templates/{id}`, `PUT /v1/templates/{id}`, and `DELETE /v1/templates/{id}`, mirrored under `/ui/api/v1/templates` for the browser. The legacy shared credential cannot create, change, or delete saved requests.
+
 ## Weekly digest ("This week")
 
 **This week** opens a digest of what got done in one calendar week. Submitters reach it from **This week** in the workspace rail; operators reach it from the top bar, where it sits between **Workbench** and **Tasks and schedules**. The page starts on the current week and has **Previous week**, **This week**, and **Next week** controls. **Next week** stops at the current week, and **This week** is disabled while the current week is shown, so the page never offers a week that has not started. A week runs Monday to the next Monday at midnight in the browser's own time zone, and the browser sends that zone to the server.

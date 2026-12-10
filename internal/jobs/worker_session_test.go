@@ -889,8 +889,8 @@ func TestSQLiteWorkerSessionAndWebhookMigrationsUpgradeFromV14(t *testing.T) {
 	}
 	defer store.CloseStore()
 	var version int
-	if err := store.db.QueryRow(`SELECT MAX(version) FROM factory_schema_migrations`).Scan(&version); err != nil || version != 27 {
-		t.Fatalf("upgraded SQLite schema version=%d err=%v; want 27", version, err)
+	if err := store.db.QueryRow(`SELECT MAX(version) FROM factory_schema_migrations`).Scan(&version); err != nil || version != 28 {
+		t.Fatalf("upgraded SQLite schema version=%d err=%v; want 28", version, err)
 	}
 	var retainedAudit int
 	if err := store.db.QueryRow(`SELECT count(*) FROM factory_worker_session_audit WHERE event IN ('registered', 'retired')`).Scan(&retainedAudit); err != nil || retainedAudit != 0 {
@@ -1043,8 +1043,8 @@ func TestPostgresWorkerSessionAndWebhookMigrationsUpgradeFromV10(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.CloseStore() })
 	var version int
-	if err := db.QueryRow(`SELECT MAX(version) FROM factory_rest_schema_migrations`).Scan(&version); err != nil || version != 29 {
-		t.Fatalf("upgraded PostgreSQL schema version=%d err=%v; want 29", version, err)
+	if err := db.QueryRow(`SELECT MAX(version) FROM factory_rest_schema_migrations`).Scan(&version); err != nil || version != 30 {
+		t.Fatalf("upgraded PostgreSQL schema version=%d err=%v; want 30", version, err)
 	}
 	var threadSessions bool
 	if err := db.QueryRow(`SELECT thread_sessions FROM factory_threads WHERE id='legacy-thread'`).Scan(&threadSessions); err != nil || threadSessions {
