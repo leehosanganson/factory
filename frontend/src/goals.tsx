@@ -88,7 +88,7 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
             <option value="">All projects</option>
             {repositories?.map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
-          <label className="check-row"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
+          <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
         </div>
         {failed && <p className="notice error" role="alert">{loadFailure}</p>}
         {!failed && !goals && <p className="muted" role="status">Loading goals…</p>}
@@ -292,7 +292,9 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
   current?: GoalRef | null;
   onChange: (goalID: string) => void;
   disabled?: boolean;
-  // hideWhenEmpty omits the picker when the project has no open goals, so the request composer stays compact for projects without goals.
+  // hideWhenEmpty omits the picker when the project has no open goals, or when the goals did not load.
+  // The request composer uses it: a failed fetch there means "no goal", so the composer keeps its height
+  // and shows no note. Pages that have a goal to show keep the "Could not load goals" note.
   hideWhenEmpty?: boolean;
   help?: string;
 }) {
@@ -309,7 +311,7 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
   const failed = list?.failed ?? false;
   const options: GoalRef[] = (list?.goals ?? []).map((goal) => ({ id: goal.id, name: goal.name }));
   if (current && value === current.id && !options.some((option) => option.id === current.id)) options.push(current);
-  if (hideWhenEmpty && options.length === 0 && !failed) return null;
+  if (hideWhenEmpty && options.length === 0) return null;
   return (
     <>
       <label htmlFor={id}>{label}</label>

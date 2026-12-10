@@ -273,11 +273,14 @@ test('closing a goal hides it until closed goals are shown, and reopening brings
   expect(writes).toEqual([{ method: 'PUT', path: '/goal_launch', body: { name: launch.goal.name, description: launch.goal.description, closed: true } }]);
 });
 
-test('the request goal picker says when goals cannot be loaded', async ({ page }) => {
+// A failed goals load leaves the request composer with no goal picker, so it keeps its height and
+// "no goal" stays the default. The request goal control on a request page still shows a note.
+test('a failed goals load leaves the new-request form without a goal picker', async ({ page }) => {
   await mockGoals(page, [launch]);
   await page.route((url) => url.pathname.endsWith('/ui/api/v1/goals') && url.searchParams.has('project'), (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'boom' } } }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
-  await expect(page.getByLabel('Goal', { exact: true })).toBeVisible();
-  await expect(page.getByText('Could not load goals')).toBeVisible();
+  await expect(page.getByLabel('Task', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Goal', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Could not load goals')).toHaveCount(0);
 });
