@@ -172,11 +172,13 @@ test-postgres: test-postgres-up
 POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runtime ./internal/issue/poller
 # Every test with Postgres in its name; FACTORY_REQUIRE_POSTGRES_TEST makes
 # them fail rather than skip when the database is missing.
+# -p 1 runs the packages one at a time: they share one database, and the
+# issue-poller advisory lock is database-wide, not per test schema.
 POSTGRES_TEST_RUN ?= Postgres
 
 test-postgres-run:
 	@set -eu; test -n "$${FACTORY_TEST_POSTGRES_URL:-}" || { echo 'FACTORY_TEST_POSTGRES_URL is required' >&2; exit 1; }; \
-	  FACTORY_REQUIRE_POSTGRES_TEST=1 go test $(POSTGRES_TEST_PACKAGES) -run '$(POSTGRES_TEST_RUN)' -count=1 -v
+	  FACTORY_REQUIRE_POSTGRES_TEST=1 go test -p 1 $(POSTGRES_TEST_PACKAGES) -run '$(POSTGRES_TEST_RUN)' -count=1 -v
 
 test-postgres-down:
 	@set -eu; \
