@@ -40,6 +40,9 @@ func (h *Handler) Repositories() []string {
 	if h.gitLinkOffered() {
 		names = append(names, h.gitLinks.aliases()...)
 	}
+	if h.folders != nil {
+		names = append(names, h.claimableFolderNames()...)
+	}
 	sort.Strings(names)
 	return names
 }

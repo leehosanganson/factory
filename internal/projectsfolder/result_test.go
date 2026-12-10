@@ -1,0 +1,131 @@
+package projectsfolder
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestApplyUndoApplyBringsResultBack(t *testing.T) {
+	root := t.TempDir()
+	dir := newProject(t, root, "site")
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+	job, commit := jobRepo(t, dir, "result.txt")
+	if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
+		t.Fatal(err)
+	}
+	present := filepath.Join(dir, "result.txt")
+
+	for round := 1; round <= 2; round++ {
+		if err := folder.Apply(ctx, "site", "ab12cd34"); err != nil {
+			t.Fatalf("round %d apply: %v", round, err)
+		}
+		if _, err := os.Stat(present); err != nil {
+			t.Fatalf("round %d: result missing after apply: %v", round, err)
+		}
+		if err := folder.Apply(ctx, "site", "ab12cd34"); err != ErrAlreadyApplied {
+			t.Fatalf("round %d: second apply got %v", round, err)
+		}
+		if err := folder.Undo(ctx, "site", "ab12cd34"); err != nil {
+			t.Fatalf("round %d undo: %v", round, err)
+		}
+		if _, err := os.Stat(present); !os.IsNotExist(err) {
+			t.Fatalf("round %d: result still present after undo", round)
+		}
+	}
+
+	// After two undo rounds the merge is still in history, so the next apply must
+	// bring the result back by cherry-picking it, and undo must remove it again.
+	if err := folder.Apply(ctx, "site", "ab12cd34"); err != nil {
+		t.Fatalf("apply after two undo rounds: %v", err)
+	}
+	if _, err := os.Stat(present); err != nil {
+		t.Fatalf("result missing after the cherry-pick apply: %v", err)
+	}
+	if err := folder.Undo(ctx, "site", "ab12cd34"); err != nil {
+		t.Fatalf("undo after the cherry-pick apply: %v", err)
+	}
+	if _, err := os.Stat(present); !os.IsNotExist(err) {
+		t.Fatal("result still present after the final undo")
+	}
+	writeFile(t, filepath.Join(dir, "later.txt"), "later\n")
+	testGit(t, dir, "add", "--all")
+	testGit(t, dir, "commit", "--quiet", "-m", "Later")
+	if err := folder.Undo(ctx, "site", "ab12cd34"); err != ErrNotLatest {
+		t.Fatalf("undo after a later commit: got %v", err)
+	}
+}
+
+func TestApplyRefusedWhenMergeWouldOverwriteIgnoredFile(t *testing.T) {
+	root := t.TempDir()
+	dir := newProject(t, root, "site")
+	writeFile(t, filepath.Join(dir, ".gitignore"), "out.txt\n")
+	testGit(t, dir, "add", "--all")
+	testGit(t, dir, "commit", "--quiet", "-m", "Ignore out")
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+	job, commit := jobRepo(t, dir, "out.txt")
+	if err := folder.Publish(ctx, "site", job, commit, "ab12cd34"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "out.txt"), "my ignored notes\n")
+	headBefore := testGit(t, dir, "rev-parse", "HEAD")
+	if err := folder.Apply(ctx, "site", "ab12cd34"); err != ErrWouldOverwrite {
+		t.Fatalf("apply over ignored file: got %v", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "out.txt")); string(data) != "my ignored notes\n" {
+		t.Fatalf("ignored file was overwritten: %q", data)
+	}
+	if got := testGit(t, dir, "rev-parse", "HEAD"); got != headBefore {
+		t.Fatal("refused apply moved HEAD")
+	}
+}
+
+func TestTrackedSecretsBlockProjectWithoutChangingIt(t *testing.T) {
+	root := t.TempDir()
+	dir := newProject(t, root, "site")
+	writeFile(t, filepath.Join(dir, ".env"), "TOKEN=x\n")
+	writeFile(t, filepath.Join(dir, ".aws", "credentials"), "x\n")
+	testGit(t, dir, "add", "-f", "--all")
+	testGit(t, dir, "commit", "--quiet", "-m", "Oops")
+	headBefore := testGit(t, dir, "rev-parse", "HEAD")
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+
+	secrets, err := folder.TrackedSecrets(ctx, "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(secrets) != 2 {
+		t.Fatalf("tracked secrets = %v, want .env and .aws/credentials", secrets)
+	}
+	if got := stateOf(t, folder, "site").State; got != StateSecretsTracked {
+		t.Fatalf("state = %s, want secrets_tracked", got)
+	}
+	if got := testGit(t, dir, "rev-parse", "HEAD"); got != headBefore {
+		t.Fatal("scanning changed the project history")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".env")); err != nil {
+		t.Fatalf("scanning removed a tracked secret file: %v", err)
+	}
+}
+
+func TestIsSecretPath(t *testing.T) {
+	cases := map[string]bool{
+		".env":                true,
+		"config/.env.local":   true,
+		"keys/server.pem":     true,
+		"id_ed25519":          true,
+		".aws/config":         true,
+		".npmrc":              true,
+		"src/main.go":         false,
+		"docs/environment.md": false,
+	}
+	for name, want := range cases {
+		if got := isSecretPath(name); got != want {
+			t.Errorf("isSecretPath(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

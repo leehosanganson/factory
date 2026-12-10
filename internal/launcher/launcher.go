@@ -65,6 +65,12 @@ type Options struct {
 	Registry string
 	// UIPort is FACTORY_UI_PORT; empty chooses a port or reuses the recorded one.
 	UIPort string
+	// ProjectsDir is the absolute projects folder Factory manages. It is created
+	// if missing and recorded as FACTORY_PROJECTS_DIR in the state .env.
+	ProjectsDir string
+	// projectsDirFromProcess is true when FACTORY_PROJECTS_DIR came from the process
+	// environment, which outranks the value recorded in the state .env.
+	projectsDirFromProcess bool
 	// SkipPull is FACTORY_SKIP_PULL=1.
 	SkipPull bool
 	// NoBrowser is FACTORY_NO_BROWSER=1.
@@ -119,7 +125,61 @@ func OptionsFromEnv(getenv func(string) string, version string) (Options, error)
 		}
 		options.UIPort = port
 	}
+	projects := getenv("FACTORY_PROJECTS_DIR")
+	if projects != "" {
+		if !filepath.IsAbs(projects) {
+			return Options{}, errors.New("FACTORY_PROJECTS_DIR must be an absolute path")
+		}
+		options.projectsDirFromProcess = true
+		options.ProjectsDir = filepath.Clean(projects)
+		return options, nil
+	}
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return Options{}, fmt.Errorf("find home directory: %w", err)
+	}
+	options.ProjectsDir = filepath.Join(userHome, ".factory", "projects")
 	return options, nil
+}
+
+// resolveProjectsDir picks the projects folder for a start. The process environment
+// wins, then the value already recorded in the state .env, then the default. A recorded
+// value is never replaced by the default, so a folder the user chose survives restarts.
+func resolveProjectsDir(options Options, recorded string) string {
+	if options.projectsDirFromProcess || recorded == "" || !filepath.IsAbs(recorded) {
+		return options.ProjectsDir
+	}
+	return filepath.Clean(recorded)
+}
+
+// projectsDisplayPath shortens the projects folder for the page: ~ or ~/... under
+// the home folder, and only the folder's name anywhere else. A full host path
+// never leaves the launcher.
+func projectsDisplayPath(dir, home string) string {
+	if home != "" {
+		if dir == home {
+			return "~"
+		}
+		if rest, ok := strings.CutPrefix(dir, home+string(filepath.Separator)); ok {
+			return "~/" + filepath.ToSlash(rest)
+		}
+	}
+	return filepath.Base(dir)
+}
+
+// userHomeDir returns the user's home folder, or empty when it is unknown.
+func userHomeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
+}
+
+// ensureProjectsRoot creates the projects folder when it is missing. Factory
+// writes only under this root, so the launcher creates nothing else on the host.
+func ensureProjectsRoot(dir string) error {
+	return os.MkdirAll(dir, 0o755)
 }
 
 func parsePort(text string) (int, error) {
@@ -224,6 +284,16 @@ func Start(ctx context.Context, options Options) error {
 		return failStep(ctx, session, problemFailed, fmt.Errorf("prepare runtime failed; see %s", paths.log))
 	}
 	session.secrets = readSecrets(paths.env)
+	options.ProjectsDir = resolveProjectsDir(options, readEnv(paths.env)["FACTORY_PROJECTS_DIR"])
+	if err := ensureProjectsRoot(options.ProjectsDir); err != nil {
+		return failStep(ctx, session, problemFailed, fmt.Errorf("create projects folder %s: %w", options.ProjectsDir, err))
+	}
+	if err := localstack.SetEnvValue(paths.env, "FACTORY_PROJECTS_DIR", options.ProjectsDir); err != nil {
+		return fmt.Errorf("record projects folder: %w", err)
+	}
+	if err := localstack.SetEnvValue(paths.env, "FACTORY_PROJECTS_DISPLAY", projectsDisplayPath(options.ProjectsDir, userHomeDir())); err != nil {
+		return fmt.Errorf("record projects folder name: %w", err)
+	}
 
 	port, notice, err := choosePort(options, readEnv(paths.env)["FACTORY_UI_PORT"])
 	if err != nil {

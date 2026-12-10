@@ -57,12 +57,14 @@ type dashboardThreadDetailResponse struct {
 }
 
 type submitterDashboardJobResponse struct {
-	RecordedProgress *restjobs.ProgressSummary      `json:"recorded_progress,omitempty"`
-	ID               string                         `json:"id"`
-	Status           restjobs.Status                `json:"status"`
-	CreatedAt        time.Time                      `json:"created_at"`
-	UpdatedAt        time.Time                      `json:"updated_at"`
-	Verification     *restjobs.VerificationEvidence `json:"verification,omitempty"`
+	RecordedProgress *restjobs.ProgressSummary `json:"recorded_progress,omitempty"`
+	ID               string                    `json:"id"`
+	// FolderResult names the projects-folder branch that holds this job's result, when it has one.
+	FolderResult *FolderResult                  `json:"folder_result,omitempty"`
+	Status       restjobs.Status                `json:"status"`
+	CreatedAt    time.Time                      `json:"created_at"`
+	UpdatedAt    time.Time                      `json:"updated_at"`
+	Verification *restjobs.VerificationEvidence `json:"verification,omitempty"`
 	// AgentName is the agent the Job ran on, or the one it asked for before it ran. Owners only.
 	AgentName string `json:"agent_name,omitempty"`
 	// RequestedAgent is the explicit agent the Job asked for; empty means Automatic. Owners only.

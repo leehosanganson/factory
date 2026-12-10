@@ -160,6 +160,7 @@ func testOptions(t *testing.T) (Options, *bytes.Buffer) {
 	var out bytes.Buffer
 	return Options{
 		Home:         filepath.Join(t.TempDir(), "state"),
+		ProjectsDir:  filepath.Join(t.TempDir(), "projects"),
 		Project:      "factory-launcher-unit",
 		Version:      "v1.2.3",
 		Registry:     "ghcr.io/example",

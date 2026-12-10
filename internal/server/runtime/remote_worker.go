@@ -25,6 +25,7 @@ import (
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
@@ -55,6 +56,11 @@ type remoteWorkerClient struct {
 	githubProjects bool
 	// gitProjects advertises that this Worker copies public link projects.
 	gitProjects bool
+	// folderProjects advertises that this Worker has the projects folder mounted.
+	folderProjects bool
+	// folderMu guards folderPublished, results stored in projects for the next folder sync.
+	folderMu        sync.Mutex
+	folderPublished []folderPublished
 }
 
 type remoteWorkerJob struct {
@@ -87,6 +93,7 @@ type remoteWorkerClaim struct {
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
 	GitProject    *remoteWorkerGitLinkProject       `json:"git_project,omitempty"`
+	FolderProject *remoteWorkerFolderProject        `json:"folder_project,omitempty"`
 	Job           remoteWorkerJob                   `json:"job"`
 	Attempt       remoteWorkerAttempt               `json:"attempt"`
 }
@@ -243,8 +250,9 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		ExecutionReady *bool     `json:"execution_ready,omitempty"`
 		GitHubProjects bool      `json:"github_projects,omitempty"`
 		GitProjects    bool      `json:"git_projects,omitempty"`
+		FolderProjects bool      `json:"folder_projects,omitempty"`
 		ReadyAgents    *[]string `json:"ready_agents,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.claimReadyAgents()}, &claim)
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents()}, &claim)
 	if err != nil {
 		return nil, err
 	}
@@ -256,6 +264,11 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	}
 	if !remoteWorkerJobIDPattern.MatchString(claim.Job.ID) || claim.Attempt.JobID != claim.Job.ID || claim.Attempt.Generation < 1 || claim.Attempt.WorkerID != c.workerID || claim.Attempt.BootID != c.bootID || !remoteWorkerTokenPattern.MatchString(claim.Attempt.OwnerToken) {
 		return nil, errors.New("remote Worker claim is invalid")
+	}
+	if claim.FolderProject != nil {
+		if !c.folderProjects || claim.GitHubProject != nil || claim.GitProject != nil || !projectsfolder.ValidName(claim.FolderProject.Alias) {
+			return nil, errors.New("remote Worker folder claim is invalid")
+		}
 	}
 	if claim.GitHubProject != nil {
 		// A connected project is cloned and published with the claim's own token,
@@ -522,6 +535,7 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	client.publicationConfig = config.Provider
 	client.githubProjects = servesGitHubProjects(config)
 	client.gitProjects = servesGitHubProjects(config)
+	client.folderProjects = config.ProjectsFolder != ""
 	if config.Provider.Backend == "github" {
 		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
 		if err != nil {
@@ -540,6 +554,9 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 	client.bootID = bootID
 	controlCtx, stopControl := context.WithCancel(ctx)
 	defer stopControl()
+	if config.ProjectsFolder != "" {
+		go runFolderSync(controlCtx, config, client)
+	}
 	if config.RequireHarnessCredentials() {
 		go client.runHarnessControl(controlCtx)
 	}
@@ -728,8 +745,9 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		defer func() { project.Token = "" }()
 	}
 	gitProject := claim.GitProject
-	profileName, profile, err := selectClaimedHarness(config, claim, project != nil || gitProject != nil)
-	if err != nil || (project != nil || gitProject != nil) && !isNativeAdapter(profile.Adapter) {
+	folder := claim.FolderProject != nil
+	profileName, profile, err := selectClaimedHarness(config, claim, project != nil || gitProject != nil || folder)
+	if err != nil || (project != nil || gitProject != nil || folder) && !isNativeAdapter(profile.Adapter) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
 	publisher := client.publisher
@@ -743,6 +761,13 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	} else if gitProject != nil {
 		// A link project's result is a download, so it has no publisher.
 		root, err = prepareGitLinkProject(jobCtx, *gitProject)
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		}
+		publisher = nil
+	} else if folder {
+		// A folder project's result is stored in the project itself, so it has no publisher.
+		root, err = prepareFolderProject(jobCtx, config.ProjectsFolder, claim.FolderProject.Alias)
 		if err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 		}
@@ -775,6 +800,10 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		if project != nil {
 			// Project commits belong to the person who connected GitHub, not to the Worker operator.
 			attemptConfig.CommitName, attemptConfig.CommitEmail = project.CommitName, project.CommitEmail
+		}
+		if folder {
+			// Result commits in a projects folder are Factory's, not a person's.
+			attemptConfig.CommitName, attemptConfig.CommitEmail = folderCommitName, folderCommitEmail
 		}
 		// A Worker with one native agent keeps its state where it always was; with several, each agent gets its own directory.
 		stateAgent := ""

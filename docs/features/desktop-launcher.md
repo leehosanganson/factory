@@ -59,6 +59,10 @@ The macOS app has not been run on a Mac yet, and Apple Silicon and Gatekeeper be
 | `FACTORY_SKIP_PULL=1` | Do not pull images. |
 | `FACTORY_NO_BROWSER=1` | Do not open the browser. |
 
+## Projects folder
+
+`factory start` keeps the projects folder for your own code at `~/.factory/projects`. Set `FACTORY_PROJECTS_DIR` to an absolute path to use another folder. A relative path is refused. The launcher creates the folder when it is missing and writes `FACTORY_PROJECTS_DIR` to the Compose `.env`. It also writes `FACTORY_PROJECTS_DISPLAY`: the folder shortened to `~/...` under your home folder, or only the folder's name anywhere else, so a full home path never reaches the browser. The Worker mounts the folder at `/var/lib/factory/projects`. See [REST worker processes](rest-worker.md#projects-folder) for how folder projects run.
+
 ## Files and secrets
 
 `launcher.log` records each step and the Compose output. The generated database password is redacted from the log and from the terminal output. The setup container prints only created, updated and kept paths, warnings and notes; it never prints secret values, so there is nothing to redact from its output. The launcher mounts no Claude Code login; the browser setup can save an API key instead.

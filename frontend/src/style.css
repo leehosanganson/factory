@@ -296,6 +296,12 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .github-confirm { display: grid; gap: 8px; max-width: 560px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--red); border-radius: 8px; background: #fff; }
 .github-confirm p { margin: 0; }
 .github-settings .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.folder-result-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.folder-result-actions > button { min-height: 44px; }
+@media (max-width: 640px) {
+  .folder-result-actions { flex-direction: column; align-items: stretch; }
+  .folder-result-actions > button { width: 100%; }
+}
 .github-settings .danger { background: var(--red); color: #fff; border: 0; }
 .github-settings .danger:hover { background: #832428; }
 .workbench .github-settings .github-danger { min-height: 44px; padding: 10px 14px; background: #fff; color: var(--red); border: 1px solid #d7a4a5; font-weight: 650; }

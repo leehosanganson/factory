@@ -48,6 +48,8 @@ type remoteClaimRequest struct {
 	// GitProjects is set by a Worker that can copy public link projects. Such a
 	// Worker receives the link and no credential, and returns a download.
 	GitProjects bool `json:"git_projects,omitempty"`
+	// FolderProjects is set by a Worker that has the projects folder mounted. Only such a Worker may claim a folder job.
+	FolderProjects bool `json:"folder_projects,omitempty"`
 	// ReadyAgents lists the named agents this Worker can run now. Only a
 	// Worker that sends it may claim with an agent selection.
 	ReadyAgents []string `json:"ready_agents,omitempty"`
@@ -65,6 +67,7 @@ type remoteClaimResponse struct {
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
 	GitProject    *remoteGitLinkProjectDTO          `json:"git_project,omitempty"`
+	FolderProject *remoteFolderProjectDTO           `json:"folder_project,omitempty"`
 	Job           remoteJobDTO                      `json:"job"`
 	Attempt       remoteAttemptDTO                  `json:"attempt"`
 }
@@ -79,6 +82,12 @@ type remoteGitHubProjectDTO struct {
 	Token       string `json:"token"`
 	CommitName  string `json:"commit_name"`
 	CommitEmail string `json:"commit_email"`
+}
+
+// remoteFolderProjectDTO names a projects folder project. The Worker reads the
+// folder itself, so the claim carries only the alias and no credential.
+type remoteFolderProjectDTO struct {
+	Alias string `json:"alias"`
 }
 
 // remoteGitLinkProjectDTO carries a public link project's alias and URL. It has
@@ -164,6 +173,12 @@ func (h *Handler) serveRemoteWorkerHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	switch {
+	case r.URL.Path == folderSyncPath:
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		h.remoteFolderSync(w, r)
 	case r.URL.Path == "/v1/worker/harness":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, http.MethodPost)
@@ -305,6 +320,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if request.ReadyAgents != nil {
 		workerReady = func(name string) bool { return slices.Contains(request.ReadyAgents, name) }
 	}
+	// Folder names are read before any lock: they consult the GitHub and link registries.
+	var folderNames []string
+	if request.FolderProjects && h.folders != nil {
+		folderNames = h.claimableFolderNames()
+	}
 	h.harness.mu.Lock()
 	selections := h.claimableHarnessSelectionsLocked(workerReady)
 	// With no agent configured at all, the claim keeps the legacy agent "" selection.
@@ -322,6 +342,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	if gitProjectsClaimable {
 		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
+	}
+	if len(folderNames) > 0 {
+		repositories = append(append([]string(nil), repositories...), folderNames...)
 	}
 	var claim restjobs.AttemptClaim
 	var err error
@@ -348,6 +371,10 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			gitProject = &found
 		}
 	}
+	var folderProject *remoteFolderProjectDTO
+	if err == nil && slices.Contains(folderNames, claim.Job.Request.Repository) {
+		folderProject = &remoteFolderProjectDTO{Alias: claim.Job.Request.Repository}
+	}
 	releaseGitHub()
 	h.harness.mu.Unlock()
 	if err != nil {
@@ -360,7 +387,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	_, configured := h.config.RepositoryAliases[claim.Job.Request.Repository]
 	sources := 0
-	for _, present := range []bool{configured, project != nil, gitProject != nil} {
+	for _, present := range []bool{configured, project != nil, gitProject != nil, folderProject != nil} {
 		if present {
 			sources++
 		}
@@ -429,6 +456,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		Publication:   publication,
 		GitHubProject: githubProject,
 		GitProject:    gitLinkProject,
+		FolderProject: folderProject,
 		Job:           job,
 		Attempt:       remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
