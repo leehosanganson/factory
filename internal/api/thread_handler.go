@@ -58,7 +58,7 @@ func (h *Handler) listNotifications(w http.ResponseWriter, r *http.Request, prin
 }
 
 func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
-	if r.URL.Query().Has("cursor") {
+	if r.URL.Query().Has("cursor") || r.URL.Query().Has("scope") {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -96,7 +96,7 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 		return
 	}
 	for key := range r.URL.Query() {
-		if key != "limit" && key != "cursor" {
+		if key != "limit" && key != "cursor" && key != "scope" {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
@@ -106,8 +106,19 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	// scope=project lists every request in the projects this submitter may read;
+	// its cursors are kept apart from the caller's own listing.
+	projectScope := query.scope == "project"
+	if projectScope && !isDashboardSubmitter(r) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	kind := "thread"
+	if projectScope {
+		kind = "project-thread"
+	}
 	if raw, exists := r.URL.Query()["cursor"]; exists {
-		state, ok := h.lookupSubmitterCursorKind(raw[0], principalID, "thread")
+		state, ok := h.lookupSubmitterCursorKind(raw[0], principalID, kind)
 		if !ok {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
@@ -121,18 +132,31 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	page, err := threadStore.ListThreadsForPrincipal(ctx, principalID, query.before, query.snapshot, query.limit)
+	var page restjobs.ThreadPage
+	if projectScope {
+		page, err = threadStore.ListThreadsForRepositories(ctx, h.readableProjects(), query.before, query.snapshot, query.limit)
+	} else {
+		page, err = threadStore.ListThreadsForPrincipal(ctx, principalID, query.before, query.snapshot, query.limit)
+	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
 	cursor := ""
 	if page.HasMore {
-		cursor, ok = h.storeSubmitterCursorKind(principalID, "thread", page.NextSequence, page.SnapshotSequence)
+		cursor, ok = h.storeSubmitterCursorKind(principalID, kind, page.NextSequence, page.SnapshotSequence)
 		if !ok {
 			writeError(w, http.StatusServiceUnavailable, "cursor_capacity", "Pagination capacity is full.")
 			return
 		}
+	}
+	if projectScope {
+		rows := make([]teammateThreadRow, 0, len(page.Threads))
+		for _, thread := range page.Threads {
+			rows = append(rows, projectTeammateThreadRow(thread, principalID))
+		}
+		writeJSON(w, http.StatusOK, teammateThreadPage{Threads: rows, HasMore: page.HasMore, NextCursor: cursor})
+		return
 	}
 	writeJSON(w, http.StatusOK, submitterThreadPage{Threads: projectDashboardThreadSummaries(page.Threads, principalID), HasMore: page.HasMore, NextCursor: cursor})
 }
@@ -141,6 +165,8 @@ type threadListQuery struct {
 	before   uint64
 	snapshot uint64
 	limit    int
+	// scope is "project" for a submitter's project listing; empty for the default.
+	scope string
 }
 
 func parseThreadListQuery(r *http.Request) (threadListQuery, error) {
@@ -150,9 +176,15 @@ func parseThreadListQuery(r *http.Request) (threadListQuery, error) {
 		return threadListQuery{}, restjobs.ErrInvalidInput
 	}
 	for key, entries := range values {
-		if (key != "limit" && key != "before_sequence" && key != "snapshot_sequence" && key != "cursor") || len(entries) != 1 || entries[0] == "" {
+		if (key != "limit" && key != "before_sequence" && key != "snapshot_sequence" && key != "cursor" && key != "scope") || len(entries) != 1 || entries[0] == "" {
 			return threadListQuery{}, restjobs.ErrInvalidInput
 		}
+	}
+	if value, exists := values["scope"]; exists {
+		if value[0] != "project" {
+			return threadListQuery{}, restjobs.ErrInvalidInput
+		}
+		query.scope = value[0]
 	}
 	if value, exists := values["limit"]; exists {
 		parsed, err := strconv.Atoi(value[0])

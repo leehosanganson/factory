@@ -5,11 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
 func (s *SQLiteStore) ListThreads(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, "", beforeSequence, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{}, beforeSequence, snapshotSequence, limit)
 }
 
 func (s *SQLiteStore) ListThreadsForPrincipal(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
@@ -17,10 +18,48 @@ func (s *SQLiteStore) ListThreadsForPrincipal(ctx context.Context, principalID s
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return s.listThreads(ctx, principalID, beforeSequence, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{submitter: principalID}, beforeSequence, snapshotSequence, limit)
 }
 
-func (s *SQLiteStore) listThreads(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
+// ListThreadsForRepositories filters Threads to the given project aliases before paging.
+func (s *SQLiteStore) ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, beforeSequence, snapshotSequence, limit)
+}
+
+// GetThreadForRepositories returns a Thread only when its first Job names one of
+// the project aliases; anything else is the same not-found result.
+func (s *SQLiteStore) GetThreadForRepositories(id string, repositories []string) (ThreadSnapshot, error) {
+	if err := s.checkOpen(); err != nil {
+		return ThreadSnapshot{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sqliteBusyTimeout)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ThreadSnapshot{}, errors.New("read SQLite Thread")
+	}
+	defer tx.Rollback()
+	var alias sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT json_extract(j.request_json,'$.repository') FROM factory_threads t JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=?`, id).Scan(&alias)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ThreadSnapshot{}, ErrNotFound
+	} else if err != nil {
+		return ThreadSnapshot{}, errors.New("read SQLite Thread project")
+	}
+	if !alias.Valid || !(threadFilter{projects: projectSet(repositories)}).matchesProject(alias.String) {
+		return ThreadSnapshot{}, ErrNotFound
+	}
+	snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ThreadSnapshot{}, errors.New("finish SQLite Thread read")
+	}
+	return snapshot, nil
+}
+
+func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	if err := validateThreadPageRequest(ctx, beforeSequence, snapshotSequence, limit); err != nil {
 		return ThreadPage{}, err
 	}
@@ -43,9 +82,21 @@ func (s *SQLiteStore) listThreads(ctx context.Context, principalID string, befor
 		query += ` AND j.queue_sequence<?`
 		args = append(args, beforeSequence)
 	}
-	if principalID != "" {
+	if filter.submitter != "" {
 		query += ` AND t.submitter=?`
-		args = append(args, principalID)
+		args = append(args, filter.submitter)
+	}
+	if filter.projects != nil {
+		if len(filter.projects) == 0 {
+			query += ` AND 0`
+		} else {
+			marks := make([]string, 0, len(filter.projects))
+			for alias := range filter.projects {
+				marks = append(marks, "?")
+				args = append(args, alias)
+			}
+			query += ` AND json_extract(j.request_json,'$.repository') IN (` + strings.Join(marks, ",") + `)`
+		}
 	}
 	query += ` ORDER BY j.queue_sequence DESC LIMIT ?`
 	args = append(args, limit+1)

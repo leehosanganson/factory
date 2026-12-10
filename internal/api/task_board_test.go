@@ -52,7 +52,7 @@ func TestTaskBoardReplyIsOwnerOnly(t *testing.T) {
 	for _, tc := range []struct {
 		id   string
 		want int
-	}{{"alice", 200}, {"bob", 404}} {
+	}{{"alice", 200}, {"bob", 200}} {
 		res := httptest.NewRecorder()
 		handler.ServeAsDashboardSubmitter(res, httptest.NewRequest(http.MethodGet, "/v1/threads/"+thread.Thread.ID, nil), restserver.Principal{ID: tc.id, Role: "submitter"})
 		if res.Code != tc.want || strings.Contains(res.Body.String(), "private reply") != (tc.id == "alice") || strings.Contains(res.Body.String(), "private prompt") != (tc.id == "alice") {
