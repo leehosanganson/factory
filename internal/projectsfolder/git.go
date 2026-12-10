@@ -29,6 +29,9 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", ErrBadInput
 	}
 	full := append([]string{
+		// The projects folder may be owned by another account inside a container,
+		// so git must trust this exact repository path.
+		"-c", "safe.directory=" + dir,
 		"-c", "core.hooksPath=/dev/null",
 		"-c", "core.fsmonitor=false",
 		"-c", "core.excludesFile=/dev/null",

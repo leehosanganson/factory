@@ -28,6 +28,8 @@ var (
 	ErrNotLatest         = errors.New("undo is only available right after Apply, before anything else is saved to the project")
 	ErrBranchExists      = errors.New("a different result is already saved under this name")
 	ErrBadInput          = errors.New("the request is not valid")
+	ErrWouldOverwrite    = errors.New("the result would replace files that version control does not hold, such as ignored files; move or delete those files, then try again")
+	ErrSecretsTracked    = errors.New("this project has secret-looking files in version control; stop tracking them, then try again")
 )
 
 // Limits caps what Factory reads from one project and how many projects it lists.

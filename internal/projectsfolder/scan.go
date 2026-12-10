@@ -1,6 +1,7 @@
 package projectsfolder
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -18,6 +19,8 @@ const (
 	StateTooLarge    State = "too_large"
 	StateRename      State = "rename"
 	StateUnsupported State = "unsupported"
+	// StateSecretsTracked means HEAD tracks secret-looking files; such a project is not offered for requests.
+	StateSecretsTracked State = "secrets_tracked"
 )
 
 // Project describes one first-level folder of the projects folder.
@@ -38,7 +41,7 @@ var errOverLimit = errors.New("over limit")
 // Scan lists first-level folders in name order. Dot folders are hidden and do
 // not count. taken reports aliases already used by GitHub or link projects.
 // The result is capped at Limits.MaxProjects; truncated says whether more existed.
-func (f *Folder) Scan(taken func(alias string) bool) (projects []Project, truncated bool, err error) {
+func (f *Folder) Scan(ctx context.Context, taken func(alias string) bool) (projects []Project, truncated bool, err error) {
 	entries, err := os.ReadDir(f.root)
 	if err != nil {
 		return nil, false, ErrRootInvalid
@@ -52,12 +55,12 @@ func (f *Folder) Scan(taken func(alias string) bool) (projects []Project, trunca
 			truncated = true
 			break
 		}
-		projects = append(projects, f.inspect(entry.Name(), taken))
+		projects = append(projects, f.inspect(ctx, entry.Name(), taken))
 	}
 	return projects, truncated, nil
 }
 
-func (f *Folder) inspect(name string, taken func(string) bool) Project {
+func (f *Folder) inspect(ctx context.Context, name string, taken func(string) bool) Project {
 	project := Project{Name: name}
 	if !ValidName(name) {
 		project.State = StateRename
@@ -94,6 +97,17 @@ func (f *Folder) inspect(name string, taken func(string) bool) Project {
 	}
 	project.Versioned = gitDir == gitReal
 	if project.Versioned {
+		secrets, err := f.TrackedSecrets(ctx, name)
+		if err != nil {
+			project.State = StateUnsupported
+			project.Reason = "This project could not be read, so Factory cannot use it."
+			return project
+		}
+		if len(secrets) > 0 {
+			project.State = StateSecretsTracked
+			project.Reason = "Version control holds secret-looking files. Stop tracking them (remove them from version control and commit), then try again. Factory will not use this project until they are removed."
+			return project
+		}
 		project.State = StateReady
 		project.Reason = "Ready to use."
 		return project

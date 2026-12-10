@@ -62,14 +62,15 @@ func jobRepo(t *testing.T, project, edit string) (string, string) {
 	job := filepath.Join(t.TempDir(), "job")
 	testGit(t, filepath.Dir(job), "clone", "--quiet", project, job)
 	writeFile(t, filepath.Join(job, edit), "from factory\n")
-	testGit(t, job, "add", "--all")
+	// Force-add so a test can make the job's result touch an ignored path.
+	testGit(t, job, "add", "--all", "--force")
 	testGit(t, job, "commit", "--quiet", "-m", "Result")
 	return job, testGit(t, job, "rev-parse", "HEAD")
 }
 
 func stateOf(t *testing.T, folder *Folder, name string) Project {
 	t.Helper()
-	projects, _, err := folder.Scan(nil)
+	projects, _, err := folder.Scan(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +351,7 @@ func TestRefusesSymlinksAndEscapes(t *testing.T) {
 	if err := folder.SetUp(ctx, "escape"); err != ErrUnsupportedLayout {
 		t.Fatalf("set up through symlink: got %v", err)
 	}
-	projects, _, _ := folder.Scan(nil)
+	projects, _, _ := folder.Scan(context.Background(), nil)
 	if len(projects) != 1 || projects[0].State != StateUnsupported {
 		t.Fatalf("symlink listed as %+v", projects)
 	}
@@ -426,7 +427,7 @@ func TestScanCapsListAndHidesDotFolders(t *testing.T) {
 		}
 	}
 	folder := openFolder(t, root, Limits{MaxProjects: 2, MaxFiles: 10, MaxBytes: 1 << 20})
-	projects, truncated, err := folder.Scan(nil)
+	projects, truncated, err := folder.Scan(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +445,7 @@ func TestScanFlagsAliasCollisionsAndBadNames(t *testing.T) {
 	}
 	folder := openFolder(t, root, plentyLimits())
 	taken := func(alias string) bool { return alias == "my-site" || alias == "local" }
-	projects, _, err := folder.Scan(taken)
+	projects, _, err := folder.Scan(context.Background(), taken)
 	if err != nil {
 		t.Fatal(err)
 	}
