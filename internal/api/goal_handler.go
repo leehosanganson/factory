@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"sort"
@@ -202,6 +203,10 @@ func (h *Handler) goalRequests(goals restjobs.GoalStore, threads restjobs.Thread
 	snapshots := make([]restjobs.ThreadSnapshot, 0, len(ids))
 	for _, id := range ids {
 		snapshot, err := threads.GetThread(id)
+		if errors.Is(err, restjobs.ErrNotFound) {
+			// A request removed since membership was read no longer belongs to the Goal's view.
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

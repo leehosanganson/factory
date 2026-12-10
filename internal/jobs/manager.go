@@ -1763,6 +1763,8 @@ func (m *LocalManager) removeThreadForJobLocked(entry *job) {
 
 	if wasInitial || len(thread.jobIDs) == 0 {
 		delete(m.threads, entry.threadID)
+		// A removed request leaves its Goal, so the Goal's membership and cap count stay accurate.
+		delete(m.goalThreads, entry.threadID)
 		for identity, threadID := range m.threadIdempotency {
 			if threadID == entry.threadID {
 				delete(m.threadIdempotency, identity)

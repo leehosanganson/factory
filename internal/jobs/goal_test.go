@@ -196,6 +196,31 @@ func TestGoalContractMemory(t *testing.T) {
 	runGoalContract(t, manager)
 }
 
+// Only the memory store removes Requests, so this removal case is not part of the shared contract.
+func TestGoalMembershipEndsWhenRequestIsRemoved(t *testing.T) {
+	manager := testManager(t, goalTestConfig())
+	goal, err := manager.CreateGoal("alice", GoalInput{Repository: "widget", Name: "Menu"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	removed := goalTestThread(t, manager, "goal-removed", "widget")
+	if err := manager.SetThreadGoal("alice", removed, goal.ID, "widget"); err != nil {
+		t.Fatalf("attach error = %v", err)
+	}
+	manager.mu.Lock()
+	manager.removeJobLocked(manager.jobs[manager.threads[removed].initialJobID])
+	manager.mu.Unlock()
+	if _, err := manager.GetThread(removed); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("removed request error = %v, want ErrNotFound", err)
+	}
+	if ids, err := manager.ListGoalThreadIDs(goal.ID); err != nil || len(ids) != 0 {
+		t.Fatalf("goal members after removal = %v err=%v, want none", ids, err)
+	}
+	if goalID, err := manager.ThreadGoalID(removed); err != nil || goalID != "" {
+		t.Fatalf("removed request goal = %q err=%v, want none", goalID, err)
+	}
+}
+
 func TestGoalContractSQLite(t *testing.T) {
 	store, err := OpenSQLiteServerStore(filepath.Join(privateSQLiteDir(t), "goals.db"), goalTestConfig())
 	if err != nil {
