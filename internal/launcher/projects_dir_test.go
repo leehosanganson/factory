@@ -45,6 +45,31 @@ func TestOptionsProjectsDirOverrideMustBeAbsolute(t *testing.T) {
 	}
 }
 
+// A folder the user recorded in .env must survive a start with no FACTORY_PROJECTS_DIR
+// in the process environment, and the process value must still win when it is set.
+func TestResolveProjectsDirKeepsRecordedFolderAcrossStarts(t *testing.T) {
+	custom := filepath.Join(t.TempDir(), "my-projects")
+	envPath := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(envPath, []byte("FACTORY_PROJECTS_DIR="+custom+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defaultOptions := Options{ProjectsDir: filepath.Join(t.TempDir(), "default")}
+
+	if got := resolveProjectsDir(defaultOptions, readEnv(envPath)["FACTORY_PROJECTS_DIR"]); got != custom {
+		t.Fatalf("restart replaced the recorded folder: got %q, want %q", got, custom)
+	}
+	if got := resolveProjectsDir(defaultOptions, ""); got != defaultOptions.ProjectsDir {
+		t.Fatalf("no recorded value should use the default: got %q", got)
+	}
+	explicit := Options{ProjectsDir: filepath.Join(t.TempDir(), "from-env"), projectsDirFromProcess: true}
+	if got := resolveProjectsDir(explicit, custom); got != explicit.ProjectsDir {
+		t.Fatalf("process environment should win over .env: got %q", got)
+	}
+	if got := resolveProjectsDir(defaultOptions, "relative/path"); got != defaultOptions.ProjectsDir {
+		t.Fatalf("a relative recorded value must not be used: got %q", got)
+	}
+}
+
 func TestEnsureProjectsRootCreatesMissingFolder(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "nested", "projects")
 	if err := ensureProjectsRoot(dir); err != nil {

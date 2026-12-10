@@ -68,6 +68,9 @@ type Options struct {
 	// ProjectsDir is the absolute projects folder Factory manages. It is created
 	// if missing and recorded as FACTORY_PROJECTS_DIR in the state .env.
 	ProjectsDir string
+	// projectsDirFromProcess is true when FACTORY_PROJECTS_DIR came from the process
+	// environment, which outranks the value recorded in the state .env.
+	projectsDirFromProcess bool
 	// SkipPull is FACTORY_SKIP_PULL=1.
 	SkipPull bool
 	// NoBrowser is FACTORY_NO_BROWSER=1.
@@ -123,18 +126,30 @@ func OptionsFromEnv(getenv func(string) string, version string) (Options, error)
 		options.UIPort = port
 	}
 	projects := getenv("FACTORY_PROJECTS_DIR")
-	if projects == "" {
-		userHome, err := os.UserHomeDir()
-		if err != nil {
-			return Options{}, fmt.Errorf("find home directory: %w", err)
+	if projects != "" {
+		if !filepath.IsAbs(projects) {
+			return Options{}, errors.New("FACTORY_PROJECTS_DIR must be an absolute path")
 		}
-		projects = filepath.Join(userHome, ".factory", "projects")
+		options.projectsDirFromProcess = true
+		options.ProjectsDir = filepath.Clean(projects)
+		return options, nil
 	}
-	if !filepath.IsAbs(projects) {
-		return Options{}, errors.New("FACTORY_PROJECTS_DIR must be an absolute path")
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return Options{}, fmt.Errorf("find home directory: %w", err)
 	}
-	options.ProjectsDir = filepath.Clean(projects)
+	options.ProjectsDir = filepath.Join(userHome, ".factory", "projects")
 	return options, nil
+}
+
+// resolveProjectsDir picks the projects folder for a start. The process environment
+// wins, then the value already recorded in the state .env, then the default. A recorded
+// value is never replaced by the default, so a folder the user chose survives restarts.
+func resolveProjectsDir(options Options, recorded string) string {
+	if options.projectsDirFromProcess || recorded == "" || !filepath.IsAbs(recorded) {
+		return options.ProjectsDir
+	}
+	return filepath.Clean(recorded)
 }
 
 // projectsDisplayPath shortens the projects folder for the page: ~ or ~/... under
@@ -269,6 +284,7 @@ func Start(ctx context.Context, options Options) error {
 		return failStep(ctx, session, problemFailed, fmt.Errorf("prepare runtime failed; see %s", paths.log))
 	}
 	session.secrets = readSecrets(paths.env)
+	options.ProjectsDir = resolveProjectsDir(options, readEnv(paths.env)["FACTORY_PROJECTS_DIR"])
 	if err := ensureProjectsRoot(options.ProjectsDir); err != nil {
 		return failStep(ctx, session, problemFailed, fmt.Errorf("create projects folder %s: %w", options.ProjectsDir, err))
 	}
