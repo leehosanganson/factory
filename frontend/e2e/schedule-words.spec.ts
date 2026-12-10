@@ -48,21 +48,21 @@ test.describe('in New York in winter', () => {
     const posted = await openSchedules(page, [row('0 14 * * 1-5'), row('0 2 * * 2', 'weekly'), row('*/15 * * * *', 'custom'), row('0 * * * 1-5', 'hourly-weekdays')]);
     const form = page.locator('.schedule-form').first();
     await expect(form.getByLabel('How often')).toHaveValue('weekdays');
-    await expect(form.getByLabel('Time (your time, America/New_York)')).toHaveValue('09:00');
-    await expect(form.locator('.schedule-preview')).toContainText('Runs: Every weekday (Monday to Friday) at 9:00 AM your time.');
+    await expect(form.getByLabel('Time (your time zone: America/New_York)')).toHaveValue('09:00');
+    await expect(form.locator('.schedule-preview')).toContainText('Runs: Every weekday (Monday to Friday) at 9:00 AM (your time zone: America/New_York).');
     await expect(form.locator('.schedule-preview')).toContainText('after a daylight-saving change');
     await create(page);
     await form.getByLabel('How often').selectOption('weekly');
     await form.getByLabel('Day').selectOption('Monday');
-    await form.getByLabel('Time (your time, America/New_York)').fill('21:00');
+    await form.getByLabel('Time (your time zone: America/New_York)').fill('21:00');
     await create(page);
-    await form.getByLabel('Time (your time, America/New_York)').fill('21:00');
+    await form.getByLabel('Time (your time zone: America/New_York)').fill('21:00');
     await create(page);
     expect(posted).toEqual(['0 14 * * 1-5', '0 2 * * 2', '0 2 * * 2-6']);
 
     const rows = page.locator('.schedule-row');
-    await expect(rows.nth(0)).toContainText('Every weekday (Monday to Friday) at 9:00 AM your time');
-    await expect(rows.nth(1)).toContainText('Every Monday at 9:00 PM your time');
+    await expect(rows.nth(0)).toContainText('Every weekday (Monday to Friday) at 9:00 AM (your time zone: America/New_York)');
+    await expect(rows.nth(1)).toContainText('Every Monday at 9:00 PM (your time zone: America/New_York)');
     await expect(rows.nth(2)).toContainText('Custom timing');
     await expect(rows.nth(2).locator('h3')).toHaveAttribute('title', 'Stored as */15 * * * * (UTC)');
     await expect(page.getByText('Cron (UTC)')).toHaveCount(0);
@@ -77,11 +77,11 @@ test.describe('in New York in winter', () => {
     const opened = async (index: number) => { await rows.nth(index).getByRole('button', { name: 'Edit' }).click(); return rows.nth(index).getByRole('form'); };
     const weekdays = await opened(0);
     await expect(weekdays.getByLabel('How often')).toHaveValue('weekdays');
-    await expect(weekdays.getByLabel('Time (your time, America/New_York)')).toHaveValue('09:00');
+    await expect(weekdays.getByLabel('Time (your time zone: America/New_York)')).toHaveValue('09:00');
     const weekly = await opened(1);
     await expect(weekly.getByLabel('How often')).toHaveValue('weekly');
     await expect(weekly.getByLabel('Day')).toHaveValue('1');
-    await expect(weekly.getByLabel('Time (your time, America/New_York)')).toHaveValue('21:00');
+    await expect(weekly.getByLabel('Time (your time zone: America/New_York)')).toHaveValue('21:00');
     const hourlyWeekdays = await opened(3);
     await expect(hourlyWeekdays.getByLabel('How often')).toHaveValue('custom');
     await expect(hourlyWeekdays.getByLabel('Cron (UTC)')).toHaveValue('0 * * * 1-5');
@@ -95,8 +95,8 @@ test.describe('in India, with a half-hour offset and no daylight saving', () => 
     await page.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
     const posted = await openSchedules(page, []);
     const form = page.locator('.schedule-form').first();
-    await form.getByLabel(/^Time \(your time, Asia\/(Kolkata|Calcutta)\)$/).fill('03:00');
-    await expect(form.locator('.schedule-preview')).toHaveText('Runs: Every weekday (Monday to Friday) at 3:00 AM your time.');
+    await form.getByLabel(/^Time \(your time zone: Asia\/(Kolkata|Calcutta)\)$/).fill('03:00');
+    await expect(form.locator('.schedule-preview')).toHaveText(/^Runs: Every weekday \(Monday to Friday\) at 3:00 AM \(your time zone: Asia\/(Kolkata|Calcutta)\)\.$/);
     await create(page);
     await form.getByLabel('How often').selectOption('hourly');
     await expect(form.locator('.schedule-preview')).toHaveText('Runs: Every hour, on the hour.');
@@ -105,5 +105,18 @@ test.describe('in India, with a half-hour offset and no daylight saving', () => 
     await form.getByLabel('Cron (UTC)').fill('*/15 * * * *');
     await create(page);
     expect(posted).toEqual(['30 21 * * 0-4', '30 * * * *', '*/15 * * * *']);
+  });
+});
+
+test.describe('in UTC', () => {
+  test.use({ timezoneId: 'UTC', locale: 'en-US' });
+
+  test('the label and the run description name UTC once', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
+    await openSchedules(page, [row('0 9 * * 1-5')]);
+    const form = page.locator('.schedule-form').first();
+    await expect(form.getByLabel('Time (UTC)')).toHaveValue('09:00');
+    await expect(form.locator('.schedule-preview')).toHaveText('Runs: Every weekday (Monday to Friday) at 9:00 AM (UTC).');
+    await expect(page.locator('.schedule-row').first()).toContainText('Every weekday (Monday to Friday) at 9:00 AM (UTC)');
   });
 });

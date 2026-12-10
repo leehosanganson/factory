@@ -29,7 +29,9 @@ test("before a model is set up, new work is blocked with a pointer to AI model s
 test("a model the Worker cannot use fails with a specific reason and is not used", async ({ page }) => {
   await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).selectOption({ label: "Type a different model…" });
-  await page.getByLabel("AI service name").fill("openia");
+  // The Worker's names are a select, so a typo is only possible through the Other path.
+  await page.getByLabel("AI service name", { exact: true }).selectOption("other");
+  await page.getByLabel("Other AI service name", { exact: true }).fill("openia");
   await expect(page.getByText(/does not report an AI service named "openia"/)).toBeVisible();
   await page.getByLabel("Model name").fill("gpt-4o");
   await page.getByRole("button", { name: "Save, test and use this model" }).click();

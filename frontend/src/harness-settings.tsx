@@ -100,6 +100,8 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const [provider, setProvider] = useState(snapshot.settings?.provider || '');
   const [model, setModel] = useState(snapshot.settings?.model || '');
   const [manual, setManual] = useState(false);
+  // Set when the operator picks Other in the AI service list, so the name is typed.
+  const [otherService, setOtherService] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
@@ -127,16 +129,23 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   // Keys are stored per provider, so another agent that uses the same provider shares this key.
   const sharedWith = keyOffered ? agents.filter((item) => item.name !== agentName && (item.api_key_providers ?? []).includes(provider)).map((item) => item.label) : [];
   const dirty = provider !== (settings?.provider || '') || model !== (settings?.model || '') || (keyOffered && apiKey !== '');
-  const listIndex = workerModels.findIndex((item) => item.provider === provider && item.model === model);
-  const showInputs = workerModels.length === 0 || listIndex < 0 || manual;
   const canCheck = !pending && Boolean(settings) && provider.trim() !== '' && model.trim() !== '';
   const confirmReason = pending ? 'Saving or testing. Please wait.' : !snapshot.worker_online ? 'The Worker is not connected, so this model cannot be used yet. Check that the Worker is running.'
     : dirty ? 'You have unsaved changes. Press the button above to save, test and use them.'
     : '';
   const checkReason = pending ? 'Saving or testing. Please wait.' : !settings ? 'Loading settings.' : 'Choose an AI service and a model to test.';
   const providerNames = [...new Set(workerModels.map((item) => item.provider))];
+  // Without reported names the service is always typed. With names, a typed service is one picked as Other or one the Worker does not report.
+  const pickList = providerNames.length > 0;
+  const typedProvider = !pickList || otherService || !providerNames.includes(provider);
   // A typo is common, so an unlisted service gets a hint. It is still allowed: local or self-hosted services are valid.
-  const unlistedProvider = showInputs && providerNames.length > 0 && provider.trim() !== '' && !providerNames.includes(provider.trim());
+  const unlistedProvider = typedProvider && pickList && provider.trim() !== '' && !providerNames.includes(provider.trim());
+  // The Model list shows the chosen service's models. A service the Worker does not report, or none yet, gets every model, so a saved name never hides the list.
+  const serviceReported = providerNames.includes(provider);
+  const listedModels = workerModels.map((item, index) => ({ item, index })).filter(({ item }) => !serviceReported || item.provider === provider);
+  const modelIndex = workerModels.findIndex((item) => item.provider === provider && item.model === model);
+  const showModelSelect = workerModels.length > 0;
+  const showModelInput = !showModelSelect || manual || modelIndex < 0;
   const noneReady = agents.length > 1 && !agents.some((item) => item.ready);
 
   const send = async (body: Record<string, unknown>): Promise<Settings> => {
@@ -212,11 +221,18 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     if (!settings) return;
     update(await send({ action: 'confirm', revision: settings.revision, validation: settings.validation }));
   });
+  // Choosing a service starts from its first model; Other clears the fields so the name can be typed.
+  const chooseService = (value: string) => {
+    setManual(false);
+    if (value === 'other') { setOtherService(true); setProvider(''); setModel(''); return; }
+    setOtherService(false);
+    setProvider(value); setModel(workerModels.find((item) => item.provider === value)?.model ?? '');
+  };
   const chooseModel = (value: string) => {
     if (value === 'other') { setManual(true); return; }
     const item = workerModels[Number(value)];
     if (!item) return;
-    setManual(false); setProvider(item.provider); setModel(item.model);
+    setManual(false); setOtherService(false); setProvider(item.provider); setModel(item.model);
   };
   const agentLabel = agents.length > 1 ? agents.find((item) => item.name === agentName)?.label : undefined;
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
@@ -229,17 +245,27 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     : 'Not in use yet. Press the button to save, test and use this model.';
   return <>
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
-      {workerModels.length > 0 && <>
+      {pickList && <>
+        <label htmlFor="harness-provider-choice">AI service name</label>
+        <select id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
+          {providerNames.map((name) => <option key={name} value={name}>{name}</option>)}
+          <option value="other">Other (type a name)</option>
+        </select>
+      </>}
+      {typedProvider && <>
+        <label htmlFor="harness-provider">{pickList ? 'Other AI service name' : 'AI service name'}</label>
+        <input id="harness-provider" list="harness-provider-names" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" aria-describedby={unlistedProvider ? 'harness-provider-hint' : undefined} />
+        <datalist id="harness-provider-names">{providerNames.map((name) => <option key={name} value={name} />)}</datalist>
+        {unlistedProvider && <p id="harness-provider-hint" className="muted">The Worker does not report an AI service named &quot;{provider.trim()}&quot;. It reports: {providerNames.join(', ')}. Check the spelling, or keep this name only for a local or self-hosted service.</p>}
+      </>}
+      {showModelSelect && <>
         <label htmlFor="harness-choice">Model</label>
-        <select id="harness-choice" value={manual || listIndex < 0 ? 'other' : String(listIndex)} onChange={(event) => chooseModel(event.target.value)}>
-          {workerModels.map((item, index) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{`${item.provider} / ${item.model}`}</option>)}
+        <select id="harness-choice" value={manual || modelIndex < 0 ? 'other' : String(modelIndex)} onChange={(event) => chooseModel(event.target.value)}>
+          {listedModels.map(({ item, index }) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{`${item.provider} / ${item.model}`}</option>)}
           <option value="other">Type a different model…</option>
         </select>
       </>}
-      {showInputs && <>
-        <label htmlFor="harness-provider">AI service name</label><input id="harness-provider" list="harness-provider-names" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" aria-describedby={unlistedProvider ? 'harness-provider-hint' : undefined} />
-        <datalist id="harness-provider-names">{providerNames.map((name) => <option key={name} value={name} />)}</datalist>
-        {unlistedProvider && <p id="harness-provider-hint" className="muted">The Worker does not report an AI service named &quot;{provider.trim()}&quot;. It reports: {providerNames.join(', ')}. Check the spelling, or keep this name only for a local or self-hosted service.</p>}
+      {showModelInput && <>
         <label htmlFor="harness-model">Model name</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="For example: safe-model" />
       </>}
       {keyOffered && <>
