@@ -80,14 +80,14 @@ button.setup-blocked:disabled { background: #e6e9ee; color: #5c6370; opacity: 1;
 .workbench .thread-job > p { margin: 0; font-size: .875rem; }
 .workbench .thread-job h3, .workbench .thread-controls h3 { margin: 0 0 8px; font-size: .9rem; }
 .workbench .submitted-specification { min-width: 0; padding: 14px; background: #f6f7f9; border: 1px solid var(--line); border-radius: 6px; }
-.workbench .submitted-specification .muted { font-size: .8125rem; }
+.workbench .submitted-specification .muted { font-size: .875rem; }
 .workbench .specification-text { margin-bottom: 0; font-size: .875rem; line-height: 1.7; }
 .workbench .safe-outcome { margin-top: 4px; padding: 14px; background: #f0f4fc; border-left-color: #245ac7; font-size: .875rem; }
 .workbench .thread-controls { margin-top: 18px; background: #f6f7f9; padding: 16px; border: 1px solid var(--line); border-radius: 8px; }
 .workbench .thread-controls .thread-form { margin-top: 12px; }
 .workbench .board-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 0 16px; border-bottom: 1px solid var(--line); }
 .workbench .board-toolbar > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
-.workbench .board-total { color: var(--muted); font: 13px var(--display); }
+.workbench .board-total { color: var(--muted); font: 14px var(--display); }
 .workbench .board-search { display: flex; align-items: center; gap: 10px; font-size: .875rem; color: var(--muted); }
 .workbench .board-search input { width: 200px; margin: 0; }
 .workbench .ticket-board { display: grid; grid-template-columns: minmax(0, 1.15fr) repeat(3, minmax(0, 1fr)); align-items: start; gap: 16px; margin-top: 18px; }
@@ -120,13 +120,13 @@ button.setup-blocked:disabled { background: #e6e9ee; color: #5c6370; opacity: 1;
 .workbench .draft-ticket { border-left: 3px solid var(--lane-accent); }
 .workbench .draft-ticket[draggable="true"] { cursor: grab; }
 .workbench .draft-ticket.is-dragging { opacity: .55; }
-.workbench .ticket-label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 13px; color: var(--muted); }
+.workbench .ticket-label { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 14px; color: var(--muted); }
 .workbench .ticket-state { max-width: 100%; padding: 3px 5px; border-radius: 4px; background: var(--lane-surface); color: var(--lane-copy); font-weight: 600; text-align: right; white-space: nowrap; }
 .workbench .ticket-label > span:first-child { white-space: nowrap; }
 .workbench .ticket-when { white-space: nowrap; }
 .workbench .drag-grip { width: 16px; height: 12px; flex: none; background: radial-gradient(circle, #667080 1px, transparent 1.5px) 0 0 / 4px 4px; }
 .workbench .ticket-open { display: block; width: 100%; min-height: 44px; font-size: .875rem; line-height: 1.6; }
-.workbench .ticket-meta { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.workbench .ticket-meta { display: block; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .workbench .draft-task { margin: 10px 0 8px; font-size: .875rem; font-weight: 600; line-height: 1.6; white-space: pre-wrap; max-height: 7.5rem; overflow-y: auto; }
 .workbench .draft-error { margin-bottom: 0; color: var(--red); font-size: .875rem; }
 .workbench .ticket-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
@@ -221,7 +221,7 @@ button:disabled { background: #c9d0dc; color: #394252; opacity: 1; }
 }
 select { width: 100%; font: inherit; border: 1px solid #747d8e; border-radius: 8px; padding: 11px 12px; background: #fff; color: var(--ink); }
 select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
-.technical-details { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+.technical-details { grid-column: 1 / -1; font-size: 14px; color: var(--muted); }
 .technical-details summary { cursor: pointer; width: fit-content; }
 .technical-details p { margin: 4px 0 0; }
 .job-changes { grid-column: 1 / -1; min-width: 0; }

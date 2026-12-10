@@ -13,7 +13,13 @@ const pad = (value: number) => String(value).padStart(2, '0');
 const dayShift = (local: Date) => Math.round((Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - Date.UTC(local.getFullYear(), local.getMonth(), local.getDate())) / 86400000);
 const clockWords = (date: Date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-export const timeZoneName = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'your time zone';
+// zoneWords names the reader's zone once, for the time label and each run description: "UTC", or "your time zone: <name>".
+export function zoneWords() {
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!zone) return 'your time zone';
+  if (zone === 'UTC' || zone === 'Etc/UTC') return 'UTC';
+  return `your time zone: ${zone}`;
+}
 
 function observesDaylightSaving(now: Date) {
   const year = now.getFullYear();
@@ -59,7 +65,7 @@ export function describeCron(cron: string, now = new Date()) {
   const view = localView(cron, now);
   if (!view) return 'Custom timing';
   if (view.hourly) return view.minute === 0 ? 'Every hour, on the hour' : `Every hour, at ${view.minute} minutes past`;
-  return `${daysWords(view.days)} at ${clockWords(view.local)} your time`;
+  return `${daysWords(view.days)} at ${clockWords(view.local)} (${zoneWords()})`;
 }
 
 function planFromCron(cron: string, now: Date): Plan {
@@ -91,7 +97,6 @@ export function cronFromPlan(plan: Plan, now = new Date()) {
 export function SchedulePicker({ id, initialCron }: { id: string; initialCron?: string }) {
   const [plan, setPlan] = useState<Plan>(() => initialCron ? planFromCron(initialCron, new Date()) : { repeat: 'weekdays', time: '09:00', day: 1, cron: '' });
   const cron = cronFromPlan(plan);
-  const zone = timeZoneName();
   const update = (change: Partial<Plan>) => setPlan((current) => ({ ...current, ...change, cron: change.repeat === 'custom' && current.repeat !== 'custom' ? cronFromPlan(current) : change.cron ?? current.cron }));
   return <div className="schedule-picker">
     <label htmlFor={`${id}-repeat`}>How often</label>
@@ -104,7 +109,7 @@ export function SchedulePicker({ id, initialCron }: { id: string; initialCron?: 
     </select>
     {plan.repeat === 'weekly' && <><label htmlFor={`${id}-day`}>Day</label>
       <select id={`${id}-day`} value={plan.day} onChange={(event) => update({ day: Number(event.target.value) })}>{dayNames.map((name, day) => <option key={name} value={day}>{name}</option>)}</select></>}
-    {['weekdays', 'daily', 'weekly'].includes(plan.repeat) && <><label htmlFor={`${id}-time`}>Time (your time, {zone})</label>
+    {['weekdays', 'daily', 'weekly'].includes(plan.repeat) && <><label htmlFor={`${id}-time`}>{`Time (${zoneWords()})`}</label>
       <input id={`${id}-time`} type="time" required value={plan.time} onChange={(event) => update({ time: event.target.value })}/></>}
     {plan.repeat === 'custom'
       ? <><label htmlFor={`${id}-cron`}>Cron (UTC)</label><input id={`${id}-cron`} name="cron" maxLength={128} required autoComplete="off" placeholder="0 9 * * 1-5" value={plan.cron} onChange={(event) => update({ cron: event.target.value })}/><span className="muted">Five fields in UTC (world time). Runs at most once a minute.</span></>

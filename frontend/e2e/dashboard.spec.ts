@@ -130,22 +130,55 @@ test('operator picks a Worker model, saves and tests it, then confirms new work'
   expect(actions).toEqual(['save', 'validate', 'confirm']);
 });
 
-test('AI model settings suggests known AI service names and hints at an unlisted one', { tag: '@core' }, async ({ page }) => {
+test('AI model settings picks the AI service and model from the Worker list', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
-  const settings = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
-  await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [{ provider: 'local', model: 'safe-model' }] } }));
+  const settings = { revision: 1, validation: 0, provider: 'litellm', model: 'chatgpt/gpt-6-astra', status: '', confirmed: false };
+  const workerModels = [{ provider: 'local', model: 'safe-model' }, { provider: 'litellm', model: 'chatgpt/gpt-6-astra' }];
+  await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: workerModels } }));
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
-  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'Type a different model…' });
+  // The saved service is preselected, and the Model list shows only its models.
   const service = page.getByLabel('AI service name', { exact: true });
-  await expect(service).toHaveAttribute('list', 'harness-provider-names');
-  await expect(page.locator('#harness-provider-names option')).toHaveAttribute('value', 'local');
-  await service.fill('openia');
+  await expect(service).toHaveValue('litellm');
+  await expect(service.locator('option')).toHaveText(['local', 'litellm', 'Other (type a name)']);
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('1');
+  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['litellm / chatgpt/gpt-6-astra', 'Type a different model…']);
+  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
+
+  // Picking a service starts from its first model, so the operator only has to choose the service.
+  await service.selectOption('local');
+  await expect(page.getByLabel('Model', { exact: true })).toHaveValue('0');
+  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['local / safe-model', 'Type a different model…']);
+
+  // Other reveals a typed name for a local or self-hosted service, and an unlisted spelling gets a hint.
+  await service.selectOption('other');
+  const typed = page.getByLabel('Other AI service name', { exact: true });
+  await expect(typed).toBeVisible();
+  await expect(page.getByLabel('Model name', { exact: true })).toBeVisible();
+  await typed.fill('openia');
   await expect(page.getByText(/does not report an AI service named "openia"/)).toBeVisible();
-  await service.fill('local');
+  await typed.fill('local');
   await expect(page.getByText(/does not report an AI service named/)).toHaveCount(0);
+});
+
+test('a saved AI service the Worker does not report keeps every model in the Model list', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const settings = { revision: 1, validation: 1, provider: 'openia', model: 'gpt-4o', status: 'failed', confirmed: false, failure_reason: 'unknown_provider' };
+  const workerModels = [{ provider: 'local', model: 'safe-model' }, { provider: 'litellm', model: 'chatgpt/gpt-6-astra' }];
+  await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: workerModels } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  // The saved name is typed, so the Model list still offers every reported model and a different one can be picked.
+  await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('other');
+  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveValue('openia');
+  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['local / safe-model', 'litellm / chatgpt/gpt-6-astra', 'Type a different model…']);
+  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'litellm / chatgpt/gpt-6-astra' });
+  await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('litellm');
+  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
 });
 
 test('a newer test started elsewhere stops this check without confirming', { tag: '@core' }, async ({ page }) => {
