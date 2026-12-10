@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Factory REST Job API",
-    "version": "1.22.0",
+    "version": "1.23.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits due occurrences as standalone Jobs and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
@@ -82,6 +82,109 @@
             "description": "The request used a method other than GET; the response has no body.",
             "headers": { "Allow": { "description": "Allowed method.", "schema": { "type": "string", "enum": [ "GET" ] } } }
           }
+        }
+      }
+    },
+    "/v1/goals": {
+      "get": {
+        "operationId": "listGoals",
+        "summary": "List Goals for a project",
+        "description": "Returns Goals the caller can read, with progress counted from the member requests the caller may see. The optional project query must name one project; without it every readable Goal is listed. Progress is the same for every viewer: a request awaiting the owner's answer counts as in progress.",
+        "parameters": [
+          { "name": "project", "in": "query", "required": false, "description": "Only Goals for this project alias.", "schema": { "type": "string", "maxLength": 64 } }
+        ],
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Goals for the project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalList" } } } },
+          "400": { "description": "Unknown or repeated query parameter, or an empty project.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET and POST are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "createGoal",
+        "summary": "Create a Goal",
+        "description": "Creates a Goal for a project the caller can read. The name is 1 to 80 characters after trimming. The description is optional and up to 1000 characters. Named submitters and named operators can create Goals; the legacy shared credential cannot. A project may hold at most 500 Goals.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalInput" } } } },
+        "responses": {
+          "201": { "description": "The created Goal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalResponse" } } } },
+          "400": { "description": "Invalid or unknown field, name, or description (code invalid_goal_name for a bad name).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET and POST are supported on this path." },
+          "409": { "description": "The project has reached its Goal limit (code goal_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/goals/{id}": {
+      "parameters": [
+        { "name": "id", "in": "path", "required": true, "description": "Goal ID.", "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "getGoal",
+        "summary": "Read a Goal with its progress and requests",
+        "description": "Returns one Goal the caller can read, its progress, the requests attached to it, and the published pull requests of done requests. A teammate sees other people's requests as titleless rows with their status, and never a request's owner, question, or reply. Unreadable Goals return 404.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The Goal, its progress, and its requests.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalDetail" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "put": {
+        "operationId": "updateGoal",
+        "summary": "Edit or close a Goal",
+        "description": "Changes the name and description, and opens or closes the Goal with the closed flag. Only the creator and operators may edit. Closing a Goal stops new requests from attaching to it; requests already attached stay attached.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalUpdate" } } } },
+        "responses": {
+          "200": { "description": "The updated Goal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalResponse" } } } },
+          "400": { "description": "Invalid or unknown field, or a missing closed flag.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Only the creator and operators may edit this Goal (code goal_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteGoal",
+        "summary": "Delete a Goal",
+        "description": "Deletes a Goal. Its requests are not deleted; they are detached from it. Only the creator and operators may delete.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "The Goal was deleted." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "Only the creator and operators may delete this Goal (code goal_forbidden).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET, PUT, and DELETE are supported on this path." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/goal": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+      "put": {
+        "operationId": "setThreadGoal",
+        "summary": "Attach, move, or detach a request's Goal",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "Sets the Goal of a request. goal_id names an open Goal in the request's project; null detaches the request. Only the request's owner and operators may change it. Attaching to a closed Goal is refused, but detaching is always allowed. Missing and differently attributed requests return 404.",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadGoalInput" } } } },
+        "responses": {
+          "200": { "description": "The request and its Goal reference, or null when detached.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadGoalResponse" } } } },
+          "400": { "description": "Body must name goal_id, as a Goal ID or null.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The request, or the Goal named in the body, does not exist or is not visible to this principal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Only PUT is supported on this path." },
+          "409": { "description": "The Goal is closed (goal_closed), belongs to another project (goal_project_mismatch), or is full (goal_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
     },
@@ -1719,6 +1822,123 @@
         "required": ["templates"],
         "properties": {
           "templates": { "type": "array", "items": { "$ref": "#/components/schemas/RequestTemplateResponse" } }
+        }
+      },
+      "GoalInput": {
+        "type": "object",
+        "required": ["project", "name"],
+        "additionalProperties": false,
+        "properties": {
+          "project": { "type": "string", "maxLength": 64, "description": "Project alias the Goal belongs to. Fixed after creation." },
+          "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Trimmed; 1 to 80 characters." },
+          "description": { "type": "string", "maxLength": 1000, "description": "Optional." }
+        }
+      },
+      "GoalUpdate": {
+        "type": "object",
+        "required": ["name", "closed"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "description": { "type": "string", "maxLength": 1000 },
+          "closed": { "type": "boolean", "description": "True closes the Goal; false reopens it." }
+        }
+      },
+      "GoalResponse": {
+        "type": "object",
+        "required": ["id", "project", "name", "description", "closed", "can_edit", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string" },
+          "project": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "closed": { "type": "boolean" },
+          "closed_at": { "type": "string", "format": "date-time" },
+          "can_edit": { "type": "boolean", "description": "True for the creator and for operators." },
+          "created_by": { "type": "string", "description": "Returned only to the creator and to operators." },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "GoalProgress": {
+        "type": "object",
+        "required": ["total", "done", "in_progress", "needs_attention"],
+        "properties": {
+          "total": { "type": "integer", "minimum": 0 },
+          "done": { "type": "integer", "minimum": 0 },
+          "in_progress": { "type": "integer", "minimum": 0, "description": "Includes requests awaiting the owner's answer." },
+          "needs_attention": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "GoalRequestRow": {
+        "type": "object",
+        "required": ["id", "title", "status", "mine", "created_at", "updated_at"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string", "description": "Shown only for the caller's own requests; empty otherwise." },
+          "status": { "type": "string", "description": "Real status for the caller's own requests; in_progress for other people's requests awaiting an answer." },
+          "mine": { "type": "boolean" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "GoalPullRequest": {
+        "type": "object",
+        "required": ["thread_id", "title", "url", "number"],
+        "properties": {
+          "thread_id": { "type": "string" },
+          "title": { "type": "string", "description": "Shown only for the caller's own requests." },
+          "url": { "type": "string" },
+          "number": { "type": "integer" }
+        }
+      },
+      "GoalDetail": {
+        "type": "object",
+        "required": ["goal", "progress", "requests", "pull_requests"],
+        "properties": {
+          "goal": { "$ref": "#/components/schemas/GoalResponse" },
+          "progress": { "$ref": "#/components/schemas/GoalProgress" },
+          "requests": { "type": "array", "items": { "$ref": "#/components/schemas/GoalRequestRow" } },
+          "pull_requests": { "type": "array", "items": { "$ref": "#/components/schemas/GoalPullRequest" } }
+        }
+      },
+      "GoalList": {
+        "type": "object",
+        "required": ["goals"],
+        "properties": {
+          "goals": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                { "$ref": "#/components/schemas/GoalResponse" },
+                { "type": "object", "required": ["progress"], "properties": { "progress": { "$ref": "#/components/schemas/GoalProgress" } } }
+              ]
+            }
+          }
+        }
+      },
+      "ThreadGoalInput": {
+        "type": "object",
+        "required": ["goal_id"],
+        "additionalProperties": false,
+        "properties": {
+          "goal_id": { "type": ["string", "null"], "description": "Goal ID to attach to, or null to detach." }
+        }
+      },
+      "GoalRef": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" }
+        }
+      },
+      "ThreadGoalResponse": {
+        "type": "object",
+        "required": ["thread_id", "goal"],
+        "properties": {
+          "thread_id": { "type": "string" },
+          "goal": { "oneOf": [ { "$ref": "#/components/schemas/GoalRef" }, { "type": "null" } ] }
         }
       },
       "ScheduleAuditEvent": {
