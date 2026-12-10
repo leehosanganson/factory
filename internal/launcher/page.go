@@ -231,7 +231,7 @@ func (p *statusPage) describe(err error, attempt dockerAttempt) *problemView {
 	case problemNotReady:
 		return &problemView{Kind: string(kind), Title: "Factory did not become ready in time", Body: "Factory's services did not start in time. This can happen on a slow computer. Click Try again. If it keeps happening, the details are in the log below."}
 	case problemSettings:
-		return &problemView{Kind: string(kind), Title: "Factory's settings cannot be used", Body: "Factory's settings are not valid on this computer, so Factory cannot start. The details are in the log below."}
+		return &problemView{Kind: string(kind), Title: "Factory's settings cannot be used", Body: "Factory's settings are not valid on this computer, so Factory cannot start. Reinstall Factory or ask whoever set it up to check the settings, then click Try again. The details are in the log below."}
 	}
 	return &problemView{Kind: string(problemFailed), Title: "Factory did not start", Body: "Something went wrong while starting Factory. Click Try again. If it keeps happening, the details are in the log below."}
 }
