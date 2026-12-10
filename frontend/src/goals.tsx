@@ -252,7 +252,7 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
 }
 
 // GoalSelect picks an open Goal in one project. The current Goal stays listed even when closed.
-export function GoalSelect({ id, csrf, repository, value, current, onChange, disabled }: {
+export function GoalSelect({ id, csrf, repository, value, current, onChange, disabled, hideWhenEmpty }: {
   id: string;
   csrf?: string;
   repository: string;
@@ -260,6 +260,8 @@ export function GoalSelect({ id, csrf, repository, value, current, onChange, dis
   current?: GoalRef | null;
   onChange: (goalID: string) => void;
   disabled?: boolean;
+  // hideWhenEmpty omits the picker when the project has no open goals, so the request composer stays compact for projects without goals.
+  hideWhenEmpty?: boolean;
 }) {
   const [goals, setGoals] = useState<Goal[]>([]);
   useEffect(() => {
@@ -275,6 +277,7 @@ export function GoalSelect({ id, csrf, repository, value, current, onChange, dis
   }, [repository, csrf]);
   const options: GoalRef[] = goals.map((goal) => ({ id: goal.id, name: goal.name }));
   if (current && value === current.id && !options.some((option) => option.id === current.id)) options.push(current);
+  if (hideWhenEmpty && options.length === 0) return null;
   return (
     <>
       <label htmlFor={id}>Goal</label>

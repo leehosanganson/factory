@@ -147,7 +147,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       <p className="lane-caption">Kept in this tab until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
         <RepositoryField id="draft-repository" label="Project" repositories={repositories} onChange={(value) => { setComposeRepository(value); setComposeGoal(''); }}/>
-        <GoalSelect id="draft-goal" repository={composeRepository} value={composeGoal} onChange={setComposeGoal}/>
+        <GoalSelect id="draft-goal" repository={composeRepository} value={composeGoal} onChange={setComposeGoal} hideWhenEmpty/>
         <StartFromTemplate id="draft-template"/>
         <AgentField id="draft-agent" agents={agents}/>
         <label htmlFor="draft-task">Task</label>
