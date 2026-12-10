@@ -53,6 +53,7 @@ type dashboardThreadCreateResponse struct {
 type dashboardThreadDetailResponse struct {
 	Thread dashboardThreadResponse `json:"thread"`
 	Jobs   []any                   `json:"jobs"`
+	Goal   *goalRef                `json:"goal,omitempty"`
 }
 
 type submitterDashboardJobResponse struct {
@@ -110,6 +111,7 @@ type submitterThreadJobResponse struct {
 type submitterDashboardJobPageResponse struct {
 	Thread dashboardThreadResponse      `json:"thread"`
 	Jobs   []submitterThreadJobResponse `json:"jobs"`
+	Goal   *goalRef                     `json:"goal,omitempty"`
 }
 
 type dashboardThreadAppendResponse struct {
