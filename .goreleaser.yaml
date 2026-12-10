@@ -82,3 +82,9 @@ archives:
 checksum:
   name_template: checksums.txt
   algorithm: sha256
+
+release:
+  # A prerelease tag such as v0.1.0-alpha.1 is marked Pre-release. "auto" does not
+  # make a prerelease the latest release, so only stable tags move GitHub's "latest".
+  prerelease: auto
+  make_latest: auto

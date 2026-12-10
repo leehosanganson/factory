@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       push:
-        description: Publish the images to GHCR. Only the release workflow passes true, for a stable v* tag.
+        description: Publish the images to GHCR. Only the release workflow passes true, for a v* tag.
         type: boolean
         required: false
         default: false
@@ -39,8 +39,11 @@ jobs:
           INPUT_PUSH: ${{ inputs.push }}
         run: |
           set -euo pipefail
-          # The release workflow's validate job accepts only stable vX.Y.Z tags before it
-          # calls this workflow, so no tag pattern is checked here.
+          # The release workflow's validate job accepts only vX.Y.Z and vX.Y.Z-<prerelease>
+          # tags before it calls this workflow, so no tag pattern is checked here. Every
+          # release tag publishes its exact version tag. Only a stable tag, with no
+          # prerelease part (no hyphen after the version), also moves latest. A prerelease
+          # such as v0.1.0-alpha.1 never moves latest.
           if [[ $EVENT_NAME != workflow_dispatch && $INPUT_PUSH == true ]]; then
             if [[ $REF_TYPE != tag ]]; then
               echo "Refusing to publish images from a $REF_TYPE ref; only tags are published" >&2
@@ -48,7 +51,10 @@ jobs:
             fi
             version=$REF_NAME
             push=true
-            latest=true
+            latest=false
+            if [[ $REF_NAME != *-* ]]; then
+              latest=true
+            fi
           else
             version=dev
             push=false

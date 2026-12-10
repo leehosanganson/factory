@@ -8,6 +8,8 @@ import type { Runtime } from './runtime.js';
 const openSettings = (page: Page) => page.locator('a[href="#harness"]').first().click();
 const githubPath = /\/ui\/api\/v1\/github(\/.*)?$/;
 const secret = 'github_pat_TEST_ONLY_SECRET_0001';
+// The exact link the card should produce; the page must match it, parameter by parameter.
+const expectedTokenLink = 'https://github.com/settings/personal-access-tokens/new?name=Factory&description=Lets+Factory+read+issues+and+open+pull+requests+in+the+repositories+you+choose.&expires_in=90&contents=write&issues=write&pull_requests=write';
 const screenshotDir = process.env.GITHUB_UI_SHOT_DIR;
 const githubRegion = (page: Page) => page.getByRole('region', { name: 'GitHub connection', exact: true });
 const aiRegion = (page: Page) => page.getByRole('region', { name: 'AI model settings', exact: true });
@@ -84,10 +86,25 @@ test('not connected: numbered token steps, a password field hidden from autofill
   await expect(page.getByRole('link', { name: "GitHub's token page" })).toHaveAttribute('href', 'https://github.com/settings/personal-access-tokens/new');
   const steps = page.locator('.github-settings ol li');
   await expect(steps).toHaveCount(4);
-  await expect(steps.nth(0)).toContainText('choose "Generate new token"');
-  await expect(steps.nth(1)).toContainText('Contents: Read and write, Issues: Read and write, and Pull requests: Read and write');
+  await expect(steps.nth(0)).toContainText('Select "Create a GitHub token"');
+  await expect(steps.nth(1)).toContainText('Choose the repositories Factory may use.');
+  await expect(steps.nth(2)).toContainText('Select "Generate token" and copy it right away');
   await expect(steps.nth(2)).toContainText('GitHub shows it only once');
   await expect(steps.nth(3)).toContainText('choose "Connect GitHub"');
+  await expect(page.getByText('To do it by hand, open', { exact: false })).toContainText('Contents: Read and write, Issues: Read and write, and Pull requests: Read and write');
+  // The main action is a link that opens GitHub's token form in a new tab, pre-filled with Factory's name, expiry and permissions.
+  const tokenLink = page.getByRole('link', { name: 'Create a GitHub token', exact: true });
+  await expect(tokenLink).toHaveAttribute('target', '_blank');
+  await expect(tokenLink).toHaveAttribute('rel', 'noopener noreferrer');
+  const href = await tokenLink.getAttribute('href');
+  expect(href).toBe(expectedTokenLink);
+  const params = new URL(href ?? '').searchParams;
+  expect(params.get('name')).toBe('Factory');
+  expect(params.get('description')).toContain('pull requests');
+  expect(params.get('expires_in')).toBe('90');
+  expect(params.get('contents')).toBe('write');
+  expect(params.get('issues')).toBe('write');
+  expect(params.get('pull_requests')).toBe('write');
   await expect(page.locator('body')).not.toContainText('fine-grained');
   const field = page.getByLabel('GitHub token', { exact: true });
   await expect(field).toHaveAttribute('type', 'password');

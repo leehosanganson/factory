@@ -19,25 +19,45 @@ import (
 )
 
 // fakeDockerScript stands in for the docker CLI. It records every invocation
-// and fails in the ways the tests select with environment variables.
+// and fails in the ways the tests select with environment variables:
+// FAKE_DOCKER_DOWN (the daemon does not answer), FAKE_DOCKER_STOP_FILE (the
+// daemon stops once `up` has run and this file exists), FAKE_DOCKER_PULL_FAILS
+// (a download fails), FAKE_DOCKER_NOSPACE (a pull or setup run reports a full
+// disk), and FAKE_DOCKER_UP_FAILS (`up --wait` fails).
 const fakeDockerScript = `#!/bin/sh
 echo "docker $*" >> "$FAKE_DOCKER_LOG"
 case "$1" in
   version)
     if [ -n "$FAKE_DOCKER_DOWN" ]; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
+    if [ -n "$FAKE_DOCKER_STOP_FILE" ] && [ -e "$FAKE_DOCKER_STOP_FILE" ]; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi
     echo "29.0.0"; exit 0 ;;
   image)
     if [ -n "$FAKE_DOCKER_IMAGES" ]; then exit 0; fi
     exit 1 ;;
+  pull)
+    if [ -n "$FAKE_DOCKER_NOSPACE" ]; then echo "failed to register layer: no space left on device" >&2; exit 1; fi
+    if [ -n "$FAKE_DOCKER_PULL_FAILS" ]; then echo "lookup ghcr.io: no such host" >&2; exit 1; fi
+    exit 0 ;;
+  run)
+    if [ -n "$FAKE_DOCKER_NOSPACE" ]; then echo "write /state/runtime: no space left on device" >&2; exit 1; fi
+    exit 0 ;;
   compose)
     if [ "$2" = "version" ]; then
       if [ -n "$FAKE_DOCKER_NO_COMPOSE" ]; then exit 1; fi
       echo "v2.0.0"; exit 0
     fi
     case " $* " in
-      *" pull "*) echo "pulling images"; exit 0 ;;
+      *" pull "*)
+        if [ -n "$FAKE_DOCKER_NOSPACE" ]; then echo "no space left on device" >&2; exit 1; fi
+        if [ -n "$FAKE_DOCKER_PULL_FAILS" ]; then echo "lookup ghcr.io: no such host" >&2; exit 1; fi
+        echo "pulling images"; exit 0 ;;
       *" up "*)
         if [ -n "$FAKE_DOCKER_LEAK" ]; then . ./.env; echo "debug: database password $POSTGRES_PASSWORD" >&2; fi
+        if [ -n "$FAKE_DOCKER_UP_FAILS" ]; then
+          echo "container factory-controller is unhealthy" >&2
+          if [ -n "$FAKE_DOCKER_STOP_FILE" ]; then touch "$FAKE_DOCKER_STOP_FILE"; fi
+          exit 1
+        fi
         echo "stack up"; exit 0 ;;
       *" down "*) echo "stack down"; exit 0 ;;
     esac ;;
@@ -72,6 +92,10 @@ func installFakeTools(t *testing.T) fakeTools {
 	t.Setenv("FAKE_DOCKER_NO_COMPOSE", "")
 	t.Setenv("FAKE_DOCKER_IMAGES", "")
 	t.Setenv("FAKE_DOCKER_LEAK", "")
+	t.Setenv("FAKE_DOCKER_STOP_FILE", "")
+	t.Setenv("FAKE_DOCKER_PULL_FAILS", "")
+	t.Setenv("FAKE_DOCKER_NOSPACE", "")
+	t.Setenv("FAKE_DOCKER_UP_FAILS", "")
 	// A fake docker cannot run the setup container, so the tests run the same
 	// setup in process. runInitInWorker has its own test of the docker arguments.
 	saved := initRuntime

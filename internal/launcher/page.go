@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -180,7 +181,7 @@ func (p *statusPage) run() {
 	defer p.runs.Done()
 	err := Start(p.ctx, p.options)
 	attempt := dockerNotTried
-	if err != nil && problemOf(err) == problemDockerNotRunning && hostOS == "darwin" {
+	if kind := problemOf(err); err != nil && (kind == problemDockerNotRunning || kind == problemDockerStopped) && hostOS == "darwin" {
 		attempt = dockerNotOpened
 		if openDockerDesktop(p.ctx) == nil {
 			attempt = dockerOpened
@@ -209,21 +210,63 @@ func (p *statusPage) finish(err error, problem *problemView) {
 	p.problem = problem
 }
 
-// describe turns a Start error into the screen the person sees. Messages are
-// redacted with the same rule the log uses, so no database password appears.
+// describe turns a Start error into the screen the person sees. Every screen
+// is a fixed sentence; the raw error stays in launcher.log, so no command
+// output, path or secret reaches the page.
 func (p *statusPage) describe(err error, attempt dockerAttempt) *problemView {
-	switch problemOf(err) {
+	kind := problemOf(err)
+	switch kind {
 	case problemDockerMissing:
-		return &problemView{Kind: string(problemDockerMissing), Title: "Docker Desktop is needed", Body: "Factory needs Docker Desktop. Install it, open it, then click Try again.", Link: dockerDownloadURL}
+		return &problemView{Kind: string(kind), Title: "Docker Desktop is needed", Body: "Factory needs Docker Desktop. Install it, open it, then click Try again.", Link: dockerDownloadURL}
 	case problemDockerNotRunning:
-		return &problemView{Kind: string(problemDockerNotRunning), Title: "Docker is not running", Body: dockerNotRunningBody(attempt)}
+		return &problemView{Kind: string(kind), Title: "Docker is not running", Body: dockerNotRunningBody(attempt)}
+	case problemDockerStopped:
+		return &problemView{Kind: string(kind), Title: "Docker stopped while Factory was starting", Body: "Docker stopped before Factory finished starting. " + dockerNotRunningBody(attempt)}
 	case problemPort:
-		return &problemView{Kind: string(problemPort), Title: "Another program is using a port Factory needs", Body: "Another program on this computer is using the port Factory needs, so Factory cannot start. Close that program, or set FACTORY_UI_PORT to a free port, then click Try again."}
+		return portProblem(startFailure(err).port)
 	case problemDownload:
-		// The raw error stays in launcher.log; the person sees a plain sentence.
-		return &problemView{Kind: string(problemDownload), Title: "Download did not finish", Body: "Factory could not download what it needs. Check your internet connection, then click Try again."}
+		return &problemView{Kind: string(kind), Title: "Download did not finish", Body: "Factory could not download what it needs. Check your internet connection, then click Try again."}
+	case problemDiskFull:
+		return &problemView{Kind: string(kind), Title: "Docker is out of disk space", Body: "Docker ran out of disk space while Factory was starting. Free some disk space on this computer, then click Try again."}
+	case problemNotReady:
+		return &problemView{Kind: string(kind), Title: "Factory did not become ready in time", Body: "Factory's services did not start in time. This can happen on a slow computer. Click Try again. If it keeps happening, the details are in the log below."}
+	case problemSettings:
+		return &problemView{Kind: string(kind), Title: "Factory's settings cannot be used", Body: "Factory's settings are not valid on this computer, so Factory cannot start. Reinstall Factory or ask whoever set it up to check the settings, then click Try again. The details are in the log below."}
 	}
 	return &problemView{Kind: string(problemFailed), Title: "Factory did not start", Body: "Something went wrong while starting Factory. Click Try again. If it keeps happening, the details are in the log below."}
+}
+
+// portProblem names the port another program holds. Port zero means no port
+// was free in the search range.
+func portProblem(port int) *problemView {
+	if port == 0 {
+		return &problemView{Kind: string(problemPort), Title: "No port is free for Factory", Body: "Every port Factory tries is in use by other programs. Close a program that uses one of them, or restart the computer, then click Try again."}
+	}
+	return &problemView{Kind: string(problemPort), Title: fmt.Sprintf("Another program is using port %d", port), Body: fmt.Sprintf("Another program on this computer is using port %d, so Factory cannot start. Close that program or restart the computer, then click Try again.", port)}
+}
+
+// displayPath shortens a path under the person's home folder to ~, so the page
+// does not show the user name. Other paths are returned as they are.
+func displayPath(path string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return path
+	}
+	rel, err := filepath.Rel(home, path)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return path
+	}
+	return filepath.Join("~", rel)
+}
+
+// problemHasLog reports whether a screen points at launcher.log. The Docker
+// and port screens say what to do without it.
+func problemHasLog(kind string) bool {
+	switch problemKind(kind) {
+	case problemDownload, problemDiskFull, problemNotReady, problemSettings, problemFailed:
+		return true
+	}
+	return false
 }
 
 func dockerNotRunningBody(attempt dockerAttempt) string {
@@ -241,9 +284,8 @@ func (p *statusPage) view() statusView {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	view := statusView{Phase: p.phase, Problem: p.problem}
-	if p.problem != nil && (p.problem.Kind == string(problemFailed) || p.problem.Kind == string(problemDownload)) {
-		// Only a failure shows where the details are; the Docker and port screens do not.
-		view.Log = filepath.Join(p.options.Home, logFileName)
+	if p.problem != nil && problemHasLog(p.problem.Kind) {
+		view.Log = displayPath(filepath.Join(p.options.Home, logFileName))
 	}
 	if p.phase == phaseReady {
 		view.URL = p.url
@@ -260,6 +302,10 @@ func (p *statusPage) view() statusView {
 			state = "done"
 		case i == p.current && p.phase == phaseProblem:
 			state = "failed"
+			if p.problem != nil && p.problem.Kind == string(problemSettings) {
+				// A setting is checked before any step runs, so no step has failed.
+				state = "pending"
+			}
 		case i == p.current:
 			state = "active"
 		}

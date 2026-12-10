@@ -132,6 +132,7 @@ li[data-state="failed"] .step-label { color: var(--failed); font-weight: 600; }
   text-decoration: none;
   cursor: pointer;
   line-height: 1.3;
+  min-height: 44px;
 }
 .btn-primary { background: var(--accent); color: var(--accent-text); }
 .btn-secondary { background: transparent; color: var(--accent); }
@@ -220,7 +221,7 @@ a { color: var(--accent); }
       lead.textContent = "Factory could not start yet.";
       problemTitle.textContent = p.title;
       problemBody.textContent = p.body;
-      problem.className = "problem" + (p.kind === "failed" || p.kind === "download" ? " error" : "");
+      problem.className = "problem" + (s.log ? " error" : "");
       getDocker.hidden = !p.link;
       if (p.link) { getDocker.href = p.link; }
       retry.className = "btn " + (p.link ? "btn-secondary" : "btn-primary");

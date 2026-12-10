@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -24,7 +25,11 @@ type session struct {
 	home    string
 	log     *os.File
 	secrets []string
-	partial []byte
+	// Docker output can arrive on more than one goroutine, so Write and the
+	// fields it sets are guarded by mu.
+	mu         sync.Mutex
+	partial    []byte
+	outOfSpace bool
 }
 
 func (s *session) paths() statePaths {
@@ -66,10 +71,22 @@ func openSession(home string) (*session, error) {
 
 // flush writes any unterminated output line, so a command's last line is logged.
 func (s *session) flush() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if len(s.partial) > 0 {
+		if outputReportsOutOfSpace(string(s.partial)) {
+			s.outOfSpace = true
+		}
 		fmt.Fprint(s.log, s.redact("docker: "+string(s.partial)+"\n"))
 		s.partial = nil
 	}
+}
+
+// reportedOutOfSpace reports whether command output so far said the disk is full.
+func (s *session) reportedOutOfSpace() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.outOfSpace
 }
 
 func (s *session) Close() error {
@@ -86,6 +103,8 @@ func (s *session) logf(format string, args ...any) {
 
 // Write lets command output stream into the log one redacted line at a time.
 func (s *session) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.partial = append(s.partial, p...)
 	for {
 		index := bytes.IndexByte(s.partial, '\n')
@@ -94,6 +113,9 @@ func (s *session) Write(p []byte) (int, error) {
 		}
 		line := string(s.partial[:index+1])
 		s.partial = s.partial[index+1:]
+		if outputReportsOutOfSpace(line) {
+			s.outOfSpace = true
+		}
 		fmt.Fprint(s.log, s.redact("docker: "+line))
 	}
 	return len(p), nil
