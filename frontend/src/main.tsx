@@ -529,14 +529,17 @@ function App() {
     }, session.csrf);
     if (!mounted.current || loginGeneration.current !== generation) return;
     // The request exists now, so a failed goal attach is reported rather than retried as a new request.
+    let attached = true;
     if (goalID) {
       try {
         await api(`/v1/threads/${encodeURIComponent(result.thread.id)}/goal`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ goal_id: goalID }) }, session.csrf);
       } catch {
-        if (mounted.current) setNotice('Request queued, but Factory could not add it to the goal. Open the request to choose a goal.', 'error');
+        attached = false;
       }
     }
     noteSent(result.thread.id, `Queued: ${shorten(request.task)}`);
+    // The failure notice is set after the success notice so it is not overwritten.
+    if (!attached && mounted.current) setNotice('Your request was sent, but it could not be added to the goal. Try again from the request page.', 'error');
     selectThread(result.thread.id);
     void refreshThreads('quiet');
   }
@@ -691,7 +694,7 @@ function App() {
   const navPage: Route = current === 'goal' ? 'goals' : current;
   const pages: [Route, string][] = [['workbench', 'Workbench'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
-  const frame = (content: ReactNode) => <div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a>{current === 'workbench' && <><p className="rail-caption">Workspace</p><a className="rail-link is-current" href="#threads-title">Requests <span>01</span></a>{session.role === 'submitter' && <a className="rail-link" href="#inbox-title">Inbox <span>02</span></a>}</>}{session.role === 'submitter' && <a className={`rail-link${navPage === 'goals' ? ' is-current' : ''}`} href="#goals" aria-current={navPage === 'goals' ? 'page' : undefined}>Goals</a>}{session.role === 'submitter' && <a className={`rail-link${current === 'digest' ? ' is-current' : ''}`} href="#digest" aria-current={current === 'digest' ? 'page' : undefined}>This week</a>}<div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Describe the work you need, then follow it here.</p></div></aside><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>{pages.find(([key]) => key === navPage)?.[1]}</span></div>{session.role === 'operator' && <nav className="page-nav" aria-label="Pages">{pages.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={navPage === key ? 'page' : undefined}>{label}</a>)}</nav>}{session.sign_in_off ? <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span> : <button className="quiet" type="button" onClick={() => void logout()}>Sign out</button>}</header><main>{setupNotice && <p className="notice success" role="status">{setupNotice}</p>}{content}</main></div>;
+  const frame = (content: ReactNode) => <div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a>{(current === 'workbench' || session.role === 'submitter') && <><p className="rail-caption">Workspace</p><a className={`rail-link${current === 'workbench' ? ' is-current' : ''}`} href="#threads-title" aria-current={current === 'workbench' ? 'page' : undefined}>Requests <span>01</span></a>{session.role === 'submitter' && <a className="rail-link" href="#inbox-title">Inbox <span>02</span></a>}</>}{session.role === 'submitter' && <a className={`rail-link${navPage === 'goals' ? ' is-current' : ''}`} href="#goals" aria-current={navPage === 'goals' ? 'page' : undefined}>Goals</a>}{session.role === 'submitter' && <a className={`rail-link${current === 'digest' ? ' is-current' : ''}`} href="#digest" aria-current={current === 'digest' ? 'page' : undefined}>This week</a>}<div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Describe the work you need, then follow it here.</p></div></aside><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>{pages.find(([key]) => key === navPage)?.[1]}</span></div>{session.role === 'operator' && <nav className="page-nav" aria-label="Pages">{pages.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={navPage === key ? 'page' : undefined}>{label}</a>)}</nav>}{session.sign_in_off ? <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span> : <button className="quiet" type="button" onClick={() => void logout()}>Sign out</button>}</header><main>{setupNotice && <p className="notice success" role="status">{setupNotice}</p>}{content}</main></div>;
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
