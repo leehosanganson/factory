@@ -6,7 +6,7 @@ A goal is a named group of related requests in one project. It shows how many of
 
 - Any principal that can read a project can list and read its goals. Named submitters and operators can create goals; the legacy shared credential cannot.
 - Only the goal's creator or an operator can change, close, or delete it. The goal response includes `can_edit` so the dashboard shows edit controls only where they apply. `created_by` appears only to the creator and operators.
-- Only the owner of a request can attach it to a goal or detach it. The goal must be open and in the same project as the request.
+- The owner of a request, or an operator, can attach it to a goal or detach it. The goal must be open and in the same project as the request.
 - Deleting a goal detaches its requests; the requests themselves remain.
 
 ## Progress and pull requests
@@ -28,16 +28,17 @@ The browser dashboard uses the same routes under `/ui/api/v1`. Writes from the b
 Limits and errors:
 
 - A goal holds up to 200 requests. Attaching another returns `409 goal_limit`.
+- Factory holds at most 500 goals across all projects. Creating another returns `409 goal_limit`.
 - A closed goal rejects new attachments with `409 goal_closed`.
 - A request attached to a goal in a different project is rejected with `409 goal_project_mismatch`.
 - Changing a goal you did not create returns `403 goal_forbidden` unless you are an operator.
 
 ## Dashboard
 
-- The **Goals** link in the workspace rail opens the list, with a project filter. **New goal** opens a form for the project, name, and optional description.
-- A goal page lists its progress, requests, and pull requests. Its creator and operators also see **Edit goal** and **Delete goal**.
-- The new-request composer has a **Goal** picker. The goal is attached after the draft is created and queued, so a failed attach leaves the request in place and shows a notice.
-- A request page shows its goal as a link. The request's owner can pick a different open goal with **Change goal**.
+- The **Goals** link in the workspace rail opens the list, with a project filter and a **Show closed goals** toggle. **New goal** opens a form for the project, goal name, and optional description; the form says everyone on the project can see the goal.
+- A goal page lists its progress, requests, and pull requests. Its creator and operators also see **Edit goal**, **Close goal** or **Reopen goal**, and **Delete goal**.
+- The new-request composer has an optional **Goal** picker, with **No goal** first. The goal is attached after the draft is created and queued, so a failed attach leaves the request in place and shows a notice. If the goals cannot be loaded, the picker says so.
+- A request page shows its goal as a link. The request's owner, or an operator, can pick a different open goal under **Change goal** and press **Save**. Save stays disabled until a different goal is chosen.
 
 ## Storage
 

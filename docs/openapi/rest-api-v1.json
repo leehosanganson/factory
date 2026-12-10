@@ -115,7 +115,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "$ref": "#/components/responses/NotFound" },
           "405": { "description": "Only GET and POST are supported on this path." },
-          "409": { "description": "The project has reached its Goal limit (code goal_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Factory already holds the most goals it can keep (code goal_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
@@ -183,7 +183,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request, or the Goal named in the body, does not exist or is not visible to this principal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
-          "409": { "description": "The Goal is closed (goal_closed), belongs to another project (goal_project_mismatch), or is full (goal_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The Goal is closed (goal_closed), belongs to another project (goal_project_mismatch), or the Goal already holds the most requests it can keep (goal_limit).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
