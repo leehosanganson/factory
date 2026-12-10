@@ -51,6 +51,9 @@ func (h *Handler) repositoryAllowed(alias string) bool {
 	if !h.config.GitHubProjectsRemote {
 		return false
 	}
+	if _, ok := h.gitLinks.project(alias); ok {
+		return true
+	}
 	_, _, ok := h.githubProject(alias)
 	return ok
 }
@@ -187,7 +190,9 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 		writeGitHubFailure(w, err)
 		return
 	}
-	project, err := h.github.addProject(token, repository, baseBranch, h.now().UTC())
+	h.projectAddMu.Lock()
+	project, err := h.github.addProject(token, repository, baseBranch, h.now().UTC(), h.takenProjectAliases())
+	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitHubFailure(w, err)
 		return

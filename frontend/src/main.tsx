@@ -6,6 +6,8 @@ import { ThreadBoard, statusWords, threadLabel } from './thread-board';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings } from './github-settings';
+import { GitLinkSettings } from './git-link-settings';
+import { FirstRunCard } from './first-run-card';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { RequestTemplatesPanel, SaveAsTemplate, StartFromTemplate } from './request-templates';
 import { GoalPage, GoalsPage, ThreadGoalControl, goalIDFromHash, type GoalRef } from './goals';
@@ -699,6 +701,7 @@ function App() {
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
+    {session.role === 'operator' && !(session.repositories ?? []).some((name) => name !== 'local') && <FirstRunCard/>}
     <div className="welcome requests-welcome"><div><h1>Requests</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p><AlertsControl alerts={alerts}/>{session.role === 'operator' && <PhoneAlerts csrf={session.csrf ?? ''}/>}</div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
     <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
@@ -732,6 +735,7 @@ function App() {
 
   if (route === 'harness') return frame(<>
     <HarnessSettings key={session.csrf} csrf={session.csrf || ''} />
+    {session.role === 'operator' && <GitLinkSettings key={session.csrf} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
     {session.role === 'operator' && <GitHubSettings key={session.csrf} csrf={session.csrf || ''} onRepositoriesChanged={() => void refreshReadiness()} />}
     {session.role === 'operator' && <IssueIntakeSettings key={session.csrf} csrf={session.csrf || ''} />}
   </>);
