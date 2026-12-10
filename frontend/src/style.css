@@ -478,3 +478,19 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 }
 .github-settings a.github-token-button { display: inline-flex; align-items: center; min-height: 44px; padding: 11px 16px; border-radius: 8px; background: var(--green); color: #fff; font-weight: 680; text-decoration: none; }
 .github-settings a.github-token-button:hover { background: var(--green-dark); }
+
+.git-link-settings { margin-top: 20px; max-width: 640px; }
+.git-link-settings .github-repositories { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 14px; }
+.git-link-settings .github-repositories li { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.git-link-settings .github-repositories li > div:first-child { line-height: 1.5; overflow-wrap: anywhere; }
+.git-link-settings .github-danger { min-height: 44px; padding: 10px 14px; background: #fff; color: var(--red); border: 1px solid #d7a4a5; font-weight: 650; }
+.git-link-settings .github-danger:hover { background: #fdf2f2; color: #832428; }
+.git-link-settings .github-note:empty { display: none; }
+.first-run { margin: 0 0 20px; }
+.first-run h2 { margin: .1rem 0 .3rem; font-size: 1.2rem; }
+.first-run .actions { margin-top: 12px; }
+.first-run .actions a { display: inline-flex; align-items: center; min-height: 44px; padding: 11px 16px; border-radius: 8px; background: var(--green); color: #fff; font-weight: 680; text-decoration: none; }
+.first-run .actions a:hover { background: var(--green-dark); }
+.first-run .actions a.secondary { background: #f5f6f8; color: #394252; border: 1px solid #747d8e; }
+.first-run .actions a.secondary:hover { background: #e9edf4; }
+@media (max-width: 480px) { .first-run .actions a { flex: 1 1 100%; justify-content: center; } }

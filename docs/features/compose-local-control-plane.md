@@ -37,6 +37,8 @@ When the stack is healthy, `make up` prints the address (default `https://localh
 
 The Worker changes the repository in `.local/factory-runtime/checkout`. That starts as an empty Git repository with one commit. To work on your own project, stop the stack and replace the checkout with a clone, keeping its path. Each task runs in a private copy and is limited to five minutes.
 
+Settings can also add a public `https` repository link without a GitHub connection, when the stack offers it. Factory copies the repository and returns finished work as a download, without pushing. See [Embedded REST operator dashboard](rest-web-ui.md#public-git-link-projects-controller-api).
+
 ## Everyday commands
 
 | Command | What it does |

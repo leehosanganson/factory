@@ -45,6 +45,9 @@ type remoteClaimRequest struct {
 	// GitHubProjects is set by a Worker that can clone connected GitHub projects.
 	// Only such a Worker may claim a project job, and it receives the token.
 	GitHubProjects bool `json:"github_projects,omitempty"`
+	// GitProjects is set by a Worker that can copy public link projects. Such a
+	// Worker receives the link and no credential, and returns a download.
+	GitProjects bool `json:"git_projects,omitempty"`
 	// ReadyAgents lists the named agents this Worker can run now. Only a
 	// Worker that sends it may claim with an agent selection.
 	ReadyAgents []string `json:"ready_agents,omitempty"`
@@ -61,6 +64,7 @@ type remoteClaimResponse struct {
 	Harness       *WorkerHarnessReply               `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
+	GitProject    *remoteGitLinkProjectDTO          `json:"git_project,omitempty"`
 	Job           remoteJobDTO                      `json:"job"`
 	Attempt       remoteAttemptDTO                  `json:"attempt"`
 }
@@ -75,6 +79,13 @@ type remoteGitHubProjectDTO struct {
 	Token       string `json:"token"`
 	CommitName  string `json:"commit_name"`
 	CommitEmail string `json:"commit_email"`
+}
+
+// remoteGitLinkProjectDTO carries a public link project's alias and URL. It has
+// no credential: the Worker copies the link anonymously and returns a download.
+type remoteGitLinkProjectDTO struct {
+	Alias string `json:"alias"`
+	URL   string `json:"url"`
 }
 
 type remoteJobDTO struct {
@@ -284,6 +295,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	sort.Strings(request.Repositories)
 	projectsClaimable := request.GitHubProjects && h.config.GitHubProjectsRemote
+	gitProjectsClaimable := request.GitProjects && h.gitLinkOffered()
 	if request.ReadyAgents != nil && !validRemoteReadyAgents(request.ReadyAgents) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -308,6 +320,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if projectsClaimable {
 		repositories = append(append([]string(nil), request.Repositories...), h.github.projectAliasesLocked()...)
 	}
+	if gitProjectsClaimable {
+		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
+	}
 	var claim restjobs.AttemptClaim
 	var err error
 	if bound, ok := store.(interface {
@@ -327,6 +342,12 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			project, projectToken, projectIdentity = &found, token, h.github.identityLocked()
 		}
 	}
+	var gitProject *GitLinkProject
+	if err == nil && gitProjectsClaimable {
+		if found, ok := h.gitLinks.project(claim.Job.Request.Repository); ok {
+			gitProject = &found
+		}
+	}
 	releaseGitHub()
 	h.harness.mu.Unlock()
 	if err != nil {
@@ -338,7 +359,13 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	_, configured := h.config.RepositoryAliases[claim.Job.Request.Repository]
-	if configured == (project != nil) {
+	sources := 0
+	for _, present := range []bool{configured, project != nil, gitProject != nil} {
+		if present {
+			sources++
+		}
+	}
+	if sources != 1 {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
@@ -367,6 +394,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 		publication = &policy
 	} else if bindable {
+		// A link project has no entry here, so it binds an empty policy and its result is a download.
 		policy, err := policyStore.BindRemotePublicationPolicy(claim.Attempt, h.config.RemoteWorkerAPI.PublicationPolicies[claim.Job.Request.Repository])
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
@@ -392,10 +420,15 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if project != nil {
 		githubProject = &remoteGitHubProjectDTO{Alias: project.Alias, Repository: project.Repository, BaseBranch: project.BaseBranch, Token: projectToken, CommitName: projectIdentity.Name, CommitEmail: projectIdentity.Email}
 	}
+	var gitLinkProject *remoteGitLinkProjectDTO
+	if gitProject != nil {
+		gitLinkProject = &remoteGitLinkProjectDTO{Alias: gitProject.Alias, URL: gitProject.URL}
+	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
 		Harness:       harnessSettings,
 		Publication:   publication,
 		GitHubProject: githubProject,
+		GitProject:    gitLinkProject,
 		Job:           job,
 		Attempt:       remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
