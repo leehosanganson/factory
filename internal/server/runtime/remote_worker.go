@@ -53,6 +53,8 @@ type remoteWorkerClient struct {
 	publicationConfig  restserver.ProviderConfig
 	// githubProjects advertises that this Worker clones connected projects.
 	githubProjects bool
+	// gitProjects advertises that this Worker copies public link projects.
+	gitProjects bool
 }
 
 type remoteWorkerJob struct {
@@ -84,6 +86,7 @@ type remoteWorkerClaim struct {
 	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
+	GitProject    *remoteWorkerGitLinkProject       `json:"git_project,omitempty"`
 	Job           remoteWorkerJob                   `json:"job"`
 	Attempt       remoteWorkerAttempt               `json:"attempt"`
 }
@@ -239,8 +242,9 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		ThreadSessions bool      `json:"thread_sessions,omitempty"`
 		ExecutionReady *bool     `json:"execution_ready,omitempty"`
 		GitHubProjects bool      `json:"github_projects,omitempty"`
+		GitProjects    bool      `json:"git_projects,omitempty"`
 		ReadyAgents    *[]string `json:"ready_agents,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.claimReadyAgents()}, &claim)
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.claimReadyAgents()}, &claim)
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +263,11 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		project, policy := claim.GitHubProject, claim.Publication
 		if !c.githubProjects || !validRemoteWorkerGitHubProject(*project) || project.Alias != claim.Job.Request.Repository || policy == nil || policy.Provider != "github" || policy.Repository != project.Repository || policy.BaseBranch != project.BaseBranch {
 			return nil, errors.New("remote Worker project claim is invalid; attempt requires operator inspection")
+		}
+	} else if claim.GitProject != nil {
+		// A link project is copied anonymously and never published, so the claim must carry no policy.
+		if !c.gitProjects || !validRemoteWorkerGitLinkProject(*claim.GitProject) || claim.GitProject.Alias != claim.Job.Request.Repository || claim.Publication != nil && claim.Publication.Provider != "" {
+			return nil, errors.New("remote Worker link project claim is invalid; attempt requires operator inspection")
 		}
 	} else if claim.Publication != nil && claim.Publication.Provider != "" && (c.publisher == nil || c.publicationConfig.Backend != claim.Publication.Provider || c.publicationConfig.BaseBranch != claim.Publication.BaseBranch || c.publicationConfig.Repositories[claim.Job.Request.Repository] != claim.Publication.Repository) {
 		return nil, errors.New("remote Worker publication policy is unavailable or mismatched; attempt requires operator inspection")
@@ -512,6 +521,7 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	client.requireCredentials = config.RequireHarnessCredentials()
 	client.publicationConfig = config.Provider
 	client.githubProjects = servesGitHubProjects(config)
+	client.gitProjects = servesGitHubProjects(config)
 	if config.Provider.Backend == "github" {
 		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
 		if err != nil {
@@ -717,8 +727,9 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		// Drop the token from this attempt's claim once the attempt returns.
 		defer func() { project.Token = "" }()
 	}
-	profileName, profile, err := selectClaimedHarness(config, claim, project != nil)
-	if err != nil || project != nil && !isNativeAdapter(profile.Adapter) {
+	gitProject := claim.GitProject
+	profileName, profile, err := selectClaimedHarness(config, claim, project != nil || gitProject != nil)
+	if err != nil || (project != nil || gitProject != nil) && !isNativeAdapter(profile.Adapter) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
 	publisher := client.publisher
@@ -729,6 +740,13 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 		}
 		publisher = projectPublisher(*project)
+	} else if gitProject != nil {
+		// A link project's result is a download, so it has no publisher.
+		root, err = prepareGitLinkProject(jobCtx, *gitProject)
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
+		}
+		publisher = nil
 	} else {
 		var ok bool
 		root, ok = config.Repositories[claim.Job.Request.Repository]

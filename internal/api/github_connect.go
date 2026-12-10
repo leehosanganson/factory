@@ -258,11 +258,12 @@ func (g *githubConnect) aliasTaken(alias string, extra map[string]struct{}) bool
 }
 
 // uniqueAliasLocked derives a free alias from a repository name, adding -2, -3,
-// and so on when the base name is taken.
-func (g *githubConnect) uniqueAliasLocked(repositoryName string) string {
+// and so on when the base name is taken. taken lists names held by other
+// project kinds, which a GitHub alias must avoid too.
+func (g *githubConnect) uniqueAliasLocked(repositoryName string, taken map[string]struct{}) string {
 	base := deriveGitHubAlias(repositoryName)
 	candidate := base
-	for n := 2; g.aliasTaken(candidate, nil); n++ {
+	for n := 2; g.aliasTaken(candidate, taken); n++ {
 		suffix := fmt.Sprintf("-%d", n)
 		trimmed := base
 		if limit := 39 - len(suffix); len(trimmed) > limit {
@@ -293,7 +294,7 @@ func deriveGitHubAlias(name string) string {
 	return alias
 }
 
-func (g *githubConnect) addProject(token, repository, baseBranch string, now time.Time) (GitHubProject, error) {
+func (g *githubConnect) addProject(token, repository, baseBranch string, now time.Time, taken map[string]struct{}) (GitHubProject, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.token == "" || g.token != token {
@@ -308,7 +309,7 @@ func (g *githubConnect) addProject(token, repository, baseBranch string, now tim
 		return GitHubProject{}, githubFailure{status: http.StatusConflict, code: "project_limit", message: fmt.Sprintf("Factory can connect up to %d repositories.", maxGitHubProjects)}
 	}
 	_, name, _ := strings.Cut(repository, "/")
-	project := GitHubProject{Alias: g.uniqueAliasLocked(name), Repository: repository, BaseBranch: baseBranch, AddedAt: now}
+	project := GitHubProject{Alias: g.uniqueAliasLocked(name, taken), Repository: repository, BaseBranch: baseBranch, AddedAt: now}
 	g.projects = append(g.projects, project)
 	if err := g.saveProjectsLocked(); err != nil {
 		g.projects = g.projects[:len(g.projects)-1]

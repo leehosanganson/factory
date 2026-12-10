@@ -1,5 +1,10 @@
 import type { ChangeEvent } from 'react';
 
+// repositoryLabel shows the empty practice project in plain words; its alias stays "local".
+export function repositoryLabel(name: string): string {
+  return name === 'local' ? 'Practice project (empty)' : name;
+}
+
 // RepositoryField lets people pick a repository by name. When the server lists
 // none (older servers), it falls back to a text box for the repository alias.
 export function RepositoryField({ id, label, repositories, value, defaultValue, onChange, disabled }: {
@@ -19,6 +24,6 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
   const options = value && !repositories.includes(value) ? [value, ...repositories] : defaultValue && !repositories.includes(defaultValue) ? [defaultValue, ...repositories] : repositories;
   return <><label htmlFor={id}>{label}</label><select id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
     {!only && <option value="" disabled>Choose a project</option>}
-    {options.map((name) => <option key={name} value={name}>{name}</option>)}
+    {options.map((name) => <option key={name} value={name}>{repositoryLabel(name)}</option>)}
   </select></>;
 }

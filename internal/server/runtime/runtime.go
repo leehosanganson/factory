@@ -470,6 +470,12 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			}
 			return ""
 		}(),
+		GitLinkProjectsFile: func() string {
+			if config.WebUI.SetupDirectory != "" {
+				return filepath.Join(config.WebUI.SetupDirectory, "git-projects.json")
+			}
+			return ""
+		}(),
 		DownloadsDir: func() string {
 			if config.WebUI.SetupDirectory != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "downloads")

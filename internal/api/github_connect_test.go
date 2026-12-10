@@ -83,6 +83,7 @@ func newGitHubTestHandlerWith(t *testing.T, apiBase string, remote *RemoteWorker
 		ModelKeySecret:       secret,
 		GitHubTokenFile:      filepath.Join(dir, "github-token.json"),
 		GitHubProjectsFile:   filepath.Join(dir, "projects.json"),
+		GitLinkProjectsFile:  filepath.Join(dir, "git-projects.json"),
 		GitHubProjectsRemote: projectsRemote,
 		RemoteWorkerAPI:      remote,
 		Ready:                func() bool { return true },

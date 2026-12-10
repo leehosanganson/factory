@@ -27,6 +27,9 @@ func (h *Handler) readableProjects() []string {
 		aliases = append(aliases, h.github.projectAliasesLocked()...)
 		unlock()
 	}
+	if h.gitLinkOffered() {
+		aliases = append(aliases, h.gitLinks.aliases()...)
+	}
 	return aliases
 }
 
