@@ -186,6 +186,16 @@ func (h *Handler) updateRequestTemplate(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
+	// Check ownership before reading the body, so a non-owner gets 403 whatever the body says.
+	existing, err := store.GetRequestTemplate(id)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	if caller.Role != "operator" && existing.CreatedBy != caller.ID {
+		h.writeManagerError(w, restjobs.ErrRequestTemplateForbidden)
+		return
+	}
 	input, ok := h.decodeRequestTemplateInput(w, r)
 	if !ok {
 		return

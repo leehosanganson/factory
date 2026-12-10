@@ -192,4 +192,11 @@ func TestPostgresRequestTemplateContract(t *testing.T) {
 	}
 	defer store.CloseStore()
 	runRequestTemplateContract(t, store)
+	// The limit counts every saved request, so it gets a fresh database of its own.
+	limitStore, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), requestTemplateTestConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer limitStore.CloseStore()
+	runRequestTemplateLimit(t, limitStore)
 }

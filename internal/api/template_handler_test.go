@@ -226,3 +226,15 @@ func TestDashboardRoutesServeTemplatesToSubmittersAndOperators(t *testing.T) {
 		t.Fatalf("dashboard submitter patch status=%d, want 404", response.Code)
 	}
 }
+
+func TestRequestTemplateUpdateChecksOwnershipBeforeBody(t *testing.T) {
+	handler := templateTestHandler(t)
+	created := createTemplateForTest(t, handler, namedPrincipalToken("alice"), templateTestBody)
+	path := "/v1/templates/" + created.ID
+	for _, body := range []string{`{not json`, `{"project":"widget","name":"","task":"x"}`} {
+		response := principalRequest(handler, http.MethodPut, path, body, namedPrincipalToken("bob"))
+		if response.Code != http.StatusForbidden || errorCodeOf(t, response) != "forbidden" {
+			t.Fatalf("teammate update with body %q status=%d body=%s, want 403 forbidden", body, response.Code, response.Body.String())
+		}
+	}
+}

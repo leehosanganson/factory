@@ -89,7 +89,7 @@
       "get": {
         "operationId": "listRequestTemplates",
         "summary": "List saved requests",
-        "description": "Returns saved requests (templates) visible to the caller, ordered by project then creation time. Any named submitter or operator can read every template. The optional project query must name one project. The legacy shared credential can read templates but cannot change them. created_by is returned only to the creator and to operators; can_edit is true for the creator and for operators.",
+        "description": "Returns saved requests (templates) visible to the caller, ordered by creation time, then ID. Any named submitter or operator can read every template. The optional project query must name one project. The legacy shared credential can read templates but cannot change them. created_by is returned only to the creator and to operators; can_edit is true for the creator and for operators.",
         "parameters": [
           { "name": "project", "in": "query", "required": false, "description": "Only templates for this project alias.", "schema": { "type": "string", "maxLength": 64 } }
         ],
