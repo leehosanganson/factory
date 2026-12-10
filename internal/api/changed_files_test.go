@@ -64,7 +64,8 @@ func TestDashboardChangedFilesAreOwnerOnly(t *testing.T) {
 	if err := manager.RecordVerificationEvidence(job.ID, evidence); err != nil {
 		t.Fatal(err)
 	}
-	if err := manager.Finish(job.ID, restjobs.StatusFailed); err != nil {
+	// Succeeded, so the owner projection carries the reply as well as the changes.
+	if err := manager.Finish(job.ID, restjobs.StatusSucceeded); err != nil {
 		t.Fatal(err)
 	}
 	handler := newTestHandler(t, manager, nil)
@@ -74,15 +75,16 @@ func TestDashboardChangedFilesAreOwnerOnly(t *testing.T) {
 		name string
 		id   string
 		want int
-	}{{"owner", "alice", http.StatusOK}, {"other submitter", "bob", http.StatusNotFound}} {
+	}{{"owner", "alice", http.StatusOK}, {"same-project teammate", "bob", http.StatusOK}} {
 		res := httptest.NewRecorder()
 		handler.ServeAsDashboardSubmitter(res, httptest.NewRequest(http.MethodGet, "/v1/threads/"+owned.Thread.ID, nil), restserver.Principal{ID: tc.id, Role: "submitter"})
 		body := res.Body.String()
 		if res.Code != tc.want {
 			t.Fatalf("%s status=%d body=%s", tc.name, res.Code, body)
 		}
-		if got := strings.Contains(body, "changed-by-agent.txt"); got != (tc.id == "alice") {
-			t.Errorf("%s changed-file visibility=%t: %s", tc.name, got, body)
+		// A same-project teammate sees What changed; the reply stays with the owner.
+		if !strings.Contains(body, "changed-by-agent.txt") || strings.Contains(body, "alice reply") != (tc.id == "alice") {
+			t.Errorf("%s changed-file or reply visibility is wrong: %s", tc.name, body)
 		}
 	}
 

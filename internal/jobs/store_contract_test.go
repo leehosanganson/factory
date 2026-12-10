@@ -195,6 +195,46 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		}
 	})
 
+	t.Run("Thread project listing and lookup are limited to the given projects", func(t *testing.T) {
+		store := newStore(t)
+		threadStore, ok := store.(ThreadStore)
+		if !ok {
+			t.Fatal("store does not implement ThreadStore")
+		}
+		ctx := context.Background()
+		widget, _, err := threadStore.AdmitThreadAs("project-widget", "alice", Request{Repository: "widget", Task: "widget task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		retired, _, err := threadStore.AdmitThreadAs("project-retired", "bob", Request{Repository: "retired", Task: "retired task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := threadStore.ListThreadsForRepositories(ctx, []string{"widget"}, 0, 0, 10)
+		if err != nil || len(page.Threads) != 1 || page.Threads[0].ID != widget.Thread.ID || page.Threads[0].Repository != "widget" || page.HasMore {
+			t.Fatalf("project listing=(%+v,%v), want only the widget Thread", page, err)
+		}
+		if empty, err := threadStore.ListThreadsForRepositories(ctx, nil, 0, 0, 10); err != nil || len(empty.Threads) != 0 {
+			t.Fatalf("empty project set listing=(%+v,%v), want no Threads", empty, err)
+		}
+		both, err := threadStore.ListThreadsForRepositories(ctx, []string{"widget", "retired"}, 0, 0, 10)
+		if err != nil || len(both.Threads) != 2 {
+			t.Fatalf("two-project listing=(%+v,%v), want both Threads", both, err)
+		}
+		if _, err := threadStore.GetThreadForRepositories(widget.Thread.ID, []string{"widget"}); err != nil {
+			t.Fatalf("project lookup: %v", err)
+		}
+		if _, err := threadStore.GetThreadForRepositories(retired.Thread.ID, []string{"widget"}); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("outside-project lookup error=%v, want ErrNotFound", err)
+		}
+		if _, err := threadStore.GetThreadForRepositories(widget.Thread.ID, nil); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("empty project set lookup error=%v, want ErrNotFound", err)
+		}
+		if owned, err := threadStore.ListThreadsForPrincipal(ctx, "alice", 0, 0, 10); err != nil || len(owned.Threads) != 1 {
+			t.Fatalf("owner listing=(%+v,%v), want alice's own Thread only", owned, err)
+		}
+	})
+
 	t.Run("Thread member admission is ordered, idempotent, and owner-scoped", func(t *testing.T) {
 		store := newStore(t)
 		threadStore, ok := store.(ThreadStore)

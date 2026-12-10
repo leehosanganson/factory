@@ -1,0 +1,357 @@
+package restapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+var teammateSeq int
+
+const teammateLink = "https://github.com/example/widget/pull/21"
+
+// finishedTeammateThread admits a Thread for owner with the given task and finishes
+// its first Job with a pull request, changes, a reply, a question and checks.
+// finishedTeammateThread finishes a Thread whose only Job asks the owner a question.
+func finishedTeammateThread(t *testing.T, manager *restjobs.LocalManager, owner, repository, task string, status restjobs.Status) string {
+	t.Helper()
+	return finishedTeammateThreadWithQuestion(t, manager, owner, repository, task, status, &restjobs.AwaitingAnswer{Question: "private question"})
+}
+
+// answeredTeammateThread finishes a Thread whose Job is done and asks nothing.
+func answeredTeammateThread(t *testing.T, manager *restjobs.LocalManager, owner, repository, task string, status restjobs.Status) string {
+	t.Helper()
+	return finishedTeammateThreadWithQuestion(t, manager, owner, repository, task, status, nil)
+}
+
+func finishedTeammateThreadWithQuestion(t *testing.T, manager *restjobs.LocalManager, owner, repository, task string, status restjobs.Status, question *restjobs.AwaitingAnswer) string {
+	t.Helper()
+	teammateSeq++
+	created, _, err := manager.AdmitThreadAs(fmt.Sprintf("teammate-%d", teammateSeq), owner, restjobs.Request{Repository: repository, Task: task})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := manager.ClaimNextAttemptForWorker("worker", "boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RecordProviderOutcomeForAttempt(claim.Attempt, restjobs.ProviderOutcome{
+		Provider: "github", Repository: "example/widget", Number: 21, URL: teammateLink, Branch: "factory/branch", Commit: "abc123", State: "open",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.RecordVerificationEvidenceForAttempt(claim.Attempt, restjobs.VerificationEvidence{
+		Checks:         []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed}},
+		Reply:          "private reply",
+		Changes:        []restjobs.ChangedFile{{Path: "hello.txt", Added: 3, Deleted: 1, Preview: "+greeting"}},
+		AwaitingAnswer: question,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.FinishAttempt(claim.Attempt, status); err != nil {
+		t.Fatal(err)
+	}
+	return created.Thread.ID
+}
+
+func teammateGet(t *testing.T, handler *Handler, path string, principal restserver.Principal) *httptest.ResponseRecorder {
+	t.Helper()
+	res := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(res, httptest.NewRequest(http.MethodGet, path, nil), principal)
+	return res
+}
+
+// A teammate who can read a Thread gets its pull request and What changed, and
+// none of the owner-only fields: reply, question, agent, controls, progress or
+// specification.
+func TestTeammateSeesPullRequestAndChangesButNotOwnerFields(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	threadID := answeredTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
+	handler := newTestHandler(t, manager, nil)
+
+	res := teammateGet(t, handler, "/v1/threads/"+threadID, restserver.Principal{ID: "bob", Role: "submitter"})
+	if res.Code != http.StatusOK {
+		t.Fatalf("teammate status=%d body=%s", res.Code, res.Body.String())
+	}
+	body := res.Body.String()
+	for _, want := range []string{`"read_only":true`, `"pull_request":{"url":"` + teammateLink + `","number":21}`, `"changes":[{"path":"hello.txt"`, `"checks":[{"name":"tests","outcome":"passed"}]`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("teammate view lacks %s: %s", want, body)
+		}
+	}
+	for _, hidden := range []string{"private reply", "private question", "awaiting_answer", "agent", "requested_agent", "waiting", "submitted_by", "recorded_progress", "recovery_state", "download", "stopping", "cancellation", "specification", "private prompt", "worker", "provider", "\"title\""} {
+		if strings.Contains(body, hidden) {
+			t.Errorf("teammate view exposes %q: %s", hidden, body)
+		}
+	}
+}
+
+// The owner keeps the full owner projection, including the reply and the question.
+func TestOwnerProjectionIsUnchangedByTeammateView(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	threadID := finishedTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
+	handler := newTestHandler(t, manager, nil)
+
+	res := teammateGet(t, handler, "/v1/threads/"+threadID, restserver.Principal{ID: "alice", Role: "submitter"})
+	body := res.Body.String()
+	for _, want := range []string{"private reply", "private question", `"title":"private prompt"`, `"specification"`, `"read_only"`} {
+		if want == `"read_only"` {
+			if strings.Contains(body, want) {
+				t.Errorf("owner view should not be read-only: %s", body)
+			}
+			continue
+		}
+		if !strings.Contains(body, want) {
+			t.Errorf("owner view lacks %s: %s", want, body)
+		}
+	}
+}
+
+// A teammate sees the first line of a multi-line task as the title, never the rest.
+// A one-line task is its own title, so the title is withheld.
+func TestTeammateTitleNeverCarriesTheWholeTask(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	multi := finishedTeammateThread(t, manager, "alice", "widget", "Fix the login page\nprivate details", restjobs.StatusSucceeded)
+	single := finishedTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
+	handler := newTestHandler(t, manager, nil)
+
+	body := teammateGet(t, handler, "/v1/threads/"+multi, restserver.Principal{ID: "bob", Role: "submitter"}).Body.String()
+	if !strings.Contains(body, `"title":"Fix the login page"`) || strings.Contains(body, "private details") {
+		t.Errorf("multi-line teammate title: %s", body)
+	}
+	body = teammateGet(t, handler, "/v1/threads/"+single, restserver.Principal{ID: "bob", Role: "submitter"}).Body.String()
+	if strings.Contains(body, "private prompt") || strings.Contains(body, `"title"`) {
+		t.Errorf("single-line task leaked as teammate title: %s", body)
+	}
+}
+
+// Teammates list the project's requests read-only, marked by owner, with pages
+// that follow a cursor across every request in the project.
+func TestTeammateProjectListingIsPagedAndMarked(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	finishedTeammateThread(t, manager, "alice", "widget", "alice one", restjobs.StatusSucceeded)
+	finishedTeammateThread(t, manager, "alice", "widget", "alice two", restjobs.StatusSucceeded)
+	finishedTeammateThread(t, manager, "carol", "widget", "carol task", restjobs.StatusSucceeded)
+	handler := newTestHandler(t, manager, nil)
+	bob := restserver.Principal{ID: "bob", Role: "submitter"}
+
+	first := teammateGet(t, handler, "/v1/threads?scope=project&limit=2", bob)
+	if first.Code != http.StatusOK {
+		t.Fatalf("list status=%d body=%s", first.Code, first.Body.String())
+	}
+	var page struct {
+		Threads []struct {
+			Project string `json:"project"`
+			Mine    bool   `json:"mine"`
+			Title   string `json:"title"`
+		} `json:"threads"`
+		HasMore    bool   `json:"has_more"`
+		NextCursor string `json:"next_cursor"`
+	}
+	if err := json.Unmarshal(first.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Threads) != 2 || !page.HasMore || page.NextCursor == "" {
+		t.Fatalf("first page = %+v", page)
+	}
+	for _, row := range page.Threads {
+		if row.Project != "widget" || row.Mine || row.Title != "" {
+			t.Errorf("teammate row = %+v", row)
+		}
+	}
+	second := teammateGet(t, handler, "/v1/threads?scope=project&limit=2&cursor="+page.NextCursor, bob)
+	if second.Code != http.StatusOK || !strings.Contains(second.Body.String(), `"has_more":false`) || strings.Count(second.Body.String(), `"id"`) != 1 {
+		t.Errorf("second page status=%d body=%s", second.Code, second.Body.String())
+	}
+
+	own := teammateGet(t, handler, "/v1/threads?scope=project", restserver.Principal{ID: "alice", Role: "submitter"})
+	if !strings.Contains(own.Body.String(), `"mine":true`) || !strings.Contains(own.Body.String(), `"title":"alice one"`) {
+		t.Errorf("owner row in project list: %s", own.Body.String())
+	}
+	if res := teammateGet(t, handler, "/v1/threads?scope=mine", bob); res.Code != http.StatusBadRequest {
+		t.Errorf("unknown scope status=%d", res.Code)
+	}
+}
+
+// A teammate's writes are refused as not found, the same as any other principal's
+// Thread. None of them change the owner's Thread.
+func TestTeammateWritesAreRefused(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	threadID := finishedTeammateThread(t, manager, "alice", "widget", "alice task", restjobs.StatusSucceeded)
+	snapshot, err := manager.GetThread(threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := snapshot.Jobs[0].ID
+	handler := newTestHandler(t, manager, nil)
+	bob := restserver.Principal{ID: "bob", Role: "submitter"}
+
+	for _, tc := range []struct {
+		name, method, path, body string
+	}{
+		{"follow-up", http.MethodPost, "/v1/threads/" + threadID + "/jobs", `{"repository":"widget","task":"bob follow-up"}`},
+		{"complete", http.MethodPost, "/v1/threads/" + threadID + "/complete", ""},
+		{"cancel", http.MethodPost, "/v1/jobs/" + jobID + "/cancel", ""},
+		{"job detail", http.MethodGet, "/v1/jobs/" + jobID, ""},
+		{"download", http.MethodGet, "/v1/jobs/" + jobID + "/download", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := httptest.NewRecorder()
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Idempotency-Key", "bob-"+tc.name)
+			handler.ServeAsDashboardSubmitter(res, req, bob)
+			if res.Code != http.StatusNotFound {
+				t.Errorf("%s status=%d body=%s, want 404", tc.name, res.Code, res.Body.String())
+			}
+		})
+	}
+	after, err := manager.GetThread(threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Thread.CompletedAt != nil || len(after.Jobs) != 1 {
+		t.Errorf("teammate write changed the owner's Thread: %+v", after.Thread)
+	}
+}
+
+// A Thread outside the teammate's readable projects stays invisible: the detail is
+// not found and the project listing omits it.
+func TestRequestOutsideReadableProjectsIsInvisible(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	retired := finishedTeammateThread(t, manager, "alice", "retired", "retired task", restjobs.StatusSucceeded)
+	handler := newTestHandler(t, manager, nil)
+	bob := restserver.Principal{ID: "bob", Role: "submitter"}
+
+	if res := teammateGet(t, handler, "/v1/threads/"+retired, bob); res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), teammateLink) {
+		t.Errorf("detail status=%d body=%s", res.Code, res.Body.String())
+	}
+	if res := teammateGet(t, handler, "/v1/threads?scope=project", bob); strings.Contains(res.Body.String(), retired) {
+		t.Errorf("project list leaked outside project: %s", res.Body.String())
+	}
+	if !handler.canReadProject(bob, "widget") || handler.canReadProject(bob, "retired") {
+		t.Error("canReadProject does not match the configured projects")
+	}
+	if handler.canReadProject(restserver.Principal{ID: "admin", Role: "operator"}, "widget") {
+		t.Error("a non-submitter role was granted project reads")
+	}
+}
+
+// The operator's view of a teammate's Thread keeps its redacted projection: no
+// pull request, no What changed, no reply.
+func TestOperatorViewOfTeammateThreadIsUnchanged(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	threadID := finishedTeammateThread(t, manager, "alice", "widget", "alice task", restjobs.StatusSucceeded)
+	handler := newTestHandler(t, manager, nil)
+	handler.config.DashboardOperatorID = "admin"
+
+	res := httptest.NewRecorder()
+	handler.ServeAsDashboardOperator(res, httptest.NewRequest(http.MethodGet, "/v1/threads/"+threadID, nil))
+	if res.Code != http.StatusOK {
+		t.Fatalf("operator status=%d body=%s", res.Code, res.Body.String())
+	}
+	for _, hidden := range []string{teammateLink, "hello.txt", "private reply", "private question", "pull_request", "changes", "alice task"} {
+		if strings.Contains(res.Body.String(), hidden) {
+			t.Errorf("operator view exposes %q: %s", hidden, res.Body.String())
+		}
+	}
+}
+
+// A teammate never learns that the owner's agent is waiting on a question: the
+// Thread reads as in progress, and the question text and the status value stay
+// out of both the project listing and the detail.
+func TestTeammateNeverLearnsOfAnOwnerQuestion(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	threadID := finishedTeammateThread(t, manager, "alice", "widget", "alice task", restjobs.StatusSucceeded)
+	handler := newTestHandler(t, manager, nil)
+	bob := restserver.Principal{ID: "bob", Role: "submitter"}
+
+	owner := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(owner, httptest.NewRequest(http.MethodGet, "/v1/threads", nil), restserver.Principal{ID: "alice", Role: "submitter"})
+	if !strings.Contains(owner.Body.String(), `"status":"needs_answer"`) {
+		t.Fatalf("owner list lost its needs_answer status: %s", owner.Body.String())
+	}
+
+	list := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(list, httptest.NewRequest(http.MethodGet, "/v1/threads?scope=project", nil), bob)
+	detail := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(detail, httptest.NewRequest(http.MethodGet, "/v1/threads/"+threadID, nil), bob)
+	for name, res := range map[string]*httptest.ResponseRecorder{"teammate list": list, "teammate detail": detail} {
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s status=%d body=%s", name, res.Code, res.Body.String())
+		}
+		body := res.Body.String()
+		if !strings.Contains(body, `"status":"in_progress"`) {
+			t.Errorf("%s did not read as in progress: %s", name, body)
+		}
+		for _, leak := range []string{"needs_answer", "private question", "private reply"} {
+			if strings.Contains(body, leak) {
+				t.Errorf("%s leaked %q: %s", name, leak, body)
+			}
+		}
+	}
+	// The latest Job reads as running and carries nothing the owner's pending question would reveal.
+	var view struct {
+		Jobs []struct {
+			Status       string `json:"status"`
+			Verification any    `json:"verification"`
+			Changes      any    `json:"changes"`
+			PullRequest  any    `json:"pull_request"`
+		} `json:"jobs"`
+	}
+	if err := json.Unmarshal(detail.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	last := view.Jobs[len(view.Jobs)-1]
+	if last.Status != "running" || last.Verification != nil || last.Changes != nil || last.PullRequest != nil {
+		t.Errorf("latest teammate job = %+v, want running with no verification, changes or pull request", last)
+	}
+}
+
+// Routes that exist only for the owner, and job listings, answer 404 to a teammate
+// on the dashboard bridge and on the plain submitter API.
+func TestTeammateCannotReachOwnerOnlyRoutes(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	threadID := finishedTeammateThread(t, manager, "alice", "widget", "alice task", restjobs.StatusSucceeded)
+	snapshot, err := manager.GetThread(threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := snapshot.Jobs[0].ID
+	handler := newTestHandler(t, manager, nil)
+	bob := restserver.Principal{ID: "bob", Role: "submitter"}
+
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/v1/jobs"},
+		{http.MethodGet, "/v1/jobs/" + jobID + "/events"},
+		{http.MethodGet, "/v1/jobs/" + jobID + "/history"},
+		{http.MethodGet, "/v1/jobs/" + jobID + "/logs"},
+		{http.MethodGet, "/v1/threads/" + threadID + "/events"},
+		{http.MethodGet, "/v1/threads/" + threadID + "/jobs"},
+		{http.MethodPost, "/v1/threads/" + threadID + "/complete"},
+	} {
+		t.Run("dashboard "+tc.method+" "+tc.path, func(t *testing.T) {
+			res := httptest.NewRecorder()
+			handler.ServeAsDashboardSubmitter(res, httptest.NewRequest(tc.method, tc.path, nil), bob)
+			if res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), "alice task") {
+				t.Errorf("status=%d body=%s, want 404", res.Code, res.Body.String())
+			}
+		})
+	}
+
+	for _, path := range []string{"/v1/threads/" + threadID, "/v1/jobs/" + jobID} {
+		t.Run("plain API "+path, func(t *testing.T) {
+			res := httptest.NewRecorder()
+			handler.serveHTTP(res, httptest.NewRequest(http.MethodGet, path, nil), &bob)
+			if res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), "alice task") {
+				t.Errorf("status=%d body=%s, want 404", res.Code, res.Body.String())
+			}
+		})
+	}
+}

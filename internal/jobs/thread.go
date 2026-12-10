@@ -48,6 +48,10 @@ type ThreadSummary struct {
 	CompletedAt *time.Time   `json:"completed_at,omitempty"`
 	Submitter   string       `json:"-"`
 	Title       string       `json:"-"`
+	// Repository is the project alias the Thread's first Job names.
+	Repository string `json:"-"`
+	// PublicTitle is the Title a non-owner may see; see ThreadPublicTitle.
+	PublicTitle string `json:"-"`
 	// Stopping and Queued are owner-scoped projection inputs, never serialized here.
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
@@ -75,6 +79,17 @@ const ThreadTitleMaxRunes = 80
 
 // ThreadTitle derives a human label from the first non-empty line of the first
 // Job's task. It returns "" when there is no Job or no non-empty line.
+// ThreadPublicTitle is the Title shown to teammates who can read a Thread but do
+// not own it. The title is the first line of the task, so it is withheld when it
+// is the whole task: the specification stays owner-only.
+func ThreadPublicTitle(jobs []Snapshot) string {
+	title := ThreadTitle(jobs)
+	if title == "" || title == strings.TrimSpace(jobs[0].Request.Task) {
+		return ""
+	}
+	return title
+}
+
 func ThreadTitle(jobs []Snapshot) string {
 	if len(jobs) == 0 {
 		return ""
@@ -114,9 +129,36 @@ type ThreadStore interface {
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error)
 	GetThread(id string) (ThreadSnapshot, error)
 	GetThreadForPrincipal(id, principalID string) (ThreadSnapshot, error)
+	GetThreadForRepositories(id string, repositories []string) (ThreadSnapshot, error)
 	ListThreads(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error)
 	ListThreadsForPrincipal(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error)
+	ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string) (ThreadSnapshot, error)
+}
+
+// threadFilter narrows a Thread listing or lookup. A non-empty submitter keeps
+// only that submitter's Threads. A non-nil projects set keeps only Threads whose
+// first Job names one of its repository aliases; a nil set does not filter, and
+// an empty non-nil set matches nothing.
+type threadFilter struct {
+	submitter string
+	projects  map[string]struct{}
+}
+
+func projectSet(repositories []string) map[string]struct{} {
+	set := make(map[string]struct{}, len(repositories))
+	for _, alias := range repositories {
+		set[alias] = struct{}{}
+	}
+	return set
+}
+
+func (f threadFilter) matchesProject(alias string) bool {
+	if f.projects == nil {
+		return true
+	}
+	_, ok := f.projects[alias]
+	return ok
 }
 
 type threadRecord struct {
@@ -143,7 +185,7 @@ var _ ThreadStore = (*LocalManager)(nil)
 // ListThreads returns bounded Thread summaries newest-first by immutable initial
 // Job admission sequence. snapshotSequence fixes the upper admission boundary.
 func (m *LocalManager) ListThreads(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return m.listThreads(ctx, "", beforeSequence, snapshotSequence, limit)
+	return m.listThreads(ctx, threadFilter{}, beforeSequence, snapshotSequence, limit)
 }
 
 // ListThreadsForPrincipal filters Threads to their submitter before paging.
@@ -152,10 +194,15 @@ func (m *LocalManager) ListThreadsForPrincipal(ctx context.Context, principalID 
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return m.listThreads(ctx, principalID, beforeSequence, snapshotSequence, limit)
+	return m.listThreads(ctx, threadFilter{submitter: principalID}, beforeSequence, snapshotSequence, limit)
 }
 
-func (m *LocalManager) listThreads(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
+// ListThreadsForRepositories filters Threads to the given project aliases before paging.
+func (m *LocalManager) ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return m.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, beforeSequence, snapshotSequence, limit)
+}
+
+func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	if err := validateThreadPageRequest(ctx, beforeSequence, snapshotSequence, limit); err != nil {
 		return ThreadPage{}, err
 	}
@@ -173,11 +220,11 @@ func (m *LocalManager) listThreads(ctx context.Context, principalID string, befo
 		thread   *threadRecord
 	}, 0, limit+1)
 	for _, thread := range m.threads {
-		if principalID != "" && thread.submitter != principalID {
+		if filter.submitter != "" && thread.submitter != filter.submitter {
 			continue
 		}
 		initial := m.jobs[thread.initialJobID]
-		if initial == nil || initial.sequence > snapshotSequence || beforeSequence != 0 && initial.sequence >= beforeSequence {
+		if initial == nil || initial.sequence > snapshotSequence || beforeSequence != 0 && initial.sequence >= beforeSequence || !filter.matchesProject(initial.snapshot.Request.Repository) {
 			continue
 		}
 		entry := struct {
@@ -218,6 +265,10 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 		Submitter: snapshot.Thread.Submitter, Title: ThreadTitle(snapshot.Jobs), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
+		PublicTitle: ThreadPublicTitle(snapshot.Jobs),
+	}
+	if len(snapshot.Jobs) > 0 {
+		summary.Repository = snapshot.Jobs[0].Request.Repository
 	}
 	if snapshot.Thread.CompletedAt != nil {
 		completed := *snapshot.Thread.CompletedAt
@@ -364,6 +415,22 @@ func (m *LocalManager) GetThreadForPrincipal(id, principalID string) (ThreadSnap
 	defer m.mu.Unlock()
 	thread := m.threads[id]
 	if thread == nil || thread.submitter != principalID {
+		return ThreadSnapshot{}, ErrNotFound
+	}
+	return m.threadSnapshotLocked(thread), nil
+}
+
+// GetThreadForRepositories returns a Thread only when its first Job names one of
+// the project aliases; anything else is the same not-found result.
+func (m *LocalManager) GetThreadForRepositories(id string, repositories []string) (ThreadSnapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	thread := m.threads[id]
+	if thread == nil {
+		return ThreadSnapshot{}, ErrNotFound
+	}
+	initial := m.jobs[thread.initialJobID]
+	if initial == nil || !(threadFilter{projects: projectSet(repositories)}).matchesProject(initial.snapshot.Request.Repository) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	return m.threadSnapshotLocked(thread), nil

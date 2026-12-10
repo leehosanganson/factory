@@ -60,7 +60,8 @@ func TestThreadTitleIsOwnerOnly(t *testing.T) {
 
 	foreign := httptest.NewRecorder()
 	handler.ServeAsDashboardSubmitter(foreign, httptest.NewRequest(http.MethodGet, "/v1/threads/"+bob.Thread.ID, nil), restserver.Principal{ID: "alice", Role: "submitter"})
-	if foreign.Code != http.StatusNotFound || strings.Contains(foreign.Body.String(), "bob secret title") {
+	// Same project, so alice may read bob's Thread; the title is withheld because it is the whole task.
+	if foreign.Code != http.StatusOK || strings.Contains(foreign.Body.String(), "bob secret title") || strings.Contains(foreign.Body.String(), `"mine":true`) {
 		t.Errorf("alice read bob's Thread: status=%d body=%s", foreign.Code, foreign.Body.String())
 	}
 
