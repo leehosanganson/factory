@@ -1125,6 +1125,11 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 			// A teammate reads a Thread from a project it may submit to, with no controls.
 			snapshot, err = threadStore.GetThreadForRepositories(id, h.readableProjects())
 			teammateView = err == nil
+			// The store already filtered by project; this repeats the rule at the handler so it stays the gate.
+			if teammateView && (len(snapshot.Jobs) == 0 || !h.canReadProject(caller, snapshot.Jobs[0].Request.Repository)) {
+				err = restjobs.ErrNotFound
+				teammateView = false
+			}
 		}
 	} else {
 		snapshot, err = threadStore.GetThread(id)

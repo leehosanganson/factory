@@ -26,6 +26,8 @@ export const statusWords = (status: string) => statusNames[status] ?? status;
 export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued'>) => thread.stopping ? 'Stopping' : thread.queued && thread.status === 'in_progress' ? 'Waiting to start' : statusWords(thread.status);
 
 // laneHolds reports whether a lane shows requests with this status. Needs attention also holds requests that need the owner's answer.
+// answerPending is the owner's question. A teammate never sees one, so the badge and the answer-first sort skip teammate rows.
+const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
 const laneHolds = (laneStatus: string | null, status: string) => laneStatus === 'need_attention' ? status === 'need_attention' || status === 'needs_answer' : laneStatus === status;
 
 const submittedLanes = [
@@ -131,10 +133,10 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     }
   }
 
-  const awaitingAnswer = threads.filter((thread) => thread.status === 'needs_answer' && thread.mine !== false);
+  const awaitingAnswer = threads.filter(answerPending);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" className="secondary" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" className="secondary" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     {scope !== 'project' && <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Kept in this tab until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
@@ -183,7 +185,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     </section>}
     {submittedLanes.map(({ id, title, status, description }) => {
       // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner.
-      const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(b.status === 'needs_answer') - Number(a.status === 'needs_answer'));
+      const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(answerPending(b)) - Number(answerPending(a)));
       if (status === null && !rows.length) return null;
       return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
         <div className="lane-heading">
@@ -205,10 +207,10 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
           <span aria-hidden="true">+</span> Drag a draft here, or press Queue on its card, to queue it
         </div>}
         <div className="ticket-stack">
-          {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}`} key={thread.id}>
-            <div className="ticket-label"><span>Request</span><span className={`ticket-state${thread.stopping ? ' is-stopping' : thread.status === 'needs_answer' ? ' ticket-badge-answer' : ''}`}>{threadWords(thread)}</span></div>
+          {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}${thread.mine === false ? ' is-teammate' : ''}`} key={thread.id}>
+            <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : ''}`}>{threadWords(thread)}</span></div>
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
-            {thread.mine === false && <span className="ticket-meta">Requested by a teammate{thread.project ? ` · Project: ${thread.project}` : ''}</span>}
+            {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {thread.project}</span>}</span>}
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated <span className="ticket-when">{new Date(thread.updated_at).toLocaleString()}</span></time>
           </article>) : <p className="lane-empty">No requests here.</p>}
         </div>

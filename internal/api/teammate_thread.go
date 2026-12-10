@@ -66,12 +66,24 @@ type teammateThreadDetailResponse struct {
 	ReadOnly bool                        `json:"read_only"`
 }
 
+// teammateStatus is the Thread status a teammate sees. needs_answer means the owner's
+// agent is waiting on the owner, so a teammate sees the request as still in progress.
+// need_attention and the terminal statuses pass through unchanged.
+func teammateStatus(status restjobs.ThreadStatus) restjobs.ThreadStatus {
+	if status == restjobs.ThreadStatusNeedsAnswer {
+		return restjobs.ThreadStatusInProgress
+	}
+	return status
+}
+
 func projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) teammateThreadRow {
 	mine := thread.Submitter == callerID
 	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle}
 	if mine {
 		row.Title = thread.Title
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
+	} else {
+		row.Status = teammateStatus(thread.Status)
 	}
 	return teammateThreadRow{dashboardThreadResponse: row, Project: thread.Repository, Mine: mine}
 }
@@ -83,7 +95,7 @@ func projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot) teammateThrea
 	}
 	row := teammateThreadRow{
 		dashboardThreadResponse: dashboardThreadResponse{
-			ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+			ID: snapshot.Thread.ID, Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 			Completed: snapshot.Thread.CompletedAt, Title: restjobs.ThreadPublicTitle(snapshot.Jobs),
 		},
 	}

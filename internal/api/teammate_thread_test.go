@@ -250,3 +250,80 @@ func TestOperatorViewOfTeammateThreadIsUnchanged(t *testing.T) {
 		}
 	}
 }
+
+// A teammate never learns that the owner's agent is waiting on a question: the
+// Thread reads as in progress, and the question text and the status value stay
+// out of both the project listing and the detail.
+func TestTeammateNeverLearnsOfAnOwnerQuestion(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	threadID := finishedTeammateThread(t, manager, "alice", "widget", "alice task", restjobs.StatusSucceeded)
+	handler := newTestHandler(t, manager, nil)
+	bob := restserver.Principal{ID: "bob", Role: "submitter"}
+
+	owner := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(owner, httptest.NewRequest(http.MethodGet, "/v1/threads", nil), restserver.Principal{ID: "alice", Role: "submitter"})
+	if !strings.Contains(owner.Body.String(), `"status":"needs_answer"`) {
+		t.Fatalf("owner list lost its needs_answer status: %s", owner.Body.String())
+	}
+
+	list := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(list, httptest.NewRequest(http.MethodGet, "/v1/threads?scope=project", nil), bob)
+	detail := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(detail, httptest.NewRequest(http.MethodGet, "/v1/threads/"+threadID, nil), bob)
+	for name, res := range map[string]*httptest.ResponseRecorder{"teammate list": list, "teammate detail": detail} {
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s status=%d body=%s", name, res.Code, res.Body.String())
+		}
+		body := res.Body.String()
+		if !strings.Contains(body, `"status":"in_progress"`) {
+			t.Errorf("%s did not read as in progress: %s", name, body)
+		}
+		for _, leak := range []string{"needs_answer", "private question", "private reply"} {
+			if strings.Contains(body, leak) {
+				t.Errorf("%s leaked %q: %s", name, leak, body)
+			}
+		}
+	}
+}
+
+// Routes that exist only for the owner, and job listings, answer 404 to a teammate
+// on the dashboard bridge and on the plain submitter API.
+func TestTeammateCannotReachOwnerOnlyRoutes(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	threadID := finishedTeammateThread(t, manager, "alice", "widget", "alice task", restjobs.StatusSucceeded)
+	snapshot, err := manager.GetThread(threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := snapshot.Jobs[0].ID
+	handler := newTestHandler(t, manager, nil)
+	bob := restserver.Principal{ID: "bob", Role: "submitter"}
+
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/v1/jobs"},
+		{http.MethodGet, "/v1/jobs/" + jobID + "/events"},
+		{http.MethodGet, "/v1/jobs/" + jobID + "/history"},
+		{http.MethodGet, "/v1/jobs/" + jobID + "/logs"},
+		{http.MethodGet, "/v1/threads/" + threadID + "/events"},
+		{http.MethodGet, "/v1/threads/" + threadID + "/jobs"},
+		{http.MethodPost, "/v1/threads/" + threadID + "/complete"},
+	} {
+		t.Run("dashboard "+tc.method+" "+tc.path, func(t *testing.T) {
+			res := httptest.NewRecorder()
+			handler.ServeAsDashboardSubmitter(res, httptest.NewRequest(tc.method, tc.path, nil), bob)
+			if res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), "alice task") {
+				t.Errorf("status=%d body=%s, want 404", res.Code, res.Body.String())
+			}
+		})
+	}
+
+	for _, path := range []string{"/v1/threads/" + threadID, "/v1/jobs/" + jobID} {
+		t.Run("plain API "+path, func(t *testing.T) {
+			res := httptest.NewRecorder()
+			handler.serveHTTP(res, httptest.NewRequest(http.MethodGet, path, nil), &bob)
+			if res.Code != http.StatusNotFound || strings.Contains(res.Body.String(), "alice task") {
+				t.Errorf("status=%d body=%s, want 404", res.Code, res.Body.String())
+			}
+		})
+	}
+}
