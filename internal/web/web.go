@@ -320,6 +320,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/ui/api/v1/templates" && r.URL.RawQuery != "" {
 		queryAllowed = r.Method == http.MethodGet && templateListQueryAllowed(query)
 	}
+	if r.URL.Path == "/ui/api/v1/goals" && r.URL.RawQuery != "" {
+		queryAllowed = r.Method == http.MethodGet && templateListQueryAllowed(query)
+	}
 	if r.URL.Path == "/ui/api/v1/digest" && r.URL.RawQuery != "" {
 		queryAllowed = digestQueryAllowed(query)
 	}
@@ -380,6 +383,16 @@ func templateProxyAllowed(path, method string) bool {
 	return tail != "" && !strings.Contains(tail, "/") && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
 }
 
+// goalProxyAllowed lists the dashboard routes for Goals. The API enforces who may
+// read, edit or move a Goal; the proxy only shapes the routes.
+func goalProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/goals" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
+	tail := strings.TrimPrefix(path, "/ui/api/v1/goals/")
+	return tail != "" && !strings.Contains(tail, "/") && (method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete)
+}
+
 // templateListQueryAllowed accepts only one non-empty project filter.
 func templateListQueryAllowed(query map[string][]string) bool {
 	for key, values := range query {
@@ -397,6 +410,9 @@ func dashboardProxyAllowed(path, method string) bool {
 	if path == "/ui/api/v1/github" || path == "/ui/api/v1/github/token" || path == "/ui/api/v1/github/projects" || strings.HasPrefix(path, "/ui/api/v1/github/projects/") {
 		return githubDashboardProxyAllowed(path, method)
 	}
+	if path == "/ui/api/v1/goals" || strings.HasPrefix(path, "/ui/api/v1/goals/") {
+		return goalProxyAllowed(path, method)
+	}
 	if path == "/ui/api/v1/harness" || path == "/ui/api/v1/phone-alerts" || path == "/ui/api/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
@@ -412,7 +428,8 @@ func dashboardProxyAllowed(path, method string) bool {
 	if strings.HasPrefix(path, "/ui/api/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
 		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
-			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost)
+			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
+			(len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut)
 	}
 	if path == "/ui/api/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -469,13 +486,17 @@ func submitterProxyAllowed(path, method string) bool {
 	if path == "/ui/api/v1/notifications" || path == "/ui/api/v1/digest" {
 		return method == http.MethodGet
 	}
+	if path == "/ui/api/v1/goals" || strings.HasPrefix(path, "/ui/api/v1/goals/") {
+		return goalProxyAllowed(path, method)
+	}
 	if path == "/ui/api/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
-			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost
+			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
+			len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/jobs/"), "/")
