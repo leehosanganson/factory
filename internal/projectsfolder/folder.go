@@ -1,0 +1,130 @@
+// Package projectsfolder manages the user's projects folder. Each first-level
+// folder is a project. Factory reads and writes only inside the folder's root,
+// and it runs git with hooks and user configuration disabled.
+package projectsfolder
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
+)
+
+// Plain-words errors. The API layer shows these messages to people, so they
+// describe what happened and what to do next.
+var (
+	ErrRootInvalid       = errors.New("the projects folder is missing or is not a folder")
+	ErrBadName           = errors.New("this folder name cannot be used as a project name; rename the folder")
+	ErrNotFound          = errors.New("this project folder was not found")
+	ErrNotVersioned      = errors.New("this folder is not set up for version control yet")
+	ErrUnsupportedLayout = errors.New("this folder uses a version control layout Factory cannot use")
+	ErrTooLarge          = errors.New("this project is larger than 200 MB or 5000 files, so Factory cannot use it yet")
+	ErrAlreadyExists     = errors.New("a folder with this name already exists")
+	ErrDirty             = errors.New("the project has changes that are not saved yet; save or discard them, then try again")
+	ErrDetached          = errors.New("the project is not on a branch; check out a branch, then try again")
+	ErrNoResult          = errors.New("there is no saved result to apply")
+	ErrAlreadyApplied    = errors.New("these changes are already in the project")
+	ErrConflict          = errors.New("the result conflicts with files in the project; nothing was changed")
+	ErrNotLatest         = errors.New("undo is only available right after Apply, before anything else is saved to the project")
+	ErrBranchExists      = errors.New("a different result is already saved under this name")
+	ErrBadInput          = errors.New("the request is not valid")
+)
+
+// Limits caps what Factory reads from one project and how many projects it lists.
+type Limits struct {
+	MaxProjects int
+	MaxFiles    int
+	MaxBytes    int64
+}
+
+// DefaultLimits are the limits for the projects folder.
+var DefaultLimits = Limits{MaxProjects: 50, MaxFiles: 5000, MaxBytes: 200 << 20}
+
+// Folder is a projects folder whose real path is fixed when it is opened.
+type Folder struct {
+	root   string
+	limits Limits
+}
+
+var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}$`)
+
+// ValidName reports whether a folder name can be a project alias.
+func ValidName(name string) bool { return namePattern.MatchString(name) }
+
+// Open resolves path to its real location. Every later operation stays under it.
+func Open(path string, limits Limits) (*Folder, error) {
+	if !filepath.IsAbs(path) {
+		return nil, ErrRootInvalid
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, ErrRootInvalid
+	}
+	info, err := os.Stat(real)
+	if err != nil || !info.IsDir() {
+		return nil, ErrRootInvalid
+	}
+	return &Folder{root: real, limits: limits}, nil
+}
+
+// Root returns the resolved projects folder path.
+func (f *Folder) Root() string { return f.root }
+
+// project returns the directory of a top-level project. Lstat rejects symlinks,
+// so the result is always a real directory directly under the root.
+func (f *Folder) project(name string) (string, error) {
+	if !ValidName(name) {
+		return "", ErrBadName
+	}
+	dir := filepath.Join(f.root, name)
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return "", ErrNotFound
+	}
+	if !info.IsDir() {
+		return "", ErrUnsupportedLayout
+	}
+	return dir, nil
+}
+
+// versionedProject also requires a real .git directory, not a file or symlink
+// that could point outside the root.
+func (f *Folder) versionedProject(name string) (string, error) {
+	dir, err := f.project(name)
+	if err != nil {
+		return "", err
+	}
+	gitDir, err := gitDirState(dir)
+	if err != nil {
+		return "", err
+	}
+	if gitDir == gitNone {
+		return "", ErrNotVersioned
+	}
+	if gitDir != gitReal {
+		return "", ErrUnsupportedLayout
+	}
+	return dir, nil
+}
+
+type gitState int
+
+const (
+	gitNone gitState = iota
+	gitReal
+	gitOther
+)
+
+func gitDirState(dir string) (gitState, error) {
+	info, err := os.Lstat(filepath.Join(dir, ".git"))
+	if os.IsNotExist(err) {
+		return gitNone, nil
+	}
+	if err != nil {
+		return gitNone, ErrUnsupportedLayout
+	}
+	if info.IsDir() {
+		return gitReal, nil
+	}
+	return gitOther, nil
+}
