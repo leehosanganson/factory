@@ -318,7 +318,7 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
         {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
       </select>
       {help && <p className="muted">{help}</p>}
-      {failed && <p className="muted" role="status">Could not load goals</p>}
+      {failed && <p className="muted">Could not load goals</p>}
       {!repository && <p className="muted">Choose a project to pick a goal.</p>}
     </>
   );
@@ -361,7 +361,7 @@ export function ThreadGoalControl({ threadID, repository, goal, csrf, owner, cha
       {goal && <p>Goal: <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`}>{goal.name}</a></p>}
       <GoalSelect id="thread-goal-select" label="Change goal" csrf={csrf} repository={repository} value={choice} current={goal} onChange={setChoice} disabled={pending}/>
       <div className="goal-actions">
-        <button type="submit" className="secondary" disabled={pending || unchanged}>{pending ? 'Saving…' : 'Save'}</button>
+        <button type="submit" className="secondary" disabled={pending || unchanged}>{pending ? 'Saving…' : 'Save goal'}</button>
         {unchanged && !pending && <span className="muted">Pick a different goal to turn on Save.</span>}
       </div>
       {notice && <p className="muted" role="status">{notice}</p>}

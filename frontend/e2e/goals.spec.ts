@@ -192,7 +192,7 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   await expect(control).toBeVisible();
   await expect(control.getByRole('link', { name: 'Launch the spring menu' })).toBeVisible();
   await expect(control.getByLabel('Change goal', { exact: true })).toBeVisible();
-  await expect(control.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await expect(control.getByRole('button', { name: 'Save goal', exact: true })).toBeDisabled();
   await expect(control.getByText('Pick a different goal to turn on Save.')).toBeVisible();
   await control.scrollIntoViewIfNeeded();
   await shot(page, `request-goal-${suffix}`);
