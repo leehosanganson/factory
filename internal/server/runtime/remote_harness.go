@@ -108,6 +108,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if commitErr == nil {
 			commitErr = publishFolderResult(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, commit, job.ID)
 		}
+		if commitErr == nil {
+			client.recordFolderPublished(folderPublished{JobID: job.ID, Project: claim.FolderProject.Alias})
+		}
 		err = commitErr
 	}
 	var publication *restjobs.RemotePublicationResult

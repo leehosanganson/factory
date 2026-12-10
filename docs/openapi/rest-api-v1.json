@@ -2256,7 +2256,18 @@
           "provider": { "$ref": "#/components/schemas/ProviderOutcome" },
           "verification": { "$ref": "#/components/schemas/VerificationEvidence" },
           "worker": { "$ref": "#/components/schemas/WorkerSummary" },
-          "progress": { "$ref": "#/components/schemas/ProgressSummary" }
+          "progress": { "$ref": "#/components/schemas/ProgressSummary" },
+          "folder_result": { "$ref": "#/components/schemas/FolderJobResult" }
+        }
+      },
+      "FolderJobResult": {
+        "type": "object", "additionalProperties": false, "required": [ "project", "branch", "applied", "undone" ],
+        "description": "Where a folder job's result is kept. The result is a branch in the project, never a zip. The Controller keeps this record in memory, so it can be missing after a Controller restart even though the branch still exists.",
+        "properties": {
+          "project": { "type": "string", "description": "Name of the project folder under the Worker's projects folder." },
+          "branch": { "type": "string", "description": "Branch in the project that holds the result, factory/<first 8 characters of the job ID>." },
+          "applied": { "type": "boolean", "description": "Whether the last Apply put the result into the project's checked-out branch." },
+          "undone": { "type": "boolean", "description": "Whether the last Undo removed it." }
         }
       },
       "JobRequest": {

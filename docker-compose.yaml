@@ -119,6 +119,9 @@ services:
       # path is inside the container, e.g. /var/lib/factory/setup/admin-password.
       FACTORY_ADMIN_USERNAME: ${FACTORY_ADMIN_USERNAME:-}
       FACTORY_ADMIN_PASSWORD_FILE: ${FACTORY_ADMIN_PASSWORD_FILE:-}
+      # The projects folder as the launcher shows it, such as ~/.factory/projects.
+      # Empty shows only the folder name.
+      FACTORY_PROJECTS_DISPLAY: ${FACTORY_PROJECTS_DISPLAY:-}
     networks:
       default:
         aliases: [api]

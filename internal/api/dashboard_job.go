@@ -20,6 +20,8 @@ type dashboardJobDetail struct {
 	Worker                *restjobs.WorkerSummary        `json:"worker,omitempty"`
 	Progress              *restjobs.ProgressSummary      `json:"progress,omitempty"`
 	RecoveryState         string                         `json:"recovery_state"`
+	// FolderResult names the projects-folder branch that holds this job's result, when it has one.
+	FolderResult *FolderResult `json:"folder_result,omitempty"`
 }
 
 func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, job restjobs.Snapshot) {
@@ -44,5 +46,24 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 		ID: job.ID, Submitter: job.Submitter, Status: job.Status, CancellationRequested: job.CancellationRequested,
 		CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Provider: job.Provider,
 		Verification: job.Verification, Worker: job.Worker, Progress: job.Progress, RecoveryState: state,
+		FolderResult: h.folderResultFor(job.ID),
 	})
+}
+
+// jobSnapshotView is the job snapshot a teammate sees, plus where a folder job's result is kept.
+type jobSnapshotView struct {
+	restjobs.Snapshot
+	FolderResult *FolderResult `json:"folder_result,omitempty"`
+}
+
+// folderResultFor returns the job's projects-folder result, or nil when it has none.
+func (h *Handler) folderResultFor(jobID string) *FolderResult {
+	if h.folders == nil {
+		return nil
+	}
+	result, ok := h.folders.resultFor(jobID)
+	if !ok {
+		return nil
+	}
+	return &result
 }

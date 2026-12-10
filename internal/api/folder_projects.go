@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -63,10 +64,68 @@ type folderRegistry struct {
 	truncated  bool
 	refresh    bool
 	actions    []*folderAction
+	// results is keyed by the job's short ID, the first eight characters of its ID.
+	results     map[string]*FolderResult
+	resultOrder []string
+	// display is the folder as the launcher shows it, such as ~/.factory/projects. Empty when unset.
+	display string
 }
 
+var bareFolderName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// validProjectsDisplay accepts only the shortened forms the launcher writes: ~ or
+// ~/ under the home folder, or a bare folder name. Anything else is dropped so a
+// full host path never reaches the page.
+func validProjectsDisplay(value string) string {
+	if len(value) > 200 || strings.ContainsAny(value, "\\\n\r\x00") || strings.Contains(value, "..") {
+		return ""
+	}
+	if value == "~" || strings.HasPrefix(value, "~/") || bareFolderName.MatchString(value) {
+		return value
+	}
+	return ""
+}
+
+// FolderResult says where a finished job's result is kept in the projects folder,
+// and whether Factory has applied or undone it since. It is kept in memory: after a
+// Controller restart the branch still exists, but this record is not shown.
+type FolderResult struct {
+	Project string `json:"project"`
+	Branch  string `json:"branch"`
+	Applied bool   `json:"applied"`
+	Undone  bool   `json:"undone"`
+}
+
+const maxFolderResults = 200
+
 func newFolderRegistry(now func() time.Time) *folderRegistry {
-	return &folderRegistry{now: now}
+	return &folderRegistry{now: now, results: map[string]*FolderResult{}, display: validProjectsDisplay(os.Getenv("FACTORY_PROJECTS_DISPLAY"))}
+}
+
+// recordResultLocked keeps the newest results and drops the oldest past the cap.
+func (f *folderRegistry) recordResultLocked(short string, result FolderResult) {
+	if _, ok := f.results[short]; !ok {
+		f.resultOrder = append(f.resultOrder, short)
+		if len(f.resultOrder) > maxFolderResults {
+			delete(f.results, f.resultOrder[0])
+			f.resultOrder = f.resultOrder[1:]
+		}
+	}
+	f.results[short] = &result
+}
+
+// resultFor returns a copy of the folder result a job published, if the Controller has it.
+func (f *folderRegistry) resultFor(jobID string) (FolderResult, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(jobID) < 8 {
+		return FolderResult{}, false
+	}
+	result, ok := f.results[jobID[:8]]
+	if !ok {
+		return FolderResult{}, false
+	}
+	return *result, true
 }
 
 // freshLocked reports whether a Worker with the projects folder has synced recently.
@@ -97,6 +156,15 @@ type folderSyncRequest struct {
 	Projects  []FolderProject   `json:"projects"`
 	Truncated bool              `json:"truncated"`
 	Results   []folderResultDTO `json:"results"`
+	// Published lists job results the Worker stored in a project since its last sync.
+	Published []folderPublishedDTO `json:"published,omitempty"`
+}
+
+// folderPublishedDTO names a job whose result is now a branch in a project.
+// The branch name is derived by the Controller from the job ID.
+type folderPublishedDTO struct {
+	JobID   string `json:"job_id"`
+	Project string `json:"project"`
 }
 
 type folderResultDTO struct {
@@ -126,12 +194,17 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	f.reportedAt = now
 	f.projects = req.Projects
 	f.truncated = req.Truncated
+	for _, published := range req.Published {
+		short := published.JobID[:8]
+		f.recordResultLocked(short, FolderResult{Project: published.Project, Branch: "factory/" + short})
+	}
 	for _, result := range req.Results {
 		for _, action := range f.actions {
 			if action.ID == result.ID && action.Status == "running" {
 				action.Status = "failed"
 				if result.OK {
 					action.Status = "done"
+					f.recordActionLocked(action)
 				}
 				action.Message = clipMessage(result.Message)
 				action.UpdatedAt = now
@@ -148,6 +221,20 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 		}
 	}
 	return response
+}
+
+// recordActionLocked updates a job's folder result after its apply or undo succeeded.
+func (f *folderRegistry) recordActionLocked(action *folderAction) {
+	result, ok := f.results[action.ShortID]
+	if !ok {
+		return
+	}
+	switch action.Kind {
+	case "apply":
+		result.Applied, result.Undone = true, false
+	case "undo":
+		result.Applied, result.Undone = false, true
+	}
 }
 
 func clipMessage(message string) string {
@@ -249,6 +336,16 @@ func (h *Handler) remoteFolderSync(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	for _, published := range request.Published {
+		if !remoteJobIDPattern.MatchString(published.JobID) || !projectsfolder.ValidName(published.Project) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+	}
+	if len(request.Published) > maxFolderActions {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
 	for _, result := range request.Results {
 		if !folderActionIDPattern.MatchString(result.ID) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -264,6 +361,9 @@ func (h *Handler) remoteFolderSync(w http.ResponseWriter, r *http.Request) {
 
 // folderView is what the Settings card shows.
 type folderView struct {
+	// Path is the folder as the launcher shows it. Empty when no launcher set it,
+	// and the page then shows only the folder name.
+	Path           string              `json:"path,omitempty"`
 	Available      bool                `json:"available"`
 	Projects       []folderProjectView `json:"projects"`
 	Truncated      bool                `json:"truncated"`
@@ -282,6 +382,9 @@ type folderProjectView struct {
 // shown as needing a rename, whatever the Worker reported.
 func (h *Handler) folderStatus() folderView {
 	view := folderView{Projects: []folderProjectView{}}
+	if h.folders != nil {
+		view.Path = h.folders.display
+	}
 	if !h.folderOffered() {
 		view.Message = folderUnavailable
 		return view

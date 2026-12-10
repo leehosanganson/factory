@@ -58,6 +58,9 @@ type remoteWorkerClient struct {
 	gitProjects bool
 	// folderProjects advertises that this Worker has the projects folder mounted.
 	folderProjects bool
+	// folderMu guards folderPublished, results stored in projects for the next folder sync.
+	folderMu        sync.Mutex
+	folderPublished []folderPublished
 }
 
 type remoteWorkerJob struct {

@@ -137,6 +137,30 @@ func OptionsFromEnv(getenv func(string) string, version string) (Options, error)
 	return options, nil
 }
 
+// projectsDisplayPath shortens the projects folder for the page: ~ or ~/... under
+// the home folder, and only the folder's name anywhere else. A full host path
+// never leaves the launcher.
+func projectsDisplayPath(dir, home string) string {
+	if home != "" {
+		if dir == home {
+			return "~"
+		}
+		if rest, ok := strings.CutPrefix(dir, home+string(filepath.Separator)); ok {
+			return "~/" + filepath.ToSlash(rest)
+		}
+	}
+	return filepath.Base(dir)
+}
+
+// userHomeDir returns the user's home folder, or empty when it is unknown.
+func userHomeDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return home
+}
+
 // ensureProjectsRoot creates the projects folder when it is missing. Factory
 // writes only under this root, so the launcher creates nothing else on the host.
 func ensureProjectsRoot(dir string) error {
@@ -250,6 +274,9 @@ func Start(ctx context.Context, options Options) error {
 	}
 	if err := localstack.SetEnvValue(paths.env, "FACTORY_PROJECTS_DIR", options.ProjectsDir); err != nil {
 		return fmt.Errorf("record projects folder: %w", err)
+	}
+	if err := localstack.SetEnvValue(paths.env, "FACTORY_PROJECTS_DISPLAY", projectsDisplayPath(options.ProjectsDir, userHomeDir())); err != nil {
+		return fmt.Errorf("record projects folder name: %w", err)
 	}
 
 	port, notice, err := choosePort(options, readEnv(paths.env)["FACTORY_UI_PORT"])

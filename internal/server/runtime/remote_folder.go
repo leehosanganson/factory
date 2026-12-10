@@ -40,11 +40,45 @@ type folderResult struct {
 }
 
 type folderSyncRequest struct {
-	WorkerID  string         `json:"worker_id"`
-	BootID    string         `json:"boot_id"`
-	Projects  []folderReport `json:"projects"`
-	Truncated bool           `json:"truncated"`
-	Results   []folderResult `json:"results"`
+	WorkerID  string            `json:"worker_id"`
+	BootID    string            `json:"boot_id"`
+	Projects  []folderReport    `json:"projects"`
+	Truncated bool              `json:"truncated"`
+	Results   []folderResult    `json:"results"`
+	Published []folderPublished `json:"published,omitempty"`
+}
+
+// folderPublished names a job whose result was stored in a project.
+type folderPublished struct {
+	JobID   string `json:"job_id"`
+	Project string `json:"project"`
+}
+
+// maxFolderPublishedPerSync matches the Controller's per-request limit.
+const maxFolderPublishedPerSync = 20
+
+// recordFolderPublished queues a stored result for the Controller's next sync.
+func (c *remoteWorkerClient) recordFolderPublished(item folderPublished) {
+	c.folderMu.Lock()
+	defer c.folderMu.Unlock()
+	c.folderPublished = append(c.folderPublished, item)
+}
+
+// takeFolderPublished removes up to the per-sync limit of queued results. The rest wait.
+func (c *remoteWorkerClient) takeFolderPublished() []folderPublished {
+	c.folderMu.Lock()
+	defer c.folderMu.Unlock()
+	n := min(len(c.folderPublished), maxFolderPublishedPerSync)
+	taken := append([]folderPublished(nil), c.folderPublished[:n]...)
+	c.folderPublished = c.folderPublished[n:]
+	return taken
+}
+
+// requeueFolderPublished puts back results whose sync did not reach the Controller.
+func (c *remoteWorkerClient) requeueFolderPublished(items []folderPublished) {
+	c.folderMu.Lock()
+	defer c.folderMu.Unlock()
+	c.folderPublished = append(items, c.folderPublished...)
 }
 
 type folderSyncResponse struct {
@@ -153,8 +187,10 @@ func runFolderSync(ctx context.Context, config restserver.RemoteWorkerConfig, cl
 			reports, truncated = scanProjectsFolder(ctx, config.ProjectsFolder)
 			scannedAt = time.Now()
 		}
-		response, err := client.folderSync(ctx, folderSyncRequest{WorkerID: client.workerID, BootID: client.bootID, Projects: reports, Truncated: truncated, Results: results})
+		published := client.takeFolderPublished()
+		response, err := client.folderSync(ctx, folderSyncRequest{WorkerID: client.workerID, BootID: client.bootID, Projects: reports, Truncated: truncated, Results: results, Published: published})
 		if err != nil {
+			client.requeueFolderPublished(published)
 			if ctx.Err() != nil {
 				return
 			}
