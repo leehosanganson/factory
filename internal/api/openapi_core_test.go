@@ -147,6 +147,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"DELETE /v1/schedules/{id}":               "removeSchedule",
 		"GET /v1/threads/{id}":                    "getThread",
 		"GET /v1/notifications":                   "listNotifications",
+		"GET /v1/digest":                          "getDigest",
 		"POST /v1/threads/{id}/jobs":              "addThreadJob",
 		"POST /v1/threads/{id}/complete":          "completeThread",
 		"GET /v1/jobs/{id}":                       "getJob",
@@ -296,8 +297,8 @@ func TestThreadOpenAPIContract(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	if document.Info.Version != "1.20.0" {
-		t.Fatalf("version=%q want 1.20.0", document.Info.Version)
+	if document.Info.Version != "1.22.0" {
+		t.Fatalf("version=%q want 1.22.0", document.Info.Version)
 	}
 	if document.Paths["/v1/threads"]["get"] == nil {
 		t.Error("OpenAPI missing GET /v1/threads operation")
@@ -494,8 +495,8 @@ func TestOpenAPIRoleDependentListingContract(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	if document.Info.Version != "1.20.0" {
-		t.Errorf("OpenAPI version = %q, want 1.20.0", document.Info.Version)
+	if document.Info.Version != "1.22.0" {
+		t.Errorf("OpenAPI version = %q, want 1.22.0", document.Info.Version)
 	}
 	workerSessions := document.Paths["/v1/worker-sessions"].Get
 	if !strings.Contains(workerSessions.Description, "Heartbeat is advisory") || !strings.Contains(workerSessions.Description, "boot ID") || !strings.Contains(workerSessions.Description, "active and retired") {

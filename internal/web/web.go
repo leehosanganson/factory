@@ -320,6 +320,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/ui/api/v1/templates" && r.URL.RawQuery != "" {
 		queryAllowed = r.Method == http.MethodGet && templateListQueryAllowed(query)
 	}
+	if r.URL.Path == "/ui/api/v1/digest" && r.URL.RawQuery != "" {
+		queryAllowed = digestQueryAllowed(query)
+	}
 	if r.URL.EscapedPath() != r.URL.Path || queryErr != nil || !queryAllowed || strings.HasPrefix(r.URL.Path, "/ui/api/v1/threads/") && r.URL.RawQuery != "" {
 		http.NotFound(w, r)
 		return
@@ -414,7 +417,7 @@ func dashboardProxyAllowed(path, method string) bool {
 	if path == "/ui/api/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == "/ui/api/v1/worker-sessions" || path == "/ui/api/v1/operations" {
+	if path == "/ui/api/v1/worker-sessions" || path == "/ui/api/v1/operations" || path == "/ui/api/v1/digest" {
 		return method == http.MethodGet
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
@@ -437,6 +440,16 @@ func dashboardProxyAllowed(path, method string) bool {
 	return false
 }
 
+// digestQueryAllowed accepts one week_start and one tz value, each at most once.
+func digestQueryAllowed(query map[string][]string) bool {
+	for key, values := range query {
+		if (key != "week_start" && key != "tz") || len(values) != 1 || values[0] == "" {
+			return false
+		}
+	}
+	return true
+}
+
 func notificationListQueryAllowed(query map[string][]string) bool {
 	for key, values := range query {
 		if (key != "limit" && key != "before") || len(values) != 1 || values[0] == "" {
@@ -453,7 +466,7 @@ func submitterProxyAllowed(path, method string) bool {
 	if path == "/ui/api/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == "/ui/api/v1/notifications" {
+	if path == "/ui/api/v1/notifications" || path == "/ui/api/v1/digest" {
 		return method == http.MethodGet
 	}
 	if path == "/ui/api/v1/browser-push" {

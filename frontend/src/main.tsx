@@ -8,6 +8,7 @@ import { HarnessSettings } from './harness-settings';
 import { GitHubSettings } from './github-settings';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { RequestTemplatesPanel, SaveAsTemplate, StartFromTemplate } from './request-templates';
+import { WeeklyDigest } from './weekly-digest';
 import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { AlertsControl, useDoneAlerts } from './alerts';
@@ -186,9 +187,10 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
   return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
 }
 
-type Route = 'workbench' | 'operations' | 'harness';
+type Route = 'workbench' | 'operations' | 'harness' | 'digest';
 
 function routeFromHash(hash: string): Route {
+  if (hash === '#digest') return 'digest';
   if (hash === '#harness') return 'harness';
   if (hash === '#operations') return 'operations';
   return 'workbench';
@@ -637,10 +639,11 @@ function App() {
 
   if (!session.authenticated) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>Sign in</span></div></header><main><section className="panel narrow" aria-labelledby="login-title"><p className="eyebrow">FACTORY ACCESS</p><h1 id="login-title">Sign in</h1>{loginHint && <p className="notice success" role="status">{loginHint}</p>}<p className="muted">{session.password_login ? 'Use your Factory username and password.' : 'Use your enabled account token. It is held only in this form and is not saved.'}</p><form onSubmit={login}>{session.password_login && <><label htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" required maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} /></>}<label htmlFor="token">{session.password_login ? 'Password' : 'Access token'}</label><input id="token" name={session.password_login ? 'password' : 'token'} type="password" autoComplete="current-password" maxLength={1024} required value={token} onChange={(e) => setToken(e.target.value)} /><button type="submit" disabled={loginPending}>Sign in</button></form><p className="error" role="alert">{loginError}</p></section></main></>;
 
-  const current: Route = session.role === 'submitter' ? 'workbench' : route;
-  const pages: [Route, string][] = [['workbench', 'Workbench'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
+  const current: Route = session.role === 'submitter' && route !== 'digest' ? 'workbench' : route;
+  const pages: [Route, string][] = [['workbench', 'Workbench'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
-  const frame = (content: ReactNode) => <div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a>{current === 'workbench' && <><p className="rail-caption">Workspace</p><a className="rail-link is-current" href="#threads-title">Requests <span>01</span></a>{session.role === 'submitter' && <a className="rail-link" href="#inbox-title">Inbox <span>02</span></a>}</>}<div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Describe the work you need, then follow it here.</p></div></aside><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>{pages.find(([key]) => key === current)?.[1]}</span></div>{session.role === 'operator' && <nav className="page-nav" aria-label="Pages">{pages.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={current === key ? 'page' : undefined}>{label}</a>)}</nav>}{session.sign_in_off ? <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span> : <button className="quiet" type="button" onClick={() => void logout()}>Sign out</button>}</header><main>{setupNotice && <p className="notice success" role="status">{setupNotice}</p>}{content}</main></div>;
+  const frame = (content: ReactNode) => <div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a>{current === 'workbench' && <><p className="rail-caption">Workspace</p><a className="rail-link is-current" href="#threads-title">Requests <span>01</span></a>{session.role === 'submitter' && <a className="rail-link" href="#inbox-title">Inbox <span>02</span></a>}</>}{session.role === 'submitter' && <a className={`rail-link${current === 'digest' ? ' is-current' : ''}`} href="#digest" aria-current={current === 'digest' ? 'page' : undefined}>This week</a>}<div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Describe the work you need, then follow it here.</p></div></aside><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>{pages.find(([key]) => key === current)?.[1]}</span></div>{session.role === 'operator' && <nav className="page-nav" aria-label="Pages">{pages.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={current === key ? 'page' : undefined}>{label}</a>)}</nav>}{session.sign_in_off ? <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span> : <button className="quiet" type="button" onClick={() => void logout()}>Sign out</button>}</header><main>{setupNotice && <p className="notice success" role="status">{setupNotice}</p>}{content}</main></div>;
+  if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
     <div className="welcome requests-welcome"><div><h1>Requests</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p><AlertsControl alerts={alerts}/>{session.role === 'operator' && <PhoneAlerts csrf={session.csrf ?? ''}/>}</div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>

@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Factory REST Job API",
-    "version": "1.20.0",
+    "version": "1.22.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits due occurrences as standalone Jobs and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
@@ -865,6 +865,40 @@
         }
       }
     },
+    "/v1/digest": {
+      "get": {
+        "operationId": "getDigest",
+        "summary": "Get the weekly digest of Requests",
+        "description": "Groups the caller's visible Threads for one calendar week into finished, needs attention, in progress, and waiting to start. Visibility is the same as the board: submitters see only Threads attributed to their principal, and operators see the operator board's redacted projection. Weeks run Monday to the next Monday at midnight in the time zone named by tz; week_start defaults to the current week. Finished Threads are those whose status is done and whose completed_at, or updated_at when not explicitly completed, falls inside the week. Open groups list Threads still open now that were created before the week ends. Title, project, and pull_request are returned only to the Thread's submitter. Reads are read-only and create no records.",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "security": [ { "bearerAuth": [] } ],
+        "parameters": [
+          { "name": "week_start", "in": "query", "required": false, "description": "Monday of the requested week as YYYY-MM-DD in the tz zone. Defaults to the current week.", "schema": { "type": "string", "format": "date", "example": "2026-12-07" } },
+          { "name": "tz", "in": "query", "required": false, "description": "IANA time zone name, such as Asia/Tokyo. Defaults to UTC.", "schema": { "type": "string", "example": "Europe/London" } }
+        ],
+        "responses": {
+          "200": { "description": "The grouped digest for the week.", "content": { "application/json": { "schema": { "type": "object", "required": [ "truncated", "week_start", "week_end", "previous_week_start", "next_week_start", "current_week_start", "timezone", "counts", "finished", "needs_attention", "in_progress", "waiting" ], "properties": {
+            "truncated": { "type": "boolean", "description": "True when the Thread scan stopped at its page cap (50 pages of 100 Threads), so older Threads may be missing from every group." },
+            "week_start":{ "type": "string", "format": "date" },
+            "week_end": { "type": "string", "format": "date", "description": "First day after the week (exclusive)." },
+            "previous_week_start": { "type": "string", "format": "date" },
+            "next_week_start": { "type": "string", "format": "date" },
+            "current_week_start": { "type": "string", "format": "date", "description": "Monday of the week that contains now in the tz zone. Clients use it to disable navigation past the current week." },
+            "timezone": { "type": "string" },
+            "counts": { "type": "object", "properties": { "finished": { "type": "integer" }, "needs_attention": { "type": "integer" }, "in_progress": { "type": "integer" }, "waiting": { "type": "integer" } } },
+            "finished": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
+            "needs_attention": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
+            "in_progress": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
+            "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } }
+          } } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/NotReady" },
+          "405": { "description": "Only GET is supported.", "headers": { "Allow": { "schema": { "type": "string", "enum": [ "GET" ] } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/threads/{id}": {
       "get": {
         "operationId": "getThread",
@@ -1584,6 +1618,20 @@
         "properties": {
           "thread": { "$ref": "#/components/schemas/Thread" },
           "jobs": { "type": "array", "minItems": 1, "items": { "$ref": "#/components/schemas/JobSnapshot" } }
+        }
+      },
+      "DigestItem": {
+        "type": "object",
+        "required": [ "id", "status", "created_at" ],
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "type": "string", "enum": [ "need_attention", "needs_answer", "in_progress", "done" ] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "finished_at": { "type": "string", "format": "date-time" },
+          "needs_answer": { "type": "boolean" },
+          "title": { "type": "string", "description": "Only for the Thread's submitter." },
+          "project": { "type": "string", "description": "Repository alias. Only for the Thread's submitter." },
+          "pull_request": { "type": "object", "description": "Only for the Thread's submitter, on finished Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } }
         }
       },
       "ThreadNotificationPage": {

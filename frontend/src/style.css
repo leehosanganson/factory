@@ -400,4 +400,31 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .request-templates-panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 @media (max-width: 760px) {
   .request-templates-panel .actions button, .save-template > button { width: 100%; }
+
+/* Weekly digest */
+.workbench .digest-panel { max-width: 960px; }
+.workbench .digest-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.workbench .digest-panel h1 { font-size: 1.6rem; margin: 0; }
+.workbench .digest-week { margin: 4px 0 0; color: var(--muted); }
+.workbench .digest-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.workbench .digest-actions button { min-height: 44px; }
+.workbench .digest-actions .secondary { background: #fff; color: var(--green); border: 1px solid var(--green); font-weight: 650; }
+.workbench .digest-actions .secondary:hover { background: #eef4ff; }
+.workbench .digest-actions button:disabled, .workbench .digest-actions button:disabled:hover { background: #f1f2f4; color: #9aa2af; border: 1px dashed #c3cad5; cursor: not-allowed; }
+.workbench .digest-copied { margin: 12px 0 0; color: var(--green); font-weight: 650; }
+.workbench .digest-counts { margin: 18px 0 4px; font-size: 1.05rem; font-weight: 650; }
+.workbench .digest-group { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.workbench .digest-group h2 { font-size: 1.3rem; font-weight: 750; margin: 0 0 8px; }
+.workbench .digest-count { color: var(--muted); font-weight: 600; }
+.workbench .digest-list { list-style: none; margin: 0; padding: 0; }
+.workbench .digest-list li { padding: 10px 0; border-top: 1px solid #eef0f3; overflow-wrap: anywhere; }
+.workbench .digest-title { display: block; font-size: 1rem; font-weight: 600; }
+.workbench .digest-meta { display: block; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+.workbench .digest-date { white-space: nowrap; }
+.workbench .digest-list a { display: inline-flex; align-items: center; min-height: 44px; margin: -12px 0; color: var(--green); font-weight: 650; }
+.workbench .digest-empty { margin-top: 18px; padding: 18px; border: 1px dashed var(--line); border-radius: 10px; }
+.workbench .digest-empty h2 { font-size: 1.05rem; margin: 0 0 4px; }
+@media (max-width: 760px) {
+  .workbench .digest-actions { width: 100%; }
+  .workbench .digest-actions button { flex: 1 1 calc(50% - 8px); }
 }
