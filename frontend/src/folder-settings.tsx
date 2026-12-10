@@ -14,6 +14,7 @@ const stateWords: Record<string, string> = {
   rename: 'Rename this folder',
   unsupported: 'Not available',
   secrets_tracked: 'Secrets to remove',
+  unsafe_git_config: 'Git settings to remove',
 };
 
 // RequestFailure keeps the server's plain message for the screen; the HTTP status never reaches the page.

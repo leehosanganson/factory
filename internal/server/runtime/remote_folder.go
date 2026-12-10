@@ -91,6 +91,19 @@ type folderActionDelivery struct {
 	Kind    string `json:"kind"`
 	Name    string `json:"name"`
 	ShortID string `json:"short_id,omitempty"`
+	// QueuedMS is how long the Controller held the action, on its own clock.
+	QueuedMS int64 `json:"queued_ms"`
+}
+
+// folderActionMaxQueued is the oldest a delivered action may be. An older action is
+// dropped unrun and reported as expired, so a stale request never changes the folder.
+const folderActionMaxQueued = 2 * time.Minute
+
+const folderActionExpired = "Factory couldn't finish this in time. Check the project and try again."
+
+// folderActionExpiredForWorker reports whether a delivered action waited past the limit.
+func folderActionExpiredForWorker(action folderActionDelivery) bool {
+	return time.Duration(action.QueuedMS)*time.Millisecond > folderActionMaxQueued
 }
 
 // openProjectsFolder opens the Worker's projects folder. The root is fixed when
@@ -199,6 +212,10 @@ func runFolderSync(ctx context.Context, config restserver.RemoteWorkerConfig, cl
 			results = nil
 			refresh = response.Refresh
 			for _, action := range response.Actions {
+				if folderActionExpiredForWorker(action) {
+					results = append(results, folderResult{ID: action.ID, OK: false, Message: folderActionExpired})
+					continue
+				}
 				message, actionErr := runFolderAction(ctx, config.ProjectsFolder, action)
 				result := folderResult{ID: action.ID, OK: actionErr == nil, Message: message}
 				if actionErr != nil {

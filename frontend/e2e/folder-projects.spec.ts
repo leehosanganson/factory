@@ -40,10 +40,11 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+// The board's lanes use the server's request statuses; a finished request is "done".
 const thread = {
   id: 'thread-1',
   title: 'Add a contact page',
-  status: 'succeeded',
+  status: 'done',
   created_at: baseTime,
   updated_at: baseTime,
   completed_at: baseTime,
@@ -73,6 +74,9 @@ async function open(page: Page, options: { repositories: string[]; folderProject
   };
   await page.route('**/ui/session', withProjects);
   await page.route('**/ui/login', withProjects);
+  // The goal picker loads goals for the chosen project; an empty list keeps the page free of
+  // a "Could not load goals" note that has nothing to do with the folder under test.
+  await page.route('**/ui/api/v1/goals**', (route: Route) => route.fulfill({ json: { goals: [] } }));
   await page.route('**/ui/api/v1/folder/**', (route: Route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -144,7 +148,31 @@ test('the first-run card offers a third option for the projects folder', async (
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectNoHorizontalScroll(page);
-    await shot(page, `first-run-${size.name}`);
+    // An element crop of only the card, so the shot shows the option and nothing around it.
+    if (shotDir) await firstRun.screenshot({ path: `${shotDir}/first-run-${size.name}.png` });
+  }
+});
+
+test('the projects folder card shows every state Factory reports', async ({ page }) => {
+  const mock = freshMock();
+  mock.folders = [
+    { name: 'site', versioned: true, state: 'ready', reason: '' },
+    { name: 'blog', versioned: false, state: 'needs_version_control', reason: 'Set up version control to use this folder.' },
+    { name: 'big-archive', versioned: true, state: 'too_large', reason: 'This project is larger than 200 MB or 5000 files, so Factory cannot use it yet' },
+    { name: 'Old_Name', versioned: true, state: 'rename', reason: 'Rename this folder using lowercase letters, numbers and dashes.' },
+    { name: 'leaked', versioned: true, state: 'secrets_tracked', reason: 'This project tracks secret-looking files. Stop tracking them, then try again.' },
+    { name: 'tangled', versioned: true, state: 'unsafe_git_config', reason: "This project's Git settings ask Factory to run other programs, so Factory won't touch it. Remove those settings to use it." },
+  ];
+  await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock });
+  await page.locator('a[href="#harness"]').first().click();
+  for (const label of ['Ready', 'Needs version control', 'Too large', 'Rename this folder', 'Secrets to remove', 'Git settings to remove']) {
+    await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
+  }
+  await expect(page.getByText("This project's Git settings ask Factory to run other programs", { exact: false }).first()).toBeVisible();
+  for (const size of widths) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await expectNoHorizontalScroll(page);
+    await shot(page, `folder-states-${size.name}`);
   }
 });
 
@@ -153,6 +181,24 @@ test('the request page applies and undoes a folder result for an operator', asyn
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true });
   await page.locator('[data-thread-id="thread-1"]').click();
   await expect(page.getByText(`Your changes are saved in site on branch ${branch}.`)).toBeVisible();
+  const apply = page.getByRole('button', { name: 'Apply to project', exact: true });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  // At phone width the two buttons stack full width, are at least 44px tall, and keep an 8 to 12px gap.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const height = await apply.evaluate((el) => parseFloat(getComputedStyle(el).height));
+  const undoHeight = await undo.evaluate((el) => parseFloat(getComputedStyle(el).height));
+  expect(height).toBeGreaterThanOrEqual(44);
+  expect(undoHeight).toBeGreaterThanOrEqual(44);
+  const applyBox = await apply.boundingBox();
+  const undoBox = await undo.boundingBox();
+  const container = await apply.evaluate((el) => (el.parentElement as HTMLElement).getBoundingClientRect().width);
+  expect(applyBox && undoBox).toBeTruthy();
+  if (!applyBox || !undoBox) throw new Error('Apply or Undo has no box');
+  expect(applyBox.width).toBeGreaterThanOrEqual(container - 1);
+  expect(undoBox.width).toBeGreaterThanOrEqual(container - 1);
+  const gap = undoBox.y - (applyBox.y + applyBox.height);
+  expect(gap).toBeGreaterThanOrEqual(8);
+  expect(gap).toBeLessThanOrEqual(12);
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectNoHorizontalScroll(page);

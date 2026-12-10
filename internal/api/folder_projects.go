@@ -21,6 +21,10 @@ const (
 	folderReportTTL = 60 * time.Second
 	// folderActionTimeout fails an action the Worker picked up but never reported on.
 	folderActionTimeout = 3 * time.Minute
+	// folderActionExpiry fails an action that waited too long for the Worker to claim it,
+	// measured on this server's clock, so a stale project action is never run late.
+	folderActionExpiry  = 2 * time.Minute
+	folderActionExpired = "Factory couldn't finish this in time. Check the project and try again."
 	maxFolderActions    = 20
 	maxFolderSyncBytes  = 64 << 10
 	maxFolderMessage    = 512
@@ -32,7 +36,7 @@ const (
 var (
 	folderActionIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	folderShortIDPattern  = regexp.MustCompile(`^[0-9a-f]{8}$`)
-	folderStates          = []string{string(projectsfolder.StateReady), string(projectsfolder.StateNeedsSetup), string(projectsfolder.StateTooLarge), string(projectsfolder.StateRename), string(projectsfolder.StateUnsupported), string(projectsfolder.StateSecretsTracked)}
+	folderStates          = []string{string(projectsfolder.StateReady), string(projectsfolder.StateNeedsSetup), string(projectsfolder.StateTooLarge), string(projectsfolder.StateRename), string(projectsfolder.StateUnsupported), string(projectsfolder.StateSecretsTracked), string(projectsfolder.StateUnsafeGitConfig)}
 )
 
 // FolderProject is one first-level folder of the projects folder, as the Worker reported it.
@@ -52,6 +56,7 @@ type folderAction struct {
 	Status    string    `json:"status"`
 	Message   string    `json:"message"`
 	UpdatedAt time.Time `json:"updated_at"`
+	CreatedAt time.Time `json:"-"`
 }
 
 // folderRegistry holds the latest folder report and pending actions in memory.
@@ -211,6 +216,8 @@ type folderActionDeliver struct {
 	Kind    string `json:"kind"`
 	Name    string `json:"name"`
 	ShortID string `json:"short_id,omitempty"`
+	// QueuedMS is how long the action waited, measured on this server's clock.
+	QueuedMS int64 `json:"queued_ms"`
 }
 
 // sync records a Worker's report and results, and returns its next work.
@@ -238,13 +245,14 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 			}
 		}
 	}
+	f.expireLocked(now)
 	response := folderSyncResponse{Refresh: f.refresh, Actions: []folderActionDeliver{}}
 	f.refresh = false
 	for _, action := range f.actions {
 		if action.Status == "queued" {
 			action.Status = "running"
 			action.UpdatedAt = now
-			response.Actions = append(response.Actions, folderActionDeliver{ID: action.ID, Kind: action.Kind, Name: action.Alias, ShortID: action.ShortID})
+			response.Actions = append(response.Actions, folderActionDeliver{ID: action.ID, Kind: action.Kind, Name: action.Alias, ShortID: action.ShortID, QueuedMS: now.Sub(action.CreatedAt).Milliseconds()})
 		}
 	}
 	return response
@@ -275,6 +283,8 @@ func clipMessage(message string) string {
 func (f *folderRegistry) queue(kind, name, shortID string) (*folderAction, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	now := f.now()
+	f.expireLocked(now)
 	for _, action := range f.actions {
 		if action.Status == "queued" || action.Status == "running" {
 			return nil, false
@@ -284,7 +294,7 @@ func (f *folderRegistry) queue(kind, name, shortID string) (*folderAction, bool)
 	if err != nil {
 		return nil, false
 	}
-	action := &folderAction{ID: id, Kind: kind, Alias: name, ShortID: shortID, Status: "queued", UpdatedAt: f.now()}
+	action := &folderAction{ID: id, Kind: kind, Alias: name, ShortID: shortID, Status: "queued", UpdatedAt: now, CreatedAt: now}
 	f.actions = append(f.actions, action)
 	if len(f.actions) > maxFolderActions {
 		f.actions = f.actions[len(f.actions)-maxFolderActions:]
@@ -302,16 +312,35 @@ func (f *folderRegistry) requestRefresh() {
 func (f *folderRegistry) action(id string) (folderAction, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.expireLocked(f.now())
 	for _, action := range f.actions {
 		if action.ID == id {
-			if action.Status == "running" && f.now().Sub(action.UpdatedAt) > folderActionTimeout {
-				action.Status = "failed"
-				action.Message = "The Worker did not finish this in time. Check that the Worker is running, then try again."
-			}
 			return *action, true
 		}
 	}
 	return folderAction{}, false
+}
+
+// expireLocked fails actions on the server's clock, without waiting for anyone to poll.
+// A queued action the Worker has not claimed within folderActionExpiry is expired, and
+// a running action the Worker never reported on within folderActionTimeout is failed.
+func (f *folderRegistry) expireLocked(now time.Time) {
+	for _, action := range f.actions {
+		switch action.Status {
+		case "queued":
+			if now.Sub(action.CreatedAt) > folderActionExpiry {
+				action.Status = "failed"
+				action.Message = folderActionExpired
+				action.UpdatedAt = now
+			}
+		case "running":
+			if now.Sub(action.UpdatedAt) > folderActionTimeout {
+				action.Status = "failed"
+				action.Message = "The Worker did not finish this in time. Check that the Worker is running, then try again."
+				action.UpdatedAt = now
+			}
+		}
+	}
 }
 
 func randomHex() (string, error) {
