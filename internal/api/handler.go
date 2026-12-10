@@ -293,6 +293,9 @@ func dashboardSubmitterRoute(path, method string) bool {
 	if path == "/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
+	if path == "/v1/digest" {
+		return method == http.MethodGet
+	}
 	if path == "/v1/notifications" {
 		return method == http.MethodGet
 	}
@@ -331,7 +334,7 @@ func dashboardRoute(path, method string) bool {
 	if path == "/v1/harness" || path == "/v1/phone-alerts" || path == "/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == "/v1/worker-sessions" || path == "/v1/operations" {
+	if path == "/v1/worker-sessions" || path == "/v1/operations" || path == "/v1/digest" {
 		return method == http.MethodGet
 	}
 	if path == "/v1/schedules" {
@@ -401,7 +404,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -480,6 +483,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		h.getOperations(w, r)
+	case path == "/v1/digest":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		h.getDigest(w, r, caller)
 	case path == "/v1/threads":
 		if r.Method == http.MethodGet {
 			if caller.Role == "submitter" {
@@ -694,6 +703,9 @@ func submitterRoute(path, method string) bool {
 	}
 	if path == "/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
+	}
+	if path == "/v1/digest" {
+		return method == http.MethodGet
 	}
 	if strings.HasPrefix(path, "/v1/threads/") {
 		tail := strings.TrimPrefix(path, "/v1/threads/")

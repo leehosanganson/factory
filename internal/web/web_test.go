@@ -116,6 +116,9 @@ func TestSubmitterProxyAllowsOnlyUserWorkAndChecksCSRFAndOrigin(t *testing.T) {
 		{"/ui/api/v1/threads?before_sequence=2&snapshot_sequence=2", http.StatusNotFound},
 		{"/ui/api/v1/threads?limit=50", http.StatusOK},
 		{"/ui/api/v1/notifications", http.StatusOK},
+		{"/ui/api/v1/digest?week_start=2026-12-07&tz=Asia/Tokyo", http.StatusOK},
+		{"/ui/api/v1/digest?limit=5", http.StatusNotFound},
+		{"/ui/api/v1/digest?tz=UTC&tz=UTC", http.StatusNotFound},
 	} {
 		request := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		request.AddCookie(cookie)
