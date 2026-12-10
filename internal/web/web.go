@@ -404,6 +404,15 @@ func templateListQueryAllowed(query map[string][]string) bool {
 }
 
 func dashboardProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/folder/projects" {
+		return method == http.MethodGet
+	}
+	if path == "/ui/api/v1/folder/projects/refresh" || path == "/ui/api/v1/folder/projects/new" || strings.HasPrefix(path, "/ui/api/v1/folder/projects/") {
+		return method == http.MethodPost
+	}
+	if strings.HasPrefix(path, "/ui/api/v1/folder/actions/") {
+		return method == http.MethodGet
+	}
 	if path == "/ui/api/v1/templates" || strings.HasPrefix(path, "/ui/api/v1/templates/") {
 		return templateProxyAllowed(path, method)
 	}
