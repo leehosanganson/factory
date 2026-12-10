@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 )
 
 func (s *PostgresStore) ListThreads(ctx context.Context, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
-	return s.listThreads(ctx, "", beforeSequence, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{}, beforeSequence, snapshotSequence, limit)
 }
 
 func (s *PostgresStore) ListThreadsForPrincipal(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
@@ -16,10 +18,48 @@ func (s *PostgresStore) ListThreadsForPrincipal(ctx context.Context, principalID
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	return s.listThreads(ctx, principalID, beforeSequence, snapshotSequence, limit)
+	return s.listThreads(ctx, threadFilter{submitter: principalID}, beforeSequence, snapshotSequence, limit)
 }
 
-func (s *PostgresStore) listThreads(ctx context.Context, principalID string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
+// ListThreadsForRepositories filters Threads to the given project aliases before paging.
+func (s *PostgresStore) ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{projects: projectSet(repositories)}, beforeSequence, snapshotSequence, limit)
+}
+
+// GetThreadForRepositories returns a Thread only when its first Job names one of
+// the project aliases; anything else is the same not-found result.
+func (s *PostgresStore) GetThreadForRepositories(id string, repositories []string) (ThreadSnapshot, error) {
+	if err := s.checkOpen(); err != nil {
+		return ThreadSnapshot{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread")
+	}
+	defer tx.Rollback()
+	var alias sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT (j.request_json::jsonb)->>'repository' FROM factory_threads t JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=$1`, id).Scan(&alias)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ThreadSnapshot{}, ErrNotFound
+	} else if err != nil {
+		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread project")
+	}
+	if !alias.Valid || !(threadFilter{projects: projectSet(repositories)}).matchesProject(alias.String) {
+		return ThreadSnapshot{}, ErrNotFound
+	}
+	snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return ThreadSnapshot{}, errors.New("finish PostgreSQL Thread read")
+	}
+	return snapshot, nil
+}
+
+func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error) {
 	if err := validateThreadPageRequest(ctx, beforeSequence, snapshotSequence, limit); err != nil {
 		return ThreadPage{}, err
 	}
@@ -42,9 +82,21 @@ func (s *PostgresStore) listThreads(ctx context.Context, principalID string, bef
 		args = append(args, beforeSequence)
 		query += ` AND j.queue_sequence<$` + fmt.Sprint(len(args))
 	}
-	if principalID != "" {
-		args = append(args, principalID)
+	if filter.submitter != "" {
+		args = append(args, filter.submitter)
 		query += ` AND t.submitter=$` + fmt.Sprint(len(args))
+	}
+	if filter.projects != nil {
+		if len(filter.projects) == 0 {
+			query += ` AND FALSE`
+		} else {
+			marks := make([]string, 0, len(filter.projects))
+			for alias := range filter.projects {
+				args = append(args, alias)
+				marks = append(marks, "$"+fmt.Sprint(len(args)))
+			}
+			query += ` AND (j.request_json::jsonb)->>'repository' IN (` + strings.Join(marks, ",") + `)`
+		}
 	}
 	args = append(args, limit+1)
 	query += ` ORDER BY j.queue_sequence DESC LIMIT $` + fmt.Sprint(len(args))

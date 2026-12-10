@@ -1,0 +1,125 @@
+package restapi
+
+import (
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+// canReadProject reports whether a principal may read the requests of a project
+// alias. A signed-in submitter may read every project it may submit to; it can
+// read but never control another submitter's request. Other roles get no project
+// reads from this rule.
+func (h *Handler) canReadProject(principal restserver.Principal, alias string) bool {
+	return principal.Role == "submitter" && h.repositoryAllowed(alias)
+}
+
+// readableProjects lists the project aliases canReadProject accepts for a
+// submitter. Callers pass only submitter principals.
+func (h *Handler) readableProjects() []string {
+	aliases := make([]string, 0, len(h.config.RepositoryAliases))
+	for alias := range h.config.RepositoryAliases {
+		aliases = append(aliases, alias)
+	}
+	if h.config.GitHubProjectsRemote && h.github != nil {
+		unlock := h.github.lockForClaim()
+		aliases = append(aliases, h.github.projectAliasesLocked()...)
+		unlock()
+	}
+	return aliases
+}
+
+// teammateThreadRow is a Thread listed in a project for a caller who may read but
+// not own it. Title is the public title; Mine marks the caller's own Threads, which
+// keep their owner projection when opened.
+type teammateThreadRow struct {
+	dashboardThreadResponse
+	Project string `json:"project"`
+	Mine    bool   `json:"mine"`
+}
+
+type teammateThreadPage struct {
+	Threads    []teammateThreadRow `json:"threads"`
+	HasMore    bool                `json:"has_more"`
+	NextCursor string              `json:"next_cursor,omitempty"`
+}
+
+// teammateThreadJobResponse is the part of a Job a teammate may see: the pull
+// request and What changed, plus the check results that go with them. Replies,
+// questions, agent fields, controls, progress and worker details stay owner-only.
+type teammateThreadJobResponse struct {
+	ID               string                         `json:"id"`
+	Status           restjobs.Status                `json:"status"`
+	CreatedAt        time.Time                      `json:"created_at"`
+	UpdatedAt        time.Time                      `json:"updated_at"`
+	Verification     *restjobs.VerificationEvidence `json:"verification,omitempty"`
+	PullRequest      *ownerPullRequest              `json:"pull_request,omitempty"`
+	Changes          []restjobs.ChangedFile         `json:"changes,omitempty"`
+	ChangesTruncated bool                           `json:"changes_truncated,omitempty"`
+}
+
+// teammateThreadDetailResponse is a Thread a teammate can read. ReadOnly is always true.
+type teammateThreadDetailResponse struct {
+	Thread   teammateThreadRow           `json:"thread"`
+	Jobs     []teammateThreadJobResponse `json:"jobs"`
+	ReadOnly bool                        `json:"read_only"`
+}
+
+// teammateStatus is the Thread status a teammate sees. needs_answer means the owner's
+// agent is waiting on the owner, so a teammate sees the request as still in progress.
+// need_attention and the terminal statuses pass through unchanged.
+func teammateStatus(status restjobs.ThreadStatus) restjobs.ThreadStatus {
+	if status == restjobs.ThreadStatusNeedsAnswer {
+		return restjobs.ThreadStatusInProgress
+	}
+	return status
+}
+
+func projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) teammateThreadRow {
+	mine := thread.Submitter == callerID
+	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle}
+	if mine {
+		row.Title = thread.Title
+		row.Stopping, row.Queued = thread.Stopping, thread.Queued
+	} else {
+		row.Status = teammateStatus(thread.Status)
+	}
+	return teammateThreadRow{dashboardThreadResponse: row, Project: thread.Repository, Mine: mine}
+}
+
+func projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot) teammateThreadDetailResponse {
+	jobs := make([]teammateThreadJobResponse, 0, len(snapshot.Jobs))
+	for index, job := range snapshot.Jobs {
+		jobs = append(jobs, projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1))
+	}
+	row := teammateThreadRow{
+		dashboardThreadResponse: dashboardThreadResponse{
+			ID: snapshot.Thread.ID, Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+			Completed: snapshot.Thread.CompletedAt, Title: restjobs.ThreadPublicTitle(snapshot.Jobs),
+		},
+	}
+	if len(snapshot.Jobs) > 0 {
+		row.Project = snapshot.Jobs[0].Request.Repository
+	}
+	return teammateThreadDetailResponse{Thread: row, Jobs: jobs, ReadOnly: true}
+}
+
+// projectTeammateThreadJob mirrors the owner's rules for What changed and the
+// pull request: changes appear once the Job is terminal, and the pull request
+// appears only after the Job succeeded. The latest Job awaiting the owner's answer
+// reads as running, with no verification, changes or pull request, so the Job
+// status agrees with the Thread status and hints at nothing.
+func projectTeammateThreadJob(job restjobs.Snapshot, latest bool) teammateThreadJobResponse {
+	if latest && job.AwaitingAnswer() {
+		return teammateThreadJobResponse{ID: job.ID, Status: restjobs.StatusRunning, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
+	}
+	result := teammateThreadJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
+	if job.Status.Terminal() && job.Verification != nil {
+		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
+	}
+	if job.Status == restjobs.StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
+		result.PullRequest = &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
+	}
+	return result
+}
