@@ -10,13 +10,13 @@ permissions:
 
 jobs:
   validate:
-    name: Validate stable semantic version tag
+    name: Validate release version tag
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Validate stable semantic version tag
+      - name: Validate release version tag
         env:
           TAG: ${{ github.ref_name }}
         run: bash scripts/validate-release-tag.sh "$TAG"
@@ -80,7 +80,7 @@ jobs:
       packages: write
 
   release:
-    name: Publish stable release
+    name: Publish release
     needs: [test, test-macos, validate, images]
     runs-on: ubuntu-latest
     permissions:
