@@ -105,6 +105,7 @@ type Handler struct {
 	push     *browserPush
 	github   *githubConnect
 	gitLinks *gitLinks
+	folders  *folderRegistry
 	// projectAddMu serializes adding a GitHub or link project, so two adds
 	// cannot pick the same alias.
 	projectAddMu     sync.Mutex
@@ -168,7 +169,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		aliases[alias] = struct{}{}
 	}
 	config.RepositoryAliases = aliases
-	h := &Handler{manager: manager, key: key, config: config, readinessChecks: make(chan struct{}, readinessConcurrencyLimit), eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now}
+	h := &Handler{manager: manager, key: key, config: config, readinessChecks: make(chan struct{}, readinessConcurrencyLimit), eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now)}
 	if err := h.loadHarnessSettings(); err != nil {
 		return nil, err
 	}
@@ -351,6 +352,9 @@ func dashboardRoute(path, method string) bool {
 	if isGitLinkPath(path) {
 		return gitLinkDashboardRoute(path, method)
 	}
+	if isFolderPath(path) {
+		return folderDashboardRoute(path, method)
+	}
 	if isIntakePath(path) {
 		return intakeDashboardRoute(path, method)
 	}
@@ -433,7 +437,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && !isGoalsPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isGitLinkPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && !isGoalsPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isGitLinkPath(r.URL.Path) && !isFolderPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -475,6 +479,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		h.serveGitLinks(w, r)
+	case isFolderPath(path):
+		if !isDashboardOperator(r) {
+			writeError(w, 404, "not_found", "Resource not found.")
+			return
+		}
+		h.serveFolder(w, r)
 	case isIntakePath(path):
 		if !isDashboardOperator(r) {
 			writeError(w, 404, "not_found", "Resource not found.")

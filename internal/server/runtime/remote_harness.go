@@ -92,7 +92,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// Without GitHub there is no pull request, so the owner gets the change as
 	// a download instead. A failed upload leaves the Job's outcome unchanged.
-	if harnessSucceeded && len(evidence.Changes) > 0 && (claim.Publication == nil || claim.Publication.Provider == "") {
+	if harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
 		if content, zipErr := remoteDownloadZip(ctx, ws.WorktreePath, job.Request.Task); zipErr != nil {
 			log.Printf("change download not prepared for job %s", job.ID)
 		} else if content != nil {
@@ -100,6 +100,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				log.Printf("change download not sent for job %s", job.ID)
 			}
 		}
+	}
+	if err == nil && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
+		// The result is a branch in the project, never a zip. A failed store fails the job.
+		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
+		commit, commitErr := restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
+		if commitErr == nil {
+			commitErr = publishFolderResult(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, commit, job.ID)
+		}
+		err = commitErr
 	}
 	var publication *restjobs.RemotePublicationResult
 	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {

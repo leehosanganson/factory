@@ -35,8 +35,11 @@ type RemoteWorkerConfig struct {
 	VerificationChecks [][]string                     `json:"verification_checks,omitempty"`
 	// AutoChecks runs advisory checks detected from project files when no
 	// verification_checks are configured. Nil means enabled.
-	AutoChecks *bool              `json:"auto_checks,omitempty"`
-	Limits     RemoteWorkerLimits `json:"limits"`
+	AutoChecks *bool `json:"auto_checks,omitempty"`
+	// ProjectsFolder is the absolute path of the mounted projects folder. Empty
+	// means this Worker does not offer folder projects.
+	ProjectsFolder string             `json:"projects_folder,omitempty"`
+	Limits         RemoteWorkerLimits `json:"limits"`
 }
 
 // AutoChecksEnabled reports whether the Worker may detect project checks.
@@ -104,6 +107,9 @@ func LoadRemoteWorkerConfig(path string) (RemoteWorkerConfig, error) {
 }
 
 func (c RemoteWorkerConfig) Validate() error {
+	if c.ProjectsFolder != "" && !filepath.IsAbs(c.ProjectsFolder) {
+		return errors.New("projects_folder must be an absolute path")
+	}
 	parsed, err := url.Parse(c.ControllerBaseURL)
 	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Path != "" && parsed.Path != "/" || strings.ContainsRune(c.ControllerBaseURL, 0) {
 		return errors.New("controller_base_url must be an HTTPS origin or an HTTP localhost origin")

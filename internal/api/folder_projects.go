@@ -1,0 +1,457 @@
+package restapi
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+)
+
+const (
+	// folderReportTTL is how long a Worker's folder report counts as current. The
+	// Worker syncs every few seconds, so a missing report means the Worker is gone.
+	folderReportTTL = 60 * time.Second
+	// folderActionTimeout fails an action the Worker picked up but never reported on.
+	folderActionTimeout = 3 * time.Minute
+	maxFolderActions    = 20
+	maxFolderSyncBytes  = 64 << 10
+	maxFolderMessage    = 512
+	folderSyncPath      = "/v1/worker/folder/sync"
+	folderRequestBytes  = 4096
+	folderUnavailable   = "Your projects folder needs Factory's Docker Compose setup with a Worker that has the folder mounted."
+)
+
+var (
+	folderActionIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	folderShortIDPattern  = regexp.MustCompile(`^[0-9a-f]{8}$`)
+	folderStates          = []string{string(projectsfolder.StateReady), string(projectsfolder.StateNeedsSetup), string(projectsfolder.StateTooLarge), string(projectsfolder.StateRename), string(projectsfolder.StateUnsupported), string(projectsfolder.StateSecretsTracked)}
+)
+
+// FolderProject is one first-level folder of the projects folder, as the Worker reported it.
+type FolderProject struct {
+	Name      string `json:"name"`
+	Versioned bool   `json:"versioned"`
+	State     string `json:"state"`
+	Reason    string `json:"reason"`
+}
+
+// folderAction is a file operation the Worker runs against the projects folder.
+type folderAction struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	Alias     string    `json:"alias"`
+	ShortID   string    `json:"-"`
+	Status    string    `json:"status"`
+	Message   string    `json:"message"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// folderRegistry holds the latest folder report and pending actions in memory.
+// Nothing here is persisted: the folder itself is the source of truth, and the
+// Worker rescans it on every sync.
+type folderRegistry struct {
+	mu         sync.Mutex
+	now        func() time.Time
+	reportedAt time.Time
+	projects   []FolderProject
+	truncated  bool
+	refresh    bool
+	actions    []*folderAction
+}
+
+func newFolderRegistry(now func() time.Time) *folderRegistry {
+	return &folderRegistry{now: now}
+}
+
+// freshLocked reports whether a Worker with the projects folder has synced recently.
+func (f *folderRegistry) freshLocked() bool {
+	return !f.reportedAt.IsZero() && f.now().Sub(f.reportedAt) <= folderReportTTL
+}
+
+// readyNames returns the names of ready projects from a fresh report.
+func (f *folderRegistry) readyNames() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.freshLocked() {
+		return nil
+	}
+	var names []string
+	for _, project := range f.projects {
+		if project.State == string(projectsfolder.StateReady) {
+			names = append(names, project.Name)
+		}
+	}
+	return names
+}
+
+// folderSyncRequest is what the Worker sends on each sync.
+type folderSyncRequest struct {
+	WorkerID  string            `json:"worker_id"`
+	BootID    string            `json:"boot_id"`
+	Projects  []FolderProject   `json:"projects"`
+	Truncated bool              `json:"truncated"`
+	Results   []folderResultDTO `json:"results"`
+}
+
+type folderResultDTO struct {
+	ID      string `json:"id"`
+	OK      bool   `json:"ok"`
+	Message string `json:"message"`
+}
+
+// folderSyncResponse tells the Worker to rescan and which actions to run.
+type folderSyncResponse struct {
+	Refresh bool                  `json:"refresh"`
+	Actions []folderActionDeliver `json:"actions"`
+}
+
+type folderActionDeliver struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	ShortID string `json:"short_id,omitempty"`
+}
+
+// sync records a Worker's report and results, and returns its next work.
+func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := f.now()
+	f.reportedAt = now
+	f.projects = req.Projects
+	f.truncated = req.Truncated
+	for _, result := range req.Results {
+		for _, action := range f.actions {
+			if action.ID == result.ID && action.Status == "running" {
+				action.Status = "failed"
+				if result.OK {
+					action.Status = "done"
+				}
+				action.Message = clipMessage(result.Message)
+				action.UpdatedAt = now
+			}
+		}
+	}
+	response := folderSyncResponse{Refresh: f.refresh, Actions: []folderActionDeliver{}}
+	f.refresh = false
+	for _, action := range f.actions {
+		if action.Status == "queued" {
+			action.Status = "running"
+			action.UpdatedAt = now
+			response.Actions = append(response.Actions, folderActionDeliver{ID: action.ID, Kind: action.Kind, Name: action.Alias, ShortID: action.ShortID})
+		}
+	}
+	return response
+}
+
+func clipMessage(message string) string {
+	if len(message) > maxFolderMessage {
+		return message[:maxFolderMessage]
+	}
+	return message
+}
+
+// queue adds an action unless another one is still waiting for the Worker.
+func (f *folderRegistry) queue(kind, name, shortID string) (*folderAction, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, action := range f.actions {
+		if action.Status == "queued" || action.Status == "running" {
+			return nil, false
+		}
+	}
+	id, err := randomHex()
+	if err != nil {
+		return nil, false
+	}
+	action := &folderAction{ID: id, Kind: kind, Alias: name, ShortID: shortID, Status: "queued", UpdatedAt: f.now()}
+	f.actions = append(f.actions, action)
+	if len(f.actions) > maxFolderActions {
+		f.actions = f.actions[len(f.actions)-maxFolderActions:]
+	}
+	return action, true
+}
+
+func (f *folderRegistry) requestRefresh() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refresh = true
+}
+
+// action returns a copy of an action, failing it when its Worker went silent.
+func (f *folderRegistry) action(id string) (folderAction, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, action := range f.actions {
+		if action.ID == id {
+			if action.Status == "running" && f.now().Sub(action.UpdatedAt) > folderActionTimeout {
+				action.Status = "failed"
+				action.Message = "The Worker did not finish this in time. Check that the Worker is running, then try again."
+			}
+			return *action, true
+		}
+	}
+	return folderAction{}, false
+}
+
+func randomHex() (string, error) {
+	var raw [16]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw[:]), nil
+}
+
+func (h *Handler) folderOffered() bool { return h.folders != nil }
+
+// claimableFolderNames are the ready folder projects whose aliases no other project uses.
+func (h *Handler) claimableFolderNames() []string {
+	taken := h.folderTaken()
+	var names []string
+	for _, name := range h.folders.readyNames() {
+		if !taken(name) {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// folderTaken lists the aliases a folder project must not use, from the
+// configured repositories and connected GitHub and link projects.
+func (h *Handler) folderTaken() func(string) bool {
+	taken := h.takenProjectAliases()
+	return func(alias string) bool {
+		_, ok := taken[alias]
+		return ok
+	}
+}
+
+// remoteFolderSync is the Worker's sync endpoint. It accepts the Worker's report
+// and results, and returns the refresh flag and any actions to run.
+func (h *Handler) remoteFolderSync(w http.ResponseWriter, r *http.Request) {
+	var request folderSyncRequest
+	if !decodeRemoteWorkerJSON(w, r, &request, maxFolderSyncBytes) {
+		return
+	}
+	if !remoteWorkerIDPattern.MatchString(request.WorkerID) || !remoteWorkerIDPattern.MatchString(request.BootID) || len(request.Projects) > projectsfolder.DefaultLimits.MaxProjects || len(request.Results) > maxFolderActions {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	for _, project := range request.Projects {
+		if !projectsfolder.ValidName(project.Name) && project.State != string(projectsfolder.StateRename) || !slices.Contains(folderStates, project.State) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+	}
+	for _, result := range request.Results {
+		if !folderActionIDPattern.MatchString(result.ID) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+	}
+	if h.folders == nil {
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	writeJSON(w, http.StatusOK, h.folders.sync(request))
+}
+
+// folderView is what the Settings card shows.
+type folderView struct {
+	Available      bool                `json:"available"`
+	Projects       []folderProjectView `json:"projects"`
+	Truncated      bool                `json:"truncated"`
+	RefreshPending bool                `json:"refresh_pending"`
+	Message        string              `json:"message,omitempty"`
+}
+
+type folderProjectView struct {
+	Name      string `json:"name"`
+	Versioned bool   `json:"versioned"`
+	State     string `json:"state"`
+	Reason    string `json:"reason"`
+}
+
+// folderStatus builds the view. A name another project already uses is
+// shown as needing a rename, whatever the Worker reported.
+func (h *Handler) folderStatus() folderView {
+	view := folderView{Projects: []folderProjectView{}}
+	if !h.folderOffered() {
+		view.Message = folderUnavailable
+		return view
+	}
+	f := h.folders
+	f.mu.Lock()
+	fresh := f.freshLocked()
+	projects := append([]FolderProject(nil), f.projects...)
+	view.Truncated = f.truncated
+	view.RefreshPending = f.refresh
+	f.mu.Unlock()
+	if !fresh {
+		view.Message = folderUnavailable
+		return view
+	}
+	view.Available = true
+	taken := h.folderTaken()
+	for _, project := range projects {
+		state, reason := project.State, project.Reason
+		if state == string(projectsfolder.StateReady) && taken(project.Name) {
+			state, reason = string(projectsfolder.StateRename), "Another project already uses this name. Rename this folder."
+		}
+		view.Projects = append(view.Projects, folderProjectView{Name: project.Name, Versioned: project.Versioned, State: state, Reason: reason})
+	}
+	return view
+}
+
+func isFolderPath(path string) bool {
+	return path == "/v1/folder/projects" || strings.HasPrefix(path, "/v1/folder/projects/") || strings.HasPrefix(path, "/v1/folder/actions/")
+}
+
+func folderDashboardRoute(path, method string) bool {
+	switch {
+	case path == "/v1/folder/projects":
+		return method == http.MethodGet
+	case path == "/v1/folder/projects/refresh", path == "/v1/folder/projects/new":
+		return method == http.MethodPost
+	case strings.HasPrefix(path, "/v1/folder/projects/"):
+		return method == http.MethodPost
+	case strings.HasPrefix(path, "/v1/folder/actions/"):
+		return method == http.MethodGet
+	}
+	return false
+}
+
+func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Query parameters are not supported.")
+		return
+	}
+	path := r.URL.Path
+	switch {
+	case path == "/v1/folder/projects" && r.Method == http.MethodGet:
+		writeJSON(w, http.StatusOK, h.folderStatus())
+	case path == "/v1/folder/projects/refresh" && r.Method == http.MethodPost:
+		if !h.folderOffered() {
+			writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
+			return
+		}
+		h.folders.requestRefresh()
+		writeJSON(w, http.StatusAccepted, h.folderStatus())
+	case path == "/v1/folder/projects/new" && r.Method == http.MethodPost:
+		var input struct {
+			Name string `json:"name"`
+		}
+		if !decodeRemoteWorkerJSON(w, r, &input, folderRequestBytes) {
+			return
+		}
+		if !projectsfolder.ValidName(input.Name) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Use lowercase letters, numbers and dashes for the project name.")
+			return
+		}
+		h.queueFolderAction(w, "new", input.Name, "")
+	case strings.HasPrefix(path, "/v1/folder/projects/") && r.Method == http.MethodPost:
+		h.serveFolderProjectAction(w, r, strings.TrimPrefix(path, "/v1/folder/projects/"))
+	case strings.HasPrefix(path, "/v1/folder/actions/") && r.Method == http.MethodGet:
+		id := strings.TrimPrefix(path, "/v1/folder/actions/")
+		if !folderActionIDPattern.MatchString(id) || !h.folderOffered() {
+			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+			return
+		}
+		action, ok := h.folders.action(id)
+		if !ok {
+			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+			return
+		}
+		writeJSON(w, http.StatusOK, action)
+	default:
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+	}
+}
+
+// serveFolderProjectAction handles /v1/folder/projects/{name}/{setup|apply|undo}.
+func (h *Handler) serveFolderProjectAction(w http.ResponseWriter, r *http.Request, rest string) {
+	name, verb, found := strings.Cut(rest, "/")
+	if !found || strings.Contains(verb, "/") {
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	switch verb {
+	case "setup":
+		h.queueFolderAction(w, "setup", name, "")
+	case "apply", "undo":
+		var input struct {
+			JobID string `json:"job_id"`
+		}
+		if !decodeRemoteWorkerJSON(w, r, &input, folderRequestBytes) {
+			return
+		}
+		if !remoteJobIDPattern.MatchString(input.JobID) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+		shortID := input.JobID[:8]
+		if !folderShortIDPattern.MatchString(shortID) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+		h.queueFolderAction(w, verb, name, shortID)
+	default:
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+	}
+}
+
+// queueFolderAction checks that the Worker can act and that the project is in a
+// state that allows the action, then queues it for the Worker.
+func (h *Handler) queueFolderAction(w http.ResponseWriter, kind, name, shortID string) {
+	if !h.folderOffered() {
+		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
+		return
+	}
+	if !projectsfolder.ValidName(name) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	view := h.folderStatus()
+	if !view.Available {
+		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
+		return
+	}
+	if kind != "new" {
+		state := ""
+		for _, project := range view.Projects {
+			if project.Name == name {
+				state = project.State
+			}
+		}
+		allowed := map[string]string{"setup": string(projectsfolder.StateNeedsSetup), "apply": string(projectsfolder.StateReady), "undo": string(projectsfolder.StateReady)}
+		if state == "" {
+			writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+			return
+		}
+		if state != allowed[kind] {
+			writeError(w, http.StatusConflict, "folder_state", "This project is not ready for that action. "+projectReason(view, name))
+			return
+		}
+	}
+	action, ok := h.folders.queue(kind, name, shortID)
+	if !ok {
+		writeError(w, http.StatusConflict, "folder_busy", "Factory is already working on the projects folder. Try again in a moment.")
+		return
+	}
+	writeJSON(w, http.StatusAccepted, *action)
+}
+
+func projectReason(view folderView, name string) string {
+	for _, project := range view.Projects {
+		if project.Name == name {
+			return project.Reason
+		}
+	}
+	return ""
+}

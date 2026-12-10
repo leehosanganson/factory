@@ -4,6 +4,7 @@
 package projectsfolder
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -30,6 +31,7 @@ var (
 	ErrBadInput          = errors.New("the request is not valid")
 	ErrWouldOverwrite    = errors.New("the result would replace files that version control does not hold, such as ignored files; move or delete those files, then try again")
 	ErrSecretsTracked    = errors.New("this project has secret-looking files in version control; stop tracking them, then try again")
+	ErrNotReady          = errors.New("this project is not ready for a job; check its state in your projects folder")
 )
 
 // Limits caps what Factory reads from one project and how many projects it lists.
@@ -87,6 +89,15 @@ func (f *Folder) project(name string) (string, error) {
 		return "", ErrUnsupportedLayout
 	}
 	return dir, nil
+}
+
+// Ready returns the project's directory when a job may run in it: the project
+// is versioned, within the size limit, and tracks no secret-looking files.
+func (f *Folder) Ready(ctx context.Context, name string) (string, error) {
+	if project := f.inspect(ctx, name, nil); project.State != StateReady {
+		return "", ErrNotReady
+	}
+	return f.versionedProject(name)
 }
 
 // versionedProject also requires a real .git directory, not a file or symlink
