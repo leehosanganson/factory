@@ -99,7 +99,12 @@ type FolderResult struct {
 const maxFolderResults = 200
 
 func newFolderRegistry(now func() time.Time) *folderRegistry {
-	return &folderRegistry{now: now, results: map[string]*FolderResult{}, display: validProjectsDisplay(os.Getenv("FACTORY_PROJECTS_DISPLAY"))}
+	display := validProjectsDisplay(os.Getenv("FACTORY_PROJECTS_DISPLAY"))
+	if display == "" {
+		// Without a launcher-shortened path, show only the folder's name in the container.
+		display = "projects"
+	}
+	return &folderRegistry{now: now, results: map[string]*FolderResult{}, display: display}
 }
 
 // recordResultLocked keeps the newest results and drops the oldest past the cap.
@@ -297,6 +302,19 @@ func randomHex() (string, error) {
 
 func (h *Handler) folderOffered() bool { return h.folders != nil }
 
+// FolderProjectNames lists the project names the page can offer that come from the
+// projects folder, so the project picker can label them.
+func (h *Handler) FolderProjectNames() []string {
+	if h.folders == nil {
+		return []string{}
+	}
+	names := h.claimableFolderNames()
+	if names == nil {
+		return []string{}
+	}
+	return names
+}
+
 // claimableFolderNames are the ready folder projects whose aliases no other project uses.
 func (h *Handler) claimableFolderNames() []string {
 	taken := h.folderTaken()
@@ -361,9 +379,9 @@ func (h *Handler) remoteFolderSync(w http.ResponseWriter, r *http.Request) {
 
 // folderView is what the Settings card shows.
 type folderView struct {
-	// Path is the folder as the launcher shows it. Empty when no launcher set it,
-	// and the page then shows only the folder name.
-	Path           string              `json:"path,omitempty"`
+	// Path is the folder as the launcher shows it, or only the folder's name
+	// ("projects") when no launcher set a shortened path.
+	Path           string              `json:"path"`
 	Available      bool                `json:"available"`
 	Projects       []folderProjectView `json:"projects"`
 	Truncated      bool                `json:"truncated"`

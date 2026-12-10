@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 
 type FolderProject = { name: string; versioned: boolean; state: string; reason: string };
-type FolderView = { available: boolean; projects: FolderProject[]; truncated: boolean; refresh_pending: boolean; message?: string };
+type FolderView = { path: string; available: boolean; projects: FolderProject[]; truncated: boolean; refresh_pending: boolean; message?: string };
 type FolderAction = { id: string; status: string; message: string };
 
 const base = '/ui/api/v1/folder/projects';
@@ -31,10 +31,26 @@ async function call<T>(csrf: string, path: string, method = 'GET', body?: Record
   return value as T;
 }
 
-function explain(cause: unknown, fallback: string): string {
+export function explain(cause: unknown, fallback: string): string {
   if (cause instanceof TypeError) return 'Could not reach Factory. Check your connection, then try again.';
   if (cause instanceof RequestFailure && cause.message) return cause.message;
   return fallback;
+}
+
+// waitForAction polls a queued Worker action until it finishes, so the screen can say what happened.
+export async function waitForAction(csrf: string, action: FolderAction): Promise<FolderAction> {
+  let current = action;
+  for (let attempt = 0; attempt < 60 && (current.status === 'queued' || current.status === 'running'); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    current = await call<FolderAction>(csrf, `/ui/api/v1/folder/actions/${encodeURIComponent(action.id)}`);
+  }
+  return current;
+}
+
+// runFolderResultAction applies or undoes a folder job's result, then waits for the Worker to finish.
+export async function runFolderResultAction(csrf: string, project: string, kind: 'apply' | 'undo', jobID: string): Promise<FolderAction> {
+  const action = await call<FolderAction>(csrf, `${base}/${encodeURIComponent(project)}/${kind}`, 'POST', { job_id: jobID });
+  return waitForAction(csrf, action);
 }
 
 // FolderSettings shows the projects folder Factory manages. Each project says
@@ -67,20 +83,10 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
     return () => controller.abort();
   }, [csrf, reload]);
 
-  // waitFor polls a queued Worker action until it finishes, so the card can say what happened.
-  const waitFor = async (action: FolderAction): Promise<FolderAction> => {
-    let current = action;
-    for (let attempt = 0; attempt < 60 && (current.status === 'queued' || current.status === 'running'); attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      current = await call<FolderAction>(csrf, `/ui/api/v1/folder/actions/${encodeURIComponent(action.id)}`);
-    }
-    return current;
-  };
-
   const run = async (task: () => Promise<FolderAction>) => {
     setBusy(true); setNote(''); setError('');
     try {
-      const finished = await waitFor(await task());
+      const finished = await waitForAction(csrf, await task());
       if (finished.status === 'done') setNote(finished.message);
       else setError(finished.message || 'Factory could not finish that. Check the project, then try again.');
       setReload((value) => value + 1);
@@ -114,6 +120,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
   return <section className="panel narrow github-settings" aria-labelledby="folder-title">
     <p className="eyebrow">Your code</p><h1 id="folder-title">Your projects folder</h1>
     <p>Factory keeps the projects you work on in one folder on this computer. Each folder is a project. Factory saves each finished result as its own branch in the project, so you can apply it or undo it.</p>
+    {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <button type="button" className="secondary" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))}>Copy</button></p>}
     {!view && !loadError && <p role="status">Loading your projects folder...</p>}
     {loadError && <p className="error" role="alert">{loadError}</p>}
     {view && !view.available && <p className="muted">{view.message || 'Your projects folder is not available yet. Check that Factory was started with its projects folder, then refresh this page.'}</p>}

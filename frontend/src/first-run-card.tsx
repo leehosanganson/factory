@@ -8,7 +8,8 @@ export function FirstRunCard() {
     <div className="actions">
       <a href="#harness">Paste a link to a public repository</a>
       <a className="secondary" href="#harness">Connect GitHub</a>
+      <a className="secondary" href="#harness">Use a folder in your projects folder</a>
     </div>
-    <p className="muted">A public link works for code on GitLab or another host, and finished work comes back as a download. Connect GitHub for private repositories and pull requests.</p>
+    <p className="muted">A public link works for code on GitLab or another host, and finished work comes back as a download. Connect GitHub for private repositories and pull requests. A folder in your projects folder keeps each result as a branch you can apply or undo.</p>
   </section>;
 }
