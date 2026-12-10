@@ -398,6 +398,27 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .save-template > button, .request-templates-panel button, .request-templates-panel .actions button { min-height: 44px; }
 .save-template .template-form { max-width: none; }
 .request-templates-panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+/* Goals: a named group of related requests in one project. Kept above the
+   760px media query below, which is not closed in the base stylesheet. */
+.goals-page, .goal-page { display: grid; gap: 14px; max-width: 760px; padding: 16px 0; }
+.goal-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.goal-list, .goal-requests, .goal-pulls { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.goal-card { display: grid; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.goal-card a { color: var(--ink); font-weight: 600; }
+.goal-requests li, .goal-pulls li { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.goal-progress { color: var(--muted); }
+.goal-form, .goal-owner { display: grid; gap: 8px; max-width: 560px; }
+.goal-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.check-row { display: flex; gap: 8px; align-items: center; }
+.thread-goal { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 8px 0; }
+.thread-goal p { margin: 0; width: 100%; }
+@media (max-width: 480px) {
+  .goals-page, .goal-page { padding-inline: 16px; }
+  .goals-page button, .goals-page select, .goal-page button, .goal-page select, .goal-page input, .goal-page textarea,
+  .goal-form button, .goal-form input, .goal-form select, .goal-form textarea,
+  .thread-goal button, .thread-goal select { min-height: 44px; }
+  .goal-actions button, .goal-form > button, .thread-goal button { width: 100%; }
+}
 @media (max-width: 760px) {
   .request-templates-panel .actions button, .save-template > button { width: 100%; }
 

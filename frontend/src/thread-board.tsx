@@ -4,11 +4,13 @@ import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
 import { StartFromTemplate } from './request-templates';
+import { GoalSelect } from './goals';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string };
 export type ThreadRequest = { repository: string; task: string; agent?: string };
-type Draft = { key: string; requestKey: string; request: ThreadRequest; error?: string };
+// goalID is attached after the request is queued; it is never part of the create body.
+type Draft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string; error?: string };
 
 // threadLabel is the card text: the owner-visible title, or the day the request was made when no title is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'created_at'>) {
@@ -42,7 +44,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   threads: Thread[];
   selectedID?: string;
   onSelect: (id: string) => void;
-  onQueue: (request: ThreadRequest, key: string) => Promise<void>;
+  onQueue: (request: ThreadRequest, key: string, goalID?: string) => Promise<void>;
   queueBlocked?: boolean;
   repositories?: string[];
   agents?: AgentChoice[];
@@ -52,6 +54,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
 }) {
   const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
   const [composeTask, setComposeTask] = useState(loadCompose);
+  const [composeRepository, setComposeRepository] = useState(repositories?.length === 1 ? repositories[0] : '');
+  const [composeGoal, setComposeGoal] = useState('');
   useEffect(() => saveDrafts(drafts), [drafts]);
   const [query, setQuery] = useState('');
   const editReturn = useRef<string | null>(null);
@@ -103,7 +107,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     const task = String(form.get('task') || '');
     const agent = String(form.get('agent') || '');
     if (!repository || !task.trim()) return;
-    const draft = { key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request: { repository, task, ...(agent ? { agent } : {}) } };
+    const draft = { key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request: { repository, task, ...(agent ? { agent } : {}) }, goalID: composeGoal || undefined };
     setDrafts((rows) => [...rows, draft]);
     setComposeTask('');
     saveCompose('');
@@ -124,7 +128,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     setPending(key);
     setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: undefined } : row));
     try {
-      await onQueue(draft.request, draft.requestKey);
+      await onQueue(draft.request, draft.requestKey, draft.goalID);
       setDrafts((rows) => rows.filter((row) => row.key !== key));
     } catch (error) {
       setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: (error as Error).message } : row));
@@ -142,7 +146,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Kept in this tab until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
-        <RepositoryField id="draft-repository" label="Project" repositories={repositories}/>
+        <RepositoryField id="draft-repository" label="Project" repositories={repositories} onChange={(value) => { setComposeRepository(value); setComposeGoal(''); }}/>
+        <GoalSelect id="draft-goal" repository={composeRepository} value={composeGoal} onChange={setComposeGoal}/>
         <StartFromTemplate id="draft-template"/>
         <AgentField id="draft-agent" agents={agents}/>
         <label htmlFor="draft-task">Task</label>
