@@ -55,6 +55,9 @@ type Config struct {
 	// the browser; set both or neither.
 	GitHubTokenFile    string
 	GitHubProjectsFile string
+	// GitLinkProjectsFile lists public repositories added from an https link.
+	// It needs no token, so it is set on its own; empty turns the feature off.
+	GitLinkProjectsFile string
 	// GitHubProjectsRemote offers connected projects only when a remote Worker
 	// can claim them. Set it when the remote Worker API is enabled and the
 	// in-process executor is off, so no Worker is left without a way to run them.
@@ -97,10 +100,14 @@ type RemoteWorkerAPIConfig struct {
 }
 
 type Handler struct {
-	harness          harnessState
-	alerts           *phoneAlerts
-	push             *browserPush
-	github           *githubConnect
+	harness  harnessState
+	alerts   *phoneAlerts
+	push     *browserPush
+	github   *githubConnect
+	gitLinks *gitLinks
+	// projectAddMu serializes adding a GitHub or link project, so two adds
+	// cannot pick the same alias.
+	projectAddMu     sync.Mutex
 	downloads        *jobDownloads
 	manager          restjobs.Manager
 	key              restserver.APIKey
@@ -215,6 +222,13 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 			return nil, err
 		}
 		h.github = github
+	}
+	if config.GitLinkProjectsFile != "" {
+		links, err := newGitLinks(config.GitLinkProjectsFile)
+		if err != nil {
+			return nil, err
+		}
+		h.gitLinks = links
 	}
 	if config.DownloadsDir != "" {
 		downloads, err := newJobDownloads(config.DownloadsDir)
@@ -334,6 +348,9 @@ func dashboardRoute(path, method string) bool {
 	if isGitHubPath(path) {
 		return githubDashboardRoute(path, method)
 	}
+	if isGitLinkPath(path) {
+		return gitLinkDashboardRoute(path, method)
+	}
 	if isIntakePath(path) {
 		return intakeDashboardRoute(path, method)
 	}
@@ -416,7 +433,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && !isGoalsPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && !isGoalsPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isGitLinkPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -452,6 +469,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		h.serveGitHub(w, r)
+	case isGitLinkPath(path):
+		if !isDashboardOperator(r) {
+			writeError(w, 404, "not_found", "Resource not found.")
+			return
+		}
+		h.serveGitLinks(w, r)
 	case isIntakePath(path):
 		if !isDashboardOperator(r) {
 			writeError(w, 404, "not_found", "Resource not found.")

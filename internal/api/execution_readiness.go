@@ -37,6 +37,9 @@ func (h *Handler) Repositories() []string {
 			names = append(names, project.Alias)
 		}
 	}
+	if h.gitLinkOffered() {
+		names = append(names, h.gitLinks.aliases()...)
+	}
 	sort.Strings(names)
 	return names
 }
