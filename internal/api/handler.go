@@ -293,6 +293,9 @@ func dashboardSubmitterRoute(path, method string) bool {
 	if isTemplatesPath(path) {
 		return templateRouteAllowed(path, method)
 	}
+	if isGoalsPath(path) || isThreadGoalPath(path) {
+		return goalRouteAllowed(path, method)
+	}
 	if path == "/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
@@ -342,6 +345,9 @@ func dashboardRoute(path, method string) bool {
 	}
 	if isTemplatesPath(path) {
 		return templateRouteAllowed(path, method)
+	}
+	if isGoalsPath(path) || isThreadGoalPath(path) {
+		return goalRouteAllowed(path, method)
 	}
 	if path == "/v1/schedules" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -410,7 +416,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && !isGoalsPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isIntakePath(r.URL.Path) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -528,6 +534,14 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			h.addThreadJob(w, r, parts[0], caller)
 			return
 		}
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "goal" {
+			if r.Method != http.MethodPut {
+				methodNotAllowed(w, http.MethodPut)
+				return
+			}
+			h.setThreadGoal(w, r, parts[0], caller)
+			return
+		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "complete" {
 			if r.Method != http.MethodPost {
 				methodNotAllowed(w, http.MethodPost)
@@ -537,6 +551,8 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+	case isGoalsPath(path):
+		h.serveGoals(w, r, caller)
 	case isTemplatesPath(path):
 		h.serveTemplates(w, r, caller)
 	case path == "/v1/schedules":
@@ -697,6 +713,9 @@ func isScheduleRunPath(path string) bool {
 func submitterRoute(path, method string) bool {
 	if isTemplatesPath(path) {
 		return templateRouteAllowed(path, method)
+	}
+	if isGoalsPath(path) || isThreadGoalPath(path) {
+		return goalRouteAllowed(path, method)
 	}
 	if path == "/v1/schedules" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -1161,13 +1180,16 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
+	goal := h.threadGoalRef(caller, snapshot.Thread.ID)
 	if teammateView {
-		writeJSON(w, http.StatusOK, projectTeammateThreadDetail(snapshot))
+		response := projectTeammateThreadDetail(snapshot)
+		response.Goal = goal
+		writeJSON(w, http.StatusOK, response)
 		return
 	}
 	if isDashboardOperator(r) {
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: h.markDownloads(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())),
+			Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: h.markDownloads(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())), Goal: goal,
 		})
 		return
 	}
@@ -1179,10 +1201,10 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 			projected.Download = h.jobHasDownload(job)
 			jobs = append(jobs, projected)
 		}
-		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: jobs})
+		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: jobs, Goal: goal})
 		return
 	}
-	writeJSON(w, http.StatusOK, snapshot)
+	writeJSON(w, http.StatusOK, threadSnapshotWithGoal{ThreadSnapshot: snapshot, Goal: goal})
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
@@ -1914,6 +1936,14 @@ func validProvenanceShape(raw json.RawMessage) bool {
 
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, restjobs.ErrGoalForbidden):
+		writeError(w, http.StatusForbidden, "goal_forbidden", "Only the person who created this goal, or an operator, can change it.")
+	case errors.Is(err, restjobs.ErrGoalLimit):
+		writeError(w, http.StatusConflict, "goal_limit", "Factory already holds the most goals or requests it can keep here.")
+	case errors.Is(err, restjobs.ErrGoalClosed):
+		writeError(w, http.StatusConflict, "goal_closed", "This goal is closed. Reopen it before adding requests.")
+	case errors.Is(err, restjobs.ErrGoalProjectMismatch):
+		writeError(w, http.StatusConflict, "goal_project_mismatch", "A request can only join a goal in its own project.")
 	case errors.Is(err, restjobs.ErrRequestTemplateForbidden):
 		writeError(w, http.StatusForbidden, "forbidden", "Only the person who saved this request, or an operator, can change it.")
 	case errors.Is(err, restjobs.ErrRequestTemplateLimit):
