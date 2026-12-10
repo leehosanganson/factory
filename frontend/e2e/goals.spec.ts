@@ -38,10 +38,10 @@ async function fixture(): Promise<Runtime> {
 }
 
 // E2E_TOUR set to a folder saves a screenshot of each state for review.
-async function shot(page: Page, name: string) {
+async function shot(page: Page, name: string, fullPage = false) {
   const folder = process.env.E2E_TOUR;
   if (!folder) return;
-  await page.screenshot({ path: `${folder}/${name}.png` });
+  await page.screenshot({ path: `${folder}/${name}.png`, fullPage });
 }
 
 function summary(detail: Detail) {
@@ -51,7 +51,8 @@ function summary(detail: Detail) {
 // mockGoals serves the Goal calls from an in-memory map and records every write.
 async function mockGoals(page: Page, initial: Detail[]): Promise<Write[]> {
   const writes: Write[] = [];
-  const goals = new Map(initial.map((detail) => [detail.goal.id, detail]));
+  // Each test gets its own copy, so a write in one test does not change the shared fixtures.
+  const goals = new Map(initial.map((detail) => [detail.goal.id, structuredClone(detail)]));
   await page.route('**/ui/api/v1/goals**', async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -108,8 +109,9 @@ test('the creator reads progress and pull requests and can edit the goal', async
   await shot(page, 'goals-list-desktop');
   await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
-  await expect(page.getByText('3 requests · 1 done · 2 in progress')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Pull request #7' })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
+  await expect(page.getByRole('progressbar', { name: '1 of 3 done' })).toHaveAttribute('value', '1');
+  await expect(page.getByText('2 in progress', { exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Check the prices', exact: true })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();
   await shot(page, 'goal-creator-desktop');
 });
@@ -137,7 +139,7 @@ test('the goal page fits a 390px phone without horizontal scrolling', async ({ p
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  await shot(page, 'goal-creator-phone');
+  await shot(page, 'goal-creator-phone', true);
 });
 
 test('an empty goals list invites a first goal, and creating one opens it', async ({ page }) => {
@@ -145,13 +147,14 @@ test('an empty goals list invites a first goal, and creating one opens it', asyn
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
   await openGoals(page);
-  await expect(page.getByText('No goals yet. Create one, then start requests from it.')).toBeVisible();
+  await expect(page.getByText("Goals group your requests toward one outcome, like 'Launch the spring menu'.")).toBeVisible();
   await shot(page, 'goals-empty-desktop');
-  await page.getByRole('button', { name: 'New goal', exact: true }).click();
+  await page.getByRole('button', { name: 'New goal', exact: true }).first().click();
   await expect(page.getByRole('form', { name: 'New goal' })).toBeVisible();
   await shot(page, 'goal-new-form-desktop');
-  await page.getByLabel('Name', { exact: true }).fill('Spring menu');
-  await page.getByLabel('Description (optional)').fill('Get the menu live.');
+  await expect(page.getByText('Everyone on this project can see this.')).toBeVisible();
+  await page.getByLabel('Goal name', { exact: true }).fill('Spring menu');
+  await page.getByLabel('What does done look like? (optional)').fill('Get the menu live.');
   await page.getByRole('button', { name: 'Create goal', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Spring menu', exact: true })).toBeVisible();
   expect(writes).toEqual([{ method: 'POST', path: '', body: { project: 'fixture', name: 'Spring menu', description: 'Get the menu live.' } }]);
@@ -188,7 +191,9 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   const control = page.getByRole('form', { name: 'Request goal' });
   await expect(control).toBeVisible();
   await expect(control.getByRole('link', { name: 'Launch the spring menu' })).toBeVisible();
-  await expect(control.getByRole('button', { name: 'Change goal' })).toBeDisabled();
+  await expect(control.getByLabel('Change goal', { exact: true })).toBeVisible();
+  await expect(control.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await expect(control.getByText('Pick a different goal to turn on Save.')).toBeVisible();
   await control.scrollIntoViewIfNeeded();
   await shot(page, `request-goal-${suffix}`);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -222,7 +227,7 @@ test('the empty goal list fits a 390px phone', async ({ page }) => {
   await mockGoals(page, []);
   await signIn(page, 'submitter');
   await openGoals(page);
-  await expect(page.getByText('No goals yet. Create one, then start requests from it.')).toBeVisible();
+  await expect(page.getByText("Goals group your requests toward one outcome, like 'Launch the spring menu'.")).toBeVisible();
   await shot(page, 'goals-empty-phone');
 });
 
@@ -235,5 +240,44 @@ test('a teammate goal page at 390px has no edit controls', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit goal' })).toHaveCount(0);
   await expect(page.locator('.goal-requests .status').nth(2)).toHaveText('In progress');
-  await shot(page, 'goal-teammate-phone');
+  await shot(page, 'goal-teammate-phone', true);
+});
+
+test('a failed goal attach keeps the request and says so', async ({ page }) => {
+  await mockGoals(page, [launch]);
+  await page.route('**/ui/api/v1/threads/*/goal', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'boom' } } }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page, 'submitter');
+  const picker = page.getByLabel('Goal', { exact: true });
+  await expect(picker).toBeVisible();
+  await picker.selectOption('goal_launch');
+  await page.getByLabel('Task', { exact: true }).fill('Update the spring menu page.');
+  await page.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await expect(page.getByText('Your request was sent, but it could not be added to the goal. Try again from the request page.')).toBeVisible();
+  await expect(page.getByText('Queued: Update the spring menu page.')).toHaveCount(0);
+});
+
+test('closing a goal hides it until closed goals are shown, and reopening brings it back', async ({ page }) => {
+  const writes = await mockGoals(page, [launch]);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Close goal', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Reopen goal', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'All goals', exact: true }).click();
+  await expect(page.getByText('Every goal here is closed. Turn on Show closed goals to see them.')).toBeVisible();
+  await page.getByLabel('Show closed goals').check();
+  await expect(page.getByRole('link', { name: 'Launch the spring menu', exact: true })).toBeVisible();
+  expect(writes).toEqual([{ method: 'PUT', path: '/goal_launch', body: { name: launch.goal.name, description: launch.goal.description, closed: true } }]);
+});
+
+test('the request goal picker says when goals cannot be loaded', async ({ page }) => {
+  await mockGoals(page, [launch]);
+  await page.route((url) => url.pathname.endsWith('/ui/api/v1/goals') && url.searchParams.has('project'), (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'boom' } } }));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page, 'submitter');
+  await expect(page.getByLabel('Goal', { exact: true })).toBeVisible();
+  await expect(page.getByText('Could not load goals')).toBeVisible();
 });
