@@ -1,6 +1,6 @@
 # Desktop launcher core
 
-The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. Images and the two downloads are built only with a stable release, and no release has been made yet.
+The `factory` binary can start the local Compose stack without a terminal: `factory start`, `factory stop` and `factory status`. A run with no arguments and no terminal (a double-click) shows a status page in the browser and starts Factory behind it, as described below; with a terminal, the no-argument behaviour is unchanged. Images and the two downloads are built only with a release tag (a stable `vX.Y.Z` or a prerelease), and no release has been made yet.
 
 ## What `factory start` does
 
@@ -27,9 +27,9 @@ With `FACTORY_NO_BROWSER=1` the page is not opened. Its address is printed and w
 
 ## Images and tags
 
-Images are `${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-{controller,worker,ui}:${FACTORY_IMAGE_TAG}`. The default tag is the build version, but only when that version is a release such as `v1.2.3` or `v1.2.3-rc.1`. Any other build (`dev`, a bare commit hash, or a dirty tree) must set `FACTORY_IMAGE_TAG`, or the launcher refuses to start.
+Images are `${FACTORY_REGISTRY:-ghcr.io/leehosanganson}/factory-{controller,worker,ui}:${FACTORY_IMAGE_TAG}`. The default tag is the build version, but only when that version is a release such as `v1.2.3` or `v1.2.3-rc.1`. A launcher built from a prerelease tag therefore pulls the images for its own version, never `latest`. Any other build (`dev`, a bare commit hash, or a dirty tree) must set `FACTORY_IMAGE_TAG`, or the launcher refuses to start.
 
-The release workflow (`.github/workflows/release.yml`) publishes the three images to GHCR at `ghcr.io/leehosanganson` for `linux/amd64` and `linux/arm64` only when a stable `vX.Y.Z` tag is pushed and the tests pass. The images are built by `.github/workflows/images.yml`, which the release workflow calls before it publishes the GitHub release. Each image gets the exact tag and also `latest`, which the launcher does not use. Pre-release tags such as `vX.Y.Z-pre` are refused by the release workflow, so no pre-release images are published, although the launcher accepts those tags. A manual `workflow_dispatch` run of `images.yml` builds both platforms and pushes nothing. No release has been made yet, so no images are published yet.
+The release workflow (`.github/workflows/release.yml`) publishes the three images to GHCR at `ghcr.io/leehosanganson` for `linux/amd64` and `linux/arm64` only when a `vX.Y.Z` or `vX.Y.Z-<prerelease>` tag is pushed and the tests pass. The images are built by `.github/workflows/images.yml`, which the release workflow calls before it publishes the GitHub release. Each image gets the exact tag. Only a stable `vX.Y.Z` tag also gets `latest`, which the launcher does not use. A prerelease tag such as `v0.1.0-alpha.1` gets its exact tag only and never moves `latest`. A manual `workflow_dispatch` run of `images.yml` builds both platforms and pushes nothing. No release has been made yet, so no images are published yet.
 
 GHCR packages default to private. After the first tagged push, an operator must set each of `factory-controller`, `factory-worker` and `factory-ui` to public once in the package settings, or a pull without a login fails.
 
@@ -37,7 +37,7 @@ To pull other images, set `FACTORY_REGISTRY` to another image name prefix and `F
 
 ## Install and open
 
-The release workflow builds two downloads for each stable `vX.Y.Z` release, with GoReleaser in the same run as the GitHub release. No release has been made yet, so neither download exists yet.
+The release workflow builds two downloads for each `vX.Y.Z` release and each prerelease tag, with GoReleaser in the same run as the GitHub release. A prerelease tag such as `v0.1.0-alpha.1` publishes a GitHub release marked Pre-release, which is not the latest release. No release has been made yet, so neither download exists yet.
 
 On macOS, `Factory-macOS_<version>.zip` contains `Factory.app`, one universal binary for Apple Silicon and Intel. Unzip it and move `Factory.app` to Applications. The app is not signed or notarised yet, so macOS refuses the first open with an "unidentified developer" warning. Right-click `Factory.app`, choose Open, then choose Open again in the dialog. If macOS still blocks it, open System Settings, go to Privacy & Security, and choose Open Anyway for Factory.
 
@@ -77,7 +77,7 @@ The macOS app has not been run on a Mac yet, and Apple Silicon and Gatekeeper be
 ## Not done
 
 - The macOS app has not been run on a Mac; only the `open` command selection and the bundle layout are checked.
-- Images and the two downloads are built only on stable release tags after the tests pass, and no release has been made yet.
+- Images and the two downloads are built only on release tags (stable or prerelease) after the tests pass, and no release has been made yet. The prerelease path (Pre-release marking, no `latest`) is checked only by the GoReleaser config check and the workflow file review, not by a real prerelease.
 - The macOS app is unsigned and not notarised; no app icon is included.
 - The status page was not checked in a real browser for its certificate warning, and its screens were checked only by screenshot.
 - Launcher CI is a later slice.
