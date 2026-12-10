@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
 
@@ -24,9 +24,12 @@ async function fixture(): Promise<Runtime> {
 }
 
 // E2E_TOUR set to a folder saves a screenshot of each state for review.
-async function shot(page: Page, name: string) {
+// shot saves the visible viewport at its native width, scrolled so the named element is on screen.
+async function shot(page: Page, name: string, element?: Locator) {
   const folder = process.env.E2E_TOUR;
-  if (folder) await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
+  if (!folder) return;
+  if (element) await element.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${folder}/${name}.png` });
 }
 
 async function mockTemplates(page: Page, initial: Template[]): Promise<Write[]> {
@@ -97,15 +100,16 @@ async function mockSessionAgents(page: Page) {
   });
 }
 
-test('starting from a template fills the task and agent, and both stay editable', async ({ page }) => {
+test('starting from a saved request fills the task and agent, and both stay editable', async ({ page }) => {
   const writes = await mockTemplates(page, [hours]);
   const submitted = await mockJobs(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
   await openTasks(page);
-  const picker = page.getByLabel('Start from a template', { exact: true });
+  const picker = page.getByLabel('Start from a saved request', { exact: true });
   await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
   await expect(picker).toBeVisible();
   await expect(page.getByLabel('Agent', { exact: true }).first()).toBeVisible();
-  await shot(page, 'template-picker-desktop');
+  await shot(page, 'saved-request-picker-1280', picker.locator('xpath=ancestor::form[1]'));
   await picker.selectOption('tpl-hours');
   const task = page.getByLabel('Task', { exact: true }).first();
   await expect(task).toHaveValue('Update the opening hours on the contact page.');
@@ -117,7 +121,18 @@ test('starting from a template fills the task and agent, and both stay editable'
   expect(writes).toHaveLength(0);
 });
 
-test('saving a finished request as a template asks for a name and keeps its task', async ({ page }) => {
+test('the picker fits a phone and shows saved requests for the chosen project', async ({ page }) => {
+  await mockTemplates(page, [hours]);
+  await mockJobs(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTasks(page);
+  await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
+  const picker = page.getByLabel('Start from a saved request', { exact: true });
+  await expect(picker).toBeVisible();
+  await shot(page, 'saved-request-picker-390', picker.locator('xpath=ancestor::form[1]'));
+});
+
+test('saving a finished request asks for a name and keeps its task', async ({ page }) => {
   const runtime = await fixture();
   const threadID = 'template-source-thread';
   const thread = { id: threadID, status: 'done', created_at: created, updated_at: created };
@@ -132,10 +147,11 @@ test('saving a finished request as a template asks for a name and keeps its task
   await page.reload();
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await page.getByRole('button', { name: 'Save as template', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Save for reuse', exact: true }).click();
   await page.getByLabel('Name for this saved request', { exact: true }).fill('Tidy notes');
-  await shot(page, 'save-template-desktop');
-  await page.getByRole('button', { name: 'Save template', exact: true }).click();
+  await shot(page, 'saved-request-save-form-390', page.getByRole('form', { name: 'Save for reuse' }));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved as “Tidy notes”' })).toBeVisible();
   expect(writes).toEqual([{ method: 'POST', body: { project: 'fixture', name: 'Tidy notes', task: 'Tidy the notes.', agent: '' } }]);
 });
@@ -146,11 +162,12 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   await openWorkbench(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByText('Saved requests', { exact: true }).click();
-  await shot(page, 'manage-templates-phone');
+  await shot(page, 'saved-requests-panel-390', page.locator('.request-templates-panel'));
   const row = page.locator(`[data-template-id="${hours.id}"]`);
   await expect(page.locator(`[data-template-id="${holidays.id}"]`).getByText('Saved by someone else. Ask them or an operator to change it.')).toBeVisible();
   await expect(page.locator(`[data-template-id="${holidays.id}"]`).getByRole('button', { name: 'Delete' })).toHaveCount(0);
   await row.getByRole('button', { name: 'Rename', exact: true }).click();
+  await shot(page, 'saved-request-rename-390', row.locator('form'));
   await row.getByLabel('Name', { exact: true }).fill('Opening hours');
   await row.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved “Opening hours”.' })).toBeVisible();
@@ -165,4 +182,14 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   await expect(row).toHaveCount(0);
   expect(writes.map((write) => write.method)).toEqual(['PUT', 'PUT', 'DELETE']);
   expect(writes[0].body).toMatchObject({ project: 'fixture', name: 'Opening hours', task: hours.task, agent: 'codex' });
+});
+
+test('an empty saved requests panel says how to save one', async ({ page }) => {
+  await mockTemplates(page, []);
+  await mockJobs(page);
+  await openWorkbench(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByText('Saved requests', { exact: true }).click();
+  await expect(page.getByText('Save a finished request to reuse its wording.', { exact: true })).toBeVisible();
+  await shot(page, 'saved-requests-empty-390', page.locator('.request-templates-panel'));
 });

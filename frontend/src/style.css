@@ -394,6 +394,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .template-form input, .template-form textarea, .template-form select { min-height: 44px; }
 .template-form textarea { min-height: 120px; }
 .save-template { margin-top: 14px; }
+.save-template .actions { margin-top: 0; }
 .save-template > button, .request-templates-panel button, .request-templates-panel .actions button { min-height: 44px; }
 .save-template .template-form { max-width: none; }
 .request-templates-panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }

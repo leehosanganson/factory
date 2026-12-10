@@ -104,7 +104,7 @@ export function StartFromTemplate({ id }: { id: string }) {
   // The picker is not rendered until the project has saved requests, so no hidden control is left behind.
   return <div className="template-start" ref={anchor}>
     {choices.length > 0 && <>
-      <label htmlFor={id}>Start from a template</label>
+      <label htmlFor={id}>Start from a saved request</label>
       <select id={id} value="" onChange={(event) => {
         const picked = choices.find((template) => template.id === event.currentTarget.value);
         if (picked) fill(picked);
@@ -148,17 +148,17 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: s
 
   if (!open) {
     return <div className="save-template">
-      <button type="button" className="secondary" onClick={() => { setSaved(''); setOpen(true); }}>Save as template</button>
+      <button type="button" className="secondary" onClick={() => { setSaved(''); setOpen(true); }}>Save for reuse</button>
       {saved && <p className="muted" role="status">{saved}</p>}
     </div>;
   }
-  return <form className="save-template template-form" aria-label="Save as template" onSubmit={(event) => void submit(event)}>
+  return <form className="save-template template-form" aria-label="Save for reuse" onSubmit={(event) => void submit(event)}>
     <label htmlFor="save-template-name">Name for this saved request</label>
     <input id="save-template-name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} aria-describedby="save-template-help"/>
     <p className="muted" id="save-template-help">Keep it short, like “Update opening hours”. Anyone who can start requests in {project} can use it.</p>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="actions">
-      <button type="submit" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save template'}</button>
+      <button type="submit" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</button>
       <button type="button" className="secondary" disabled={busy} onClick={() => { setOpen(false); setError(''); }}>Cancel</button>
     </div>
   </form>;
@@ -232,7 +232,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
     {failed && !templates && <p className="error" role="alert">{loadFailure}</p>}
     {notice && <p className="muted" role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
-    {templates && count === 0 && <p className="empty">No saved requests yet. Open a finished request and choose Save as template.</p>}
+    {templates && count === 0 && <p className="empty">Save a finished request to reuse its wording.</p>}
     {projects.map((project) => {
       const rows = (templates ?? []).filter((template) => template.project === project);
       if (rows.length === 0) return null;
