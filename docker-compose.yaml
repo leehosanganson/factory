@@ -49,6 +49,12 @@ services:
         bind:
           create_host_path: false
       - type: bind
+        source: ${FACTORY_PROJECTS_DIR:-${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/projects}
+        target: /var/lib/factory/projects
+        read_only: false
+        bind:
+          create_host_path: false
+      - type: bind
         source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/state
         target: /var/lib/factory/state
         read_only: false

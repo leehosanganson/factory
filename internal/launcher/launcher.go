@@ -65,6 +65,9 @@ type Options struct {
 	Registry string
 	// UIPort is FACTORY_UI_PORT; empty chooses a port or reuses the recorded one.
 	UIPort string
+	// ProjectsDir is the absolute projects folder Factory manages. It is created
+	// if missing and recorded as FACTORY_PROJECTS_DIR in the state .env.
+	ProjectsDir string
 	// SkipPull is FACTORY_SKIP_PULL=1.
 	SkipPull bool
 	// NoBrowser is FACTORY_NO_BROWSER=1.
@@ -119,7 +122,25 @@ func OptionsFromEnv(getenv func(string) string, version string) (Options, error)
 		}
 		options.UIPort = port
 	}
+	projects := getenv("FACTORY_PROJECTS_DIR")
+	if projects == "" {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			return Options{}, fmt.Errorf("find home directory: %w", err)
+		}
+		projects = filepath.Join(userHome, ".factory", "projects")
+	}
+	if !filepath.IsAbs(projects) {
+		return Options{}, errors.New("FACTORY_PROJECTS_DIR must be an absolute path")
+	}
+	options.ProjectsDir = filepath.Clean(projects)
 	return options, nil
+}
+
+// ensureProjectsRoot creates the projects folder when it is missing. Factory
+// writes only under this root, so the launcher creates nothing else on the host.
+func ensureProjectsRoot(dir string) error {
+	return os.MkdirAll(dir, 0o755)
 }
 
 func parsePort(text string) (int, error) {
@@ -224,6 +245,12 @@ func Start(ctx context.Context, options Options) error {
 		return failStep(ctx, session, problemFailed, fmt.Errorf("prepare runtime failed; see %s", paths.log))
 	}
 	session.secrets = readSecrets(paths.env)
+	if err := ensureProjectsRoot(options.ProjectsDir); err != nil {
+		return failStep(ctx, session, problemFailed, fmt.Errorf("create projects folder %s: %w", options.ProjectsDir, err))
+	}
+	if err := localstack.SetEnvValue(paths.env, "FACTORY_PROJECTS_DIR", options.ProjectsDir); err != nil {
+		return fmt.Errorf("record projects folder: %w", err)
+	}
 
 	port, notice, err := choosePort(options, readEnv(paths.env)["FACTORY_UI_PORT"])
 	if err != nil {

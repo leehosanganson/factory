@@ -79,7 +79,7 @@ func Init(options Options) (Report, error) {
 	}
 	var report Report
 	root := options.RuntimeDir
-	for _, dir := range []string{"", "controller", "worker", "shared", "setup", "checkout", "state", "pi", "claude"} {
+	for _, dir := range []string{"", "controller", "worker", "shared", "setup", "checkout", "projects", "state", "pi", "claude"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
 			return Report{}, fmt.Errorf("create runtime directory: %w", err)
 		}
@@ -307,6 +307,7 @@ func remoteWorkerConfig(agents []string) map[string]any {
 		"max_concurrent_jobs":         1,
 		"require_harness_credentials": true,
 		"repositories":                map[string]string{"local": "/var/lib/factory/checkouts/local"},
+		"projects_folder":             "/var/lib/factory/projects",
 		"harness_profiles":            profiles,
 		"limits":                      map[string]any{"job_timeout": "5m0s", "harness_output_bytes": 1048576},
 	}
