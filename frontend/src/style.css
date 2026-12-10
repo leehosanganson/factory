@@ -400,6 +400,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .request-templates-panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 @media (max-width: 760px) {
   .request-templates-panel .actions button, .save-template > button { width: 100%; }
+}
 
 /* Mine and Everyone on this project are one segmented control: the pressed option has the accent fill. */
 .workbench .board-scope { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid #747d8e; border-radius: 10px; background: #fff; }
