@@ -476,3 +476,5 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
   .workbench .digest-actions { width: 100%; }
   .workbench .digest-actions button { flex: 1 1 calc(50% - 8px); }
 }
+.github-settings a.github-token-button { display: inline-flex; align-items: center; min-height: 44px; padding: 11px 16px; border-radius: 8px; background: var(--green); color: #fff; font-weight: 680; text-decoration: none; }
+.github-settings a.github-token-button:hover { background: var(--green-dark); }

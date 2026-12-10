@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import { githubTokenLink, tokenPage } from './github-token-link';
 
 type Repository = { alias: string; repository: string; base_branch: string };
 type GitHubStatus = { available: boolean; connected: boolean; login?: string; token_last_four?: string; projects: Repository[] };
@@ -8,7 +9,6 @@ type Field = 'token' | 'repository' | 'general';
 type Errors = Partial<Record<Field, string>>;
 
 const base = '/ui/api/v1/github';
-const tokenPage = 'https://github.com/settings/personal-access-tokens/new';
 const loadFailure = 'Factory could not load your GitHub settings. Refresh the page to try again.';
 
 // RequestFailure keeps the server's plain message for the screen; the HTTP status never reaches the page.
@@ -126,13 +126,15 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     {loadError && <p className="error" role="alert">{loadError}</p>}
     {status && !status.connected && <>
       <p>Connect GitHub so finished work opens a pull request — a proposed change someone can review and merge — in your repository.</p>
-      <p className="muted">Factory needs a token: a password-like code that lets Factory act on GitHub for you. Create one this way:</p>
+      <p className="muted">Factory needs a token: a password-like code that lets Factory act on GitHub for you.</p>
+      <div className="actions"><a className="github-token-button" href={githubTokenLink()} target="_blank" rel="noopener noreferrer">Create a GitHub token</a></div>
       <ol>
-        <li>Open <a href={tokenPage} target="_blank" rel="noreferrer">GitHub's token page</a> (it opens in a new tab) and choose "Generate new token".</li>
-        <li>Choose only the repositories you want, then set Contents: Read and write, Issues: Read and write, and Pull requests: Read and write.</li>
-        <li>Click "Generate token" and copy it right away. GitHub shows it only once.</li>
+        <li>Select "Create a GitHub token". GitHub opens in a new tab with the name, expiry and permissions already filled in.</li>
+        <li>Choose the repositories Factory may use.</li>
+        <li>Select "Generate token" and copy it right away. GitHub shows it only once.</li>
         <li>Paste it below and choose "Connect GitHub".</li>
       </ol>
+      <p className="muted">To do it by hand, open <a href={tokenPage} target="_blank" rel="noreferrer">GitHub's token page</a> (it opens in a new tab), choose "Generate new token", and set Contents: Read and write, Issues: Read and write, and Pull requests: Read and write.</p>
       <form className="github-form" onSubmit={connect}>
         <label htmlFor="github-token">GitHub token</label>
         <input id="github-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste the token GitHub gave you" aria-describedby="github-token-help" aria-invalid={errors.token ? true : undefined} disabled={busy}/>
