@@ -11,6 +11,11 @@ import (
 // branch and the working tree are never touched. sourceRepo is the job's own
 // repository, which Factory created and owns; it is not part of the projects folder.
 func (f *Folder) Publish(ctx context.Context, name, sourceRepo, commit, shortID string) error {
+	unlock := f.lockProject(name)
+	defer unlock()
+	if err := f.checkUnsafe(ctx, name); err != nil {
+		return err
+	}
 	dir, err := f.versionedProject(name)
 	if err != nil {
 		return err

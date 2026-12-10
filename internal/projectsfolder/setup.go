@@ -26,6 +26,8 @@ var secretIgnores = []string{
 // branch main, a .gitignore that leaves secrets out, and a first commit. An
 // already versioned folder is left as it is.
 func (f *Folder) SetUp(ctx context.Context, name string) error {
+	unlock := f.lockProject(name)
+	defer unlock()
 	dir, err := f.project(name)
 	if err != nil {
 		return err
@@ -48,6 +50,8 @@ func (f *Folder) SetUp(ctx context.Context, name string) error {
 
 // NewEmpty creates a new project folder with version control and a first commit.
 func (f *Folder) NewEmpty(ctx context.Context, name string) error {
+	unlock := f.lockProject(name)
+	defer unlock()
 	if !ValidName(name) {
 		return ErrBadName
 	}

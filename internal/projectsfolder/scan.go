@@ -21,6 +21,9 @@ const (
 	StateUnsupported State = "unsupported"
 	// StateSecretsTracked means HEAD tracks secret-looking files; such a project is not offered for requests.
 	StateSecretsTracked State = "secrets_tracked"
+	// StateUnsafeGitConfig means the project's own Git settings ask Git to run programs or
+	// move the work tree; Factory refuses the project until they are removed.
+	StateUnsafeGitConfig State = "unsafe_git_config"
 )
 
 // Project describes one first-level folder of the projects folder.
@@ -55,7 +58,9 @@ func (f *Folder) Scan(ctx context.Context, taken func(alias string) bool) (proje
 			truncated = true
 			break
 		}
+		unlock := f.lockProject(entry.Name())
 		projects = append(projects, f.inspect(ctx, entry.Name(), taken))
+		unlock()
 	}
 	return projects, truncated, nil
 }
@@ -97,6 +102,16 @@ func (f *Folder) inspect(ctx context.Context, name string, taken func(string) bo
 	}
 	project.Versioned = gitDir == gitReal
 	if project.Versioned {
+		if err := checkProjectConfig(ctx, dir); err != nil {
+			if errors.Is(err, ErrUnsafeGitConfig) {
+				project.State = StateUnsafeGitConfig
+				project.Reason = unsafeGitConfigReason
+				return project
+			}
+			project.State = StateUnsupported
+			project.Reason = "This project could not be read, so Factory cannot use it."
+			return project
+		}
 		secrets, err := f.TrackedSecrets(ctx, name)
 		if err != nil {
 			project.State = StateUnsupported

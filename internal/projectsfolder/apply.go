@@ -119,6 +119,11 @@ func nulSplit(out string) []string {
 // history but its changes were undone, Apply reverts the undo (or cherry-picks
 // the result if the undo was not Factory's). A conflicting step is aborted.
 func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
+	unlock := f.lockProject(name)
+	defer unlock()
+	if err := f.checkUnsafe(ctx, name); err != nil {
+		return err
+	}
 	dir, err := f.versionedProject(name)
 	if err != nil {
 		return err
@@ -167,6 +172,11 @@ func (f *Folder) Apply(ctx context.Context, name, shortID string) error {
 // Right after a re-apply, a cherry-pick, or a revert, it reverts that commit.
 // Anything else is refused, and later commits are never rewritten.
 func (f *Folder) Undo(ctx context.Context, name, shortID string) error {
+	unlock := f.lockProject(name)
+	defer unlock()
+	if err := f.checkUnsafe(ctx, name); err != nil {
+		return err
+	}
 	dir, err := f.versionedProject(name)
 	if err != nil {
 		return err

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sync"
 )
 
 // Plain-words errors. The API layer shows these messages to people, so they
@@ -48,6 +49,39 @@ var DefaultLimits = Limits{MaxProjects: 50, MaxFiles: 5000, MaxBytes: 200 << 20}
 type Folder struct {
 	root   string
 	limits Limits
+	// mu guards busy; each project's lock serializes its Git calls, so a scan, a
+	// publish, an apply or an undo never interleave in one repository.
+	mu   sync.Mutex
+	busy map[string]*sync.Mutex
+}
+
+// checkUnsafe refuses a project whose own Git settings are not allowed, before any
+// operation maps Git failures to layout errors, so the refusal reaches the caller unchanged.
+func (f *Folder) checkUnsafe(ctx context.Context, name string) error {
+	dir, err := f.project(name)
+	if err != nil {
+		return nil
+	}
+	if err := checkProjectConfig(ctx, dir); errors.Is(err, ErrUnsafeGitConfig) {
+		return err
+	}
+	return nil
+}
+
+// lockProject takes the project's lock and returns the function that releases it.
+func (f *Folder) lockProject(name string) func() {
+	f.mu.Lock()
+	if f.busy == nil {
+		f.busy = map[string]*sync.Mutex{}
+	}
+	lock := f.busy[name]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		f.busy[name] = lock
+	}
+	f.mu.Unlock()
+	lock.Lock()
+	return lock.Unlock
 }
 
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,38}$`)
@@ -94,6 +128,8 @@ func (f *Folder) project(name string) (string, error) {
 // Ready returns the project's directory when a job may run in it: the project
 // is versioned, within the size limit, and tracks no secret-looking files.
 func (f *Folder) Ready(ctx context.Context, name string) (string, error) {
+	unlock := f.lockProject(name)
+	defer unlock()
 	if project := f.inspect(ctx, name, nil); project.State != StateReady {
 		return "", ErrNotReady
 	}
