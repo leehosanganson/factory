@@ -176,7 +176,7 @@ func Start(ctx context.Context, options Options) error {
 	options.progress.step(stepDocker)
 	tag, err := resolveSettings(options)
 	if err != nil {
-		return err
+		return &startError{kind: problemSettings, err: err}
 	}
 	if err := requireDocker(ctx); err != nil {
 		return err
@@ -198,7 +198,7 @@ func Start(ctx context.Context, options Options) error {
 	if known != "" {
 		reopen, err := parsePort(known)
 		if err != nil {
-			return err
+			return &startError{kind: problemSettings, err: err}
 		}
 		if isFactory(ctx, reopen) {
 			session.logf("start: stack already healthy on port %d; reopening the browser", reopen)
@@ -215,19 +215,19 @@ func Start(ctx context.Context, options Options) error {
 		options.progress.step(stepDownload)
 		fmt.Fprintln(out, "Downloading the Factory worker image. The first start can take several minutes.")
 		if err := pullImage(ctx, worker, out, session); err != nil {
-			return &startError{kind: problemDownload, err: fmt.Errorf("download Factory images failed; see %s", paths.log)}
+			return failStep(ctx, session, problemDownload, fmt.Errorf("download Factory images failed; see %s", paths.log))
 		}
 	}
 	options.progress.step(stepSetup)
 	fmt.Fprintln(out, "Preparing Factory's local files and checkout.")
 	if err := initRuntime(ctx, paths, worker, options.UID, options.GID, out, session); err != nil {
-		return fmt.Errorf("prepare runtime failed; see %s", paths.log)
+		return failStep(ctx, session, problemFailed, fmt.Errorf("prepare runtime failed; see %s", paths.log))
 	}
 	session.secrets = readSecrets(paths.env)
 
 	port, notice, err := choosePort(options, readEnv(paths.env)["FACTORY_UI_PORT"])
 	if err != nil {
-		return &startError{kind: problemPort, err: err}
+		return err
 	}
 	if notice != "" {
 		fmt.Fprintln(out, notice)
@@ -244,7 +244,7 @@ func Start(ctx context.Context, options Options) error {
 		options.progress.step(stepDownload)
 		fmt.Fprintln(out, "Downloading Factory images. The first start can take several minutes.")
 		if err := runner.run(ctx, pullTimeout, "pull"); err != nil {
-			return &startError{kind: problemDownload, err: fmt.Errorf("download Factory images failed; see %s", paths.log)}
+			return failStep(ctx, session, problemDownload, fmt.Errorf("download Factory images failed; see %s", paths.log))
 		}
 	} else {
 		session.logf("start: skipping image pull (FACTORY_SKIP_PULL or local dev images present)")
@@ -252,7 +252,7 @@ func Start(ctx context.Context, options Options) error {
 	options.progress.step(stepStart)
 	fmt.Fprintln(out, "Starting Factory. This can take a minute.")
 	if err := runner.run(ctx, upTimeout, "up", "--detach", "--wait"); err != nil {
-		return fmt.Errorf("Factory did not start; see %s", paths.log)
+		return failStep(ctx, session, problemNotReady, fmt.Errorf("Factory did not start; see %s", paths.log))
 	}
 	session.logf("start: stack healthy on port %d", port)
 	fmt.Fprintf(out, "Factory is running at %s\n", uiURL(port))
@@ -423,17 +423,17 @@ func choosePort(options Options, recorded string) (port int, notice string, err 
 	if options.UIPort != "" {
 		chosen, err := parsePort(options.UIPort)
 		if err != nil {
-			return 0, "", err
+			return 0, "", &startError{kind: problemSettings, err: err}
 		}
 		if !portFree(chosen) {
-			return 0, "", fmt.Errorf("port %d is in use by another program that is not Factory; set FACTORY_UI_PORT to a free port", chosen)
+			return 0, "", &startError{kind: problemPort, port: chosen, err: fmt.Errorf("port %d is in use by another program that is not Factory; set FACTORY_UI_PORT to a free port", chosen)}
 		}
 		return chosen, "", nil
 	}
 	if recorded != "" {
 		previous, err := parsePort(recorded)
 		if err != nil {
-			return 0, "", err
+			return 0, "", &startError{kind: problemSettings, err: err}
 		}
 		if portFree(previous) {
 			return previous, "", nil
@@ -461,7 +461,7 @@ func firstFreePort(options Options) (int, error) {
 			return candidate, nil
 		}
 	}
-	return 0, fmt.Errorf("no free port from %d to %d; set FACTORY_UI_PORT to a free port", start, start+options.portAttempts()-1)
+	return 0, &startError{kind: problemPort, err: fmt.Errorf("no free port from %d to %d; set FACTORY_UI_PORT to a free port", start, start+options.portAttempts()-1)}
 }
 
 // portFree reports whether a loopback listener can bind the port, which is

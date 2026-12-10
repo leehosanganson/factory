@@ -220,7 +220,7 @@ a { color: var(--accent); }
       lead.textContent = "Factory could not start yet.";
       problemTitle.textContent = p.title;
       problemBody.textContent = p.body;
-      problem.className = "problem" + (p.kind === "failed" || p.kind === "download" ? " error" : "");
+      problem.className = "problem" + (s.log ? " error" : "");
       getDocker.hidden = !p.link;
       if (p.link) { getDocker.href = p.link; }
       retry.className = "btn " + (p.link ? "btn-secondary" : "btn-primary");

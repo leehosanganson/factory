@@ -114,14 +114,25 @@ type problemKind string
 const (
 	problemDockerMissing    problemKind = "docker_missing"
 	problemDockerNotRunning problemKind = "docker_not_running"
-	problemPort             problemKind = "port"
-	problemDownload         problemKind = "download"
-	problemFailed           problemKind = "failed"
+	// problemDockerStopped is Docker stopping while Factory was starting.
+	problemDockerStopped problemKind = "docker_stopped"
+	problemPort          problemKind = "port"
+	problemDownload      problemKind = "download"
+	// problemDiskFull is Docker reporting that the disk is full.
+	problemDiskFull problemKind = "disk_full"
+	// problemNotReady is the stack not becoming ready, after `up --wait` fails.
+	problemNotReady problemKind = "not_ready"
+	// problemSettings is a FACTORY_* setting that cannot be used.
+	problemSettings problemKind = "settings"
+	problemFailed   problemKind = "failed"
 )
 
 // startError wraps a failure with its kind. Its message is the wrapped error's.
 type startError struct {
 	kind problemKind
+	// port is the UI port another program holds, for problemPort. Zero means
+	// that no port was free in the search.
+	port int
 	err  error
 }
 
@@ -129,13 +140,52 @@ func (e *startError) Error() string { return e.err.Error() }
 
 func (e *startError) Unwrap() error { return e.err }
 
-// problemOf returns the kind of a Start failure, or problemFailed for any other error.
-func problemOf(err error) problemKind {
+// startFailure returns the Start failure in err, or nil for any other error.
+func startFailure(err error) *startError {
 	var start *startError
 	if errors.As(err, &start) {
+		return start
+	}
+	return nil
+}
+
+// problemOf returns the kind of a Start failure, or problemFailed for any other error.
+func problemOf(err error) problemKind {
+	if start := startFailure(err); start != nil {
 		return start.kind
 	}
 	return problemFailed
+}
+
+// outOfSpaceText is the message Docker and the kernel print when a disk is full.
+const outOfSpaceText = "no space left on device"
+
+// outputReportsOutOfSpace reports whether one line of command output says the disk is full.
+func outputReportsOutOfSpace(line string) bool {
+	return strings.Contains(strings.ToLower(line), outOfSpaceText)
+}
+
+// stepProblem picks the problem for a failed Docker step from the Docker check
+// made after the failure and whether the step's output reported a full disk.
+// A stopped daemon outranks the step, because it makes any step fail. Anything
+// else keeps the kind the step names.
+func stepProblem(docker DockerState, outOfSpace bool, fallback problemKind) problemKind {
+	switch {
+	case docker == DockerMissing:
+		return problemDockerMissing
+	case docker == DockerNotRunning:
+		return problemDockerStopped
+	case outOfSpace:
+		return problemDiskFull
+	}
+	return fallback
+}
+
+// failStep wraps the error of a Docker step that failed. It checks Docker
+// again first, so a Docker that stopped mid-start is reported as such.
+func failStep(ctx context.Context, session *session, fallback problemKind, err error) error {
+	kind := stepProblem(CheckDocker(ctx).State, session.reportedOutOfSpace(), fallback)
+	return &startError{kind: kind, err: err}
 }
 
 // runDocker runs one quiet docker command and reports only whether it succeeded.
