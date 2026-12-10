@@ -224,11 +224,11 @@ func (h *Handler) decodeRequestTemplateInput(w http.ResponseWriter, r *http.Requ
 	}
 	input := restjobs.RequestTemplateInput{Repository: strings.TrimSpace(body.Project), Name: strings.TrimSpace(body.Name), Task: strings.TrimSpace(body.Task), Agent: strings.TrimSpace(body.Agent)}
 	if input.Name == "" || utf8.RuneCountInString(input.Name) > maxRequestTemplateNameRunes {
-		writeError(w, http.StatusBadRequest, "invalid_template_name", "Template name must be 1 to 80 characters.")
+		writeError(w, http.StatusBadRequest, "invalid_template_name", "Give the saved request a name of 1 to 80 characters.")
 		return restjobs.RequestTemplateInput{}, false
 	}
 	if input.Task == "" || len(input.Task) > h.config.MaxTaskBytes {
-		writeError(w, http.StatusBadRequest, "invalid_template_task", "Template task is empty or too long.")
+		writeError(w, http.StatusBadRequest, "invalid_template_task", "The saved request's wording is empty or too long.")
 		return restjobs.RequestTemplateInput{}, false
 	}
 	if !h.repositoryAllowed(input.Repository) {

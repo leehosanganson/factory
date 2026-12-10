@@ -1900,9 +1900,9 @@ func validProvenanceShape(raw json.RawMessage) bool {
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, restjobs.ErrRequestTemplateForbidden):
-		writeError(w, http.StatusForbidden, "forbidden", "Only the template's creator or an operator can change it.")
+		writeError(w, http.StatusForbidden, "forbidden", "Only the person who saved this request, or an operator, can change it.")
 	case errors.Is(err, restjobs.ErrRequestTemplateLimit):
-		writeError(w, http.StatusConflict, "template_limit", "This server already holds the maximum number of templates.")
+		writeError(w, http.StatusConflict, "template_limit", "Factory already holds the most saved requests it can keep. Delete one you no longer need.")
 	case errors.Is(err, restjobs.ErrScheduleTransition):
 		writeError(w, http.StatusConflict, "schedule_not_mutable", "Schedule state does not allow this mutation.")
 	case errors.Is(err, restjobs.ErrScheduleConflict):
