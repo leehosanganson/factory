@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -46,6 +47,9 @@ func (h *Handler) githubProject(alias string) (GitHubProject, string, bool) {
 // configured repository or a connected GitHub project.
 func (h *Handler) repositoryAllowed(alias string) bool {
 	if _, ok := h.config.RepositoryAliases[alias]; ok {
+		return true
+	}
+	if h.folders != nil && slices.Contains(h.claimableFolderNames(), alias) {
 		return true
 	}
 	if !h.config.GitHubProjectsRemote {

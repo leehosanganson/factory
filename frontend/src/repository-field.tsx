@@ -1,8 +1,14 @@
-import type { ChangeEvent } from 'react';
+import { createContext, useContext, type ChangeEvent } from 'react';
+
+// FolderProjectsContext lists the project names that come from the projects folder,
+// so the picker can label them. It is empty when the Controller lists none.
+export const FolderProjectsContext = createContext<string[]>([]);
 
 // repositoryLabel shows the empty practice project in plain words; its alias stays "local".
-export function repositoryLabel(name: string): string {
-  return name === 'local' ? 'Practice project (empty)' : name;
+// A project from the projects folder says so, and shows only its name.
+export function repositoryLabel(name: string, folders: string[] = []): string {
+  if (name === 'local') return 'Practice project (empty)';
+  return folders.includes(name) ? `${name} (projects folder)` : name;
 }
 
 // RepositoryField lets people pick a repository by name. When the server lists
@@ -16,6 +22,7 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
   onChange?: (value: string) => void;
   disabled?: boolean;
 }) {
+  const folders = useContext(FolderProjectsContext);
   const change = (event: ChangeEvent<HTMLInputElement | HTMLSelectElement>) => onChange?.(event.target.value);
   const only = repositories?.length === 1 ? repositories[0] : undefined;
   if (!repositories?.length) {
@@ -24,6 +31,6 @@ export function RepositoryField({ id, label, repositories, value, defaultValue, 
   const options = value && !repositories.includes(value) ? [value, ...repositories] : defaultValue && !repositories.includes(defaultValue) ? [defaultValue, ...repositories] : repositories;
   return <><label htmlFor={id}>{label}</label><select id={id} name="repository" disabled={disabled} required value={value} defaultValue={value === undefined ? defaultValue || only || '' : undefined} onChange={change}>
     {!only && <option value="" disabled>Choose a project</option>}
-    {options.map((name) => <option key={name} value={name}>{repositoryLabel(name)}</option>)}
+    {options.map((name) => <option key={name} value={name}>{repositoryLabel(name, folders)}</option>)}
   </select></>;
 }

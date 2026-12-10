@@ -79,7 +79,7 @@ func Init(options Options) (Report, error) {
 	}
 	var report Report
 	root := options.RuntimeDir
-	for _, dir := range []string{"", "controller", "worker", "shared", "setup", "checkout", "state", "pi", "claude"} {
+	for _, dir := range []string{"", "controller", "worker", "shared", "setup", "checkout", "projects", "state", "pi", "claude"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
 			return Report{}, fmt.Errorf("create runtime directory: %w", err)
 		}
@@ -168,6 +168,9 @@ func Init(options Options) (Report, error) {
 		return Report{}, err
 	}
 	if err := selectHarness(filepath.Join(root, "worker", "remote-worker.json"), agents, &report); err != nil {
+		return Report{}, err
+	}
+	if err := addProjectsFolder(filepath.Join(root, "worker", "remote-worker.json"), &report); err != nil {
 		return Report{}, err
 	}
 	login := options.ClaudeCredentials
@@ -307,6 +310,7 @@ func remoteWorkerConfig(agents []string) map[string]any {
 		"max_concurrent_jobs":         1,
 		"require_harness_credentials": true,
 		"repositories":                map[string]string{"local": "/var/lib/factory/checkouts/local"},
+		"projects_folder":             "/var/lib/factory/projects",
 		"harness_profiles":            profiles,
 		"limits":                      map[string]any{"job_timeout": "5m0s", "harness_output_bytes": 1048576},
 	}
@@ -333,6 +337,36 @@ func addModelKeySecret(path string, report *Report) error {
 		return err
 	}
 	if config["web_ui"], err = json.Marshal(webUI); err != nil {
+		return err
+	}
+	updated, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := replaceFile(path, append(updated, '\n')); err != nil {
+		return err
+	}
+	report.Updated = append(report.Updated, path)
+	return nil
+}
+
+const workerProjectsFolder = "/var/lib/factory/projects"
+
+// addProjectsFolder lets a Worker config written before the projects folder existed
+// mount it. A projects_folder already set is kept, and every other field is left alone.
+func addProjectsFolder(path string, report *Report) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read Worker config: %w", err)
+	}
+	var config map[string]json.RawMessage
+	if err := json.Unmarshal(data, &config); err != nil {
+		return fmt.Errorf("%s is not valid JSON: %w", path, err)
+	}
+	if config["projects_folder"] != nil {
+		return nil
+	}
+	if config["projects_folder"], err = json.Marshal(workerProjectsFolder); err != nil {
 		return err
 	}
 	updated, err := json.MarshalIndent(config, "", "  ")

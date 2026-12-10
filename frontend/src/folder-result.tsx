@@ -1,0 +1,36 @@
+import { useState } from 'react';
+import { explain, runFolderResultAction } from './folder-settings';
+
+export type FolderResult = { project: string; branch: string; applied: boolean; undone: boolean };
+
+// FolderResultLine says where a folder job's change is kept. Operators also get
+// Apply and Undo; teammates see the line only.
+export function FolderResultLine({ jobID, result, operator, csrf, refresh }: { jobID: string; result: FolderResult; operator: boolean; csrf: string; refresh: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+
+  const act = async (kind: 'apply' | 'undo') => {
+    setBusy(true); setNote(''); setError('');
+    try {
+      const finished = await runFolderResultAction(csrf, result.project, kind, jobID);
+      if (finished.status === 'done') setNote(finished.message || (kind === 'apply' ? 'Applied to your project.' : 'Undone.'));
+      else setError(finished.message || 'Factory could not finish that. Check the project, then try again.');
+    } catch (cause) {
+      setError(explain(cause, 'Factory could not start that. Try again.'));
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+
+  return <div className="folder-result">
+    <p className="folder-result-line">Your changes are saved in {result.project} on branch {result.branch}.</p>
+    {operator && <p className="folder-result-actions">
+      <button type="button" className="secondary" disabled={busy || result.applied} onClick={() => void act('apply')}>Apply to project</button>
+      <button type="button" className="secondary" disabled={busy || result.undone} onClick={() => void act('undo')}>Undo</button>
+    </p>}
+    {note && <p className="muted" role="status">{note}</p>}
+    {error && <p className="error" role="alert">{error}</p>}
+  </div>;
+}

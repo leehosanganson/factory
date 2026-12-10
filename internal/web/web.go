@@ -84,7 +84,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "agents": h.api.AgentChoices()})
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
 		return
 	}
 	if h.setupDirectory != "" && !open {
@@ -159,7 +159,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if current, ok := h.getSession(r); ok {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "agents": h.api.AgentChoices()})
+			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
 		} else {
 			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute()})
 		}
@@ -261,7 +261,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "agents": h.api.AgentChoices()})
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
 }
 
 // startSession records a new session for principal and sets its cookie.
@@ -404,6 +404,15 @@ func templateListQueryAllowed(query map[string][]string) bool {
 }
 
 func dashboardProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/folder/projects" {
+		return method == http.MethodGet
+	}
+	if path == "/ui/api/v1/folder/projects/refresh" || path == "/ui/api/v1/folder/projects/new" || strings.HasPrefix(path, "/ui/api/v1/folder/projects/") {
+		return method == http.MethodPost
+	}
+	if strings.HasPrefix(path, "/ui/api/v1/folder/actions/") {
+		return method == http.MethodGet
+	}
 	if path == "/ui/api/v1/templates" || strings.HasPrefix(path, "/ui/api/v1/templates/") {
 		return templateProxyAllowed(path, method)
 	}
