@@ -7,6 +7,7 @@ import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
+import { FolderSettings } from './folder-settings';
 import { FirstRunCard } from './first-run-card';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { RequestTemplatesPanel, SaveAsTemplate, StartFromTemplate } from './request-templates';
@@ -736,6 +737,7 @@ function App() {
   if (route === 'harness') return frame(<>
     <HarnessSettings key={session.csrf} csrf={session.csrf || ''} />
     {session.role === 'operator' && <GitLinkSettings key={session.csrf} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
+    {session.role === 'operator' && <FolderSettings key={session.csrf} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
     {session.role === 'operator' && <GitHubSettings key={session.csrf} csrf={session.csrf || ''} onRepositoriesChanged={() => void refreshReadiness()} />}
     {session.role === 'operator' && <IssueIntakeSettings key={session.csrf} csrf={session.csrf || ''} />}
   </>);
