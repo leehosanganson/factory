@@ -794,12 +794,13 @@
           { "name": "tz", "in": "query", "required": false, "description": "IANA time zone name, such as Asia/Tokyo. Defaults to UTC.", "schema": { "type": "string", "example": "Europe/London" } }
         ],
         "responses": {
-          "200": { "description": "The grouped digest for the week.", "content": { "application/json": { "schema": { "type": "object", "required": [ "truncated", "week_start", "week_end", "previous_week_start", "next_week_start", "timezone", "counts", "finished", "needs_attention", "in_progress", "waiting" ], "properties": {
+          "200": { "description": "The grouped digest for the week.", "content": { "application/json": { "schema": { "type": "object", "required": [ "truncated", "week_start", "week_end", "previous_week_start", "next_week_start", "current_week_start", "timezone", "counts", "finished", "needs_attention", "in_progress", "waiting" ], "properties": {
             "truncated": { "type": "boolean", "description": "True when the Thread scan stopped at its page cap (50 pages of 100 Threads), so older Threads may be missing from every group." },
             "week_start":{ "type": "string", "format": "date" },
             "week_end": { "type": "string", "format": "date", "description": "First day after the week (exclusive)." },
             "previous_week_start": { "type": "string", "format": "date" },
             "next_week_start": { "type": "string", "format": "date" },
+            "current_week_start": { "type": "string", "format": "date", "description": "Monday of the week that contains now in the tz zone. Clients use it to disable navigation past the current week." },
             "timezone": { "type": "string" },
             "counts": { "type": "object", "properties": { "finished": { "type": "integer" }, "needs_attention": { "type": "integer" }, "in_progress": { "type": "integer" }, "waiting": { "type": "integer" } } },
             "finished": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },

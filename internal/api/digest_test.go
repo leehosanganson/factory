@@ -51,6 +51,29 @@ func TestDigestWindowFollowsViewerTimeZone(t *testing.T) {
 	}
 }
 
+func TestDigestWindowAcrossDaylightSavingChange(t *testing.T) {
+	// New York springs forward on 2026-03-08, inside the week Mon 2026-03-02 to Mon 2026-03-09. That week is
+	// 23 hours short in absolute time, so its end is 04:00 UTC, not 05:00 UTC.
+	ny := mustDigestWindow(t, "week_start=2026-03-02&tz=America/New_York", time.Time{})
+	if got, want := ny.start.UTC().Format(time.RFC3339), "2026-03-02T05:00:00Z"; got != want {
+		t.Errorf("New York start = %s, want %s", got, want)
+	}
+	if got, want := ny.end.UTC().Format(time.RFC3339), "2026-03-09T04:00:00Z"; got != want {
+		t.Errorf("New York end = %s, want %s", got, want)
+	}
+	// London springs forward on 2026-03-29, inside the week Mon 2026-03-23 to Mon 2026-03-30.
+	london := mustDigestWindow(t, "week_start=2026-03-23&tz=Europe/London", time.Time{})
+	if got, want := london.start.UTC().Format(time.RFC3339), "2026-03-23T00:00:00Z"; got != want {
+		t.Errorf("London start = %s, want %s", got, want)
+	}
+	if got, want := london.end.UTC().Format(time.RFC3339), "2026-03-29T23:00:00Z"; got != want {
+		t.Errorf("London end = %s, want %s", got, want)
+	}
+	if got := london.end.Format(digestDateLayout); got != "2026-03-30" {
+		t.Errorf("London end day = %s, want 2026-03-30", got)
+	}
+}
+
 func TestDigestWindowDefaultsToCurrentMondayWeekInViewerZone(t *testing.T) {
 	// Sunday 2026-12-06 13:00 UTC is already Monday 2026-12-07 02:00 in Auckland (UTC+13).
 	now := time.Date(2026, 12, 6, 13, 0, 0, 0, time.UTC)
@@ -75,6 +98,11 @@ func TestDigestWindowRejectsBadInput(t *testing.T) {
 		"week_start=2026-12-07&week_start=2026-12-14",
 		"tz=Not/AZone",
 		"tz=",
+		"week_start=2026-12-08",
+		"week_start=2026-12-08&tz=Asia/Tokyo",
+		"week_start=2026-12-06&tz=Asia/Tokyo",
+		"week_start=2026-12-07&tz=Local",
+		"tz=Local",
 	} {
 		values, err := url.ParseQuery(query)
 		if err != nil {

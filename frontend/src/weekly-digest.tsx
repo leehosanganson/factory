@@ -10,6 +10,7 @@ export type Digest = {
   week_end: string;
   previous_week_start: string;
   next_week_start: string;
+  current_week_start: string;
   timezone: string;
   counts: { finished: number; needs_attention: number; in_progress: number; waiting: number };
   finished: DigestItem[];
@@ -39,22 +40,41 @@ export function weekLabel(digest: Pick<Digest, 'week_start' | 'week_end'>) {
   return `${first.toLocaleDateString(undefined, { weekday: 'short', ...dayWords })} to ${last.toLocaleDateString(undefined, { weekday: 'short', ...dayWords })}`;
 }
 
-// countSentence states the counts in plain words, leaving out a zero waiting count.
+// weekRelation places the viewed week against the viewer's current week.
+function weekRelation(digest: Pick<Digest, 'week_start' | 'next_week_start' | 'current_week_start'>): 'this' | 'last' | 'other' {
+  if (digest.week_start === digest.current_week_start) return 'this';
+  if (digest.next_week_start === digest.current_week_start) return 'last';
+  return 'other';
+}
+
+// weekEyebrow names the viewed week as "This week", "Last week" or "Week of Nov 30".
+function weekEyebrow(digest: Digest) {
+  const relation = weekRelation(digest);
+  if (relation === 'this') return 'This week';
+  if (relation === 'last') return 'Last week';
+  return `Week of ${dayFrom(digest.week_start).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+}
+
+// weekPhrase is how the page refers to the viewed week in sentences: "this week" or "that week".
+function weekPhrase(digest: Digest) {
+  return weekRelation(digest) === 'this' ? 'this week' : 'that week';
+}
+
+// countSentence always states all four counts in plain words, including a zero waiting count.
 export function countSentence(counts: Digest['counts']) {
-  const parts = [`${counts.finished} finished`, `${counts.needs_attention} need you`, `${counts.in_progress} in progress`];
-  if (counts.waiting > 0) parts.push(`${counts.waiting} waiting to start`);
-  return parts.join(', ');
+  return [`${counts.finished} finished`, `${counts.needs_attention} need you`, `${counts.in_progress} in progress`, `${counts.waiting} waiting to start`].join(', ');
 }
 
 const truncatedNote = 'Only the most recent requests were checked, so older ones may be missing from this week.';
 
 // digestText is the plain-text summary for "Copy as text", with titles and pull request links, for chat or email.
 export function digestText(digest: Digest) {
+  const phrase = weekPhrase(digest);
   const lines = [`Factory: what got done, ${weekLabel(digest)}`, countSentence(digest.counts), ''];
   if (digest.truncated) lines.push(truncatedNote, '');
   const section = (heading: string, items: DigestItem[], describe: (item: DigestItem) => string) => {
     lines.push(heading);
-    if (!items.length) lines.push('- Nothing this week');
+    if (!items.length) lines.push(`- Nothing ${phrase}`);
     for (const item of items) lines.push(`- ${describe(item)}`);
     lines.push('');
   };
@@ -69,6 +89,15 @@ export function digestText(digest: Digest) {
   section('In progress', digest.in_progress, (item) => threadLabel(item));
   section('Waiting to start', digest.waiting, (item) => threadLabel(item));
   return lines.join('\n').trimEnd() + '\n';
+}
+
+// Line shows a request's title on its own line and its metadata, separated by dots, on the line below.
+function Line({ title, meta }: { title: string; meta: ReactNode[] }) {
+  const parts = meta.filter(Boolean);
+  return <>
+    <span className="digest-title">{title}</span>
+    {parts.length > 0 && <span className="digest-meta">{parts.map((part, index) => <span key={index}>{index > 0 && ' · '}{part}</span>)}</span>}
+  </>;
 }
 
 function DigestRows({ items, heading, empty, describe }: { items: DigestItem[]; heading: string; empty: string; describe: (item: DigestItem) => ReactNode }) {
@@ -118,36 +147,41 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   }
 
   const empty = !!digest && digest.counts.finished + digest.counts.needs_attention + digest.counts.in_progress + digest.counts.waiting === 0;
+  const viewingCurrent = !!digest && digest.week_start === digest.current_week_start;
+  // Next week is offered only up to the current week; a later week has nothing yet to show.
+  const nextIsFuture = !!digest && digest.next_week_start > digest.current_week_start;
+  const headline = !digest ? 'What got done' : { this: 'What got done this week', last: 'What got done last week', other: 'What got done that week' }[weekRelation(digest)];
   return <section className="panel digest-panel" aria-labelledby="digest-title">
     <div className="digest-header">
       <div>
-        <p className="review-kicker">This week</p>
-        <h1 id="digest-title">What got done</h1>
+        <p className="review-kicker">{digest ? weekEyebrow(digest) : 'This week'}</p>
+        <h1 id="digest-title">{headline}</h1>
         {digest && <p className="digest-week" role="status">{weekLabel(digest)}</p>}
       </div>
       <div className="digest-actions">
         <button type="button" className="secondary" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)}>Previous week</button>
-        <button type="button" className="secondary" disabled={weekStart === null} onClick={() => setWeekStart(null)}>This week</button>
-        <button type="button" className="secondary" disabled={!digest || weekStart === null} onClick={() => digest && setWeekStart(digest.next_week_start)}>Next week</button>
+        <button type="button" className="secondary" disabled={!digest || viewingCurrent} onClick={() => setWeekStart(null)}>This week</button>
+        <button type="button" className="secondary" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)}>Next week</button>
         <button type="button" disabled={!digest} onClick={() => void copyText()}>Copy as text</button>
       </div>
     </div>
-    {copied && <p className="muted" role="status">{copied}</p>}
+    {copied && <p className="digest-copied" role="status">{copied}</p>}
     {loading && !digest && <p className="muted" role="status">Loading this week…</p>}
     {error && <p className="error" role="alert">{error} <button type="button" className="secondary" onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
     {digest && <>
       <p className="digest-counts" aria-live="polite">{countSentence(digest.counts)}</p>
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
-      {empty ? <div className="digest-empty"><h2>Nothing happened in this week</h2><p className="muted">No requests finished, need you, or are in progress in this week. Use Previous week to look back.</p></div> : <>
-        <DigestRows items={digest.finished} heading="Finished" empty="Nothing finished this week." describe={(item) => <>
-          <strong>{threadLabel(item)}</strong>
-          {item.project && <span className="digest-meta"> · Project {item.project}</span>}
-          {item.finished_at && <span className="digest-meta"> · Finished {finishedWords(item.finished_at)}</span>}
-          {item.pull_request && <span className="digest-meta"> · <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">Pull request #{item.pull_request.number}</a></span>}
-        </>}/>
-        <DigestRows items={digest.needs_attention} heading="Needs attention" empty="Nothing needs you this week." describe={(item) => <><strong>{threadLabel(item)}</strong><span className="digest-meta"> · {item.needs_answer ? 'Needs your answer' : 'Needs your attention'}</span></>}/>
-        <DigestRows items={digest.in_progress} heading="In progress" empty="Nothing is being worked on." describe={(item) => <><strong>{threadLabel(item)}</strong><span className="digest-meta"> · Working</span></>}/>
-        <DigestRows items={digest.waiting} heading="Waiting to start" empty="Nothing is waiting to start." describe={(item) => <><strong>{threadLabel(item)}</strong><span className="digest-meta"> · Waiting to start</span></>}/>
+      {empty ? <div className="digest-empty">{digest.truncated
+        ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
+        : <><h2>{`Nothing happened ${weekPhrase(digest)}`}</h2><p className="muted">No requests finished, needed you, were in progress, or were waiting to start {weekPhrase(digest)}. Use Previous week to look back.</p></>}</div> : <>
+        <DigestRows items={digest.finished} heading="Finished" empty={`Nothing finished ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[
+          item.project && `Project ${item.project}`,
+          item.finished_at && <span className="digest-date">Finished {finishedWords(item.finished_at)}</span>,
+          item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">Pull request #{item.pull_request.number}</a>,
+        ]} />}/>
+        <DigestRows items={digest.needs_attention} heading="Needs attention" empty={`Nothing needs you ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
+        <DigestRows items={digest.in_progress} heading="In progress" empty={`Nothing was being worked on ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={['Working']} />}/>
+        <DigestRows items={digest.waiting} heading="Waiting to start" empty={`Nothing was waiting to start ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={['Waiting to start']} />}/>
       </>}
     </>}
   </section>;

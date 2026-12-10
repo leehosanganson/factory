@@ -52,6 +52,7 @@ type digestResponse struct {
 	WeekEnd        string       `json:"week_end"`
 	PreviousWeek   string       `json:"previous_week_start"`
 	NextWeek       string       `json:"next_week_start"`
+	CurrentWeek    string       `json:"current_week_start"`
 	Timezone       string       `json:"timezone"`
 	Counts         digestCounts `json:"counts"`
 	Finished       []digestItem `json:"finished"`
@@ -76,6 +77,10 @@ func parseDigestWindow(query url.Values, now time.Time) (digestWindow, error) {
 		}
 		name = values[0]
 	}
+	// Local depends on the server's zone, not the viewer's, so only named IANA zones are accepted.
+	if name == "Local" {
+		return digestWindow{}, restjobs.ErrInvalidInput
+	}
 	location, err := time.LoadLocation(name)
 	if err != nil {
 		return digestWindow{}, restjobs.ErrInvalidInput
@@ -89,14 +94,22 @@ func parseDigestWindow(query url.Values, now time.Time) (digestWindow, error) {
 		if err != nil || parsed.Format(digestDateLayout) != values[0] {
 			return digestWindow{}, restjobs.ErrInvalidInput
 		}
+		if parsed.Weekday() != time.Monday {
+			return digestWindow{}, restjobs.ErrInvalidInput
+		}
 		start = parsed
 	} else {
-		local := now.In(location)
-		back := (int(local.Weekday()) + 6) % 7
-		start = time.Date(local.Year(), local.Month(), local.Day()-back, 0, 0, 0, 0, location)
+		start = startOfDigestWeek(now, location)
 	}
 	end := time.Date(start.Year(), start.Month(), start.Day()+7, 0, 0, 0, 0, location)
 	return digestWindow{start: start, end: end, location: location}, nil
+}
+
+// startOfDigestWeek is the Monday at midnight, in location, of the week that contains now.
+func startOfDigestWeek(now time.Time, location *time.Location) time.Time {
+	local := now.In(location)
+	back := (int(local.Weekday()) + 6) % 7
+	return time.Date(local.Year(), local.Month(), local.Day()-back, 0, 0, 0, 0, location)
 }
 
 func (w digestWindow) contains(at time.Time) bool {
@@ -219,7 +232,8 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 			return
 		}
 	}
-	window, err := parseDigestWindow(r.URL.Query(), time.Now())
+	now := time.Now()
+	window, err := parseDigestWindow(r.URL.Query(), now)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -247,5 +261,6 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 		return
 	}
 	digest.Truncated = truncated
+	digest.CurrentWeek = startOfDigestWeek(now, window.location).Format(digestDateLayout)
 	writeJSON(w, http.StatusOK, digest)
 }

@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"testing"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -39,6 +40,23 @@ func TestDigestScanStopsAtPageCapAndReportsTruncation(t *testing.T) {
 	}
 	if store.calls != digestMaxThreadPages {
 		t.Fatalf("store pages read = %d, want %d", store.calls, digestMaxThreadPages)
+	}
+}
+
+func TestStartOfDigestWeekUsesViewerZoneDay(t *testing.T) {
+	// Sunday 23:30 in UTC is already Monday 12:30 in Auckland, so the viewer's current week starts on the next day.
+	now := time.Date(2026, 12, 13, 23, 30, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		zone string
+		want string
+	}{{"UTC", "2026-12-07"}, {"Pacific/Auckland", "2026-12-14"}} {
+		location, err := time.LoadLocation(tc.zone)
+		if err != nil {
+			t.Fatalf("LoadLocation(%s): %v", tc.zone, err)
+		}
+		if got := startOfDigestWeek(now, location).Format(digestDateLayout); got != tc.want {
+			t.Errorf("%s: startOfDigestWeek = %s, want %s", tc.zone, got, tc.want)
+		}
 	}
 }
 
