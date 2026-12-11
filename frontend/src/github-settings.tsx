@@ -9,7 +9,9 @@ type Field = 'token' | 'repository' | 'general';
 type Errors = Partial<Record<Field, string>>;
 
 const base = '/ui/api/v1/github';
-const loadFailure = 'Factory could not load your GitHub settings. Refresh the page to try again.';
+const loadFailure = 'Factory could not load your GitHub settings.';
+const linkBase = '/ui/api/v1/git/projects';
+const folderBase = '/ui/api/v1/folder/projects';
 const startingText = 'Factory is starting or busy, so GitHub cannot be checked yet. Wait a moment, then select Try again.';
 // Repository errors that mean the token cannot read or change the repository, so a new token with the right permissions can fix them.
 const permissionCodes = ['github_repository_not_writable', 'github_repository_not_found'];
@@ -36,9 +38,9 @@ function explain(cause: unknown, fallback: string): string {
   return fallback;
 }
 
-// jumpTo moves the person to a field or heading on the Settings page. Fields take focus; headings only scroll into view.
-export function jumpTo(id: string, fallback = '') {
-  const target = document.getElementById(id) ?? (fallback ? document.getElementById(fallback) : null);
+// jumpTo moves the person to the first of these fields or headings that is on the page. Fields take focus; headings only scroll into view.
+export function jumpTo(...ids: string[]) {
+  const target = ids.map((id) => document.getElementById(id)).find((item): item is HTMLElement => item !== null);
   if (!target) return;
   target.scrollIntoView({ block: 'center' });
   if (target instanceof HTMLInputElement || target instanceof HTMLButtonElement) target.focus({ preventScroll: true });
@@ -49,13 +51,31 @@ export function NewTokenLink({ label }: { label: string }) {
   return <a className="github-token-button" href={githubTokenLink()} target="_blank" rel="noopener noreferrer">{label}</a>;
 }
 
-// OtherWays names the project paths that need no GitHub, so a copy without GitHub still has a next step.
+// OtherWays names the project paths that need no GitHub. The link and folder cards hide themselves when the
+// Controller answers 404 or 503 (or the link feature is not available), so the same reads decide which buttons show.
 export function OtherWays() {
+  const [shown, setShown] = useState<{ link: boolean; folder: boolean }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const probe = async (url: string, ready: (value: { available?: boolean }) => boolean) => {
+      try {
+        const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        if (!response.ok) return false;
+        return ready(await response.json().catch(() => ({})));
+      } catch {
+        return false;
+      }
+    };
+    void Promise.all([probe(linkBase, (value) => value.available === true), probe(folderBase, () => true)])
+      .then(([link, folder]) => { if (!controller.signal.aborted) setShown({ link, folder }); });
+    return () => controller.abort();
+  }, []);
+  if (!shown || (!shown.link && !shown.folder)) return null;
   return <div className="github-other-ways">
     <p>You can still work on code without GitHub:</p>
     <div className="actions">
-      <button type="button" className="secondary" onClick={() => jumpTo('git-link-title')}>Paste a public link</button>
-      <button type="button" className="secondary" onClick={() => jumpTo('folder-title')}>Use your projects folder</button>
+      {shown.link && <button type="button" className="secondary" onClick={() => jumpTo('git-link-title')}>Paste a public link</button>}
+      {shown.folder && <button type="button" className="secondary" onClick={() => jumpTo('folder-title')}>Use your projects folder</button>}
     </div>
   </div>;
 }
@@ -156,7 +176,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   if (missing || status?.available === false) {
     return <section className="panel narrow github-settings" aria-labelledby="github-title">
       <p className="eyebrow">GitHub setup</p><h1 id="github-title">GitHub connection</h1>
-      <p>This copy of Factory was started without GitHub support. Start Factory with the desktop launcher or <code>make up</code> to connect GitHub.</p>
+      <p>This copy of Factory was started without GitHub support. Start Factory with the desktop launcher, or ask the person who set it up to turn on GitHub.</p>
       <OtherWays/>
     </section>;
   }
@@ -172,11 +192,14 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   return <section className="panel narrow github-settings" aria-labelledby="github-title">
     <p className="eyebrow">GitHub setup</p><h1 id="github-title">GitHub connection</h1>
     {!status && !loadError && <p role="status">Loading GitHub settings...</p>}
-    {loadError && <p className="error" role="alert">{loadError}</p>}
+    {loadError && <>
+      <p className="github-field-error" role="alert">{loadError}</p>
+      <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
+    </>}
     {status && !status.connected && <>
       <p>Connect GitHub so finished work opens a pull request — a proposed change someone can review and merge — in your repository.</p>
       <p className="muted">Factory needs a token: a password-like code that lets Factory act on GitHub for you.</p>
-      <div className="actions"><a className="github-token-button" href={githubTokenLink()} target="_blank" rel="noopener noreferrer">Create a GitHub token</a></div>
+      <div className="actions"><a className={codes.token === 'github_token_rejected' ? 'github-token-button secondary' : 'github-token-button'} href={githubTokenLink()} target="_blank" rel="noopener noreferrer">Create a GitHub token</a></div>
       <ol>
         <li>Select "Create a GitHub token". GitHub opens in a new tab with the name, expiry and permissions already filled in.</li>
         <li>Choose the repositories Factory may use.</li>
@@ -198,7 +221,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       {confirm?.kind === 'disconnect' ? <div className="github-confirm" role="group" aria-label="Confirm disconnect">
         <p><strong>Disconnect GitHub?</strong> Factory forgets the token. Queued requests for these repositories will be cancelled. Requests already running are not stopped.</p>
         <div className="actions"><button type="button" className="danger" disabled={busy} onClick={disconnect}>Yes, disconnect GitHub</button><button type="button" className="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep it connected</button></div>
-      </div> : <div className="actions"><button type="button" className="github-danger" disabled={busy} onClick={() => setConfirm({ kind: 'disconnect' })}>Disconnect</button></div>}
+      </div> : <div className="actions"><button id="github-disconnect" type="button" className="github-danger" disabled={busy} onClick={() => setConfirm({ kind: 'disconnect' })}>Disconnect</button></div>}
 
       <h2 className="github-subheading">Repositories</h2>
       <p className="muted">A repository is the GitHub folder that holds a project's files. Factory can work in each repository you add here. When you ask for work, pick it in the Project list.</p>
@@ -220,10 +243,11 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         <p id="github-repository-help" className="muted">owner/repo, for example acme/website. You can paste the GitHub link.</p>
         {errors.repository && <p className="github-field-error" role="alert">{errors.repository}</p>}
         {permissionCodes.includes(codes.repository ?? '') && <div className="github-help">
-          <p className="muted">The token may not have access to this repository. Make a new token with this link and choose this repository on GitHub. GitHub cannot add access to a token that already exists, so then disconnect GitHub above and paste the new token.</p>
+          <p className="muted">Make a new token with this link, choose this repository on GitHub, then disconnect GitHub above and paste the new token.</p>
+          <small className="muted">Permissions: change code and open pull requests (Contents and Pull requests: Read and write).</small>
           <div className="actions"><NewTokenLink label="Create a new GitHub token"/></div>
         </div>}
-        <div className="actions"><button type="submit" disabled={busy || repository.trim() === ''}>Add</button></div>
+        <div className="actions"><button type="submit" className={permissionCodes.includes(codes.repository ?? '') ? 'secondary' : undefined} disabled={busy || repository.trim() === ''}>Add</button></div>
       </form>
     </>}
     <p role="status" className="github-note">{note}</p>

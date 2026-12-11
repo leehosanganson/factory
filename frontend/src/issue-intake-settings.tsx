@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { jumpTo, NewTokenLink, OtherWays } from './github-settings';
+import { jumpTo, NewTokenLink } from './github-settings';
 
 type IntakeSource = { alias: string; repository: string; label: string; enabled: boolean; last_checked_at?: string; last_error: string };
 type GitHubState = { available: boolean; connected: boolean };
 
 const base = '/ui/api/v1/intake';
 const githubBase = '/ui/api/v1/github';
-const loadFailure = 'Factory could not load issue settings. Refresh the page to try again.';
+const loadFailure = 'Issue settings did not load.';
 const saveFailure = 'Factory could not save this issue setting. Try again.';
 
 // RequestFailure keeps the server's plain message for the screen.
@@ -30,25 +30,25 @@ function lastErrorText(code: string): string {
   switch (code) {
     case '': return '';
     case 'issues_forbidden': return 'GitHub would not let Factory read issues. Your token needs Issues: Read and write.';
-    case 'token_rejected': return 'GitHub did not accept the token. Reconnect GitHub above.';
+    case 'token_rejected': return 'GitHub no longer accepts the saved token. Disconnect GitHub, then connect it with a new token.';
     case 'rate_limited': return 'GitHub asked Factory to slow down. It will try again later.';
     case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again. If this keeps happening, close the other Factory copy that uses this database.';
     case 'project_disconnected': return 'This repository is no longer connected. Add it again to keep checking its issues.';
-    case 'owner_changed': return 'Another Factory copy already watches this label for this repository. Change the label below to one no other copy uses, then save it.';
+    case 'owner_changed': return 'Another copy of Factory is already using this label for this repository. Pick a different label.';
     default: return 'Factory could not check GitHub issues. It will try again.';
   }
 }
 
 // problemAction offers the one step that fixes a problem, when a step exists on this page.
-function problemAction(code: string, alias: string): ReactNode {
+function problemAction(code: string, alias: string, repository: string): ReactNode {
   switch (code) {
     case 'issues_forbidden': return <>
-      <div className="actions"><NewTokenLink label="Create a new token with Issues: Read and write"/><button type="button" className="secondary" onClick={() => jumpTo('github-token', 'github-title')}>Go to GitHub</button></div>
-      <p className="muted issue-intake-note">GitHub cannot add a permission to a token that already exists, so the link makes a new token. Paste the new token in the GitHub card above. If GitHub is already connected, disconnect it there first.</p>
+      <p className="muted issue-intake-note">GitHub cannot add a permission to a token that already exists. Make a new token with this link, then paste it in the GitHub card above. If GitHub is already connected, disconnect it there first.</p>
+      <div className="issue-intake-actions"><NewTokenLink label="Create a new token with Issues: Read and write"/><button type="button" className="secondary" onClick={() => jumpTo('github-disconnect', 'github-token', 'github-title')}>Open GitHub settings</button></div>
     </>;
-    case 'token_rejected': return <div className="actions"><button type="button" className="secondary" onClick={() => jumpTo('github-token', 'github-title')}>Go to GitHub</button></div>;
-    case 'project_disconnected': return <div className="actions"><button type="button" className="secondary" onClick={() => jumpTo('github-repository', 'github-title')}>Add it again</button></div>;
-    case 'owner_changed': return <div className="actions"><button type="button" className="secondary" onClick={() => jumpTo(`issue-label-${alias}`)}>Change the label</button></div>;
+    case 'token_rejected': return <div className="issue-intake-actions"><NewTokenLink label="Create a new GitHub token"/><button type="button" className="secondary" onClick={() => jumpTo('github-disconnect', 'github-token', 'github-title')}>Reconnect GitHub</button></div>;
+    case 'project_disconnected': return <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => jumpTo('github-repository', 'github-title')}>{`Add ${repository} again`}</button></div>;
+    case 'owner_changed': return <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => jumpTo(`issue-label-${alias}`)}>Change the label</button></div>;
     default: return null;
   }
 }
@@ -136,8 +136,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
   if (unavailable) {
     return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
       {heading}
-      <p>Issue intake needs PostgreSQL storage, and this copy of Factory does not use it. Start Factory with PostgreSQL storage to turn it on.</p>
-      <OtherWays/>
+      <p>Checking GitHub issues needs Factory's shared database (PostgreSQL). This copy uses a simpler one.</p>
     </section>;
   }
 
@@ -152,8 +151,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
   if (github && !github.available) {
     return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
       {heading}
-      <p>GitHub isn't set up for this copy of Factory, so it can't watch issues. This copy of Factory was started without GitHub support. Start Factory with the desktop launcher or <code>make up</code> to connect GitHub.</p>
-      <OtherWays/>
+      <p>GitHub isn't set up for this copy of Factory, so it can't watch issues. Start Factory with the desktop launcher, or ask the person who set it up to turn on GitHub.</p>
     </section>;
   }
 
@@ -167,19 +165,22 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
       <li>The new request appears on the board under Work.</li>
       <li>Anyone who can add the label can start agent work with that issue's text, so only people trusted to start work should be able to add it.</li>
     </ul>
-    {loadError && <p className="error" role="alert">{loadError}</p>}
+    {loadError && <>
+      <p className="github-field-error" role="alert">{loadError}</p>
+      <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
+    </>}
     {!sources && !loadError && <p role="status">Loading issue settings...</p>}
     {sources && sources.length === 0 && <p className="muted">Add a repository above to start work from its issues.</p>}
     {sources && sources.length > 0 && !connected && <div className="issue-intake-help">
       <p className="github-field-error" role="alert">Connect GitHub above first.</p>
-      <div className="actions"><button type="button" className="secondary" onClick={() => jumpTo('github-token', 'github-title')}>Go to GitHub</button></div>
+      <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => jumpTo('github-token', 'github-title')}>Open GitHub settings</button></div>
     </div>}
     {sources?.map((item) => {
       const label = labels[item.alias] ?? item.label;
       const error = errors[item.alias];
       const checked = item.last_checked_at ? `Last checked ${minutesAgo(item.last_checked_at, now)}.` : 'Factory has not checked yet.';
       const problem = item.enabled ? lastErrorText(item.last_error) : '';
-      const action = item.enabled ? problemAction(item.last_error, item.alias) : null;
+      const action = item.enabled ? problemAction(item.last_error, item.alias, item.repository) : null;
       const status = item.enabled ? [notices[item.alias], checked].filter(Boolean).join(' ') : [notices[item.alias], 'Off. Factory is not checking this project.'].filter(Boolean).join(' ');
       const switchDisabled = busy === item.alias || !connected;
       return <div className="issue-intake-project" key={item.alias}>

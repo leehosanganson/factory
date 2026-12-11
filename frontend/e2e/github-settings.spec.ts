@@ -218,14 +218,19 @@ test('a disconnect that succeeds returns to the connect form', { tag: '@core' },
   await expect(page.getByLabel('GitHub token', { exact: true })).toBeVisible();
 });
 
-test('a failure while loading explains what to do in plain words', { tag: '@core' }, async ({ page }) => {
+test('a failure while loading offers Try again, which loads the settings', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
-  await stubGitHub(page, { status: 500, body: {} });
+  const github = await stubGitHub(page, { status: 500, body: {} });
   await signInAsOperator(page, fixture);
-  const alert = page.getByRole('alert').filter({ hasText: 'Factory could not load your GitHub settings. Refresh the page to try again.' });
+  const alert = page.getByRole('alert').filter({ hasText: 'Factory could not load your GitHub settings.' });
   await expect(alert).toBeVisible();
   await expect(githubRegion(page)).not.toContainText(/\b(404|500|503)\b/);
   await expect(page.getByLabel('GitHub token', { exact: true })).toHaveCount(0);
+  await expect(githubRegion(page).getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+  await elementShot(page, 'github-load-error');
+  github.answer(connected);
+  await githubRegion(page).getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(githubRegion(page).getByText('octo-user', { exact: true })).toBeVisible();
 });
 
 for (const [name, reply] of [
@@ -236,9 +241,10 @@ for (const [name, reply] of [
   test(`GitHub is explained as not available here (${name})`, { tag: '@core' }, async ({ page }) => {
     const fixture = await runtime();
     await stubGitHub(page, reply as Reply | Status);
+    await stubOtherPaths(page, { link: 'shown', folder: 'shown' });
     await signInAsOperator(page, fixture);
     await expect(page.getByText('This copy of Factory was started without GitHub support.', { exact: false })).toBeVisible();
-    await expect(page.getByText('Start Factory with the desktop launcher or make up to connect GitHub.', { exact: false })).toBeVisible();
+    await expect(page.getByText('Start Factory with the desktop launcher, or ask the person who set it up to turn on GitHub.', { exact: false })).toBeVisible();
     await expect(githubRegion(page).getByRole('button', { name: 'Paste a public link', exact: true })).toBeVisible();
     await expect(githubRegion(page).getByRole('button', { name: 'Use your projects folder', exact: true })).toBeVisible();
     await expect(page.getByLabel('GitHub token', { exact: true })).toHaveCount(0);
@@ -252,6 +258,24 @@ test('the connection screen on the real fixture is explained, not a broken form'
   await expect(githubRegion(page).getByRole('heading', { name: 'GitHub connection', exact: true })).toBeVisible();
   await expect(page.getByText(/This copy of Factory was started without GitHub support|Connect GitHub so finished work/).first()).toBeVisible();
 });
+
+const linkPath = /\/ui\/api\/v1\/git\/projects$/;
+const folderPath = /\/ui\/api\/v1\/folder\/projects$/;
+const unconfigured = { status: 503, body: { error: { code: 'github_unavailable', message: 'Connecting GitHub needs the Controller\'s setup directory and model key secret.' } } } as const;
+
+// stubOtherPaths answers the public-link and projects-folder reads. A card is on the page only when its read answers ok
+// (and the link card reports available), so these modes match what the real cards do.
+async function stubOtherPaths(page: Page, cards: { link: 'shown' | 'unavailable' | 'hidden'; folder: 'shown' | 'hidden' }) {
+  await page.route(linkPath, (route) => {
+    if (cards.link === 'shown') return route.fulfill({ json: { available: true, projects: [] } });
+    if (cards.link === 'unavailable') return route.fulfill({ json: { available: false, projects: [] } });
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.route(folderPath, (route) => {
+    if (cards.folder === 'shown') return route.fulfill({ json: { path: '/projects', available: true, projects: [], truncated: false, refresh_pending: false } });
+    return route.fulfill({ status: 503, json: {} });
+  });
+}
 
 const tokenLinkHref = /^https:\/\/github\.com\/settings\/personal-access-tokens\/new\?/;
 const shotCards = process.env.GITHUB_UI_SHOT_DIR;
@@ -310,6 +334,34 @@ test('a Factory that is starting is not called unconfigured, and Try again loads
   await expect(githubRegion(page).getByText('octo-user', { exact: true })).toBeVisible();
   await expect(githubRegion(page).getByRole('status').filter({ hasText: 'Factory is starting or busy' })).toHaveCount(0);
 });
+
+test('the other project paths are offered, and each button brings its card into view', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  await stubGitHub(page, unconfigured as Reply);
+  await stubOtherPaths(page, { link: 'shown', folder: 'shown' });
+  await signInAsOperator(page, fixture);
+  await githubRegion(page).getByRole('button', { name: 'Paste a public link', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeInViewport();
+  await githubRegion(page).getByRole('button', { name: 'Use your projects folder', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your projects folder', exact: true })).toBeInViewport();
+});
+
+for (const [name, cards, shownButtons] of [
+  ['public link card hidden', { link: 'hidden', folder: 'shown' }, ['Use your projects folder']],
+  ['public link not available', { link: 'unavailable', folder: 'shown' }, ['Use your projects folder']],
+  ['projects folder card hidden', { link: 'shown', folder: 'hidden' }, ['Paste a public link']],
+  ['both cards hidden', { link: 'hidden', folder: 'hidden' }, []],
+] as const) {
+  test(`a button is absent when its card is not on the page (${name})`, { tag: '@core' }, async ({ page }) => {
+    const fixture = await runtime();
+    await stubGitHub(page, unconfigured as Reply);
+    await stubOtherPaths(page, cards);
+    await signInAsOperator(page, fixture);
+    await expect(githubRegion(page).getByRole('button', { name: 'Paste a public link', exact: true })).toHaveCount(shownButtons.includes('Paste a public link') ? 1 : 0);
+    await expect(githubRegion(page).getByRole('button', { name: 'Use your projects folder', exact: true })).toHaveCount(shownButtons.includes('Use your projects folder') ? 1 : 0);
+    for (const label of shownButtons) await expect(githubRegion(page).getByRole('button', { name: label, exact: true })).toBeVisible();
+  });
+}
 
 test('a repository added on Settings appears in the Project picker without a reload', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();

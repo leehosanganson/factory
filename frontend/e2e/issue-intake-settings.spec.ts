@@ -70,8 +70,8 @@ async function shoot(page: Page, name: string, scrollTo?: Locator) {
 
 const project = (overrides: Partial<Source> = {}): Source => ({ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: true, last_error: '', ...overrides });
 
-const unavailableCopy = 'Issue intake needs PostgreSQL storage, and this copy of Factory does not use it. Start Factory with PostgreSQL storage to turn it on.';
-const notSetUpCopy = "GitHub isn't set up for this copy of Factory, so it can't watch issues. This copy of Factory was started without GitHub support. Start Factory with the desktop launcher or make up to connect GitHub.";
+const unavailableCopy = "Checking GitHub issues needs Factory's shared database (PostgreSQL). This copy uses a simpler one.";
+const notSetUpCopy = "GitHub isn't set up for this copy of Factory, so it can't watch issues. Start Factory with the desktop launcher, or ask the person who set it up to turn on GitHub.";
 
 // Each state: name, the intake answer, the GitHub status, whether the switch is on, the status line, and an optional alert.
 const states: [string, { sources: Source[] } | Reply, GitHubStatus, boolean | null, string | null, string | null][] = [
@@ -79,7 +79,7 @@ const states: [string, { sources: Source[] } | Reply, GitHubStatus, boolean | nu
   ['intake-on-never-checked', { sources: [project()] }, githubConnected, true, 'Factory has not checked yet.', null],
   ['intake-on-checked', { sources: [project({ last_checked_at: minutesAgo(2) })] }, githubConnected, true, 'Last checked 2 minutes ago.', null],
   ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub would not let Factory read issues. Your token needs Issues: Read and write.'],
-  ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub did not accept the token. Reconnect GitHub above.'],
+  ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub no longer accepts the saved token. Disconnect GitHub, then connect it with a new token.'],
   ['intake-rate-limited', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'rate_limited' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub asked Factory to slow down. It will try again later.'],
   ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, false, null, 'Connect GitHub above first.'],
   ['intake-github-not-set-up', { sources: [project({ enabled: false })] }, githubNotSetUp, null, null, notSetUpCopy],
@@ -153,19 +153,20 @@ test('Connect GitHub above first has a control that focuses the token field', { 
   await stubIntake(page, { sources: [project({ enabled: false })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await region.getByRole('button', { name: 'Go to GitHub', exact: true }).click();
+  await region.getByRole('button', { name: 'Open GitHub settings', exact: true }).click();
   await expect(page.getByLabel('GitHub token', { exact: true })).toBeFocused();
   await elementShot(page, region, 'intake-github-not-connected');
 });
 
-test('a rejected token has a control that brings the GitHub card into view', { tag: '@core' }, async ({ page }) => {
+test('a rejected token has a Reconnect GitHub control that moves to Disconnect, and a new-token link', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await region.getByRole('button', { name: 'Go to GitHub', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'GitHub connection', exact: true })).toBeInViewport();
+  await expect(region.getByRole('link', { name: 'Create a new GitHub token', exact: true })).toHaveAttribute('href', tokenLinkHref);
+  await region.getByRole('button', { name: 'Reconnect GitHub', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeFocused();
   await elementShot(page, region, 'intake-token-rejected');
 });
 
@@ -175,7 +176,7 @@ test('a repository that was disconnected has a control that focuses the Add repo
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'project_disconnected' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await region.getByRole('button', { name: 'Add it again', exact: true }).click();
+  await region.getByRole('button', { name: 'Add octo/widgets again', exact: true }).click();
   await expect(page.getByLabel('Add a repository', { exact: true })).toBeFocused();
   await elementShot(page, region, 'intake-project-disconnected');
 });
@@ -186,7 +187,7 @@ test('a label another copy already watches has a control that focuses the label 
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'owner_changed' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await expect(region.getByRole('alert').filter({ hasText: 'Another Factory copy already watches this label' })).toBeVisible();
+  await expect(region.getByRole('alert').filter({ hasText: 'Another copy of Factory is already using this label' })).toBeVisible();
   await region.getByRole('button', { name: 'Change the label', exact: true }).click();
   await expect(region.getByLabel('Label to watch', { exact: true })).toBeFocused();
   await elementShot(page, region, 'intake-owner-changed');
@@ -203,13 +204,38 @@ test('a busy poller says what to do if it keeps happening, with no dead end', { 
 test('a Factory that is starting is not called unavailable, and Try again reloads the settings', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await stubGitHub(page, githubConnected);
-  await stubIntake(page, { status: 503, body: { error: { code: 'not_ready', message: 'The server is not accepting requests.' } } });
+  let fetches = 0;
+  await page.route(intakePath, (route) => {
+    fetches += 1;
+    if (fetches === 1) return route.fulfill({ status: 503, json: { error: { code: 'not_ready', message: 'The server is not accepting requests.' } } });
+    return route.fulfill({ json: { sources: [project({ last_checked_at: minutesAgo(2) })] } });
+  });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
   await expect(region.getByRole('status').filter({ hasText: 'Factory is starting or busy' })).toBeVisible();
-  await expect(region).not.toContainText('PostgreSQL storage');
-  await expect(region.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+  await expect(region).not.toContainText('PostgreSQL');
   await elementShot(page, region, 'intake-starting');
+  const before = fetches;
+  await region.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(projectSwitch(region, 'octo/widgets')).toBeVisible();
+  expect(fetches).toBeGreaterThan(before);
+});
+
+test('a failed load of issue settings says so briefly and offers Try again', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  await stubGitHub(page, githubConnected);
+  let fetches = 0;
+  await page.route(intakePath, (route) => {
+    fetches += 1;
+    if (fetches === 1) return route.fulfill({ status: 500, json: {} });
+    return route.fulfill({ json: { sources: [project({ enabled: false })] } });
+  });
+  await signInAsOperator(page, fixture);
+  const region = intakeRegion(page);
+  await expect(region.getByRole('alert').filter({ hasText: 'Issue settings did not load.' })).toBeVisible();
+  await elementShot(page, region, 'intake-load-error');
+  await region.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(projectSwitch(region, 'octo/widgets')).toBeVisible();
 });
 
 test('clicking the row text, not only the switch, turns intake on', { tag: '@core' }, async ({ page }) => {

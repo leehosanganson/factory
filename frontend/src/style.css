@@ -496,8 +496,14 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
 
 /* Next-step controls on the GitHub and issue intake cards: buttons that move to the field that fixes a problem. */
-.github-settings .github-help { margin: 8px 0; }
+.github-settings .github-help { margin: 0; }
+.github-settings .github-help > p { margin: 4px 0; }
+.github-settings .github-help small { display: block; margin: 4px 0 0; }
 .github-settings .github-other-ways { margin-top: 12px; }
+/* Applies to every settings card, not only GitHub: the 44px floor is the touch-target rule for this page. */
 .github-settings button { min-height: 44px; }
 .github-settings .github-other-ways .actions,
 .github-settings .issue-intake-help .actions { margin-top: 8px; }
+.github-settings .issue-intake-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.github-settings a.github-token-button.secondary { background: #f5f6f8; color: #394252; border: 1px solid #747d8e; }
+.github-settings a.github-token-button.secondary:hover { background: #e9edf4; }
