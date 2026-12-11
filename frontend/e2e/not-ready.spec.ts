@@ -1,0 +1,98 @@
+import { expect, test } from '@playwright/test';
+import type { Page, Route, TestInfo } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import type { Runtime } from './runtime.js';
+
+// A not_ready answer means the server refused before it ran the request. Reads retry on their own;
+// writes never retry, so the person decides whether to send again.
+const notReady = { status: 503, json: { error: { code: 'not_ready', message: 'The server is not accepting requests.' } } };
+const finalMessage = 'Factory is not responding. Check that it is running, then reload this page.';
+const writeMessage = 'Factory is starting up or busy. Nothing was sent. Try again.';
+const threadsURL = '**/ui/api/v1/threads?limit=50';
+const created = '2026-01-01T12:00:00Z';
+
+async function runtime(testInfo: TestInfo): Promise<Runtime> {
+  const path = testInfo.config.metadata.dashboardRuntimeFile;
+  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  return JSON.parse(await readFile(path, 'utf8')) as Runtime;
+}
+
+async function signInAsOperator(page: Page, fixture: Runtime) {
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+// countRequests counts GET calls to the thread list, so retries are visible.
+function countRequests(page: Page, urlPart: string) {
+  let count = 0;
+  page.on('request', (request) => {
+    if (request.method() === 'GET' && request.url().includes(urlPart)) count++;
+  });
+  return () => count;
+}
+
+test('a read that gets not_ready is retried, and the board loads without an error', async ({ page }, testInfo) => {
+  const fixture = await runtime(testInfo);
+  const thread = { id: 'not-ready-thread', status: 'done', created_at: created, updated_at: created };
+  // Registered first so it answers once the 503 below is used up.
+  await page.route(threadsURL, (route: Route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route(threadsURL, (route: Route) => route.fulfill(notReady), { times: 1 });
+  const threadReads = countRequests(page, '/ui/api/v1/threads?limit=50');
+
+  await signInAsOperator(page, fixture);
+
+  await expect(page.getByRole('heading', { name: 'Your requests', exact: true })).toBeVisible();
+  await expect(page.locator(`[data-thread-id="${thread.id}"]`)).toBeVisible();
+  await expect(page.getByText(finalMessage)).toHaveCount(0);
+  await expect(page.getByText(writeMessage)).toHaveCount(0);
+  await expect(page.locator('.notice.error')).toHaveCount(0);
+  expect(threadReads()).toBeGreaterThanOrEqual(2);
+});
+
+test('a read that keeps getting not_ready shows the final sentence once', async ({ page }, testInfo) => {
+  const fixture = await runtime(testInfo);
+  await page.route(threadsURL, (route: Route) => route.fulfill(notReady));
+  const threadReads = countRequests(page, '/ui/api/v1/threads?limit=50');
+
+  await signInAsOperator(page, fixture);
+
+  await expect(page.getByText(finalMessage)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(finalMessage)).toHaveCount(1);
+  expect(threadReads()).toBeGreaterThanOrEqual(4);
+});
+
+test('a write that gets not_ready is not retried', async ({ page }, testInfo) => {
+  const fixture = await runtime(testInfo);
+  let posts = 0;
+  await page.route('**/ui/api/v1/jobs**', (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { jobs: [], has_more: false } });
+    posts++;
+    return route.fulfill(notReady);
+  });
+
+  await signInAsOperator(page, fixture);
+  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Queue a request' })).toBeVisible();
+  await page.getByLabel('Task', { exact: true }).first().fill('Tidy the notes.');
+  await page.getByRole('button', { name: 'Queue request' }).click();
+
+  await expect(page.getByText(writeMessage)).toBeVisible();
+  await page.waitForTimeout(4_500);
+  expect(posts).toBe(1);
+  await expect(page.getByText(finalMessage)).toHaveCount(0);
+});
+
+test('the final sentence shows once in project scope too', async ({ page }, testInfo) => {
+  const fixture = await runtime(testInfo);
+  await page.route(threadsURL, (route: Route) => route.fulfill(notReady));
+  // The project list loads fine, so the only error on the board is the one for the request list.
+  await page.route('**/ui/api/v1/threads?scope=project**', (route: Route) => route.fulfill({ json: { threads: [], has_more: false } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+  await expect(page.getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
+});

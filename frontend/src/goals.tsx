@@ -144,7 +144,8 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
       <textarea id="goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
       {error && <p className="notice error" role="alert">{error}</p>}
       <div className="goal-actions">
-        <button type="submit" disabled={pending || !project}>{pending ? 'Creating…' : 'Create goal'}</button>
+        <button type="submit" disabled={pending || !project} aria-describedby={!pending && !project ? 'goal-create-reason' : undefined}>{pending ? 'Creating…' : 'Create goal'}</button>
+        {!pending && !project && <p className="muted disabled-reason" id="goal-create-reason">Choose a project to create a goal.</p>}
         {cancel && <button type="button" className="secondary" onClick={cancel}>Cancel</button>}
       </div>
     </form>
@@ -363,8 +364,8 @@ export function ThreadGoalControl({ threadID, repository, goal, csrf, owner, cha
       {goal && <p>Goal: <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`}>{goal.name}</a></p>}
       <GoalSelect id="thread-goal-select" label="Change goal" csrf={csrf} repository={repository} value={choice} current={goal} onChange={setChoice} disabled={pending}/>
       <div className="goal-actions">
-        <button type="submit" className="secondary" disabled={pending || unchanged}>{pending ? 'Saving…' : 'Save goal'}</button>
-        {unchanged && !pending && <span className="muted">Pick a different goal to turn on Save.</span>}
+        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={unchanged && !pending ? 'thread-goal-save-reason' : undefined}>{pending ? 'Saving…' : 'Save goal'}</button>
+        {unchanged && !pending && <span className="muted disabled-reason" id="thread-goal-save-reason">Pick a different goal to turn on Save.</span>}
       </div>
       {notice && <p className="muted" role="status">{notice}</p>}
     </form>

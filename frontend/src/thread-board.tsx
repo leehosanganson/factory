@@ -184,7 +184,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
           {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Queue.</p>}
           {editing !== draft.key && <div className="ticket-actions">
             <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }}>Edit</button>
-            <button type="button" aria-disabled={pending !== null} disabled={queueBlocked} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Queueing…' : 'Queue'}</button>
+            <button type="button" aria-disabled={pending !== null} disabled={queueBlocked} aria-describedby={queueBlocked ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Queueing…' : 'Queue'}</button>
+            {queueBlocked && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>Set up an AI model first. Then you can queue this request.</p>}
             <button type="button" className="secondary" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}>Discard</button>
           </div>}
         </article>)}

@@ -69,7 +69,7 @@
 .workbench .thread-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .workbench .thread-pagination:has(button), .workbench .thread-pagination:has([role="status"]:not(:empty)) { margin-top: 16px; }
 button.setup-blocked:disabled { background: #e6e9ee; color: #5c6370; opacity: 1; cursor: not-allowed; }
-.workbench .thread-pagination button[aria-disabled="true"] { opacity: .65; cursor: default; }
+.workbench .thread-pagination button[aria-disabled="true"] { opacity: .8; cursor: default; }
 .workbench .thread-pagination [role="status"] { font-size: .875rem; }
 .workbench .owner-board .thread-result:empty { display: none; }
 .workbench .thread-result:not(:empty) { border-top: 1px solid var(--line); padding-top: 20px; }
@@ -130,7 +130,7 @@ button.setup-blocked:disabled { background: #e6e9ee; color: #5c6370; opacity: 1;
 .workbench .draft-task { margin: 10px 0 8px; font-size: .875rem; font-weight: 600; line-height: 1.6; white-space: pre-wrap; max-height: 7.5rem; overflow-y: auto; }
 .workbench .draft-error { margin-bottom: 0; color: var(--red); font-size: .875rem; }
 .workbench .ticket-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.workbench .ticket-actions button[aria-disabled="true"] { opacity: .6; cursor: wait; background: var(--green); }
+.workbench .ticket-actions button[aria-disabled="true"] { opacity: .8; cursor: wait; background: var(--green); }
 .workbench .ticket-actions button, .workbench .draft-form button { min-height: 44px; padding: 8px 10px; font-size: .875rem; }
 .workbench .work-drop { display: flex; align-items: center; gap: 8px; padding: 12px; min-height: 48px; border: 1px dashed #747d8e; border-radius: 6px; color: var(--green-dark); background: #f6f8fd; font-size: .875rem; font-weight: 600; }
 .workbench .work-drop > span { font-size: 1.1rem; pointer-events: none; }
@@ -356,7 +356,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .workbench .ticket-state.is-stopping, .workbench .ticket-state.ticket-badge-answer { background: #fff4df; color: var(--amber); font-weight: 750; }
 .status.needs_answer { background: #fff6e7; color: #785014; }
 .answer-request.answered { border-color: var(--line); background: #f6f7f9; }
-.thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: #eef0f3; color: #7a818f; border-color: #c4cad4; cursor: not-allowed; }
+.thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: #eef0f3; color: #626977; border-color: #c4cad4; cursor: not-allowed; }
 .issue-intake h1 { line-height: normal; }
 .issue-intake-points { margin: 8px 0 12px; padding-left: 20px; }
 .issue-intake-points li + li { margin-top: 4px; }
@@ -367,7 +367,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .issue-intake-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #24272e40; transition: transform .15s; }
 .issue-intake-switch:checked { background: var(--green); }
 .issue-intake-switch:checked::after { transform: translateX(20px); }
-.issue-intake-switch:disabled { opacity: .5; cursor: not-allowed; }
+.issue-intake-switch:disabled { opacity: .65; cursor: not-allowed; }
 .issue-intake-name { flex: 1; font-weight: 650; }
 .issue-intake-state { font-weight: 650; min-width: 2.5ch; text-align: right; }
 .issue-intake-note { margin: 0 0 6px; font-size: .875rem; }
@@ -464,7 +464,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .workbench .digest-actions button { min-height: 44px; }
 .workbench .digest-actions .secondary { background: #fff; color: var(--green); border: 1px solid var(--green); font-weight: 650; }
 .workbench .digest-actions .secondary:hover { background: #eef4ff; }
-.workbench .digest-actions button:disabled, .workbench .digest-actions button:disabled:hover { background: #f1f2f4; color: #9aa2af; border: 1px dashed #c3cad5; cursor: not-allowed; }
+.workbench .digest-actions button:disabled, .workbench .digest-actions button:disabled:hover { background: #f1f2f4; color: #626977; border: 1px dashed #c3cad5; cursor: not-allowed; }
 .workbench .digest-copied { margin: 12px 0 0; color: var(--green); font-weight: 650; }
 .workbench .digest-counts { margin: 18px 0 4px; font-size: 1.05rem; font-weight: 650; }
 .workbench .digest-group { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -494,3 +494,13 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .first-run .actions a.secondary:hover { background: #e9edf4; }
 @media (max-width: 480px) { .first-run .actions a { flex: 1 1 100%; justify-content: center; } }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+
+/* ---- Batch 9: reasons for disabled actions ---- */
+/* A short line names what is missing. In a wide action row it takes its own line below the buttons, so the buttons stay in one row. On a phone the row is a column and the line sits directly under the primary button. */
+.disabled-reason { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
+.actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .ticket-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
+/* In a narrow column the buttons wrap, so the line sits directly under the primary button rather than after the secondary one. */
+.actions.reason-after-primary > .disabled-reason { order: 0; }
+@media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
+/* ---- end Batch 9 ---- */
