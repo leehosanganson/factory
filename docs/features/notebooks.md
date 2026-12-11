@@ -6,7 +6,7 @@ A notebook is a project in the projects folder that holds written pages, such as
 
 A notebook is a first-level folder under the projects folder. Its directory name is a slug made from the title: lowercase letters, numbers, and dashes, with a numeric suffix such as `-2` when the slug is taken. The title is kept in the notebook's metadata file, so it can be shown without reading the pages. A title has 1 to 80 characters and no control characters.
 
-Each page is a Markdown file directly under `pages/` in the notebook. A page name is 1 to 80 characters of lowercase letters, numbers, dots, underscores, and dashes, ending in `.md`. Names that start with `id_`, or that contain `.env`, `.pem`, or `.npmrc`, are refused. A page can be at most 256 KB, and a notebook may hold at most 200 pages.
+Each page is a Markdown file directly under `pages/` in the notebook. A page name is 1 to 80 characters of lowercase letters, numbers, dots, underscores, and dashes, starting with a letter or number, followed by `.md`. Names that start with `id_`, or that contain `.env`, `.pem`, or `.npmrc`, are refused. A page can be at most 256 KB, and a notebook may hold at most 200 pages.
 
 Templates create starting pages. The built-in templates are `blank`, `house-renovation`, `property-purchase`, `product-research`, and `diary`. An unknown template is refused.
 
@@ -16,11 +16,11 @@ Every notebook is a versioned project, so each change is recorded. A save made b
 
 A save sends the hash of the version the person last read. If the page has changed since then, the save is refused with a conflict and nothing is overwritten. Saving identical content returns the page without recording a change. A save with an empty hash creates a new page, and it is refused when the page already exists.
 
-Saves write to a temporary file in `pages/` first and then replace the page. A temporary file left behind by an interrupted save blocks later saves until it is removed.
+Saves write to a temporary file in `pages/` first and then replace the page. A temporary file left behind by an interrupted save is ignored by listing and saving, and is removed once it is more than a minute old.
 
 ## Reaching the Worker
 
-The Controller does not touch the folder itself. Browser requests under `/v1/folder/notebooks` queue a call, and the Worker picks it up from `POST /v1/worker/notebook/sync`. The Worker polls every 5 seconds, or every second while the Controller is hot after a browser call, and answers each call with its result.
+The Controller does not touch the folder itself. Browser requests under `/v1/folder/notebooks` queue a call, and the Worker picks it up from `POST /v1/worker/notebook/sync`. The Worker polls every 2 seconds, or every second while the Controller is hot after a browser call, runs the calls it was handed in order, then posts each call's result separately. A result the Controller refuses is logged and dropped, so the browser request times out and the person reloads the page.
 
 A call is refused with a service-unavailable answer when no Worker has synced in the last 60 seconds. A browser request that waits more than 10 seconds for its answer gets a gateway-timeout answer, and a call the Controller has not handed out after 15 seconds is dropped unrun. The Controller keeps at most 64 pending calls and 8 for any one notebook; a request beyond those limits is refused as busy.
 
