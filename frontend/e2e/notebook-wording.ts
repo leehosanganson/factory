@@ -6,8 +6,8 @@ import type { Page } from '@playwright/test';
 // or "reverted" is. The text checked is what a person can read or hear: visible text, and the labels,
 // titles, placeholders and alternative text the page exposes to assistive technology.
 const bannedPatterns: RegExp[] = [
-  /\bask factory\b/i,
-  /\bchat(s|ted|ting)?\b/i,
+  /\bask(s|ed|ing)?[\s-]+factory\b/i,
+  /\bchat(s|ted|ting|bot|bots)?\b/i,
   /\bassistants?\b/i,
   /\brepositor(y|ies)\b/i,
   /\bbranch(es|ed|ing)?\b/i,
@@ -17,8 +17,8 @@ const bannedPatterns: RegExp[] = [
   /\brevert(s|ed|ing)?\b/i,
   /\bdiffs?\b/i,
   /\bgit\b/i,
-  /\bversion control\b/i,
-  /\bpull requests?\b/i,
+  /\bversion[\s-]control\b/i,
+  /\bpull[\s-]requests?\b/i,
 ];
 
 // expectNoBannedNotebookWords waits for the notebook screen to settle, then fails with each banned word
