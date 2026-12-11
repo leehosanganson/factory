@@ -8,15 +8,16 @@ import { expectNoBannedNotebookWords } from './notebook-wording.js';
 
 // Delegating work on a highlighted part of a notebook page, against mocked routes. The request names the
 // highlight, its place in the page and what the agent should start with.
-const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.\n\nThe bathroom can wait.';
+const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.\n\nThe bathroom can wait.\n\nThe garden is last.';
 const highlighted = 'The kitchen needs new cabinets.';
 const instruction = 'Turn this into a shopping list.';
 const created = '2026-12-10T09:00:00Z';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
 const actionName = 'Hand this to an agent';
 const sendName = 'Send to the agent';
-const shortenedNote = 'Shortened here. The full highlight is sent.';
-const longNote = '(The highlight is longer than 4,000 characters, so only the first 4,000 are sent.)';
+const cappedNote = 'Shortened here. Only the first 4,000 characters of your highlight are sent.';
+const longNote = '(The highlight was too long, so only the first 4,000 characters are quoted here.)';
+const tooLongMessage = 'This request is too long for Factory to send. Shorten what you wrote, then send it again.';
 const selectionHelp = 'The highlighted words, your request and the notebook text are sent to the AI service.';
 
 type Posted = { body: { repository: string; task: string }; key: string };
@@ -149,8 +150,7 @@ test('a long highlight is shown shortened, and the request says it was cut at 4,
   await action(page).click();
   const form = selectionForm(page);
   await expect(form.locator('blockquote')).toHaveText(`${long.slice(0, 240)}…`);
-  await expect(form.getByText(shortenedNote, { exact: true })).toBeVisible();
-  await expect(form.getByText('The highlight is longer than 4,000 characters, so only the first 4,000 are sent.', { exact: true })).toBeVisible();
+  await expect(form.getByText(cappedNote, { exact: true })).toBeVisible();
   await form.getByLabel('What should the agent do with this part?').fill(instruction);
   await form.getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
@@ -205,7 +205,7 @@ test('clearing the selection returns the form to a whole-page hand-off, and the 
   await action(page).click();
   await selectionForm(page).getByRole('button', { name: 'Clear the selection', exact: true }).click();
   const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
-  await expect(form.getByLabel('What should the agent do?')).toBeVisible();
+  await expect(form.getByLabel('What should the agent do?')).toBeFocused();
   await expect(form.locator('blockquote')).toHaveCount(0);
   await expect(page.locator('#hand-off-help')).toContainText('The agent may read the whole notebook.');
   expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true);
@@ -232,6 +232,85 @@ test('a retried selection hand-off sends the same idempotency key, so a lost rep
   expect(posted[1].key).toBe(posted[0].key);
   expect(posted[0].key).toMatch(/^[0-9a-f-]{36}$/);
   expect(posted[1].body).toEqual(posted[0].body);
+});
+
+test('a triple-click on the last paragraph or a middle one gives the exact source lines', async ({ page }) => {
+  const posted: Posted[] = [];
+  await mockJobs(page, posted);
+  await openPage(page, pageText);
+  await page.getByText('The garden is last.', { exact: true }).click({ clickCount: 3 });
+  await expect(action(page)).toBeVisible();
+  await action(page).click();
+  await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
+  await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
+  expect(posted[0].body.task).toBe(expectedRequest('The garden is last.', '7-7', sha(pageText)));
+  await page.getByText('The bathroom can wait.', { exact: true }).click({ clickCount: 3 });
+  await action(page).click();
+  await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
+  await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
+  expect(posted[1].body.task).toBe(expectedRequest('The bathroom can wait.', '5-5', sha(pageText)));
+});
+
+test('a highlight longer than 12 KB is cut by bytes as well as characters, and the note says how many characters are sent', async ({ page }) => {
+  const emoji = '\u{1F600}'.repeat(3500);
+  const posted: Posted[] = [];
+  await mockJobs(page, posted);
+  await openPage(page, `# Renovation plan\n\n${emoji}`);
+  await selectText(page, emoji.slice(0, 2));
+  await action(page).click();
+  const form = selectionForm(page);
+  await form.getByLabel('What should the agent do with this part?').fill(instruction);
+  await expect(form.getByText('Shortened here. Only the first 3,072 characters of your highlight are sent.', { exact: true })).toBeVisible();
+  await form.getByRole('button', { name: sendName, exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
+  const quote = posted[0].body.task.split('\n').find((line) => line.startsWith('> '));
+  expect(quote).toBe(`> ${'\u{1F600}'.repeat(3072)}`);
+  expect(posted[0].body.task).toContain('(The highlight was too long, so only the first 3,072 characters are quoted here.)');
+});
+
+test('a request too large for the server says so in plain words and keeps the text', async ({ page }) => {
+  const huge = 'a'.repeat(250_000);
+  let calls = 0;
+  await page.route('**/ui/api/v1/jobs', async (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    calls += 1;
+    return route.fulfill({ status: 400, json: { error: { code: 'invalid_request', message: 'Request is invalid.' } } });
+  });
+  await openPage(page, pageText);
+  await selectText(page, highlighted);
+  await action(page).click();
+  const form = selectionForm(page);
+  await form.getByLabel('What should the agent do with this part?').fill(huge);
+  await form.getByRole('button', { name: sendName, exact: true }).click();
+  await expect(form.getByRole('alert')).toHaveText(tooLongMessage);
+  await expect(form.getByLabel('What should the agent do with this part?')).toHaveValue(huge);
+  expect(calls).toBe(1);
+});
+
+test('Cancel returns focus to the button that opened the form, and sends nothing', async ({ page }) => {
+  const posted: Posted[] = [];
+  await mockJobs(page, posted);
+  await openPage(page, pageText);
+  await selectText(page, highlighted);
+  await action(page).click();
+  await selectionForm(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Hand to an agent', exact: true })).toBeFocused();
+  expect(posted).toHaveLength(0);
+});
+
+test('Edit page is disabled while the hand-off form is open, so the request keeps the page version it started on', async ({ page }) => {
+  const posted: Posted[] = [];
+  await mockJobs(page, posted);
+  await openPage(page, pageText);
+  await selectText(page, highlighted);
+  await action(page).click();
+  await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toBeDisabled();
+  await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
+  await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
+  expect(posted[0].body.task).toBe(expectedRequest(highlighted, '3-3', sha(pageText)));
 });
 
 test('editing a page hides the selection action, so the editor is unchanged', async ({ page }) => {

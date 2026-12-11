@@ -37,7 +37,7 @@ const restoredNotice = 'Restored. The page shows the earlier version now, and th
 const handFailure = "Factory couldn't send this to an agent. Try again.";
 const handHelp = "The agent may read the whole notebook. Your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
 const jobWords: Record<string, string> = {
-  queued: 'Waiting for a Worker to start it.',
+  queued: 'Waiting for an agent to pick it up.',
   running: 'The agent is working on it.',
   succeeded: 'Finished. Review the changes before you keep them.',
   failed: 'Stopped with a problem. Open Requests to see why.',
@@ -61,12 +61,18 @@ function messageOf(caught: unknown): string {
 
 // A highlight is the text a person selected inside a rendered page, with the source lines of the blocks it
 // touches. Its text is plain text from the DOM and is only ever shown or sent as text.
-export type Highlight = { text: string; start: number; end: number };
+// The page facts travel with the highlight, so a request never pairs words from one version with another hash.
+export type Highlight = { text: string; start: number; end: number; file: string; title: string; hash: string };
+export type PageFacts = { file: string; title: string; hash: string };
 
 const highlightLimit = 4000;
+const highlightBytes = 12 << 10;
 const excerptLimit = 240;
+const quoteLimit = 120;
 const selectionHelp = "The agent may read the whole notebook. The highlighted words, your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
-const highlightShortened = 'The highlight is longer than 4,000 characters, so only the first 4,000 are sent.';
+const tooLongMessage = 'This request is too long for Factory to send. Shorten what you wrote, then send it again.';
+// A refusal for an invalid request is read as too long only when the request is this large, so the plain message is not shown for other refusals.
+const tooLongBytes = 200_000;
 
 // shortened returns the first limit characters of text, with an ellipsis when anything was left out.
 function shortened(text: string, limit: number): string {
@@ -74,46 +80,99 @@ function shortened(text: string, limit: number): string {
   return characters.length > limit ? `${characters.slice(0, limit).join('')}…` : text;
 }
 
-// readHighlight returns the selection inside the page body as a highlight, or null when there is no
-// usable selection: an empty or collapsed one, or one that starts or ends outside the body.
-export function readHighlight(body: HTMLElement | null): Highlight | null {
+// capHighlight returns the start of text that fits both limits: highlightLimit characters and highlightBytes of
+// UTF-8. It stops between characters, so a surrogate pair is never split.
+export function capHighlight(text: string): { quote: string; cut: boolean } {
+  const encoder = new TextEncoder();
+  let quote = '';
+  let characters = 0;
+  let bytes = 0;
+  for (const character of text) {
+    const size = encoder.encode(character).length;
+    if (characters === highlightLimit || bytes + size > highlightBytes) return { quote, cut: true };
+    quote += character;
+    characters++;
+    bytes += size;
+  }
+  return { quote, cut: false };
+}
+
+// edgePoint returns the first or last text position inside element, or its own edge when it holds no text.
+function edgePoint(element: HTMLElement, atEnd: boolean): Range {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  let first: Text | null = null;
+  let last: Text | null = null;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    first ??= node as Text;
+    last = node as Text;
+  }
+  const point = document.createRange();
+  if (atEnd && last) point.setStart(last, last.length);
+  else if (!atEnd && first) point.setStart(first, 0);
+  else point.setStart(element, atEnd ? element.childNodes.length : 0);
+  point.collapse(true);
+  return point;
+}
+
+// touchesBlock reports whether the range has text inside the block. A range that only ends at the block's
+// first position, or only starts at its last, does not count, so a boundary offset 0 never adds a block.
+function touchesBlock(range: Range, element: HTMLElement): boolean {
+  if (!range.intersectsNode(element)) return false;
+  const start = document.createRange();
+  start.setStart(range.startContainer, range.startOffset);
+  start.collapse(true);
+  const end = document.createRange();
+  end.setStart(range.endContainer, range.endOffset);
+  end.collapse(true);
+  if (end.compareBoundaryPoints(Range.START_TO_START, edgePoint(element, false)) <= 0) return false;
+  return start.compareBoundaryPoints(Range.START_TO_START, edgePoint(element, true)) < 0;
+}
+
+// readHighlight returns the selection inside the page body as a highlight, or null when there is no usable
+// selection. A selection whose ends sit just outside the body, such as after a triple-click on the last
+// paragraph, is clamped to the body. It counts only when all of its text is inside the body.
+export function readHighlight(body: HTMLElement | null, page: PageFacts): Highlight | null {
   const selection = window.getSelection();
   if (!body || !selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
-  if (!body.contains(selection.anchorNode) || !body.contains(selection.focusNode)) return null;
-  const text = selection.toString().trim();
-  if (text === '') return null;
-  const range = selection.getRangeAt(0);
+  const whole = selection.toString().trim();
+  const range = selection.getRangeAt(0).cloneRange();
+  const inside = document.createRange();
+  inside.selectNodeContents(body);
+  if (range.compareBoundaryPoints(Range.START_TO_START, inside) < 0) range.setStart(inside.startContainer, inside.startOffset);
+  if (range.compareBoundaryPoints(Range.END_TO_END, inside) > 0) range.setEnd(inside.endContainer, inside.endOffset);
+  const text = range.toString().trim();
+  if (text === '' || text !== whole) return null;
   // The blocks the selection touches, keeping only the innermost ones so a list reports its items, not the whole list.
-  const touched = Array.from(body.querySelectorAll<HTMLElement>('[data-line-start]')).filter((element) => range.intersectsNode(element));
+  const touched = Array.from(body.querySelectorAll<HTMLElement>('[data-line-start]')).filter((element) => touchesBlock(range, element));
   const innermost = touched.filter((element) => !touched.some((other) => other !== element && element.contains(other)));
   const starts = innermost.map((element) => Number(element.dataset.lineStart));
   const ends = innermost.map((element) => Number(element.dataset.lineEnd));
   if (starts.length === 0 || !starts.every(Number.isInteger) || !ends.every(Number.isInteger)) return null;
-  return { text, start: Math.min(...starts), end: Math.max(...ends) };
+  return { text, start: Math.min(...starts), end: Math.max(...ends), file: page.file, title: page.title, hash: page.hash };
 }
 
 function sameHighlight(left: Highlight | null, right: Highlight | null): boolean {
   if (left === null || right === null) return left === right;
-  return left.text === right.text && left.start === right.start && left.end === right.end;
+  return left.text === right.text && left.start === right.start && left.end === right.end && left.hash === right.hash && left.file === right.file;
 }
 
 // selectionTask builds the request text for a highlight: the person's instruction, where the highlight is, the
 // exact words, and what the agent should start with. The page version lets a reader see which text was meant.
-export function selectionTask(input: { instruction: string; title: string; file: string; hash: string; highlight: Highlight }): string {
-  const characters = Array.from(input.highlight.text);
-  const quote = characters.slice(0, highlightLimit).join('');
+export function selectionTask(input: { instruction: string; highlight: Highlight }): string {
+  const { highlight } = input;
+  const { quote, cut } = capHighlight(highlight.text);
   const lines = [
     input.instruction,
     '',
-    `Page: ${input.title.trim()}`,
-    `Path: pages/${input.file}`,
-    `Page version: ${input.hash}`,
-    `Source lines: ${input.highlight.start}-${input.highlight.end}`,
+    `Page: ${highlight.title.trim()}`,
+    `Path: pages/${highlight.file}`,
+    `Page version: ${highlight.hash}`,
+    `Source lines: ${highlight.start}-${highlight.end}`,
     '',
     'Highlighted words, as shown on the page and quoted exactly:',
     ...quote.split('\n').map((line) => `> ${line}`),
   ];
-  if (characters.length > highlightLimit) lines.push('', `(${highlightShortened})`);
+  if (cut) lines.push('', `(The highlight was too long, so only the first ${Array.from(quote).length.toLocaleString('en-US')} characters are quoted here.)`);
   lines.push('', 'Start with the highlighted part. You may read any page in this notebook. Edit other pages only if the work needs it.');
   return lines.join('\n');
 }
@@ -569,21 +628,18 @@ function OldVersion({ csrf, name, file, version }: { csrf: string; name: string;
   );
 }
 
-// HandToAgent asks for one job on this notebook. The job goes through the normal request path, with the
-// notebook as its project. Its text stays in the page until it is sent or the person cancels.
+// HandToAgent asks for one job on this notebook. Its text stays in the page until it is sent or the person cancels.
 // With a highlight, the form is in selection mode: the highlighted words are shown read-only and the request
 // names them. Without one, the form asks for work on the whole page.
-function HandToAgent({ csrf, name, title, file, hash, text, onText, onCancel, onClear, onSent, highlight }: {
+function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSent, highlight }: {
   csrf: string;
   name: string;
   title: string;
-  file: string;
-  hash: string;
   text: string;
   onText: (value: string) => void;
   onCancel: () => void;
   onClear: () => void;
-  onSent: (job: JobStatus) => void;
+  onSent: (job: JobStatus, quote: string | null) => void;
   highlight: Highlight | null;
 }) {
   const [busy, setBusy] = useState(false);
@@ -591,11 +647,18 @@ function HandToAgent({ csrf, name, title, file, hash, text, onText, onCancel, on
   // The key stays the same while the same request is retried, so a send whose reply was lost does not
   // queue a second job. A changed request gets a new key.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const hadHighlight = useRef(highlight !== null);
   const hint = text.trim() === '' ? 'hand-off-hint' : undefined;
   const instruction = text.trim();
+  // Clearing the selection moves focus to the instruction, so the person can keep writing it.
+  useEffect(() => {
+    if (hadHighlight.current && highlight === null) area.current?.focus();
+    hadHighlight.current = highlight !== null;
+  }, [highlight]);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const task = highlight ? selectionTask({ instruction, title, file, hash, highlight }) : instruction;
+    const task = highlight ? selectionTask({ instruction, highlight }) : instruction;
     const body = { repository: name, task };
     const fingerprint = JSON.stringify(body);
     if (!attempt.current || attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
@@ -605,14 +668,21 @@ function HandToAgent({ csrf, name, title, file, hash, text, onText, onCancel, on
     try {
       const created = await jobCall<{ job: JobStatus }>('/v1/jobs', 'POST', csrf, body, key);
       attempt.current = null;
-      onSent(created.job);
+      onSent(created.job, highlight ? shortened(highlight.text, quoteLimit) : null);
     } catch (caught) {
-      setError(messageOf(caught));
+      setError(refusalMessage(caught, task));
     } finally {
       setBusy(false);
     }
   }
+  const cap = highlight ? capHighlight(highlight.text) : null;
   const shownText = highlight ? shortened(highlight.text, excerptLimit) : '';
+  // One note says what was shortened: the sent words when the cap cut them, otherwise the on-screen excerpt.
+  let note = '';
+  if (highlight && cap) {
+    if (cap.cut) note = `Shortened here. Only the first ${Array.from(cap.quote).length.toLocaleString('en-US')} characters of your highlight are sent.`;
+    else if (shownText !== highlight.text) note = 'Shortened here. The full highlight is sent.';
+  }
   return (
     <section className="hand-off" aria-labelledby="hand-off-title">
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
@@ -622,18 +692,17 @@ function HandToAgent({ csrf, name, title, file, hash, text, onText, onCancel, on
           <div className="hand-excerpt">
             <p id="hand-excerpt-label" className="muted">Highlighted words</p>
             <blockquote aria-labelledby="hand-excerpt-label" className="hand-excerpt-text">{shownText}</blockquote>
-            {shownText !== highlight.text && <p className="muted">Shortened here. The full highlight is sent.</p>}
-            {Array.from(highlight.text).length > highlightLimit && <p className="muted">{highlightShortened}</p>}
+            {note && <p className="muted">{note}</p>}
           </div>
         )}
         <label htmlFor="hand-off-task">{highlight ? 'What should the agent do with this part?' : 'What should the agent do?'}</label>
-        <textarea id="hand-off-task" className="page-textarea" rows={5} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
+        <textarea id="hand-off-task" ref={area} className="page-textarea" rows={5} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
         <p id="hand-off-help" className="muted">{highlight ? selectionHelp : handHelp}</p>
         {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
         {error && <p role="alert" className="notebook-error">{error}</p>}
         <div className="actions">
           <button type="submit" disabled={busy || text.trim() === ''} aria-describedby={hint ? 'hand-off-hint' : undefined}>{busy ? 'Sending…' : 'Send to the agent'}</button>
-          {highlight && <button type="button" className="secondary" onClick={onClear} disabled={busy}>Clear the selection</button>}
+          {highlight && <button type="button" className="quiet" onClick={onClear} disabled={busy}>Clear the selection</button>}
           <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
         </div>
       </form>
@@ -641,9 +710,20 @@ function HandToAgent({ csrf, name, title, file, hash, text, onText, onCancel, on
   );
 }
 
+// refusalMessage says a refused request in plain words. An invalid request this large is almost always one that is too long.
+function refusalMessage(caught: unknown, task: string): string {
+  if (caught instanceof NotebookError && caught.code === 'invalid_request' && new TextEncoder().encode(task).length >= tooLongBytes) return tooLongMessage;
+  return messageOf(caught);
+}
+
 // HandStatus shows where a job handed to an agent stands, and checks again while it is queued or running.
-function HandStatus({ initial }: { initial: JobStatus }) {
+// It takes focus when it appears, so a keyboard user is not left at the top of the page.
+function HandStatus({ initial, quote }: { initial: JobStatus; quote: string | null }) {
   const [job, setJob] = useState(initial);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   useEffect(() => {
     if (job.status !== 'queued' && job.status !== 'running') return;
     let active = true;
@@ -656,9 +736,10 @@ function HandStatus({ initial }: { initial: JobStatus }) {
   }, [job.id, job.status]);
   return (
     <section className="hand-status" aria-labelledby="hand-status-title">
-      <h2 id="hand-status-title">Sent to the agent</h2>
+      <h2 id="hand-status-title" ref={heading} tabIndex={-1}>Sent to the agent</h2>
+      {quote !== null && <p className="hand-status-quote">“{quote}”</p>}
       <p>{jobWords[job.status] ?? 'Factory is working on it.'}</p>
-      <p className="muted">The result appears under <a className="page-action" href="#threads-title">Requests</a> when the agent finishes.</p>
+      <p className="muted">Sent to an agent. When it is done, its changes wait under <a href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>
     </section>
   );
 }
@@ -682,10 +763,15 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   // highlight is the text selected on the page now, and handHighlight is the one the open form was started with.
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [handHighlight, setHandHighlight] = useState<Highlight | null>(null);
+  const [handQuote, setHandQuote] = useState<string | null>(null);
   const bodyRef = useRef<HTMLElement>(null);
+  const toolRef = useRef<HTMLButtonElement>(null);
+  // returnFocus is set when the form is cancelled, so focus goes back to the button that opened it.
+  const returnFocus = useRef(false);
   // holdRef is set while the person presses the selection action. A tap can clear the selection before its click,
   // so selection changes are ignored until the press ends.
   const holdRef = useRef(false);
+  const holdTimer = useRef<number | undefined>(undefined);
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
   const dirty = editing && !!loaded && draft !== loaded.content;
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
@@ -745,18 +831,32 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
       setHighlight(null);
       return;
     }
+    if (!loaded) return;
+    const page: PageFacts = { file, title: loaded.page.title || file, hash: loaded.page.hash };
     const update = () => {
       if (holdRef.current) return;
-      const next = readHighlight(bodyRef.current);
+      const next = readHighlight(bodyRef.current, page);
       setHighlight((previous) => (sameHighlight(previous, next) ? previous : next));
     };
     update();
     document.addEventListener('selectionchange', update);
     return () => document.removeEventListener('selectionchange', update);
-  }, [editing, handing, loaded, pagePath]);
+  }, [editing, handing, loaded, pagePath, file]);
+
+  // Focus returns to the button that opened the form once it closes after a cancel.
+  useEffect(() => {
+    if (!handing && returnFocus.current) {
+      returnFocus.current = false;
+      toolRef.current?.focus();
+    }
+  }, [handing]);
+
+  // A pending hold timer is dropped when the page leaves the screen, so it never sets state after unmount.
+  useEffect(() => () => window.clearTimeout(holdTimer.current), []);
 
   function cancelHanding() {
     if (handText.trim() !== '' && !window.confirm(discardWarning)) return;
+    returnFocus.current = true;
     setHanding(false);
     setHandText('');
     setHandHighlight(null);
@@ -767,10 +867,13 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   function holdSelection() {
     holdRef.current = true;
     const release = () => {
-      window.setTimeout(() => {
+      window.clearTimeout(holdTimer.current);
+      holdTimer.current = window.setTimeout(() => {
         holdRef.current = false;
+        if (!loaded) return;
+        const page: PageFacts = { file, title: loaded.page.title || file, hash: loaded.page.hash };
         setHighlight((previous) => {
-          const next = readHighlight(bodyRef.current);
+          const next = readHighlight(bodyRef.current, page);
           return sameHighlight(previous, next) ? previous : next;
         });
       }, 400);
@@ -891,14 +994,14 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
       {!editing && (
         <>
           <div className="actions page-tools">
-            <button type="button" className="page-tool primary-tool" onClick={startEditing}>Edit page</button>
+            <button type="button" className="page-tool primary-tool" onClick={startEditing} disabled={handing}>Edit page</button>
             <a className="page-tool" href={historyHref(name, file)}>History</a>
-            <button type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
+            <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
           </div>
           {highlight && !handing && (
             // The action sits right after the page tools in the tab order, so a keyboard user reaches it with one Tab.
             // It is fixed to the bottom of the screen, so it does not move the text when it appears.
-            <div className="selection-action">
+            <div className="selection-action" role="region" aria-label="Selected text">
               <p className="selection-words" aria-hidden="true">{shortened(highlight.text, 60)}</p>
               <button
                 type="button"
@@ -915,17 +1018,15 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
               csrf={csrf}
               name={name}
               title={loaded.page.title || file}
-              file={file}
-              hash={loaded.page.hash}
               text={handText}
               onText={setHandText}
               onCancel={cancelHanding}
               onClear={clearHighlight}
               highlight={handHighlight}
-              onSent={(job) => { setHandJob(job); setHanding(false); setHandText(''); setHandHighlight(null); }}
+              onSent={(job, quote) => { setHandJob(job); setHandQuote(quote); setHanding(false); setHandText(''); setHandHighlight(null); }}
             />
           )}
-          {handJob && <HandStatus key={handJob.id} initial={handJob} />}
+          {handJob && <HandStatus key={handJob.id} initial={handJob} quote={handQuote} />}
           <article className="page-body" aria-label="Page" ref={bodyRef}>
             <PageBoundary>
               <Markdown source={loaded.content} shift={1} skipTitle={loaded.page.title} />

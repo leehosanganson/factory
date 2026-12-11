@@ -93,7 +93,8 @@ test('the hand-off form explains what the agent may read and what is sent, and s
   expect(posted[0].body).toEqual({ repository: 'house-plan', task });
   expect(posted[0].key).toMatch(/^[0-9a-f-]{36}$/);
   const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });
-  await expect(status).toContainText('Waiting for a Worker to start it.');
+  await expect(status).toContainText('Waiting for an agent to pick it up.');
+  await expect(status).toContainText('Nothing on your page changes until you keep them.');
   await expect(page.getByRole('textbox', { name: 'What should the agent do?' })).toHaveCount(0);
   // The job is checked again while it is queued, so the finished state appears without a reload.
   await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
