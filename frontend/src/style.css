@@ -69,7 +69,7 @@
 .workbench .thread-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .workbench .thread-pagination:has(button), .workbench .thread-pagination:has([role="status"]:not(:empty)) { margin-top: 16px; }
 button.setup-blocked:disabled { background: #e6e9ee; color: #5c6370; opacity: 1; cursor: not-allowed; }
-.workbench .thread-pagination button[aria-disabled="true"] { opacity: .65; cursor: default; }
+.workbench .thread-pagination button[aria-disabled="true"] { opacity: .8; cursor: default; }
 .workbench .thread-pagination [role="status"] { font-size: .875rem; }
 .workbench .owner-board .thread-result:empty { display: none; }
 .workbench .thread-result:not(:empty) { border-top: 1px solid var(--line); padding-top: 20px; }
@@ -130,7 +130,7 @@ button.setup-blocked:disabled { background: #e6e9ee; color: #5c6370; opacity: 1;
 .workbench .draft-task { margin: 10px 0 8px; font-size: .875rem; font-weight: 600; line-height: 1.6; white-space: pre-wrap; max-height: 7.5rem; overflow-y: auto; }
 .workbench .draft-error { margin-bottom: 0; color: var(--red); font-size: .875rem; }
 .workbench .ticket-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.workbench .ticket-actions button[aria-disabled="true"] { opacity: .6; cursor: wait; background: var(--green); }
+.workbench .ticket-actions button[aria-disabled="true"] { opacity: .8; cursor: wait; background: var(--green); }
 .workbench .ticket-actions button, .workbench .draft-form button { min-height: 44px; padding: 8px 10px; font-size: .875rem; }
 .workbench .work-drop { display: flex; align-items: center; gap: 8px; padding: 12px; min-height: 48px; border: 1px dashed #747d8e; border-radius: 6px; color: var(--green-dark); background: #f6f8fd; font-size: .875rem; font-weight: 600; }
 .workbench .work-drop > span { font-size: 1.1rem; pointer-events: none; }
@@ -248,8 +248,6 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
 .phone-alerts .quiet { padding: 6px 0; color: var(--green); text-decoration: underline; }
 .phone-alerts .quiet:hover { background: transparent; color: var(--green-dark); }
-.phone-alerts .phone-alerts-off { color: var(--red); }
-.phone-alerts .phone-alerts-off:hover { color: #832428; }
 .phone-alerts-form { display: grid; gap: 10px; max-width: 640px; margin-top: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .phone-alerts-form a { color: var(--green); font-weight: 650; }
 .phone-alerts-privacy { padding: 10px 12px; border-left: 3px solid var(--amber); border-radius: 0 8px 8px 0; background: #fff8ec; }
@@ -356,7 +354,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .workbench .ticket-state.is-stopping, .workbench .ticket-state.ticket-badge-answer { background: #fff4df; color: var(--amber); font-weight: 750; }
 .status.needs_answer { background: #fff6e7; color: #785014; }
 .answer-request.answered { border-color: var(--line); background: #f6f7f9; }
-.thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: #eef0f3; color: #7a818f; border-color: #c4cad4; cursor: not-allowed; }
+.thread-form input:disabled, .thread-form select:disabled, .thread-form textarea:disabled { background: #eef0f3; color: #626977; border-color: #c4cad4; cursor: not-allowed; }
 .issue-intake h1 { line-height: normal; }
 .issue-intake-points { margin: 8px 0 12px; padding-left: 20px; }
 .issue-intake-points li + li { margin-top: 4px; }
@@ -367,7 +365,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .issue-intake-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #24272e40; transition: transform .15s; }
 .issue-intake-switch:checked { background: var(--green); }
 .issue-intake-switch:checked::after { transform: translateX(20px); }
-.issue-intake-switch:disabled { opacity: .5; cursor: not-allowed; }
+.issue-intake-switch:disabled { opacity: .65; cursor: not-allowed; }
 .issue-intake-name { flex: 1; font-weight: 650; }
 .issue-intake-state { font-weight: 650; min-width: 2.5ch; text-align: right; }
 .issue-intake-note { margin: 0 0 6px; font-size: .875rem; }
@@ -464,7 +462,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .workbench .digest-actions button { min-height: 44px; }
 .workbench .digest-actions .secondary { background: #fff; color: var(--green); border: 1px solid var(--green); font-weight: 650; }
 .workbench .digest-actions .secondary:hover { background: #eef4ff; }
-.workbench .digest-actions button:disabled, .workbench .digest-actions button:disabled:hover { background: #f1f2f4; color: #9aa2af; border: 1px dashed #c3cad5; cursor: not-allowed; }
+.workbench .digest-actions button:disabled, .workbench .digest-actions button:disabled:hover { background: #f1f2f4; color: #626977; border: 1px dashed #c3cad5; cursor: not-allowed; }
 .workbench .digest-copied { margin: 12px 0 0; color: var(--green); font-weight: 650; }
 .workbench .digest-counts { margin: 18px 0 4px; font-size: 1.05rem; font-weight: 650; }
 .workbench .digest-group { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -494,3 +492,64 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .first-run .actions a.secondary:hover { background: #e9edf4; }
 @media (max-width: 480px) { .first-run .actions a { flex: 1 1 100%; justify-content: center; } }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+
+/* Next-step controls on the GitHub and issue intake cards: buttons that move to the field that fixes a problem. */
+.github-settings .github-help { margin: 12px 0 0; }
+.github-settings .github-field-error + .actions,
+.github-settings .github-field-error + .issue-intake-actions,
+.github-settings .github-field-error + .github-help { margin-top: 12px; }
+.github-settings .github-help > p { margin: 4px 0; }
+.github-settings .github-help small { display: block; margin: 8px 0 0; }
+.github-settings .issue-intake-help > .github-field-error { margin-top: 14px; }
+.github-settings .github-other-ways { margin-top: 12px; }
+/* Applies to every settings card, not only GitHub: the 44px floor is the touch-target rule for this page. */
+.github-settings button { min-height: 44px; }
+.github-settings .github-other-ways .actions,
+.github-settings .issue-intake-help .actions { margin-top: 8px; }
+.github-settings .issue-intake-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.github-settings a.github-token-button.secondary { background: #f5f6f8; color: #394252; border: 1px solid #747d8e; }
+.github-settings a.github-token-button.secondary:hover { background: #e9edf4; }
+@media (max-width: 480px) {
+  .github-settings .issue-intake-actions > button { width: 100%; }
+  .github-settings #github-title { line-height: 1.2; }
+}
+/* Notifications on the Requests board: "On this computer" and "On your phone" side by side. */
+.notify { max-width: none; width: 100%; margin-top: 20px; }
+.notify-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.notify-fallback { margin-top: 10px; }
+.notify .phone-alerts, .notify .phone-alerts-form { max-width: none; }
+.notify-choice { min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: .92rem; }
+.notify-choice h3 { margin: 0 0 2px; font-size: .95rem; }
+.notify-choice p { margin: 4px 0 0; }
+.notify-choice .alerts-control { margin-top: 6px; max-width: none; }
+.notify-choice .alerts-panel { margin-top: 0; max-width: none; padding: 0; border: 0; }
+.notify-choice .alerts-title { display: none; }
+.notify-choice .phone-alerts { margin-top: 8px; max-width: none; }
+.notify-choice .phone-alerts-form { max-width: none; margin-top: 8px; padding: 12px 14px; }
+.notify-choice a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
+.notify button { min-height: 44px; }
+.notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.notify code { white-space: nowrap; padding: 1px 6px; border-radius: 6px; background: #f5f6f8; }
+.phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.phone-alerts .phone-alerts-links button { min-height: 44px; }
+.notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: 8px; background: #f5f6f8; white-space: nowrap; overflow-x: auto; }
+.notify-solo { max-width: none; }
+.notify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.notify-app-helper { margin: 6px 0 0; }
+.requests-welcome > button { flex: none; }
+.requests-welcome > div:first-child { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 760px) {
+  .notify-choices { grid-template-columns: minmax(0, 1fr); }
+  .requests-welcome > button { order: -1; align-self: flex-end; }
+}
+
+/* ---- Batch 9: reasons for disabled actions ---- */
+/* A short line names what is missing. In a wide action row it takes its own line below the buttons, so the buttons stay in one row. On a phone the row is a column and the line sits directly under the primary button. */
+.disabled-reason { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
+.actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .ticket-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
+/* In a narrow column the buttons wrap, so the line sits directly under the primary button rather than after the secondary one. */
+.actions.reason-after-primary > .disabled-reason { order: 0; }
+@media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
+/* ---- end Batch 9 ---- */

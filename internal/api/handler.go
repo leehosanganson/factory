@@ -27,16 +27,15 @@ import (
 // to callers. Ready must report whether the server is accepting requests; a nil
 // callback is not ready.
 const (
-	maxRequestBodyBytes       = 2 << 20
-	maxTaskBytes              = 256 << 10
-	readinessConcurrencyLimit = 4
-	eventStreamConcurrency    = 16
-	eventStreamPollInterval   = 250 * time.Millisecond
-	eventStreamHeartbeat      = 15 * time.Second
-	eventStreamMaxLifetime    = 25 * time.Second
-	eventStreamWriteTimeout   = 2 * time.Second
-	submitterCursorTTL        = 15 * time.Minute
-	submitterCursorCapacity   = 10000
+	maxRequestBodyBytes     = 2 << 20
+	maxTaskBytes            = 256 << 10
+	eventStreamConcurrency  = 16
+	eventStreamPollInterval = 250 * time.Millisecond
+	eventStreamHeartbeat    = 15 * time.Second
+	eventStreamMaxLifetime  = 25 * time.Second
+	eventStreamWriteTimeout = 2 * time.Second
+	submitterCursorTTL      = 15 * time.Minute
+	submitterCursorCapacity = 10000
 )
 
 // Config bounds requests and exposes only operator-approved repository aliases.
@@ -115,7 +114,7 @@ type Handler struct {
 	manager          restjobs.Manager
 	key              restserver.APIKey
 	config           Config
-	readinessChecks  chan struct{}
+	readiness        *readinessGate
 	eventStreams     chan struct{}
 	cursorMu         sync.Mutex
 	cursors          map[string]submitterCursor
@@ -171,7 +170,8 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		aliases[alias] = struct{}{}
 	}
 	config.RepositoryAliases = aliases
-	h := &Handler{manager: manager, key: key, config: config, readinessChecks: make(chan struct{}, readinessConcurrencyLimit), eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
+	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
+	h.readiness = newReadinessGate(h.probeReadiness)
 	if err := h.loadHarnessSettings(); err != nil {
 		return nil, err
 	}
@@ -247,6 +247,8 @@ func (h *Handler) ready() bool {
 	return h.config.Ready != nil && h.config.Ready()
 }
 
+// readinessError reports why a request must be refused, or nil when the server
+// is ready. See readinessGate for how concurrent checks share one probe.
 func (h *Handler) readinessError(ctx context.Context) error {
 	if h.config.Ready == nil {
 		return nil
@@ -254,12 +256,10 @@ func (h *Handler) readinessError(ctx context.Context) error {
 	if !h.config.Ready() {
 		return errors.New("server not ready")
 	}
-	select {
-	case h.readinessChecks <- struct{}{}:
-		defer func() { <-h.readinessChecks }()
-	default:
-		return errors.New("readiness capacity exhausted")
-	}
+	return h.readiness.Check(ctx)
+}
+
+func (h *Handler) probeReadiness(ctx context.Context) error {
 	if h.config.ReadyError != nil {
 		return h.config.ReadyError(ctx)
 	}
