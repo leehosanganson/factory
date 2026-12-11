@@ -52,7 +52,24 @@ A notebook job is a job whose project is a notebook in the projects folder. The 
 
 Notebook jobs run no project checks. Neither the project's check preset nor operator-configured checks run, and no test command runs. The job's verification evidence records no checks, with the reason "Factory did not run checks because this is a notebook." A notebook job never reports a failed check. Ordinary projects keep their checks.
 
-The result is still one commit on the job's clone, stored in the notebook as `factory/<8-character job id>`. Reviewing, keeping and discarding that result are later steps.
+The result is still one commit on the job's clone, stored in the notebook as `factory/<8-character job id>`. Reviewing, keeping and discarding it are described in [Reviewing agent results](#reviewing-agent-results).
+
+## Reviewing agent results
+
+`GET /v1/folder/notebooks/{notebook}/results/{job}` reviews the result of a succeeded job in that notebook. The job must be a succeeded job whose project is this notebook, and its result must still be saved. Otherwise the answer is 404 `not_found`. The review reads nothing else and changes nothing. It answers `{"kept": bool, "pages": [...], "truncated": bool, "truncated_reason": "..."}`, where `kept` is true once the result has been merged into the notebook. Each page entry has `path`, `title`, `status`, an optional `problem`, and `regions`. A region has 1-based line ranges `before_start`, `before_end`, `after_start` and `after_end`, with the changed text as `before` and `after`. An insertion or deletion has an empty side. At most 200 pages are listed. Regions are given for the listed pages until the total changed text reaches 128 KB, and later regions are left out. Each cap that applies sets `truncated` and is named in `truncated_reason`. A page Factory cannot keep, such as one outside `pages/` or one that is not a regular file, is listed with a `problem`.
+
+`POST .../results/{job}/keep` merges the result into the notebook, with the job's request as the request for the commit subject `Kept Factory's changes: <request>`. A subject longer than 72 characters is cut at the last whole word that fits and ends with `…`. Edits the person made outside Factory are committed first as the person's own save, so the merge stays clean. The merge runs under the notebook's lock, and it is refused without changes in these cases:
+
+- The result changes files outside `pages/`, changes a page Factory cannot read, or changes more than 200 files, the same limit as one notebook's pages. The answer is 422 `result_unsupported`. Discard the result instead.
+- The result is already kept. The answer is 409 `result_kept`. If a restore-before has since undone that Keep, the answer is 409 `result_restored`, because Restore no longer applies.
+- A page changed both in the notebook and in the result. The answer is 409 `notebook_changes_clash`, with `pages` naming those pages and `base`, `mine` and `theirs` naming the commits that were compared. Nothing is kept.
+- Keeping would leave the notebook with more than 200 pages. The answer is 409 `notebook_full`.
+
+`POST .../results/{job}/discard` deletes the saved result. It is refused with 409 `result_kept` once the result has been kept, because the kept version now belongs to the notebook's history. Once a restore-before has undone the Keep, it is refused with 409 `result_restored`. To undo a kept result, use restore-before. Discard does not apply to a kept result.
+
+`POST .../results/{job}/restore-before` puts the pages a kept result changed back to their state before the Keep, as a new save by the person. It is refused with 409 `result_not_kept` when the result is not kept. When a page has changed since the Keep, nothing is restored and the answer is 409 `notebook_pages_changed`, with `pages` naming those pages. Open History on each page to choose a version. The restore is made through the same history as any other save, so it appears in History.
+
+Each refusal answers `{"error": {"code": "...", "message": "..."}}`, and `notebook_changes_clash` and `notebook_pages_changed` also carry the fields named above. The Keep and restore-before checks ignore leftover save files and other entries under `pages/`, as saves do, so they do not block the action. The messages use plain words. The dashboard does not offer these actions yet.
 
 ## Current limits
 
