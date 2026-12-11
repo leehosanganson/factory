@@ -34,6 +34,14 @@ A call is refused with a service-unavailable answer when no Worker has synced in
 
 A timed-out save may still have been applied by the Worker before the timeout, so the person should reload the page to see its state. Messages shown to the person use plain words and do not name version-control terms.
 
+## Handing work to an agent
+
+A notebook job is a job whose project is a notebook in the projects folder. The Worker decides this by reading the notebook's own metadata file when the job starts, so nothing in the request can make a project a notebook, and a project that only looks like one is treated as an ordinary project. Before the person's request, the Worker adds a preamble for the agent. It says the agent is a colleague in this person's notebook, that it may read any page, that new material goes in a new page named `pages/<8-character job id>-<short-name>.md`, and that changes to existing text are made in place. It also asks for a source for each fact added, plain language, and work kept to Markdown pages under `pages/`. The short name is at most 60 characters and uses only lowercase letters, digits and dashes, so the page name always fits the page rule. The person's request, the job's recorded request and the commit title are unchanged; only the text the agent receives has the preamble. A follow-up on a notebook job gets the same preamble, with that follow-up's own job id.
+
+Notebook jobs run no project checks. Neither the project's check preset nor operator-configured checks run, and no test command runs. The job's verification evidence records no checks, with the reason "Factory did not run checks because this is a notebook." A notebook job never reports a failed check. Ordinary projects keep their checks.
+
+The result is still one commit on the job's clone, stored in the notebook as `factory/<8-character job id>`. Reviewing, keeping and discarding that result are later steps.
+
 ## Current limits
 
 - No dashboard screen. The routes are reachable through the REST API and through the signed-in operator dashboard proxy under `/ui/api/`.
