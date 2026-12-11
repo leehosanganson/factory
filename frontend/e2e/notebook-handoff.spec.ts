@@ -17,7 +17,7 @@ const helpSentences = [
   "The agent's result comes back for you to review before anything is kept.",
 ];
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
-const reviewWords = 'Review the changes before you keep them. Factory does not run checks on notebooks.';
+const submitterWords = 'An operator reviews and keeps notebook changes.';
 const created = '2026-12-10T09:00:00Z';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
 
@@ -36,6 +36,10 @@ async function serveFolder(route: Route) {
   const path = new URL(route.request().url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
   if (path === '') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
   if (path === '/house-plan/pages') return route.fulfill({ json: { pages: [pageInfo()], truncated: false, skipped: [] } });
+  // The finished notebook job's result: one new page, with no regions to show.
+  if (path === '/house-plan/results/notebook-job-1') {
+    return route.fulfill({ json: { kept: false, pages: [{ path: 'pages/notebook-j-questions.md', title: 'Questions for the builder', status: 'added', regions: [{ before_start: 1, before_end: 0, after_start: 1, after_end: 4, before: '', after: '# Questions\n\n- Who is the builder?' }] }], truncated: false } });
+  }
   return route.fulfill({ json: { page: pageInfo(), content: pageText } });
 }
 
@@ -175,9 +179,11 @@ async function expectNoCodeWording(review: Locator) {
 test('a notebook job shows the review wording and hides the code-check and pull request notes', async ({ page }) => {
   await openNotebookJob(page, (await fixture()).submitterToken);
   const review = page.locator('.thread-result');
-  await expect(review.locator('.check-headline')).toHaveText(reviewWords);
+  await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
+  await expect(review.getByText(submitterWords, { exact: true })).toBeVisible();
   await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
-  await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
+  await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
+  await expect(review.locator('.check-headline')).toHaveCount(0);
   await expectNoCodeWording(review);
   await expectNoBannedNotebookWords(page, '.thread-result');
   await checkScreen(page, 'notebook-job', { tap: false, scope: '.thread-result' });
@@ -195,7 +201,9 @@ test('an operator sees a notebook job as a notebook while it runs, with no folde
 test('an operator sees the notebook review wording on a finished notebook job', async ({ page }) => {
   await openNotebookJob(page, (await fixture()).token);
   const review = page.locator('.thread-result');
-  await expect(review.locator('.check-headline')).toHaveText(reviewWords);
+  await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
+  await expect(review.getByRole('list', { name: 'Changed pages', exact: true }).getByRole('listitem')).toHaveCount(1);
+  await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
   await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
   await expectNoCodeWording(review);
   await expectNoBannedNotebookWords(page, '.thread-result');
