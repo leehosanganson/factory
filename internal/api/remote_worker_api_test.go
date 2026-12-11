@@ -291,6 +291,7 @@ func TestRemoteWorkerAPIRequiresAuthBeforeParsingOrRouting(t *testing.T) {
 	}{
 		{"/v1/worker/claims", "{"},
 		{"/v1/worker/unknown", ""},
+		{notebookSyncPath, `{"worker_id":"worker-one","boot_id":"boot-one","results":[]}`},
 	} {
 		response := remoteRequest(handler, tc.path, tc.body, "")
 		if response.Code != http.StatusUnauthorized {

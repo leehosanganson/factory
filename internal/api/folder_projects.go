@@ -45,6 +45,8 @@ type FolderProject struct {
 	Versioned bool   `json:"versioned"`
 	State     string `json:"state"`
 	Reason    string `json:"reason"`
+	Kind      string `json:"kind,omitempty"`
+	Title     string `json:"title,omitempty"`
 }
 
 // folderAction is a file operation the Worker runs against the projects folder.
@@ -400,6 +402,10 @@ func (h *Handler) remoteFolderSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, project := range request.Projects {
+		if project.Kind != "" && project.Kind != projectsfolder.NotebookKind || !validReportedNotebookTitle(project.Title) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
 		if !projectsfolder.ValidName(project.Name) && project.State != string(projectsfolder.StateRename) || !slices.Contains(folderStates, project.State) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
@@ -445,6 +451,8 @@ type folderProjectView struct {
 	Versioned bool   `json:"versioned"`
 	State     string `json:"state"`
 	Reason    string `json:"reason"`
+	Kind      string `json:"kind,omitempty"`
+	Title     string `json:"title,omitempty"`
 }
 
 // folderStatus builds the view. A name another project already uses is
@@ -476,17 +484,19 @@ func (h *Handler) folderStatus() folderView {
 		if state == string(projectsfolder.StateReady) && taken(project.Name) {
 			state, reason = string(projectsfolder.StateRename), "Another project already uses this name. Rename this folder."
 		}
-		view.Projects = append(view.Projects, folderProjectView{Name: project.Name, Versioned: project.Versioned, State: state, Reason: reason})
+		view.Projects = append(view.Projects, folderProjectView{Name: project.Name, Versioned: project.Versioned, State: state, Reason: reason, Kind: project.Kind, Title: project.Title})
 	}
 	return view
 }
 
 func isFolderPath(path string) bool {
-	return path == "/v1/folder/projects" || strings.HasPrefix(path, "/v1/folder/projects/") || strings.HasPrefix(path, "/v1/folder/actions/")
+	return path == "/v1/folder/projects" || strings.HasPrefix(path, "/v1/folder/projects/") || strings.HasPrefix(path, "/v1/folder/actions/") || isNotebookPath(path)
 }
 
 func folderDashboardRoute(path, method string) bool {
 	switch {
+	case isNotebookPath(path):
+		return notebookRouteAllowed(path, method)
 	case path == "/v1/folder/projects":
 		return method == http.MethodGet
 	case path == "/v1/folder/projects/refresh", path == "/v1/folder/projects/new":
@@ -506,6 +516,8 @@ func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	path := r.URL.Path
 	switch {
+	case isNotebookPath(path):
+		h.serveNotebook(w, r)
 	case path == "/v1/folder/projects" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, h.folderStatus())
 	case path == "/v1/folder/projects/refresh" && r.Method == http.MethodPost:

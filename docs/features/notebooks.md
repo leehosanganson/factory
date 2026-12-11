@@ -1,0 +1,34 @@
+# Notebooks
+
+A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, and save a page. This is the data layer and REST channel only; there is no dashboard screen for notebooks yet.
+
+## Where notebooks live
+
+A notebook is a first-level folder under the projects folder. Its directory name is a slug made from the title: lowercase letters, numbers, and dashes, with a numeric suffix such as `-2` when the slug is taken. The title is kept in the notebook's metadata file, so it can be shown without reading the pages. A title has 1 to 80 characters and no control characters.
+
+Each page is a Markdown file directly under `pages/` in the notebook. A page name is 1 to 80 characters of lowercase letters, numbers, dots, underscores, and dashes, starting with a letter or number, followed by `.md`. Names that start with `id_`, or that contain `.env`, `.pem`, or `.npmrc`, are refused. A page can be at most 256 KB, and a notebook may hold at most 200 pages.
+
+Templates create starting pages. The built-in templates are `blank`, `house-renovation`, `property-purchase`, `product-research`, and `diary`. An unknown template is refused.
+
+## History and saves
+
+Every notebook is a versioned project, so each change is recorded. A save made by the person is recorded with the person as author, and a change made outside Factory is recorded with the person as author too. Factory's own commits name `Factory <factory@localhost>`.
+
+A save sends the hash of the version the person last read. If the page has changed since then, the save is refused with a conflict and nothing is overwritten. Saving identical content returns the page without recording a change. A save with an empty hash creates a new page, and it is refused when the page already exists.
+
+Saves write to a temporary file in `pages/` first and then replace the page. A temporary file left behind by an interrupted save is ignored by listing and saving, and is removed once it is more than a minute old.
+
+## Reaching the Worker
+
+The Controller does not touch the folder itself. Browser requests under `/v1/folder/notebooks` queue a call, and the Worker picks it up from `POST /v1/worker/notebook/sync`. The Worker polls every 2 seconds, or every second while the Controller is hot after a browser call, runs the calls it was handed in order, then posts each call's result separately. A result the Controller refuses is logged and dropped, so the browser request times out and the person reloads the page.
+
+A call is refused with a service-unavailable answer when no Worker has synced in the last 60 seconds. A browser request that waits more than 10 seconds for its answer gets a gateway-timeout answer, and a call the Controller has not handed out after 15 seconds is dropped unrun. The Controller keeps at most 64 pending calls and 8 for any one notebook; a request beyond those limits is refused as busy.
+
+A timed-out save may still have been applied by the Worker before the timeout, so the person should reload the page to see its state. Messages shown to the person use plain words and do not name version-control terms.
+
+## Current limits
+
+- No dashboard screen. The routes are reachable through the REST API and through the signed-in operator dashboard proxy under `/ui/api/`.
+- Listing pages skips entries that are symlinks, folders, names outside the page-name rule, files over 256 KB, or files that are not text, and reports each one with a plain reason. When a notebook has more than 200 valid pages, the first 200 in name order are listed and the list is marked truncated.
+- Every Worker that serves a notebook must use the same projects folder, because the notebook is one folder on disk.
+- A notebook title is not checked against the aliases of GitHub or Git link projects in the same folder.

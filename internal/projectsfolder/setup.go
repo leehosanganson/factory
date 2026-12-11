@@ -45,7 +45,7 @@ func (f *Folder) SetUp(ctx context.Context, name string) error {
 	if err := f.checkSize(dir); err != nil {
 		return err
 	}
-	return f.initialize(ctx, dir)
+	return f.initialize(ctx, dir, "Starting point")
 }
 
 // NewEmpty creates a new project folder with version control and a first commit.
@@ -62,7 +62,7 @@ func (f *Folder) NewEmpty(ctx context.Context, name string) error {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return ErrBadInput
 	}
-	if err := f.initialize(ctx, dir); err != nil {
+	if err := f.initialize(ctx, dir, "Starting point"); err != nil {
 		_ = os.RemoveAll(dir)
 		return err
 	}
@@ -71,7 +71,7 @@ func (f *Folder) NewEmpty(ctx context.Context, name string) error {
 
 // initialize runs the set-up steps. If a later step fails, it removes the
 // .git directory it created so a half-made repository is not left behind.
-func (f *Folder) initialize(ctx context.Context, dir string) (err error) {
+func (f *Folder) initialize(ctx context.Context, dir, message string) (err error) {
 	if _, err := git(ctx, dir, "init", "--quiet", "--initial-branch=main", "--template="); err != nil {
 		return ErrUnsupportedLayout
 	}
@@ -92,7 +92,7 @@ func (f *Folder) initialize(ctx context.Context, dir string) (err error) {
 	if _, err := git(ctx, dir, "add", "--all"); err != nil {
 		return ErrUnsupportedLayout
 	}
-	if _, err := git(ctx, dir, "commit", "--quiet", "--allow-empty", "-m", "Starting point"); err != nil {
+	if _, err := git(ctx, dir, "commit", "--quiet", "--allow-empty", "-m", message); err != nil {
 		return ErrUnsupportedLayout
 	}
 	return nil

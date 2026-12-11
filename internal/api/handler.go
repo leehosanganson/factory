@@ -105,6 +105,8 @@ type Handler struct {
 	github   *githubConnect
 	gitLinks *gitLinks
 	folders  *folderRegistry
+	// notebooks holds the calls the Worker runs against notebook folders.
+	notebooks *notebookRegistry
 	// projectAddMu serializes adding a GitHub or link project, so two adds
 	// cannot pick the same alias.
 	projectAddMu     sync.Mutex
@@ -168,7 +170,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		aliases[alias] = struct{}{}
 	}
 	config.RepositoryAliases = aliases
-	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now)}
+	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
 	h.readiness = newReadinessGate(h.probeReadiness)
 	if err := h.loadHarnessSettings(); err != nil {
 		return nil, err

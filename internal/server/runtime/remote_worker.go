@@ -582,6 +582,7 @@ func runRemoteWorkerLoop(ctx context.Context, config restserver.RemoteWorkerConf
 	defer stopControl()
 	if config.ProjectsFolder != "" {
 		go runFolderSync(controlCtx, config, client)
+		go runNotebookSync(controlCtx, config, client)
 	}
 	if config.RequireHarnessCredentials() {
 		go client.runHarnessControl(controlCtx)

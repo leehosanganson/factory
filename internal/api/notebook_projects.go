@@ -1,0 +1,462 @@
+package restapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+)
+
+const (
+	// notebookSyncPath is the Worker's notebook endpoint. Notebook calls get their own
+	// channel because the folder action queue holds one action at a time.
+	notebookSyncPath = "/v1/worker/notebook/sync"
+	// notebookWorkerTTL is how recently a Worker must have synced to take a notebook call.
+	notebookWorkerTTL = 60 * time.Second
+	// notebookHotWindow asks the Worker to sync every second after a call arrives.
+	notebookHotWindow = 30 * time.Second
+	// notebookOpExpiry drops a call no Worker claimed in time. The Worker drops older calls too.
+	notebookOpExpiry          = 15 * time.Second
+	maxNotebookOps            = 64
+	maxNotebookOpsPerNotebook = 8
+	maxNotebookSyncBytes      = 2 << 20
+	maxNotebookResults        = 64
+	maxNotebookDataBytes      = 1 << 20
+	maxNotebookCodeBytes      = 32
+	maxNotebookRequestBytes   = 1 << 20
+	notebookTitleReportMax    = 120
+	notebookDefaultTemplate   = "blank"
+	notebookTimeoutMessage    = "Factory couldn't reach your notebook folder in time. Try again."
+	notebookBusyMessage       = "Factory is still working on this notebook. Try again in a moment."
+	notebookUnavailable       = "Notebooks need Factory's Docker Compose setup with a Worker that has your projects folder mounted."
+	notebookFailedMessage     = "Factory couldn't finish this. Try again."
+)
+
+var (
+	// notebookWaitTimeout is how long a browser request waits for its call's result. It is a
+	// variable so tests can shorten it.
+	notebookWaitTimeout    = 10 * time.Second
+	errNotebookUnavailable = errors.New("no Worker has taken notebook calls recently")
+	errNotebookBusy        = errors.New("too many notebook calls are waiting")
+	sha256HexPattern       = regexp.MustCompile(`^[0-9a-f]{64}$`)
+)
+
+// notebookOp is one call the Controller hands to the Worker: a notebook operation the
+// Worker runs against the projects folder and answers with a result.
+type notebookOp struct {
+	id        string
+	kind      string
+	notebook  string
+	args      json.RawMessage
+	createdAt time.Time
+	claimed   bool
+	done      chan struct{}
+	result    notebookOpResult
+}
+
+type notebookOpResult struct {
+	ok      bool
+	code    string
+	message string
+	data    json.RawMessage
+}
+
+// notebookRegistry holds pending notebook calls in memory. Nothing is persisted: the
+// notebook folder is the source of truth, and each call is answered once.
+type notebookRegistry struct {
+	mu         sync.Mutex
+	now        func() time.Time
+	reportedAt time.Time
+	hotUntil   time.Time
+	ops        []*notebookOp
+}
+
+func newNotebookRegistry(now func() time.Time) *notebookRegistry {
+	return &notebookRegistry{now: now}
+}
+
+// enqueue adds a call for the Worker. It refuses when no Worker has synced recently or
+// when too many calls are already waiting, in total or for one notebook.
+func (n *notebookRegistry) enqueue(kind, notebook string, args json.RawMessage) (*notebookOp, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	now := n.now()
+	n.expireLocked(now)
+	if n.reportedAt.IsZero() || now.Sub(n.reportedAt) > notebookWorkerTTL {
+		return nil, errNotebookUnavailable
+	}
+	if len(n.ops) >= maxNotebookOps || n.pendingForLocked(notebook) >= maxNotebookOpsPerNotebook {
+		return nil, errNotebookBusy
+	}
+	id, err := randomHex()
+	if err != nil {
+		return nil, errNotebookUnavailable
+	}
+	op := &notebookOp{id: id, kind: kind, notebook: notebook, args: args, createdAt: now, done: make(chan struct{})}
+	n.ops = append(n.ops, op)
+	n.hotUntil = now.Add(notebookHotWindow)
+	return op, nil
+}
+
+func (n *notebookRegistry) pendingForLocked(notebook string) int {
+	count := 0
+	for _, op := range n.ops {
+		if op.notebook == notebook {
+			count++
+		}
+	}
+	return count
+}
+
+// expireLocked drops calls no Worker claimed within notebookOpExpiry.
+func (n *notebookRegistry) expireLocked(now time.Time) {
+	n.ops = slices.DeleteFunc(n.ops, func(op *notebookOp) bool {
+		return !op.claimed && now.Sub(op.createdAt) > notebookOpExpiry
+	})
+}
+
+// abandon removes a call whose browser request gave up waiting, so a late result is ignored.
+func (n *notebookRegistry) abandon(op *notebookOp) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.ops = slices.DeleteFunc(n.ops, func(other *notebookOp) bool { return other == op })
+}
+
+// notebookSyncRequest is what the Worker sends on each notebook sync.
+type notebookSyncRequest struct {
+	WorkerID string              `json:"worker_id"`
+	BootID   string              `json:"boot_id"`
+	Results  []notebookResultDTO `json:"results"`
+}
+
+type notebookResultDTO struct {
+	ID      string          `json:"id"`
+	OK      bool            `json:"ok"`
+	Code    string          `json:"code,omitempty"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+type notebookSyncResponse struct {
+	Hot bool                `json:"hot"`
+	Ops []notebookOpDeliver `json:"ops"`
+}
+
+type notebookOpDeliver struct {
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
+	Notebook string          `json:"notebook"`
+	Args     json.RawMessage `json:"args"`
+	QueuedMS int64           `json:"queued_ms"`
+}
+
+// sync records the Worker's answers, and hands the Worker every call not yet claimed.
+func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	now := n.now()
+	n.reportedAt = now
+	for _, result := range req.Results {
+		for i, op := range n.ops {
+			if op.id != result.ID || !op.claimed {
+				continue
+			}
+			op.result = notebookOpResult{ok: result.OK, code: result.Code, message: clipMessage(result.Message), data: result.Data}
+			close(op.done)
+			n.ops = slices.Delete(n.ops, i, i+1)
+			break
+		}
+	}
+	n.expireLocked(now)
+	response := notebookSyncResponse{Hot: now.Before(n.hotUntil), Ops: []notebookOpDeliver{}}
+	for _, op := range n.ops {
+		if op.claimed {
+			continue
+		}
+		op.claimed = true
+		response.Ops = append(response.Ops, notebookOpDeliver{ID: op.id, Kind: op.kind, Notebook: op.notebook, Args: op.args, QueuedMS: now.Sub(op.createdAt).Milliseconds()})
+	}
+	return response
+}
+
+// validReportedNotebookTitle accepts a notebook title the Worker reports: 120 characters or
+// fewer, with no control characters.
+func validReportedNotebookTitle(title string) bool {
+	if !utf8.ValidString(title) || utf8.RuneCountInString(title) > notebookTitleReportMax {
+		return false
+	}
+	for _, r := range title {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// remoteNotebookSync is the Worker's notebook endpoint.
+func (h *Handler) remoteNotebookSync(w http.ResponseWriter, r *http.Request) {
+	var request notebookSyncRequest
+	if !decodeRemoteWorkerJSON(w, r, &request, maxNotebookSyncBytes) {
+		return
+	}
+	if !remoteWorkerIDPattern.MatchString(request.WorkerID) || !remoteWorkerIDPattern.MatchString(request.BootID) || len(request.Results) > maxNotebookResults {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	for _, result := range request.Results {
+		if !folderActionIDPattern.MatchString(result.ID) || len(result.Code) > maxNotebookCodeBytes || len(result.Data) > maxNotebookDataBytes {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, h.notebooks.sync(request))
+}
+
+// notebookRoute is a parsed /v1/folder/notebooks path.
+type notebookRoute struct {
+	root bool
+	name string
+	// file is the page's base name, such as plan.md. It is empty for the page list.
+	file string
+}
+
+func isNotebookPath(path string) bool {
+	return path == "/v1/folder/notebooks" || strings.HasPrefix(path, "/v1/folder/notebooks/")
+}
+
+func parseNotebookRoute(path string) (notebookRoute, bool) {
+	if path == "/v1/folder/notebooks" {
+		return notebookRoute{root: true}, true
+	}
+	parts := strings.Split(strings.TrimPrefix(path, "/v1/folder/notebooks/"), "/")
+	switch {
+	case len(parts) == 2 && parts[0] != "" && parts[1] == "pages":
+		return notebookRoute{name: parts[0]}, true
+	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
+		return notebookRoute{name: parts[0], file: parts[2]}, true
+	}
+	return notebookRoute{}, false
+}
+
+func notebookRouteAllowed(path, method string) bool {
+	route, ok := parseNotebookRoute(path)
+	switch {
+	case !ok:
+		return false
+	case route.root:
+		return method == http.MethodGet || method == http.MethodPost
+	case route.file == "":
+		return method == http.MethodGet
+	default:
+		return method == http.MethodGet || method == http.MethodPut
+	}
+}
+
+func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
+	route, ok := parseNotebookRoute(r.URL.Path)
+	if !ok || !notebookRouteAllowed(r.URL.Path, r.Method) {
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	if route.root {
+		if r.Method == http.MethodGet {
+			h.listNotebooks(w)
+			return
+		}
+		h.createNotebook(w, r)
+		return
+	}
+	if !projectsfolder.ValidName(route.name) {
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	if route.file == "" {
+		h.notebookCall(w, r, http.StatusOK, "list_pages", route.name, map[string]string{})
+		return
+	}
+	pagePath := "pages/" + route.file
+	if !projectsfolder.ValidPagePath(pagePath) {
+		writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrBadPageName.Error())
+		return
+	}
+	if r.Method == http.MethodGet {
+		h.notebookCall(w, r, http.StatusOK, "read_page", route.name, map[string]string{"path": pagePath})
+		return
+	}
+	h.savePage(w, r, route.name, pagePath)
+}
+
+// notebookSummary is one ready notebook in the notebook list.
+type notebookSummary struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
+}
+
+// listNotebooks answers from the Worker's last folder report, so it needs no call.
+func (h *Handler) listNotebooks(w http.ResponseWriter) {
+	f := h.folders
+	f.mu.Lock()
+	fresh := f.freshLocked()
+	projects := append([]FolderProject(nil), f.projects...)
+	f.mu.Unlock()
+	if !fresh {
+		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
+		return
+	}
+	notebooks := []notebookSummary{}
+	for _, project := range projects {
+		if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) {
+			notebooks = append(notebooks, notebookSummary{Name: project.Name, Title: project.Title})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string][]notebookSummary{"notebooks": notebooks})
+}
+
+func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Title    string `json:"title"`
+		Template string `json:"template"`
+	}
+	if !decodeRemoteWorkerJSON(w, r, &input, folderRequestBytes) {
+		return
+	}
+	title := strings.TrimSpace(input.Title)
+	if !projectsfolder.ValidNotebookTitle(title) {
+		writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrBadTitle.Error())
+		return
+	}
+	template := input.Template
+	if template == "" {
+		template = notebookDefaultTemplate
+	}
+	if !slices.Contains(projectsfolder.NotebookTemplateIDs(), template) {
+		writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrUnknownTemplate.Error())
+		return
+	}
+	h.notebookCall(w, r, http.StatusCreated, "create", "", map[string]string{"title": title, "template": template})
+}
+
+func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePath string) {
+	var input struct {
+		Content  string `json:"content"`
+		BaseHash string `json:"base_hash"`
+	}
+	if !decodeRemoteWorkerJSON(w, r, &input, maxNotebookRequestBytes) {
+		return
+	}
+	if len(input.Content) > projectsfolder.MaxPageBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "page_too_large", projectsfolder.ErrPageTooLarge.Error())
+		return
+	}
+	if input.BaseHash != "" && !sha256HexPattern.MatchString(input.BaseHash) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	h.notebookCall(w, r, http.StatusOK, "save_page", name, map[string]string{"path": pagePath, "content": input.Content, "base_hash": input.BaseHash})
+}
+
+// notebookCall queues one call for the Worker, waits for its answer, and writes the
+// Worker's data as the response. A call the Worker does not answer in time is abandoned.
+func (h *Handler) notebookCall(w http.ResponseWriter, r *http.Request, status int, kind, notebook string, args any) {
+	raw, err := json.Marshal(args)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	op, err := h.notebooks.enqueue(kind, notebook, raw)
+	switch {
+	case errors.Is(err, errNotebookBusy):
+		writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage)
+		return
+	case err != nil:
+		writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
+		return
+	}
+	timer := time.NewTimer(notebookWaitTimeout)
+	defer timer.Stop()
+	select {
+	case <-op.done:
+	case <-timer.C:
+		h.notebooks.abandon(op)
+		writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
+		return
+	case <-r.Context().Done():
+		h.notebooks.abandon(op)
+		return
+	}
+	if !op.result.ok {
+		writeNotebookFailure(w, op.result)
+		return
+	}
+	data := op.result.data
+	if len(data) == 0 {
+		data = json.RawMessage("{}")
+	}
+	if kind == "create" {
+		h.noteNotebookCreated(data)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(data, '\n'))
+}
+
+// noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves.
+// Without it the list stays empty until the Worker's next folder report. The next report replaces
+// this entry with the Worker's own.
+func (h *Handler) noteNotebookCreated(data json.RawMessage) {
+	var created struct {
+		Name  string `json:"name"`
+		Title string `json:"title"`
+	}
+	if json.Unmarshal(data, &created) != nil || created.Name == "" {
+		return
+	}
+	f := h.folders
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	entry := FolderProject{Name: created.Name, Versioned: true, State: string(projectsfolder.StateReady), Kind: projectsfolder.NotebookKind, Title: created.Title}
+	for i := range f.projects {
+		if f.projects[i].Name == created.Name {
+			f.projects[i] = entry
+			return
+		}
+	}
+	f.projects = append(f.projects, entry)
+}
+
+// writeNotebookFailure maps the Worker's failure code to an HTTP status. The message is
+// the Worker's plain-words text, or a generic one when it sent none.
+func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
+	message := result.message
+	if message == "" {
+		message = notebookFailedMessage
+	}
+	switch result.code {
+	case "invalid":
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
+	case "not_found":
+		writeError(w, http.StatusNotFound, "not_found", message)
+	case "timeout":
+		writeError(w, http.StatusGatewayTimeout, "notebook_timeout", message)
+	case "page_changed":
+		writeError(w, http.StatusConflict, "page_changed", message)
+	case "page_exists":
+		writeError(w, http.StatusConflict, "page_exists", message)
+	case "notebook_full":
+		writeError(w, http.StatusConflict, "notebook_full", message)
+	case "page_too_large":
+		writeError(w, http.StatusRequestEntityTooLarge, "page_too_large", message)
+	case "not_notebook", "unsupported":
+		writeError(w, http.StatusUnprocessableEntity, "unsupported", message)
+	default:
+		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
+	}
+}

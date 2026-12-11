@@ -1,0 +1,93 @@
+package restweb
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
+	cases := []struct {
+		path, method string
+		want         bool
+	}{
+		{"/ui/api/v1/folder/notebooks", http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks", http.MethodDelete, false},
+		{"/ui/api/v1/folder/notebooks/house/pages", http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks/house/pages", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodPut, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodDelete, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/a/b.md", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks//pages/plan.md", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house", http.MethodGet, false},
+	}
+	for _, tc := range cases {
+		if got := dashboardProxyAllowed(tc.path, tc.method); got != tc.want {
+			t.Fatalf("dashboardProxyAllowed(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+	if submitterProxyAllowed("/ui/api/v1/folder/notebooks", http.MethodGet) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodPut) {
+		t.Fatal("a submitter may reach notebook routes")
+	}
+}
+
+func TestNotebookPageSaveThroughProxyNeedsCSRFAndSameOrigin(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := restjobs.OpenSQLiteStore(filepath.Join(dir, "notebook-proxy.db"), restjobs.Config{QueueCapacity: 8, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	handler := testWebHandlerWithManager(t, store)
+
+	login := httptest.NewRequest(http.MethodPost, "/ui/login", strings.NewReader(url.Values{"token": {"web-test-token"}}.Encode()))
+	login.Host = "factory.example"
+	login.Header.Set("Origin", "https://factory.example")
+	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginResponse := httptest.NewRecorder()
+	handler.ServeHTTP(loginResponse, login)
+	if loginResponse.Code != http.StatusOK {
+		t.Fatalf("login status=%d body=%s", loginResponse.Code, loginResponse.Body.String())
+	}
+	cookie := loginResponse.Result().Cookies()[0]
+	var sessionData struct {
+		CSRF string `json:"csrf"`
+	}
+	if err := json.Unmarshal(loginResponse.Body.Bytes(), &sessionData); err != nil || sessionData.CSRF == "" {
+		t.Fatalf("login response=%s err=%v", loginResponse.Body.String(), err)
+	}
+
+	put := func(csrf string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPut, "/ui/api/v1/folder/notebooks/house/pages/plan.md", strings.NewReader(`{"content":"# Plan\n","base_hash":""}`))
+		request.Host = "factory.example"
+		request.Header.Set("Origin", "https://factory.example")
+		request.Header.Set("Content-Type", "application/json")
+		if csrf != "" {
+			request.Header.Set("X-CSRF-Token", csrf)
+		}
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		return response
+	}
+	if rejected := put(""); rejected.Code != http.StatusForbidden {
+		t.Fatalf("save without CSRF status=%d body=%s; want 403", rejected.Code, rejected.Body.String())
+	}
+	// With CSRF the request reaches the API, which answers in its own words rather than the proxy's 404.
+	accepted := put(sessionData.CSRF)
+	if accepted.Code == http.StatusForbidden || accepted.Body.String() == "404 page not found\n" {
+		t.Fatalf("save with CSRF was not passed to the API: status=%d body=%s", accepted.Code, accepted.Body.String())
+	}
+}

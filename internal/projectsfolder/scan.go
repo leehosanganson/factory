@@ -33,6 +33,10 @@ type Project struct {
 	Versioned bool
 	State     State
 	Reason    string
+	// Kind is NotebookKind for a ready notebook, and empty for any other project.
+	Kind string
+	// Title is the notebook's title. It is empty for any other project.
+	Title string
 }
 
 // skipDirs are never measured or copied: they are version control internals or
@@ -125,6 +129,10 @@ func (f *Folder) inspect(ctx context.Context, name string, taken func(string) bo
 		}
 		project.State = StateReady
 		project.Reason = "Ready to use."
+		if meta, ok := readNotebookMeta(dir); ok {
+			project.Kind = NotebookKind
+			project.Title = meta.Title
+		}
 		return project
 	}
 	project.State = StateNeedsSetup
