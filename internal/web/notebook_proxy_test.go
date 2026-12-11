@@ -29,13 +29,23 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		{"/ui/api/v1/folder/notebooks/house/pages/a/b.md", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks//pages/plan.md", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks/house", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history", http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history/" + strings.Repeat("a", 40), http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history/" + strings.Repeat("a", 40), http.MethodPut, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history/" + strings.Repeat("a", 40) + "/restore", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history/" + strings.Repeat("a", 40) + "/restore", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history/" + strings.Repeat("a", 40) + "/other", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history/" + strings.Repeat("a", 40) + "/restore/x", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/restore", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history//restore", http.MethodPost, false},
 	}
 	for _, tc := range cases {
 		if got := dashboardProxyAllowed(tc.path, tc.method); got != tc.want {
 			t.Fatalf("dashboardProxyAllowed(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
-	if submitterProxyAllowed("/ui/api/v1/folder/notebooks", http.MethodGet) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodPut) {
+	if submitterProxyAllowed("/ui/api/v1/folder/notebooks", http.MethodGet) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodPut) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md/history", http.MethodGet) {
 		t.Fatal("a submitter may reach notebook routes")
 	}
 }

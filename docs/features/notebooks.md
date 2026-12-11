@@ -1,6 +1,6 @@
 # Notebooks
 
-A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, and save a page. The signed-in operator dashboard has a **Notebooks** screen for these actions, described below.
+A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. The signed-in operator dashboard has a **Notebooks** screen for creating notebooks and reading and editing pages, described below. That screen does not show page history yet.
 
 ## Where notebooks live
 
@@ -17,6 +17,14 @@ Every notebook is a versioned project, so each change is recorded. A save made b
 A save sends the hash of the version the person last read. If the page has changed since then, the save is refused with a conflict and nothing is overwritten. Saving identical content returns the page without recording a change. A save with an empty hash creates a new page, and it is refused when the page already exists.
 
 Saves write to a temporary file in `pages/` first and then replace the page. A temporary file left behind by an interrupted save is ignored by listing and saving, and is removed once it is more than a minute old.
+
+## Page history
+
+Each page has a history, listed newest first by `GET /v1/folder/notebooks/{notebook}/pages/{file}/history`. Each version has an `id`, which is a full 40-character commit id, a `time`, a `who` of `You` for the person's own saves or `Factory` for anything else, and a short `description`. A Keep that merges work into a page appears as one version. The list holds at most 50 versions, and `truncated` is true when more exist. Who made a version is read from the commit's author, so every commit that is not the person's own, including the first commit, shows as `Factory`. Each commit also records its kind in a `Factory-Kind` trailer, and a restore records the version it restored in a `Factory-Restored` trailer.
+
+`GET /v1/folder/notebooks/{notebook}/pages/{file}/history/{version}` reads one old version without changing anything, and returns its `version` and its `content`. A version id that is not 40 lowercase hex characters, or that does not change this page, answers 404 `not_found`.
+
+`POST /v1/folder/notebooks/{notebook}/pages/{file}/history/{version}/restore` saves that version's content as a new save by the person. Its body is `{"base_hash": "<hash of the page the person is looking at>"}`, which is required. The restore uses the same stale check as a save, so when the page changed since, the answer is 409 `page_changed` and nothing is written. Restoring content the page already has makes no change.
 
 ## Reaching the Worker
 
@@ -37,6 +45,14 @@ A page opens rendered from Markdown. It supports headings, paragraphs, bullet an
 Unsaved text is kept in this browser tab's session storage, keyed by notebook, page, and the version it was typed against. Cancel asks "Discard your unsaved text?" first. Following any link, using Back or Notebooks, or choosing Sign out with unsaved text asks "You have unsaved text on this page. Leave without saving?" and stays on the page if the person declines. If the person leaves anyway, reopening the same page offers **Restore it** or **Discard it** for that text. Closing or reloading the browser tab shows the browser's own prompt.
 
 The screen does not yet show history, delegation, or Keep and Discard. Those come in later changes.
+
+## Handing work to an agent
+
+A notebook job is a job whose project is a notebook in the projects folder. The Worker decides this by reading the notebook's own metadata file when the job starts, so nothing in the request can make a project a notebook, and a project that only looks like one is treated as an ordinary project. Before the person's request, the Worker adds a preamble for the agent. It says the agent is a colleague in this person's notebook, that it may read any page, that new material goes in a new page named `pages/<8-character job id>-<short-name>.md`, and that changes to existing text are made in place. It also asks for a source for each fact added, plain language, and work kept to Markdown pages under `pages/`. The short name is at most 60 characters and uses only lowercase letters, digits and dashes, so the page name always fits the page rule. The person's request, the job's recorded request and the commit title are unchanged; only the text the agent receives has the preamble. A follow-up on a notebook job gets the same preamble, with that follow-up's own job id.
+
+Notebook jobs run no project checks. Neither the project's check preset nor operator-configured checks run, and no test command runs. The job's verification evidence records no checks, with the reason "Factory did not run checks because this is a notebook." A notebook job never reports a failed check. Ordinary projects keep their checks.
+
+The result is still one commit on the job's clone, stored in the notebook as `factory/<8-character job id>`. Reviewing, keeping and discarding that result are later steps.
 
 ## Current limits
 

@@ -106,7 +106,7 @@ func TestVerificationDetailAndNewNamesAreValidEvidence(t *testing.T) {
 	if !ValidVerificationChecks(valid) {
 		t.Fatal("website check with a plain detail should be valid evidence")
 	}
-	if !ValidVerificationLimitations([]string{LimitationChecksChosenNone, LimitationNoWebPagesFound}) {
+	if !ValidVerificationLimitations([]string{LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped}) {
 		t.Fatal("new limitations should be known")
 	}
 	tooLong := []VerificationCheck{{Name: VerificationCheckWebsite, Outcome: VerificationFailed, Detail: string(make([]byte, MaxVerificationDetailBytes+1))}}

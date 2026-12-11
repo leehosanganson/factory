@@ -224,6 +224,45 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(map[string]any{"page": notebookPageFor(page)})
+	case "history":
+		var args struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		list, err := folder.PageHistory(ctx, call.Notebook, args.Path)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"versions": list.Versions, "truncated": list.Truncated})
+	case "read_version":
+		var args struct {
+			Path    string `json:"path"`
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		version, content, err := folder.ReadVersion(ctx, call.Notebook, args.Path, args.Version)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"version": version, "content": content})
+	case "restore_page":
+		var args struct {
+			Path     string `json:"path"`
+			Version  string `json:"version"`
+			BaseHash string `json:"base_hash"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		page, err := folder.RestoreVersion(ctx, call.Notebook, args.Path, args.Version, args.BaseHash)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"page": notebookPageFor(page)})
 	}
 	return nil, errNotebookKindUnknown
 }
@@ -252,6 +291,8 @@ func notebookMessage(err error) (string, string) {
 		return "page_exists", projectsfolder.ErrPageExists.Error()
 	case errors.Is(err, projectsfolder.ErrPageNotFound):
 		return "not_found", projectsfolder.ErrPageNotFound.Error()
+	case errors.Is(err, projectsfolder.ErrVersionNotFound):
+		return "not_found", projectsfolder.ErrVersionNotFound.Error()
 	case errors.Is(err, projectsfolder.ErrPageTooLarge):
 		return "page_too_large", projectsfolder.ErrPageTooLarge.Error()
 	case errors.Is(err, projectsfolder.ErrPageUnsupported):
