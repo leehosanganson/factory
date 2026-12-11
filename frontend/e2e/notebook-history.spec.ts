@@ -129,7 +129,7 @@ test('an old version opens read-only, labelled as an old version', async ({ page
   const text = page.getByRole('article', { name: 'Old version text' });
   await expect(text).toContainText('A first draft with rough numbers.');
   await expect(text.locator('em')).toHaveText('rough');
-  await expect(page.getByText('This is an old version of Renovation plan')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Old version notice' })).toContainText('This is not the current page.');
   await expect(page.getByLabel('Page text')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toHaveCount(0);
   await checkScreen(page, 'old-version');

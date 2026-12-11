@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
@@ -140,32 +140,85 @@ const notebookJob = {
   download: false,
   changes: [{ path: 'pages/notebook-j-questions.md', added: 4, deleted: 0, preview: '@@ -0,0 +1,4 @@\n+# Questions\n+\n+- Who is the builder?\n+' }],
   verification: { checks: [], limitations: [notebookLimitation] },
+  // The Worker publishes a folder result for every folder job, notebooks included.
+  folder_result: { project: 'house-plan', branch: 'factory/ab12cd34', applied: false, undone: false },
 };
 
-async function openNotebookJob(page: Page) {
-  const thread = { id: 'notebook-thread', status: 'done', created_at: created, updated_at: created };
+// openNotebookJob opens the request that holds the notebook job, signed in with the given token.
+async function openNotebookJob(page: Page, token: string, job: object = notebookJob, status = 'done') {
+  const thread = { id: 'notebook-thread', status, created_at: created, updated_at: created };
   const runtime = await fixture();
+  await page.route('**/ui/api/v1/folder/notebooks**', serveFolder);
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
-  await page.route(`**/ui/api/v1/threads/${thread.id}`, (route) => route.fulfill({ json: { thread, jobs: [notebookJob] } }));
+  await page.route(`**/ui/api/v1/threads/${thread.id}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
   await page.goto(runtime.url);
-  await page.getByLabel('Access token').fill(runtime.submitterToken);
+  await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
   await page.reload();
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`).click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
-test('a notebook job shows the review wording and hides the code-check and pull request notes', async ({ page }) => {
-  await openNotebookJob(page);
-  const review = page.locator('.thread-result');
-  await expect(review.locator('.check-headline')).toHaveText(reviewWords);
-  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
-  await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
+// expectNoCodeWording checks that a notebook job's review shows no code-project result or check wording.
+async function expectNoCodeWording(review: Locator) {
   await expect(review.getByText('no tests or checks ran')).toHaveCount(0);
   await expect(review.getByText('No pull request was opened')).toHaveCount(0);
   await expect(review.getByText('What to do next')).toHaveCount(0);
   await expect(review.getByText(notebookLimitation)).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Ask Factory to check this work', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Apply to project', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+  await expect(review.getByText(/on branch factory\//)).toHaveCount(0);
+}
+
+test('a notebook job shows the review wording and hides the code-check and pull request notes', async ({ page }) => {
+  await openNotebookJob(page, (await fixture()).submitterToken);
+  const review = page.locator('.thread-result');
+  await expect(review.locator('.check-headline')).toHaveText(reviewWords);
+  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
+  await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
+  await expectNoCodeWording(review);
+  await expectNoBannedNotebookWords(page, '.thread-result');
   await checkScreen(page, 'notebook-job', { tap: false, scope: '.thread-result' });
+});
+
+test('an operator sees a notebook job as a notebook while it runs, with no folder result or code wording', async ({ page }) => {
+  const runningJob = { ...notebookJob, status: 'running', verification: undefined, changes: undefined, reply: undefined };
+  await openNotebookJob(page, (await fixture()).token, runningJob, 'in_progress');
+  const review = page.locator('.thread-result');
+  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
+  await expectNoCodeWording(review);
+  await expectNoBannedNotebookWords(page, '.thread-result');
+});
+
+test('an operator sees the notebook review wording on a finished notebook job', async ({ page }) => {
+  await openNotebookJob(page, (await fixture()).token);
+  const review = page.locator('.thread-result');
+  await expect(review.locator('.check-headline')).toHaveText(reviewWords);
+  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
+  await expectNoCodeWording(review);
+  await expectNoBannedNotebookWords(page, '.thread-result');
+});
+
+test('a retried hand-off sends the same idempotency key, so a lost reply cannot queue a second job', async ({ page }) => {
+  const posted: Posted[] = [];
+  await page.route('**/ui/api/v1/jobs', async (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posted.push({ body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] ?? '' });
+    if (posted.length === 1) return route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory is not ready to start work yet.' } } });
+    return route.fulfill({ status: 201, json: { job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } } } });
+  });
+  await page.route('**/ui/api/v1/jobs/hand-job-1', (route) => route.fulfill({ json: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created } }));
+  await openPage(page);
+  await openHandOff(page);
+  await page.getByLabel('What should the agent do?').fill(task);
+  const send = page.getByRole('button', { name: 'Send to the agent', exact: true });
+  await send.click();
+  await expect(page.getByRole('alert')).toHaveText('Factory is not ready to start work yet.');
+  await send.click();
+  await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
+  expect(posted).toHaveLength(2);
+  expect(posted[1].key).toBe(posted[0].key);
+  expect(posted[0].key).toMatch(/^[0-9a-f-]{36}$/);
 });

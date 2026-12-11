@@ -110,14 +110,34 @@ function versionHref(name: string, file: string, version: string): string {
 // when it opens and clears it once it has been shown.
 let carriedNotice = '';
 
+// whenText shows a version time to the minute, such as "Dec 10, 2026, 9:00 AM".
 function whenText(value: string): string {
   const time = new Date(value);
-  return Number.isNaN(time.getTime()) ? '' : time.toLocaleString();
+  return Number.isNaN(time.getTime()) ? '' : time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 function updatedText(value: string): string {
   const time = new Date(value);
-  return Number.isNaN(time.getTime()) ? '' : `Updated ${time.toLocaleString()}`;
+  return Number.isNaN(time.getTime()) ? '' : `Updated ${time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
+}
+
+// notebookRepositories holds the names of this operator's notebooks. Only an operator can read the notebook
+// routes, so a job on a notebook is known from this list for operators, and from the Worker's limitation for
+// everyone else. The limitation string must match LimitationNotebookChecksSkipped in internal/jobs/manager.go.
+let notebookRepositories = new Set<string>();
+
+export function isNotebookRepository(name: string): boolean {
+  return notebookRepositories.has(name);
+}
+
+// refreshNotebookRepositories reads the notebook names. A failed read keeps the names already known.
+export async function refreshNotebookRepositories(): Promise<void> {
+  try {
+    const value = await notebookCall<{ notebooks: NotebookSummary[] }>('');
+    notebookRepositories = new Set(value.notebooks.map((notebook) => notebook.name));
+  } catch {
+    // Keep the names already known; the limitation still marks finished notebook jobs.
+  }
 }
 
 // Unsaved text is kept in this tab's session storage, keyed by notebook, page and the version it was
@@ -325,9 +345,11 @@ function NotebookPages({ name }: { name: string }) {
   );
 }
 
-// jobCall sends one request to the request routes, such as admitting a job. Changes send the CSRF token.
-async function jobCall<T>(path: string, method = 'GET', csrf = '', body?: unknown): Promise<T> {
-  const headers: Record<string, string> = { 'Idempotency-Key': crypto.randomUUID() };
+// jobCall sends one request to the request routes, such as admitting a job. Changes send the CSRF token and
+// the idempotency key, so a retried admission returns the job it already made. Reads send no key.
+async function jobCall<T>(path: string, method = 'GET', csrf = '', body?: unknown, key?: string): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (key) headers['Idempotency-Key'] = key;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
   const response = await fetch(`/ui/api${path}`, {
@@ -372,10 +394,11 @@ function PageHistory({ name, file }: { name: string; file: string }) {
       {history && history.versions.length === 0 && <p className="empty">No earlier versions yet.</p>}
       {history && history.versions.length > 0 && (
         <ol className="history-list" aria-label="Versions">
-          {history.versions.map((version) => (
+          {history.versions.map((version, index) => (
             <li key={version.id} className="history-item">
-              <a className="page-action history-version" href={versionHref(name, file, version.id)}>{version.description || 'Changed this page'}</a>
-              <span className="muted"><time dateTime={version.time}>{whenText(version.time)}</time> · Made by {version.who}</span>
+              <a className="history-version" href={versionHref(name, file, version.id)}>{version.description || 'Changed this page'}</a>
+              <span className="history-meta"><time dateTime={version.time}>{whenText(version.time)}</time> · Made by {version.who}</span>
+              {index === 0 && <span className="history-current">Current</span>}
             </li>
           ))}
         </ol>
@@ -444,14 +467,16 @@ function OldVersion({ csrf, name, file, version }: { csrf: string; name: string;
     <section className="notebook-page page-view old-version" aria-labelledby="old-version-title">
       <p><a className="back-link" href={historyHref(name, file)}>Back to History</a></p>
       <h1 id="old-version-title">Old version</h1>
-      <p className="old-version-note">This is an old version of {page.page.title || file}, saved {whenText(old.version.time)} by {old.version.who}. It is read only.</p>
+      <section className="old-version-note" aria-label="Old version notice">
+        <p><strong>Old version.</strong> This is not the current page. It was saved {whenText(old.version.time)} by {old.version.who}, and it is read only.</p>
+      </section>
       {restoreError && <p role="alert" className="notebook-error">{restoreError}</p>}
       {stale && (
         <div className="actions">
-          <button type="button" className="secondary" onClick={() => { window.location.hash = historyHref(name, file); }}>Reload History</button>
+          <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Reload History</button>
         </div>
       )}
-      {!confirming && <div className="actions"><button type="button" onClick={() => setConfirming(true)} disabled={restoring}>Restore this version</button></div>}
+      {!confirming && !stale && <div className="actions"><button type="button" onClick={() => setConfirming(true)} disabled={restoring}>Restore this version</button></div>}
       {confirming && (
         <section className="restore-confirm" aria-label="Confirm restore">
           <h2>Restore this version?</h2>
@@ -484,13 +509,21 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onSent }: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The key stays the same while the same request is retried, so a send whose reply was lost does not
+  // queue a second job. A changed request gets a new key.
+  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const hint = text.trim() === '' ? 'hand-off-hint' : undefined;
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const body = { repository: name, task: text.trim() };
+    const fingerprint = JSON.stringify(body);
+    if (!attempt.current || attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
+    const key = attempt.current.key;
     setBusy(true);
     setError('');
     try {
-      const created = await jobCall<{ job: JobStatus }>('/v1/jobs', 'POST', csrf, { repository: name, task: text.trim() });
+      const created = await jobCall<{ job: JobStatus }>('/v1/jobs', 'POST', csrf, body, key);
+      attempt.current = null;
       onSent(created.job);
     } catch (caught) {
       setError(messageOf(caught));
@@ -710,10 +743,10 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
       )}
       {!editing && (
         <>
-          <div className="actions">
-            <button type="button" className={offer !== null ? 'secondary' : undefined} onClick={startEditing}>Edit page</button>
-            <a className="page-action" href={historyHref(name, file)}>History</a>
-            <button type="button" className="secondary" onClick={() => setHanding(true)} disabled={handing}>Hand to an agent</button>
+          <div className="actions page-tools">
+            <button type="button" className="page-tool primary-tool" onClick={startEditing}>Edit page</button>
+            <a className="page-tool" href={historyHref(name, file)}>History</a>
+            <button type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
           </div>
           {handing && (
             <HandToAgent
