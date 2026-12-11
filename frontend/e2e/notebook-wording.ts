@@ -24,13 +24,21 @@ const bannedPatterns: RegExp[] = [
 // expectNoBannedNotebookWords waits for the notebook screen to settle, then fails with each banned word
 // found in the readable text or labels of the page.
 export async function expectNoBannedNotebookWords(page: Page) {
+  // The screen has loaded when its main heading is shown and no loading message remains.
+  await expect(page.locator('.notebook-page h1, .notebook-page h2').first()).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: /^Loading/ })).toHaveCount(0);
   const readable = await page.evaluate(() => {
     const parts = [document.body.innerText];
     for (const element of Array.from(document.querySelectorAll('*'))) {
-      for (const name of ['aria-label', 'aria-describedby', 'title', 'placeholder', 'alt']) {
+      for (const name of ['aria-label', 'title', 'placeholder', 'alt']) {
         const value = element.getAttribute(name);
         if (value) parts.push(value);
+      }
+      // A label or description is read through the text of the elements its ids name.
+      for (const name of ['aria-labelledby', 'aria-describedby']) {
+        for (const id of (element.getAttribute(name) ?? '').split(/\s+/).filter(Boolean)) {
+          parts.push(document.getElementById(id)?.textContent ?? '');
+        }
       }
       if (element instanceof HTMLSelectElement) {
         parts.push(...Array.from(element.options).map((option) => option.label));

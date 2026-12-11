@@ -14,13 +14,13 @@ type Block =
   | { kind: 'quote'; blocks: Block[]; start: number; end: number }
   | { kind: 'code'; text: string; start: number; end: number };
 
-// Patterns here are anchored and have no nested or overlapping quantifiers, so a long line
-// parses in linear time.
-const headingLine = /^[ \t]{0,3}(#{1,6})[ \t]+(.*)$/;
+// Each line pattern matches only a short anchored prefix and never a rest-of-line run. The rest of the
+// line is taken with slice and trim, so a long line of spaces or line-separator characters costs one pass.
+const headingLine = /^[ \t]{0,3}(#{1,6})[ \t]/;
 const maxQuoteDepth = 8;
 const fenceLine = /^\s{0,3}(`{3,}|~{3,})/;
 const quoteLine = /^\s{0,3}>/;
-const itemLine = /^\s{0,3}([-*+]|\d{1,9}[.)])\s+(.*)$/;
+const itemLine = /^\s{0,3}([-*+]|\d{1,9}[.)])\s/;
 
 function startsBlock(line: string, quotes: boolean): boolean {
   return headingLine.test(line) || fenceLine.test(line) || (quotes && quoteLine.test(line)) || itemLine.test(line);
@@ -51,7 +51,7 @@ function parseBlocks(lines: string[], first: number, depth: number): Block[] {
     }
     const heading = headingLine.exec(raw);
     if (heading) {
-      blocks.push({ kind: 'heading', level: heading[1].length, text: heading[2].trim(), start: line, end: line });
+      blocks.push({ kind: 'heading', level: heading[1].length, text: raw.slice(heading[0].length).trim(), start: line, end: line });
       i++;
       continue;
     }
@@ -75,7 +75,7 @@ function parseBlocks(lines: string[], first: number, depth: number): Block[] {
         const next = itemLine.exec(lines[j]);
         if (!next || /\d/.test(next[1]) !== ordered) break;
         const itemStart = first + j;
-        let text = next[2];
+        let text = lines[j].slice(next[0].length).trim();
         j++;
         // An indented line that is not a new item continues the item.
         while (j < lines.length && /^\s{2,}\S/.test(lines[j]) && !itemLine.test(lines[j].trimStart())) {
@@ -102,8 +102,8 @@ function parseBlocks(lines: string[], first: number, depth: number): Block[] {
 
 // The alternatives are: inline code, a link, strong with ** or __, and emphasis with * or _.
 // An underscore pair must not touch a word character, so names such as my_file stay as they are.
-// Every span is capped, so an unmatched delimiter costs a bounded search, not the rest of the text.
-const inlinePattern = /`([^`\n]{1,300})`|\[([^\]\n]{1,200})\]\(((?:[^()\s]|\([^()\s]{0,200}\)){1,300})\)|\*\*([^*\n]{1,300}?)\*\*|__([^_\n]{1,300}?)__|\*([^*\n]{1,300}?)\*|(?<!\w)_([^_\n]{1,300}?)_(?!\w)/g;
+// Every span is capped, and a link label cannot contain a bracket, so an unmatched delimiter costs a bounded search.
+const inlinePattern = /`([^`\n]{1,300})`|\[([^\][\n]{1,200})\]\(((?:[^()\s]|\([^()\s]{0,200}\)){1,300})\)|\*\*([^*\n]{1,300}?)\*\*|__([^_\n]{1,300}?)__|\*([^*\n]{1,300}?)\*|(?<!\w)_([^_\n]{1,300}?)_(?!\w)/g;
 
 // safeHref accepts only an absolute http or https address. The // after the scheme is required,
 // so http:foo and mixed-case javascript: schemes are never links.

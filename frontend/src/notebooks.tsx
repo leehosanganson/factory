@@ -126,7 +126,7 @@ export function allowLeave(): boolean {
 export function NotebookScreen({ csrf, hash }: { csrf: string; hash: string }) {
   const { name, file } = notebookRoute(hash);
   return (
-    <PageBoundary>
+    <PageBoundary key={hash}>
       {!name && <NotebooksPage csrf={csrf} />}
       {name && file && <NotebookPage key={`${name}/${file}`} csrf={csrf} name={name} file={file} />}
       {name && !file && <NotebookPages key={name} name={name} />}
@@ -146,7 +146,7 @@ class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean 
     if (this.state.failed) {
       return (
         <section className="notebook-page" aria-labelledby="notebook-failed-title">
-          <h1 id="notebook-failed-title">Notebooks</h1>
+          <h2 id="notebook-failed-title">Notebook unavailable</h2>
           <p role="alert" className="notebook-error">Factory couldn't show this page. Reload the page to try again.</p>
         </section>
       );
@@ -206,20 +206,26 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
       setBusy(false);
     }
   }
+  const needsTitle = title.trim() === '';
+  const hint = needsTitle ? 'new-notebook-hint' : undefined;
   return (
-    <form className="notebook-form" onSubmit={submit} aria-label="New notebook">
+    <section className="new-notebook">
+    <form className="notebook-form" onSubmit={submit} aria-labelledby="new-notebook-title">
+      <h2 id="new-notebook-title">New notebook</h2>
       <label htmlFor="notebook-title">Notebook title</label>
-      <input id="notebook-title" value={title} maxLength={80} required onChange={(event) => setTitle(event.target.value)} />
+      <input id="notebook-title" value={title} maxLength={80} required aria-describedby={hint} onChange={(event) => setTitle(event.target.value)} />
       <label htmlFor="notebook-template">Start from</label>
       <select id="notebook-template" value={template} onChange={(event) => setTemplate(event.target.value)}>
         {notebookTemplates.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
       {error && <p role="alert" className="notebook-error">{error}</p>}
       <div className="actions">
-        <button type="submit" disabled={busy || title.trim() === ''}>{busy ? 'Creating…' : 'Create notebook'}</button>
+        <button type="submit" disabled={busy || needsTitle} aria-describedby={hint}>{busy ? 'Creating…' : 'Create notebook'}</button>
         <button type="button" className="secondary" onClick={cancel}>Cancel</button>
       </div>
+      {needsTitle && <p id="new-notebook-hint" className="muted">Add a title first.</p>}
     </form>
+    </section>
   );
 }
 
@@ -319,10 +325,13 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   }, []);
 
   // While the editor holds unsaved text, the text is kept for this tab and a reload or close asks first.
+  // A stored draft the person has not chosen to restore or discard is left alone, so typing cannot overwrite it.
+  // Text edited back to match the page clears the stored draft.
   useEffect(() => {
-    if (!editing || !loaded || !baseHash) return;
+    if (!editing || !loaded || !baseHash || offer !== null) return;
     if (dirty) writeDraft(key, draft);
-  }, [editing, loaded, baseHash, dirty, draft, key]);
+    else clearDraft(key);
+  }, [editing, loaded, baseHash, dirty, draft, key, offer]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -349,7 +358,6 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
     setDraft(loaded!.content);
     setSaveError('');
     setNotice('');
-    setOffer(null);
     setEditing(true);
   }
 
@@ -369,7 +377,8 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
 
   function cancelEditing() {
     if (dirty && !window.confirm(discardWarning)) return;
-    clearDraft(key);
+    // Cancel clears only the draft this visit wrote. A draft still offered above is kept.
+    if (offer === null) clearDraft(key);
     setEditing(false);
     setDraft(loaded!.content);
     setStale(false);
@@ -419,9 +428,9 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
       <a className="back-link" href={notebookHref(name)}>Back to pages</a>
       <h1 id="notebook-page-title">{loaded.page.title || loaded.page.file}</h1>
       {notice && <p role="status" className="notebook-status">{notice}</p>}
-      {!editing && offer !== null && (
+      {offer !== null && (
         <section className="draft-offer" aria-label="Unsaved text from earlier">
-          <p>You have unsaved text from earlier.</p>
+          <p>You have unsaved text from earlier. Restore it to edit it, or discard it.</p>
           <div className="actions">
             <button type="button" onClick={restoreOffer}>Restore it</button>
             <button type="button" className="secondary" onClick={discardOffer}>Discard it</button>
@@ -431,7 +440,7 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
       {!editing && (
         <>
           <div className="actions">
-            <button type="button" onClick={startEditing}>Edit page</button>
+            <button type="button" className={offer !== null ? 'secondary' : undefined} onClick={startEditing}>Edit page</button>
           </div>
           <article className="page-body" aria-label="Page">
             <PageBoundary>

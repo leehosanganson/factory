@@ -37,6 +37,12 @@ const planText = [
   '```',
   '',
   'See [the council](https://example.com/council) for the rules.',
+  '',
+  '## Next steps',
+  '',
+  '### Contractors',
+  '',
+  'Call two contractors this week.',
 ].join('\n');
 
 type Notebook = { title: string; pages: Record<string, string>; skipped: { file: string; problem: string }[] };
@@ -160,6 +166,10 @@ test('lists notebooks, creates one from a template, and opens it', async ({ page
   await checkAt(page, 'list');
   await page.getByRole('button', { name: 'New notebook', exact: true }).click();
   await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New notebook', exact: true, level: 2 })).toBeVisible();
+  const create = page.getByRole('button', { name: 'Create notebook', exact: true });
+  await expect(create).toBeDisabled();
+  await expect(create).toHaveAccessibleDescription('Add a title first.');
   await checkAt(page, 'new-notebook');
   await page.getByLabel('Notebook title').fill('Garden plan');
   await page.getByLabel('Start from').selectOption({ label: 'Product research' });
@@ -187,6 +197,8 @@ test('a page renders from Markdown, hides the repeated title, and keeps each blo
     { tag: 'ol', start: '8', end: '9' },
     { tag: 'blockquote', start: '11', end: '11' },
     { tag: 'pre', start: '13', end: '15' },
+    { tag: 'h3', start: '19', end: '19' },
+    { tag: 'h4', start: '21', end: '21' },
   ]));
   const markdown = page.locator('.markdown');
   await expect(markdown.locator('h1')).toHaveCount(0);
@@ -219,6 +231,14 @@ test('the rendered page refuses unsafe links and stays bounded on unusual input'
         `${'*a '.repeat(5000)}end`,
         '',
         `# a${' '.repeat(20000)}x`,
+        '',
+        `# ${' '.repeat(20000)}\u2028y`,
+        '',
+        `- ${' '.repeat(20000)}\u2028y`,
+        '',
+        `1. ${' '.repeat(20000)}\ry`,
+        '',
+        `* ${' '.repeat(20000)}\u00a0y`,
         '',
         `${'`'.repeat(5000)}x`,
         '',
@@ -363,6 +383,29 @@ test('unsaved text survives leaving the page and is offered again on return', as
   await checkAt(page, 'restore-offer');
   await offer.getByRole('button', { name: 'Restore it', exact: true }).click();
   await expect(page.getByLabel('Page text')).toHaveValue('Half a thought, typed before going back.');
+});
+
+test('Edit page keeps an offered draft visible until it is restored or discarded', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Kept for later.');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
+  await expect(offer).toBeVisible();
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await expect(offer).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toHaveCount(0);
+  // Cancel with no edits leaves the offered draft in place.
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(offer).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toBeVisible();
+  await checkAt(page, 'restore-offer');
+  await page.getByRole('region', { name: 'Unsaved text from earlier' }).getByRole('button', { name: 'Restore it', exact: true }).click();
+  await expect(page.getByLabel('Page text')).toHaveValue('Kept for later.');
 });
 
 test('a discarded draft is not offered again', async ({ page }) => {
