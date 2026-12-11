@@ -183,7 +183,8 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
           <textarea id={`stop-instructions-${job.id}`} name="instructions" rows={3} maxLength={262144} required value={instructions} onChange={(event) => setInstructions(event.target.value)}/>
           <p className="muted">The agent stops first. Then your new instructions are sent, and the changes it already made stay.</p>
           <div className="actions">
-            <button type="submit" className="danger" disabled={busy || !instructions.trim()}>Stop and send</button>
+            <button type="submit" className="danger" disabled={busy || !instructions.trim()} aria-describedby={!busy && !instructions.trim() ? `stop-instructions-reason-${job.id}` : undefined}>Stop and send</button>
+            {!busy && !instructions.trim() && <p className="muted disabled-reason" id={`stop-instructions-reason-${job.id}`}>Write new instructions to send them.</p>}
             <button type="button" className="secondary" onClick={() => { setRedirecting(false); setError(''); }}>Keep going</button>
           </div>
         </form>

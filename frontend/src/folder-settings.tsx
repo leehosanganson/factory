@@ -139,7 +139,8 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
         <label htmlFor="folder-new-name">Name for a new empty project</label>
         <input id="folder-new-name" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder="my-notes" autoComplete="off" spellCheck={false} disabled={busy}/>
         <p className="muted">Use lowercase letters, numbers and dashes, up to 39 characters.</p>
-        <div className="actions"><button type="submit" disabled={busy || name.trim() === ''}>Create empty project</button><button type="button" className="secondary" disabled={busy} onClick={refresh}>Check the folder again</button></div>
+        {!busy && name.trim() === '' && <p className="muted disabled-reason" id="folder-create-reason">Enter a project name to create it.</p>}
+        <div className="actions"><button type="submit" disabled={busy || name.trim() === ''} aria-describedby={!busy && name.trim() === '' ? 'folder-create-reason' : undefined}>Create empty project</button><button type="button" className="secondary" disabled={busy} onClick={refresh}>Check the folder again</button></div>
       </form>
     </>}
     <p role="status" className="github-note">{note}</p>
