@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { jumpTo, NewTokenLink, OtherWays } from './github-settings';
 
 type IntakeSource = { alias: string; repository: string; label: string; enabled: boolean; last_checked_at?: string; last_error: string };
 type GitHubState = { available: boolean; connected: boolean };
@@ -7,8 +9,6 @@ const base = '/ui/api/v1/intake';
 const githubBase = '/ui/api/v1/github';
 const loadFailure = 'Factory could not load issue settings. Refresh the page to try again.';
 const saveFailure = 'Factory could not save this issue setting. Try again.';
-const unavailableText = "This copy of Factory can't start work from GitHub issues yet. Ask whoever runs Factory to turn it on.";
-const notSetUpText = "GitHub isn't set up for this copy of Factory, so it can't watch issues. Ask whoever runs Factory.";
 
 // RequestFailure keeps the server's plain message for the screen.
 class RequestFailure extends Error {
@@ -32,10 +32,24 @@ function lastErrorText(code: string): string {
     case 'issues_forbidden': return 'GitHub would not let Factory read issues. Your token needs Issues: Read and write.';
     case 'token_rejected': return 'GitHub did not accept the token. Reconnect GitHub above.';
     case 'rate_limited': return 'GitHub asked Factory to slow down. It will try again later.';
-    case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again.';
+    case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again. If this keeps happening, close the other Factory copy that uses this database.';
     case 'project_disconnected': return 'This repository is no longer connected. Add it again to keep checking its issues.';
-    case 'owner_changed': return 'Another Factory process already watches this label. Ask your administrator.';
+    case 'owner_changed': return 'Another Factory copy already watches this label for this repository. Change the label below to one no other copy uses, then save it.';
     default: return 'Factory could not check GitHub issues. It will try again.';
+  }
+}
+
+// problemAction offers the one step that fixes a problem, when a step exists on this page.
+function problemAction(code: string, alias: string): ReactNode {
+  switch (code) {
+    case 'issues_forbidden': return <>
+      <div className="actions"><NewTokenLink label="Create a new token with Issues: Read and write"/><button type="button" className="secondary" onClick={() => jumpTo('github-token', 'github-title')}>Go to GitHub</button></div>
+      <p className="muted issue-intake-note">GitHub cannot add a permission to a token that already exists, so the link makes a new token. Paste the new token in the GitHub card above. If GitHub is already connected, disconnect it there first.</p>
+    </>;
+    case 'token_rejected': return <div className="actions"><button type="button" className="secondary" onClick={() => jumpTo('github-token', 'github-title')}>Go to GitHub</button></div>;
+    case 'project_disconnected': return <div className="actions"><button type="button" className="secondary" onClick={() => jumpTo('github-repository', 'github-title')}>Add it again</button></div>;
+    case 'owner_changed': return <div className="actions"><button type="button" className="secondary" onClick={() => jumpTo(`issue-label-${alias}`)}>Change the label</button></div>;
+    default: return null;
   }
 }
 
@@ -53,6 +67,8 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
   const [sources, setSources] = useState<IntakeSource[]>();
   const [github, setGitHub] = useState<GitHubState>();
   const [unavailable, setUnavailable] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState('');
@@ -62,6 +78,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    setUnavailable(false); setStarting(false); setLoadError('');
     const load = async () => {
       try {
         const [githubResponse, response] = await Promise.all([
@@ -70,7 +87,15 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
         ]);
         if (controller.signal.aborted) return;
         if (response.status === 404) return;
-        if (response.status === 503) { setUnavailable(true); return; }
+        if (response.status === 503) {
+          // Only durable_store_required means this copy lacks the PostgreSQL store; other 503s are a start-up or busy moment.
+          const value = await response.json().catch(() => ({}));
+          if (!controller.signal.aborted) {
+            if (value.error?.code === 'durable_store_required') setUnavailable(true);
+            else setStarting(true);
+          }
+          return;
+        }
         const value = await response.json().catch(() => ({}));
         const githubValue = await githubResponse.json().catch(() => ({}));
         if (!response.ok || !githubResponse.ok) throw new RequestFailure(response.status, loadFailure);
@@ -84,7 +109,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
     };
     void load();
     return () => controller.abort();
-  }, [csrf]);
+  }, [csrf, attempt]);
 
   // save stores one project's enabled state and label, then shows the saved row and a short notice.
   const save = async (item: IntakeSource, enabled: boolean, label: string, notice: string) => {
@@ -111,14 +136,24 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
   if (unavailable) {
     return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
       {heading}
-      <p>{unavailableText}</p>
+      <p>Issue intake needs PostgreSQL storage, and this copy of Factory does not use it. Start Factory with PostgreSQL storage to turn it on.</p>
+      <OtherWays/>
+    </section>;
+  }
+
+  if (starting) {
+    return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
+      {heading}
+      <p role="status">Factory is starting or busy, so issue settings cannot be loaded yet. Wait a moment, then select Try again.</p>
+      <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </section>;
   }
 
   if (github && !github.available) {
     return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
       {heading}
-      <p>{notSetUpText}</p>
+      <p>GitHub isn't set up for this copy of Factory, so it can't watch issues. This copy of Factory was started without GitHub support. Start Factory with the desktop launcher or <code>make up</code> to connect GitHub.</p>
+      <OtherWays/>
     </section>;
   }
 
@@ -135,12 +170,16 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
     {loadError && <p className="error" role="alert">{loadError}</p>}
     {!sources && !loadError && <p role="status">Loading issue settings...</p>}
     {sources && sources.length === 0 && <p className="muted">Add a repository above to start work from its issues.</p>}
-    {sources && sources.length > 0 && !connected && <p className="github-field-error" role="alert">Connect GitHub above first.</p>}
+    {sources && sources.length > 0 && !connected && <div className="issue-intake-help">
+      <p className="github-field-error" role="alert">Connect GitHub above first.</p>
+      <div className="actions"><button type="button" className="secondary" onClick={() => jumpTo('github-token', 'github-title')}>Go to GitHub</button></div>
+    </div>}
     {sources?.map((item) => {
       const label = labels[item.alias] ?? item.label;
       const error = errors[item.alias];
       const checked = item.last_checked_at ? `Last checked ${minutesAgo(item.last_checked_at, now)}.` : 'Factory has not checked yet.';
       const problem = item.enabled ? lastErrorText(item.last_error) : '';
+      const action = item.enabled ? problemAction(item.last_error, item.alias) : null;
       const status = item.enabled ? [notices[item.alias], checked].filter(Boolean).join(' ') : [notices[item.alias], 'Off. Factory is not checking this project.'].filter(Boolean).join(' ');
       const switchDisabled = busy === item.alias || !connected;
       return <div className="issue-intake-project" key={item.alias}>
@@ -166,6 +205,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
         </form>
         <p role="status" className="muted">{status}</p>
         {problem && <p className="github-field-error" role="alert">{problem}</p>}
+        {action}
         {error && <p className="github-field-error" role="alert">{error}</p>}
       </div>;
     })}

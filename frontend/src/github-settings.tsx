@@ -10,10 +10,13 @@ type Errors = Partial<Record<Field, string>>;
 
 const base = '/ui/api/v1/github';
 const loadFailure = 'Factory could not load your GitHub settings. Refresh the page to try again.';
+const startingText = 'Factory is starting or busy, so GitHub cannot be checked yet. Wait a moment, then select Try again.';
+// Repository errors that mean the token cannot read or change the repository, so a new token with the right permissions can fix them.
+const permissionCodes = ['github_repository_not_writable', 'github_repository_not_found'];
 
-// RequestFailure keeps the server's plain message for the screen; the HTTP status never reaches the page.
+// RequestFailure keeps the server's plain message and short code for the screen; the HTTP status never reaches the page.
 class RequestFailure extends Error {
-  constructor(readonly status: number, message: string) { super(message); }
+  constructor(readonly status: number, message: string, readonly code = '') { super(message); }
 }
 
 async function call<T>(csrf: string, path: string, method = 'GET', body?: Record<string, string>): Promise<T> {
@@ -22,7 +25,7 @@ async function call<T>(csrf: string, path: string, method = 'GET', body?: Record
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
   const response = await fetch(`${base}${path}`, { method, headers, credentials: 'same-origin', cache: 'no-store', body: body ? JSON.stringify(body) : undefined });
   const value = await response.json().catch(() => ({}));
-  if (!response.ok) throw new RequestFailure(response.status, value.error?.message || '');
+  if (!response.ok) throw new RequestFailure(response.status, value.error?.message || '', value.error?.code || '');
   return value as T;
 }
 
@@ -33,11 +36,37 @@ function explain(cause: unknown, fallback: string): string {
   return fallback;
 }
 
+// jumpTo moves the person to a field or heading on the Settings page. Fields take focus; headings only scroll into view.
+export function jumpTo(id: string, fallback = '') {
+  const target = document.getElementById(id) ?? (fallback ? document.getElementById(fallback) : null);
+  if (!target) return;
+  target.scrollIntoView({ block: 'center' });
+  if (target instanceof HTMLInputElement || target instanceof HTMLButtonElement) target.focus({ preventScroll: true });
+}
+
+// NewTokenLink opens GitHub's token form with Factory's permissions already chosen. It opens in a new tab.
+export function NewTokenLink({ label }: { label: string }) {
+  return <a className="github-token-button" href={githubTokenLink()} target="_blank" rel="noopener noreferrer">{label}</a>;
+}
+
+// OtherWays names the project paths that need no GitHub, so a copy without GitHub still has a next step.
+export function OtherWays() {
+  return <div className="github-other-ways">
+    <p>You can still work on code without GitHub:</p>
+    <div className="actions">
+      <button type="button" className="secondary" onClick={() => jumpTo('git-link-title')}>Paste a public link</button>
+      <button type="button" className="secondary" onClick={() => jumpTo('folder-title')}>Use your projects folder</button>
+    </div>
+  </div>;
+}
+
 // GitHubSettings lets the operator connect a GitHub token and choose the
 // repositories that finished work may open pull requests in.
 export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; onRepositoriesChanged: () => void }) {
   const [status, setStatus] = useState<GitHubStatus>();
   const [missing, setMissing] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState('');
   const [token, setToken] = useState('');
   const [repository, setRepository] = useState('');
@@ -45,14 +74,25 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Errors>({});
+  const [codes, setCodes] = useState<Partial<Record<Field, string>>>({});
 
   useEffect(() => {
     const controller = new AbortController();
+    setMissing(false); setStarting(false); setLoadError('');
     const load = async () => {
       try {
         const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
-        // A Controller without the GitHub connection (or a proxy that hides it) answers 404 or 503.
-        if (response.status === 404 || response.status === 503) { setMissing(true); return; }
+        // A proxy that hides the connection answers 404. The Controller answers 503 github_unavailable when it has no GitHub setup;
+        // any other 503 (start-up or a busy moment) means try again, not that GitHub is missing.
+        if (response.status === 404) { setMissing(true); return; }
+        if (response.status === 503) {
+          const value = await response.json().catch(() => ({}));
+          if (!controller.signal.aborted) {
+            if (value.error?.code === 'github_unavailable') setMissing(true);
+            else setStarting(true);
+          }
+          return;
+        }
         if (!response.ok) throw new RequestFailure(response.status, loadFailure);
         const value: GitHubStatus = await response.json();
         if (!controller.signal.aborted) setStatus(value);
@@ -62,15 +102,16 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     };
     void load();
     return () => controller.abort();
-  }, [csrf]);
+  }, [csrf, attempt]);
 
   // run shows a failure under the field that caused it, so the message sits next to what to fix.
   const run = async (field: Field, fallback: string, task: () => Promise<string>) => {
-    setBusy(true); setNote(''); setConfirm(null); setErrors((current) => ({ ...current, [field]: '' }));
+    setBusy(true); setNote(''); setConfirm(null); setErrors((current) => ({ ...current, [field]: '' })); setCodes((current) => ({ ...current, [field]: '' }));
     try {
       setNote(await task());
     } catch (cause) {
       setErrors((current) => ({ ...current, [field]: explain(cause, fallback) }));
+      setCodes((current) => ({ ...current, [field]: cause instanceof RequestFailure ? cause.code : '' }));
     } finally {
       setBusy(false);
     }
@@ -112,11 +153,19 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     return `${name} was removed. Queued requests for it were cancelled.`;
   });
 
-  const unavailable = missing || status?.available === false;
-  if (unavailable) {
+  if (missing || status?.available === false) {
     return <section className="panel narrow github-settings" aria-labelledby="github-title">
       <p className="eyebrow">GitHub setup</p><h1 id="github-title">GitHub connection</h1>
-      <p>GitHub cannot be connected from this copy of Factory. Connecting GitHub needs Factory's Docker Compose setup, which keeps the saved token safe. Ask whoever runs Factory to use that setup.</p>
+      <p>This copy of Factory was started without GitHub support. Start Factory with the desktop launcher or <code>make up</code> to connect GitHub.</p>
+      <OtherWays/>
+    </section>;
+  }
+
+  if (starting) {
+    return <section className="panel narrow github-settings" aria-labelledby="github-title">
+      <p className="eyebrow">GitHub setup</p><h1 id="github-title">GitHub connection</h1>
+      <p role="status">{startingText}</p>
+      <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </section>;
   }
 
@@ -140,6 +189,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         <input id="github-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste the token GitHub gave you" aria-describedby="github-token-help" aria-invalid={errors.token ? true : undefined} disabled={busy}/>
         <p id="github-token-help" className="muted">{token.trim() === '' ? 'Paste the token to turn on Connect GitHub. Factory stores it encrypted and never shows it again.' : 'Factory stores the token encrypted and never shows it again.'}</p>
         {errors.token && <p className="github-field-error" role="alert">{errors.token}</p>}
+        {codes.token === 'github_token_rejected' && <div className="actions"><NewTokenLink label="Create a new GitHub token"/></div>}
         <div className="actions"><button type="submit" disabled={busy || token.trim() === ''}>Connect GitHub</button></div>
       </form>
     </>}
@@ -169,6 +219,10 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         <input id="github-repository" value={repository} onChange={(event) => setRepository(event.target.value)} placeholder="owner/repo" autoComplete="off" spellCheck={false} aria-describedby="github-repository-help" aria-invalid={errors.repository ? true : undefined} disabled={busy}/>
         <p id="github-repository-help" className="muted">owner/repo, for example acme/website. You can paste the GitHub link.</p>
         {errors.repository && <p className="github-field-error" role="alert">{errors.repository}</p>}
+        {permissionCodes.includes(codes.repository ?? '') && <div className="github-help">
+          <p className="muted">The token may not have access to this repository. Make a new token with this link and choose this repository on GitHub. GitHub cannot add access to a token that already exists, so then disconnect GitHub above and paste the new token.</p>
+          <div className="actions"><NewTokenLink label="Create a new GitHub token"/></div>
+        </div>}
         <div className="actions"><button type="submit" disabled={busy || repository.trim() === ''}>Add</button></div>
       </form>
     </>}
