@@ -76,6 +76,18 @@ func (s *intakeUnitStore) RecordIntakeSourceCheck(_ context.Context, _, _ string
 	return nil
 }
 
+// ClearIntakeTokenErrors mirrors the PostgreSQL store: it forgets token-class errors and keeps the others.
+func (s *intakeUnitStore) ClearIntakeTokenErrors(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.sources {
+		if s.sources[i].LastError == intakeTokenCode || s.sources[i].LastError == intakeForbidCode {
+			s.sources[i].LastError = ""
+		}
+	}
+	return nil
+}
+
 func (s *intakeUnitStore) recorded() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -229,5 +241,23 @@ func TestRunIssueIntakeReturnsWhenContextEnds(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("RunIssueIntake did not return after cancel")
+	}
+}
+
+func TestConnectingGitHubAgainClearsOnlyTokenErrorsOnIntakeSettings(t *testing.T) {
+	store := &intakeUnitStore{sources: []restjobs.IntakeSource{
+		{SourceRepository: "octo/gadgets", TriggerLabel: "factory", Enabled: true, LastError: intakeTokenCode},
+		{SourceRepository: "octo/gadgets", TriggerLabel: "bugs", Enabled: true, LastError: intakeRateCode},
+	}}
+	h := newIntakeUnitHandler(t, store)
+	connectGitHub(t, h, githubTestToken)
+
+	list := intakeCall(h, http.MethodGet, "/v1/intake", "")
+	body := list.Body.String()
+	if list.Code != http.StatusOK || strings.Contains(body, intakeTokenCode) {
+		t.Fatalf("token error survived a new connection: %d %s", list.Code, body)
+	}
+	if !strings.Contains(body, `"last_error":"`+intakeRateCode+`"`) {
+		t.Fatalf("a rate limit error was cleared by a new connection: %s", body)
 	}
 }

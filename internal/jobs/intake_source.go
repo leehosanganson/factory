@@ -181,6 +181,17 @@ func (s *PostgresStore) RecordIntakeSourceCheck(ctx context.Context, source, lab
 	return nil
 }
 
+// ClearIntakeTokenErrors forgets token-class check errors on GitHub settings after a new token is connected, so the next check decides again.
+func (s *PostgresStore) ClearIntakeTokenErrors(ctx context.Context) error {
+	if ctx == nil || s == nil || s.db == nil {
+		return ErrInvalidInput
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE factory_intake_sources SET last_error='' WHERE tracker='github' AND last_error IN ('token_rejected','issues_forbidden')`); err != nil {
+		return errors.New("clear PostgreSQL issue intake token errors")
+	}
+	return nil
+}
+
 type intakeSourceScanner interface {
 	Scan(dest ...any) error
 }

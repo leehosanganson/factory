@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // An admitted issue Thread must be claimable by the same kind of Worker that claims dashboard Threads
@@ -44,5 +45,46 @@ func TestPostgresIssueIntakeThreadIsClaimableBySessionWorker(t *testing.T) {
 	claim, err := store.ClaimRemoteAttempt(ctx, "intake-session-claim", "worker-session", "boot-session", []string{"widget"}, true)
 	if err != nil || claim.Job.ID != thread.Jobs[0].ID {
 		t.Fatalf("session worker claim=(%+v,%v), want intake job %s", claim, err, thread.Jobs[0].ID)
+	}
+}
+
+// Connecting a new GitHub token clears only the token-class check errors, so other errors stay visible.
+func TestPostgresClearIntakeTokenErrorsKeepsOtherErrors(t *testing.T) {
+	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
+	if dsn == "" {
+		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
+			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
+		}
+		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL intake coverage")
+	}
+	admin, err := sqlOpenPGX(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	store, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	ctx := context.Background()
+	checked := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	want := map[string]string{"acme/rejected": "", "acme/forbidden": "", "acme/limited": "rate_limited"}
+	for source, lastError := range map[string]string{"acme/rejected": "token_rejected", "acme/forbidden": "issues_forbidden", "acme/limited": "rate_limited"} {
+		if _, err := store.EnablePollerIntakeSource(ctx, source, "factory", "operator"); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.RecordIntakeSourceCheck(ctx, source, "factory", checked, lastError); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.ClearIntakeTokenErrors(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for source, lastError := range want {
+		got, err := store.GetIntakeSource(ctx, source, "factory")
+		if err != nil || got.LastError != lastError {
+			t.Fatalf("source %s last_error=(%q,%v), want %q", source, got.LastError, err, lastError)
+		}
 	}
 }
