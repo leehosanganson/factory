@@ -182,6 +182,29 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'notebook review',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
+      await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook review clash',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
+      await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
+      await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+      await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+      await expect(page.getByRole('alert').filter({ hasText: 'Some pages changed since the agent started' })).toBeVisible();
+    },
+  },
+  {
     name: 'first run',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
@@ -203,6 +226,11 @@ async function mockNotebooks(page: Page) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === '/ui/api/v1/folder/notebooks') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
+    // An agent's result: its review, and a Keep that clashes with the page as the server answers it.
+    if (path.includes('/results/')) {
+      if (request.method() === 'POST') return route.fulfill({ status: 409, json: { error: { code: 'notebook_changes_clash', message: "Some pages changed both in this notebook and in Factory's result, so the changes clash. Nothing was kept.", pages: ['pages/plan.md'] } } });
+      return route.fulfill({ json: { kept: false, pages: [{ path: 'pages/plan.md', title: 'Renovation plan', status: 'changed', regions: [{ before_start: 3, before_end: 3, after_start: 3, after_end: 3, before: 'The kitchen needs new cabinets.', after: 'The kitchen needs new cabinets and a sink.' }] }], truncated: false } });
+    }
     if (path.endsWith('/pages')) return route.fulfill({ json: { pages: [info], truncated: false, skipped: [{ file: 'archive.md', problem: 'This file is larger than 256 KB.' }] } });
     if (request.method() === 'PUT') return route.fulfill({ status: 409, json: { error: { code: 'page_changed', message: 'This page changed while you were editing. Reload it to see the new version.' } } });
     if (path.endsWith('/history')) return route.fulfill({ json: { versions: [{ id: 'c'.repeat(40), time: updated, who: 'You', description: 'You edited Renovation plan' }], truncated: false } });
