@@ -608,6 +608,15 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .new-notebook { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .new-notebook h2 { margin: 0; font-size: 1.1rem; }
 .latest-version h2 { margin: 0; font-size: 1.1rem; }
+.notebook-page .page-action { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--green); font-weight: 650; text-decoration: none; }
+.history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.history-item { display: grid; gap: 4px; min-width: 0; }
+.history-item .history-version { justify-content: flex-start; overflow-wrap: anywhere; }
+.old-version-note { margin: 0; }
+.restore-confirm, .hand-off, .hand-status { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 8px; background: #fff; min-width: 0; }
+.restore-confirm h2, .hand-off h2, .hand-status h2 { margin: 0; font-size: 1.1rem; }
+.hand-off .notebook-form { max-width: none; }
+.hand-off .page-textarea { min-height: 140px; }
 .markdown { display: grid; gap: 14px; }
 .markdown h2, .markdown h3, .markdown h4 { margin: 4px 0 -4px; line-height: 1.3; }
 .markdown h3 { font-size: 1.1rem; }

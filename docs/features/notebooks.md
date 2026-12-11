@@ -1,6 +1,6 @@
 # Notebooks
 
-A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. The signed-in operator dashboard has a **Notebooks** screen for creating notebooks and reading and editing pages, described below. That screen does not show page history yet.
+A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. The signed-in operator dashboard has a **Notebooks** screen for creating notebooks, reading and editing pages, viewing a page's history and its old versions, and handing a request to an agent, described below.
 
 ## Where notebooks live
 
@@ -44,7 +44,9 @@ A page opens rendered from Markdown. It supports headings, paragraphs, bullet an
 
 Unsaved text is kept in this browser tab's session storage, keyed by notebook, page, and the version it was typed against. Cancel asks "Discard your unsaved text?" first. Following any link, using Back or Notebooks, or choosing Sign out with unsaved text asks "You have unsaved text on this page. Leave without saving?" and stays on the page if the person declines. If the person leaves anyway, reopening the same page offers **Restore it** or **Discard it** for that text. Closing or reloading the browser tab shows the browser's own prompt.
 
-The screen does not yet show history, delegation, or Keep and Discard. Those come in later changes.
+**History** on a page lists its versions, newest first, each with its description, its time, and who made it (**You** or **Factory**). A list that is cut short says so. Choosing a version opens it read-only, marked as an old version and rendered like a page. **Restore this version** asks for confirmation first, then sends the hash of the page as it was when the screen opened. Restoring saves that old text as a new save by the person and returns to the page with a notice. When the page changed since the History was opened, the restore is refused, nothing is written, and the screen offers **Reload History**. Leaving History or an old version follows the same unsaved-text rules as the page editor.
+
+**Hand to an agent** on a page opens a short form, "What should the agent do?". Its help text says that the agent may read the whole notebook, that the request and the notebook text are sent to the AI service, and that the result comes back for review before anything is kept. Sending it admits one job on this notebook through the same request path as other projects, and the screen then shows the job's status with a link to Requests, where the result appears. Text in that form that has not been sent is unsaved text. Keep, Discard and Review of the result are later steps, so the screen does not offer them yet.
 
 ## Handing work to an agent
 

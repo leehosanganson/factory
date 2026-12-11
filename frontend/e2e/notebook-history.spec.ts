@@ -1,0 +1,203 @@
+import { expect, test } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { Runtime } from './runtime.js';
+import { checkScreen } from './notebook-screens.js';
+
+// The History screens of a page, against mocked folder routes. The mock keeps versions in memory and checks the
+// base hash the way the Worker does, so a stale restore is refused for real.
+const currentText = '# Renovation plan\n\nThe kitchen needs new **cabinets**.';
+const draftText = '# Renovation plan\n\nA first draft with *rough* numbers.';
+const startText = '# Renovation plan\n\nStart here.';
+const newestID = 'a'.repeat(40);
+const oldestID = 'b'.repeat(40);
+const staleRestore = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
+const restored = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
+const leaveText = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
+
+type Stored = { id: string; time: string; who: string; description: string; content: string };
+type Mock = { current: string; history: Stored[]; truncated: boolean; restores: { version: string; baseHash: string }[] };
+
+const sha = (content: string) => createHash('sha256').update(content).digest('hex');
+
+function freshMock(): Mock {
+  return {
+    current: currentText,
+    history: [
+      { id: newestID, time: '2026-12-09T10:00:00Z', who: 'You', description: 'You edited Renovation plan', content: draftText },
+      { id: oldestID, time: '2026-12-08T09:00:00Z', who: 'Factory', description: 'Factory started the plan', content: startText },
+    ],
+    truncated: false,
+    restores: [],
+  };
+}
+
+async function fixture(): Promise<Runtime> {
+  const path = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+function pageInfo(content: string) {
+  return { file: 'plan.md', title: 'Renovation plan', hash: sha(content), size: Buffer.byteLength(content), updated_at: '2026-12-10T09:00:00Z' };
+}
+
+function versionInfo({ id, time, who, description }: Stored) {
+  return { id, time, who, description };
+}
+
+// serveNotebook answers the folder routes for the one notebook, as the Worker would for its History.
+async function serveNotebook(route: Route, mock: Mock) {
+  const request = route.request();
+  const path = new URL(request.url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
+  const parts = path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  if (parts.length === 0) return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
+  if (parts[0] !== 'house-plan') return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This notebook is not in your projects folder.' } } });
+  if (parts[1] === 'pages' && parts.length === 2) return route.fulfill({ json: { pages: [pageInfo(mock.current)], truncated: false, skipped: [] } });
+  if (parts[1] !== 'pages' || parts[2] !== 'plan.md') return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This page is not in this notebook.' } } });
+  if (parts.length === 3) return route.fulfill({ json: { page: pageInfo(mock.current), content: mock.current } });
+  if (parts[3] !== 'history') return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This page is not in this notebook.' } } });
+  if (parts.length === 4) return route.fulfill({ json: { versions: mock.history.map(versionInfo), truncated: mock.truncated } });
+  const old = mock.history.find((entry) => entry.id === parts[4]);
+  if (!old) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This version is not in this page’s History.' } } });
+  if (parts.length === 5) return route.fulfill({ json: { version: versionInfo(old), content: old.content } });
+  if (parts.length === 6 && parts[5] === 'restore') {
+    const body = request.postDataJSON() as { base_hash: string };
+    mock.restores.push({ version: old.id, baseHash: body.base_hash });
+    if (body.base_hash !== sha(mock.current)) {
+      return route.fulfill({ status: 409, json: { error: { code: 'page_changed', message: 'This page changed while you were editing. Reload it to see the new version.' } } });
+    }
+    mock.current = old.content;
+    return route.fulfill({ json: { page: pageInfo(mock.current) } });
+  }
+  return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This page is not in this notebook.' } } });
+}
+
+async function open(page: Page, mock: Mock) {
+  const runtime = await fixture();
+  await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveNotebook(route, mock));
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+}
+
+async function openHistory(page: Page) {
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'History', exact: true, level: 1 })).toBeVisible();
+}
+
+async function openVersion(page: Page, description: string) {
+  await page.getByRole('link', { name: description, exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
+}
+
+test('History lists each version with its time and who made it', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await openHistory(page);
+  const versions = page.getByRole('list', { name: 'Versions' }).getByRole('listitem');
+  await expect(versions).toHaveCount(2);
+  await expect(versions.nth(0)).toContainText('You edited Renovation plan');
+  await expect(versions.nth(0)).toContainText('Made by You');
+  await expect(versions.nth(0).locator('time')).toHaveAttribute('dateTime', '2026-12-09T10:00:00Z');
+  await expect(versions.nth(1)).toContainText('Factory started the plan');
+  await expect(versions.nth(1)).toContainText('Made by Factory');
+  await expect(page.getByText('Only the newest 50 versions are listed')).toHaveCount(0);
+  await checkScreen(page, 'history-list');
+});
+
+test('a cut-short History says so in plain words', async ({ page }) => {
+  const mock = freshMock();
+  mock.truncated = true;
+  await open(page, mock);
+  await openHistory(page);
+  await expect(page.getByText('Only the newest 50 versions are listed. Older versions are not shown here.')).toBeVisible();
+});
+
+test('an old version opens read-only, labelled as an old version', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, 'You edited Renovation plan');
+  const text = page.getByRole('article', { name: 'Old version text' });
+  await expect(text).toContainText('A first draft with rough numbers.');
+  await expect(text.locator('em')).toHaveText('rough');
+  await expect(page.getByText('This is an old version of Renovation plan')).toBeVisible();
+  await expect(page.getByLabel('Page text')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toHaveCount(0);
+  await checkScreen(page, 'old-version');
+});
+
+test('Restore asks first, and Cancel writes nothing', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, 'Factory started the plan');
+  await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
+  const confirm = page.getByRole('region', { name: 'Confirm restore', exact: true });
+  await expect(confirm).toContainText('The page will show this old version.');
+  await checkScreen(page, 'restore-confirm');
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(mock.restores).toEqual([]);
+  expect(mock.current).toBe(currentText);
+});
+
+test('Restore saves the old version as a new save and returns to the page with a notice', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, 'Factory started the plan');
+  await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, restore this version', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: restored })).toBeVisible();
+  await expect(page.locator('.markdown')).toContainText('Start here.');
+  expect(mock.restores).toEqual([{ version: oldestID, baseHash: sha(currentText) }]);
+  expect(mock.current).toBe(startText);
+  // The notice is shown once: a later visit to the page does not repeat it.
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: restored })).toHaveCount(0);
+});
+
+test('a stale Restore is refused, writes nothing, and offers Reload History', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await openHistory(page);
+  await openVersion(page, 'Factory started the plan');
+  // Someone else changes the page after this person opened its History.
+  mock.current = '# Renovation plan\n\nChanged by someone else.';
+  await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, restore this version', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(staleRestore);
+  await expect(page.getByRole('region', { name: 'Confirm restore', exact: true })).toHaveCount(0);
+  expect(mock.restores).toEqual([{ version: oldestID, baseHash: sha(currentText) }]);
+  expect(mock.current).toBe('# Renovation plan\n\nChanged by someone else.');
+  await checkScreen(page, 'stale-restore');
+  await page.getByRole('button', { name: 'Reload History', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'History', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Versions' }).getByRole('listitem')).toHaveCount(2);
+});
+
+test('unsaved text on the page still asks before leaving for History', async ({ page }) => {
+  await open(page, freshMock());
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Half a thought before history.');
+  // While the editor is open, the History link is not offered; leaving the page by its own link asks first.
+  const leaving = page.waitForEvent('dialog');
+  const backClick = page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  const leave = await leaving;
+  expect(leave.message()).toBe(leaveText);
+  await leave.dismiss();
+  await backClick;
+  await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
+  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought before history.');
+});
