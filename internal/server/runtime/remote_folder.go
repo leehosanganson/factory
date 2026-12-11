@@ -31,6 +31,8 @@ type folderReport struct {
 	Versioned bool   `json:"versioned"`
 	State     string `json:"state"`
 	Reason    string `json:"reason"`
+	Kind      string `json:"kind,omitempty"`
+	Title     string `json:"title,omitempty"`
 }
 
 type folderResult struct {
@@ -140,7 +142,7 @@ func scanProjectsFolder(ctx context.Context, root string) ([]folderReport, bool)
 	}
 	reports := make([]folderReport, 0, len(projects))
 	for _, project := range projects {
-		reports = append(reports, folderReport{Name: project.Name, Versioned: project.Versioned, State: string(project.State), Reason: project.Reason})
+		reports = append(reports, folderReport{Name: project.Name, Versioned: project.Versioned, State: string(project.State), Reason: project.Reason, Kind: project.Kind, Title: project.Title})
 	}
 	return reports, truncated
 }

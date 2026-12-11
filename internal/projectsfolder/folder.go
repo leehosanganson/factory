@@ -130,6 +130,11 @@ func (f *Folder) project(name string) (string, error) {
 func (f *Folder) Ready(ctx context.Context, name string) (string, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
+	return f.readyLocked(ctx, name)
+}
+
+// readyLocked is Ready for a caller that already holds the project's lock.
+func (f *Folder) readyLocked(ctx context.Context, name string) (string, error) {
 	if project := f.inspect(ctx, name, nil); project.State != StateReady {
 		return "", ErrNotReady
 	}

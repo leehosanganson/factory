@@ -123,6 +123,14 @@ func gitRun(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
+// actorIdentity returns the identity flags for a commit made for a notebook page change.
+func actorIdentity(actor Actor) []string {
+	if actor == ActorFactory {
+		return gitIdentity()
+	}
+	return []string{"-c", "user.name=You", "-c", "user.email=you@localhost"}
+}
+
 // gitIdentity returns command-line identity flags for commits Factory makes.
 func gitIdentity() []string {
 	return []string{"-c", "user.name=" + factoryName, "-c", "user.email=" + factoryEmail}

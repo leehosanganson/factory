@@ -22,6 +22,7 @@ This index links to documentation for behavior in the current Factory CLI and RE
 - [PostgreSQL store](postgres-store.md)
 - [Experimental Worker-local A2A Pi adapter](a2a-pi.md) - opt-in A2A 1.0 protocol bridge with native Pi supervision.
 - [REST worker processes](rest-worker.md) — standalone HTTP Worker API, its projects folder, and legacy direct-PostgreSQL Worker modes.
+- [Notebooks](notebooks.md) — Markdown pages in a projects folder notebook, saved with conflict checks and kept in version control.
 - [REST job client](rest-client.md)
 - [Supervised systemd deployment](rest-server-systemd.md)
 
