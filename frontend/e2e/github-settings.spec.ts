@@ -90,7 +90,7 @@ test('not connected: numbered token steps, a password field hidden from autofill
   await expect(steps.nth(1)).toContainText('Choose the repositories Factory may use.');
   await expect(steps.nth(2)).toContainText('Select "Generate token" and copy it right away');
   await expect(steps.nth(2)).toContainText('GitHub shows it only once');
-  await expect(steps.nth(3)).toContainText('choose "Connect GitHub"');
+  await expect(steps.nth(3)).toContainText('select "Connect GitHub"');
   await expect(page.getByText('To do it by hand, open', { exact: false })).toContainText('Contents: Read and write, Issues: Read and write, and Pull requests: Read and write');
   // The main action is a link that opens GitHub's token form in a new tab, pre-filled with Factory's name, expiry and permissions.
   const tokenLink = page.getByRole('link', { name: 'Create a GitHub token', exact: true });

@@ -41,6 +41,7 @@ type intakeStore interface {
 	EnablePollerIntakeSource(ctx context.Context, source, label, owner string) (restjobs.IntakeSource, error)
 	GetIntakeOwner(ctx context.Context, source, label string) (restjobs.IntakeOwner, error)
 	AcquireIssuePollerGuard(ctx context.Context) (*restjobs.IssuePollerGuard, error)
+	ClearIntakeTokenErrors(ctx context.Context) error
 }
 
 // intakeSourceView is what the Settings page shows for one connected project.

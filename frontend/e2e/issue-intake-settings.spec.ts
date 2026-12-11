@@ -162,6 +162,7 @@ test('a rejected token has one control that moves to a new-token link in the Git
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
   await expect(region.getByRole('link')).toHaveCount(0);
+  await expect(region.getByRole('button', { name: 'Fix this in GitHub settings', exact: true })).toHaveClass(/secondary/);
   await elementShot(page, region, 'intake-token-rejected');
   await region.getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
   await expect(page.locator('section.github-settings').first().getByText('GitHub needs a new token. Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
@@ -202,7 +203,7 @@ test('a label another copy already watches has a control that focuses the label 
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'owner_changed' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await expect(region.getByRole('alert').filter({ hasText: 'Pick a different label in "Label to watch" above.' })).toBeVisible();
+  await expect(region.getByRole('alert')).toHaveText('Another copy of Factory already uses this label for this repository. Pick a different label in Label to watch.');
   await expect(region.getByRole('button', { name: 'Change the label', exact: true })).toHaveCount(0);
   await elementShot(page, region, 'intake-owner-changed');
 });
@@ -396,4 +397,59 @@ test('Fix moves to the GitHub heading when the GitHub card cannot load', { tag: 
   await expect(page.getByRole('alert').filter({ hasText: 'Factory could not load your GitHub settings.' })).toBeVisible();
   await intakeRegion(page).getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
   await expect(page.locator('#github-title')).toBeFocused();
+});
+
+test('a disconnect that fails keeps the token notice and its new-token link', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  await page.route(githubPath, (route) => {
+    if (route.request().method() === 'DELETE') {
+      return route.fulfill({ status: 500, json: { error: { code: 'github_save_failed', message: 'Factory could not forget the GitHub connection.' } } });
+    }
+    return route.fulfill({ json: githubConnected });
+  });
+  await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] });
+  await signInAsOperator(page, fixture);
+  const card = page.locator('section.github-settings').first();
+  await page.locator('#github-disconnect').click();
+  await page.getByRole('button', { name: 'Yes, disconnect GitHub', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Factory could not forget the GitHub connection.' })).toBeVisible();
+  await expect(card.getByText('GitHub needs a new token. Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
+  await expect(page.locator('#github-new-token')).toBeVisible();
+});
+
+test('after GitHub is reconnected, the token notice does not come back', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  let connectedNow = true;
+  let reconnected = false;
+  let intakeReadsAfterConnect = 0;
+  await page.route(githubPath, (route) => {
+    const method = route.request().method();
+    if (method === 'DELETE') {
+      connectedNow = false;
+      return route.fulfill({ json: githubNotConnected });
+    }
+    if (method === 'POST') {
+      connectedNow = true;
+      reconnected = true;
+      return route.fulfill({ json: githubConnected });
+    }
+    return route.fulfill({ json: connectedNow ? githubConnected : githubNotConnected });
+  });
+  // The Controller clears token errors when a new token is connected, so the next intake read has none.
+  await page.route(intakePath, (route) => {
+    if (reconnected) intakeReadsAfterConnect += 1;
+    return route.fulfill({ json: { sources: [project({ last_checked_at: minutesAgo(2), last_error: reconnected ? '' : 'token_rejected' })] } });
+  });
+  await signInAsOperator(page, fixture);
+  const card = page.locator('section.github-settings').first();
+  await expect(card.getByText('GitHub needs a new token. Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
+  await page.locator('#github-disconnect').click();
+  await page.getByRole('button', { name: 'Yes, disconnect GitHub', exact: true }).click();
+  await expect(page.locator('#github-new-token')).toHaveCount(0);
+  await page.getByLabel('GitHub token', { exact: true }).fill('github_pat_example');
+  await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
+  await expect(page.locator('#github-disconnect')).toBeVisible();
+  await expect.poll(() => intakeReadsAfterConnect).toBeGreaterThan(0);
+  await expect(card.getByText('GitHub needs a new token. Create one, then disconnect and paste it.', { exact: true })).toHaveCount(0);
+  await expect(page.locator('#github-new-token')).toHaveCount(0);
 });

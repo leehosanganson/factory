@@ -184,7 +184,6 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     const secret = token.trim();
     // Clear the field before the request, so the token is not kept in the page after it is sent.
     setToken('');
-    reportIntakeNeedsToken(false);
     void run('token', 'GitHub did not accept this token. Create a new token and paste it again.', async () => {
       const value = await call<GitHubStatus>(csrf, '/token', 'POST', { token: secret });
       setStatus(value);
@@ -194,7 +193,6 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   };
 
   const disconnect = () => void run('general', 'Factory could not disconnect GitHub. Try again.', async () => {
-    reportIntakeNeedsToken(false);
     setStatus(await call<GitHubStatus>(csrf, '', 'DELETE'));
     notifyGitHubChanged();
     onRepositoriesChanged();
@@ -251,7 +249,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         <li>Select "Create a GitHub token". GitHub opens in a new tab with the name, expiry and permissions already filled in.</li>
         <li>Choose the repositories Factory may use.</li>
         <li>Select "Generate token" and copy it right away. GitHub shows it only once.</li>
-        <li>Paste it below and choose "Connect GitHub".</li>
+        <li>Paste it below and select "Connect GitHub".</li>
       </ol>
       <p className="muted">To do it by hand, open <a href={tokenPage} target="_blank" rel="noreferrer">GitHub's token page</a> (it opens in a new tab), choose "Generate new token", and set Contents: Read and write, Issues: Read and write, and Pull requests: Read and write.</p>
       </>}

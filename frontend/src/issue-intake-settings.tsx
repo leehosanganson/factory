@@ -36,7 +36,7 @@ function lastErrorText(code: string): string {
     case 'rate_limited': return 'GitHub asked Factory to slow down. It will try again later.';
     case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again. If this keeps happening, close the other Factory copy that uses this database.';
     case 'project_disconnected': return 'This repository is no longer connected. Add it again to keep checking its issues.';
-    case 'owner_changed': return 'Another copy of Factory is already using this label for this repository. This label is already used for this repository by another copy of Factory. Pick a different label in "Label to watch" above.';
+    case 'owner_changed': return 'Another copy of Factory already uses this label for this repository. Pick a different label in Label to watch.';
     default: return 'Factory could not check GitHub issues. It will try again.';
   }
 }
@@ -45,7 +45,7 @@ function lastErrorText(code: string): string {
 function problemAction(code: string, repository: string): ReactNode {
   switch (code) {
     case 'issues_forbidden':
-    case 'token_rejected': return <div className="issue-intake-actions"><button type="button" onClick={() => jumpTo('github-new-token', 'github-title')}>Fix this in GitHub settings</button></div>;
+    case 'token_rejected': return <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => jumpTo('github-new-token', 'github-title')}>Fix this in GitHub settings</button></div>;
     case 'project_disconnected': return <div className="issue-intake-actions"><button type="button" onClick={() => jumpTo('github-repository', 'github-title')}>{`Add ${repository} again`}</button></div>;
     default: return null;
   }
@@ -99,6 +99,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
         }
         const value = await response.json().catch(() => ({}));
         const githubValue = await githubResponse.json().catch(() => ({}));
+        if (controller.signal.aborted) return;
         if (!response.ok || !githubResponse.ok) throw new RequestFailure(response.status, loadFailure);
         const list: IntakeSource[] = value.sources || [];
         setGitHub({ available: Boolean(githubValue.available), connected: Boolean(githubValue.connected) });
