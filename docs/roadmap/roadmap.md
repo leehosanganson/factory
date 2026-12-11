@@ -10,6 +10,10 @@ The target Controller owns user work, Jobs, Threads, recurring schedules, assign
 
 The accepted [three-service and spec-to-change decision](dogfood-three-service-decision.md) records the next direction: `web`, `controller`, and `worker`, with SQL and optional evidence-driven cache/queue infrastructure. The main workflow is a Kanban specification card leading to isolated repository work, observable harness activity, independent evaluation and, only when explicitly authorized by card and policy, merge after required CI and repository rules. These are goals, not shipped features.
 
+## Hosting and LLM provider direction
+
+The [hosting and LLM provider model](hosting-and-llm-model.md) is future direction, not shipped behavior. Open-source self-hosting is the primary product. Managed hosting, where people sign up with no setup, comes second. Users either bring their own LLM provider or use a Factory-managed one. The document lists the gaps for managed hosting, the rules that keep current self-hosted work from blocking it, the open decisions, and a phased path.
+
 ## MVP scope
 
 **Keep:** Controller, PostgreSQL, separate Workers, browser-based Thread/Job management, recurring schedules and their UI, notifications, bounded execution and cancellation, inspectable results.
