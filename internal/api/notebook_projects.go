@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
@@ -231,7 +232,14 @@ type notebookRoute struct {
 	history bool
 	version string
 	restore bool
+	// result is the job ID of an agent result in the notebook. resultAction is empty for the
+	// review, and otherwise one of keep, discard or restore-before.
+	result       string
+	resultAction string
 }
+
+// notebookResultActions are the actions on a result, after its review route.
+var notebookResultActions = []string{"keep", "discard", "restore-before"}
 
 func isNotebookPath(path string) bool {
 	return path == "/v1/folder/notebooks" || strings.HasPrefix(path, "/v1/folder/notebooks/")
@@ -253,6 +261,10 @@ func parseNotebookRoute(path string) (notebookRoute, bool) {
 		return notebookRoute{name: parts[0], file: parts[2], version: parts[4]}, true
 	case len(parts) == 6 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "" && parts[5] == "restore":
 		return notebookRoute{name: parts[0], file: parts[2], version: parts[4], restore: true}, true
+	case len(parts) == 3 && parts[0] != "" && parts[1] == "results" && parts[2] != "":
+		return notebookRoute{name: parts[0], result: parts[2]}, true
+	case len(parts) == 4 && parts[0] != "" && parts[1] == "results" && parts[2] != "" && slices.Contains(notebookResultActions, parts[3]):
+		return notebookRoute{name: parts[0], result: parts[2], resultAction: parts[3]}, true
 	}
 	return notebookRoute{}, false
 }
@@ -264,6 +276,10 @@ func notebookRouteAllowed(path, method string) bool {
 		return false
 	case route.root:
 		return method == http.MethodGet || method == http.MethodPost
+	case route.result != "" && route.resultAction == "":
+		return method == http.MethodGet
+	case route.result != "":
+		return method == http.MethodPost
 	case route.restore:
 		return method == http.MethodPost
 	case route.history || route.version != "":
@@ -293,6 +309,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
+	if route.result != "" {
+		h.serveNotebookResult(w, r, route)
+		return
+	}
 	if route.file == "" {
 		h.notebookCall(w, r, http.StatusOK, "list_pages", route.name, map[string]string{})
 		return
@@ -315,6 +335,33 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.savePage(w, r, route.name, pagePath)
+}
+
+// serveNotebookResult answers the review of an agent result in a notebook, and its Keep,
+// Discard and restore-before actions. The job must be a succeeded job of this notebook. The
+// Worker checks the saved result itself, so a result that is gone is answered there.
+func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute) {
+	if !remoteJobIDPattern.MatchString(route.result) {
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	job, err := h.manager.Get(route.result)
+	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded {
+		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	args := map[string]string{"short_id": route.result[:8]}
+	switch route.resultAction {
+	case "":
+		h.notebookCall(w, r, http.StatusOK, "review", route.name, args)
+	case "keep":
+		args["request"] = job.Request.Task
+		h.notebookCall(w, r, http.StatusOK, "keep", route.name, args)
+	case "discard":
+		h.notebookCall(w, r, http.StatusOK, "discard", route.name, args)
+	case "restore-before":
+		h.notebookCall(w, r, http.StatusOK, "restore_before", route.name, args)
+	}
 }
 
 // serveHistory answers the history routes of one page: the version list, one old version, and
@@ -484,6 +531,28 @@ func (h *Handler) noteNotebookCreated(data json.RawMessage) {
 	f.projects = append(f.projects, entry)
 }
 
+// notebookRefusal is a refusal that names what clashed or changed: page names, and for a clash
+// the base, mine and theirs commits a later combine step needs.
+type notebookRefusal struct {
+	Code    string   `json:"code"`
+	Message string   `json:"message"`
+	Pages   []string `json:"pages"`
+	Base    string   `json:"base,omitempty"`
+	Mine    string   `json:"mine,omitempty"`
+	Theirs  string   `json:"theirs,omitempty"`
+}
+
+// writeNotebookRefusal answers a refusal that carries the Worker's details as its error body.
+func writeNotebookRefusal(w http.ResponseWriter, status int, code, message string, data json.RawMessage) {
+	refusal := notebookRefusal{Code: code, Message: message, Pages: []string{}}
+	var details notebookRefusal
+	if len(data) > 0 && json.Unmarshal(data, &details) == nil {
+		refusal.Pages = append(refusal.Pages, details.Pages...)
+		refusal.Base, refusal.Mine, refusal.Theirs = details.Base, details.Mine, details.Theirs
+	}
+	writeJSON(w, status, map[string]notebookRefusal{"error": refusal})
+}
+
 // writeNotebookFailure maps the Worker's failure code to an HTTP status. The message is
 // the Worker's plain-words text, or a generic one when it sent none.
 func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
@@ -508,6 +577,16 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusRequestEntityTooLarge, "page_too_large", message)
 	case "not_notebook", "unsupported":
 		writeError(w, http.StatusUnprocessableEntity, "unsupported", message)
+	case "result_kept":
+		writeError(w, http.StatusConflict, "result_kept", message)
+	case "result_not_kept":
+		writeError(w, http.StatusConflict, "result_not_kept", message)
+	case "result_unsupported":
+		writeError(w, http.StatusUnprocessableEntity, "result_unsupported", message)
+	case "changes_clash":
+		writeNotebookRefusal(w, http.StatusConflict, "notebook_changes_clash", message, result.data)
+	case "pages_changed":
+		writeNotebookRefusal(w, http.StatusConflict, "notebook_pages_changed", message, result.data)
 	default:
 		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
 	}

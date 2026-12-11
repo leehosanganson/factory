@@ -1,0 +1,640 @@
+package projectsfolder
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// ReviewMaxBytes caps the changed text Review returns, before and after text together. A
+// Review answer must fit the call channel's 1 MB message limit once it is encoded as JSON.
+const ReviewMaxBytes = 128 << 10
+
+const (
+	problemOutsidePages = "This change touches a file outside the notebook's pages, so Factory can't show or keep it."
+	problemNotRegular   = "This page is not a regular file, so Factory can't show or keep it."
+	keepSubjectPrefix   = "Kept Factory's changes"
+)
+
+// ReviewRegion is one place where a page changed. Before is the text the result removed and
+// After is the text it added. The line ranges are 1-based and inclusive. A side with no lines
+// has an end one less than its start, and its start is the line the text would appear at.
+type ReviewRegion struct {
+	BeforeStart int    `json:"before_start"`
+	BeforeEnd   int    `json:"before_end"`
+	AfterStart  int    `json:"after_start"`
+	AfterEnd    int    `json:"after_end"`
+	Before      string `json:"before"`
+	After       string `json:"after"`
+}
+
+// ReviewPage is one file a result changes. Status is "added", "removed" or "changed". Problem
+// names why Factory cannot keep the file; a page with a problem has no regions.
+type ReviewPage struct {
+	Path    string         `json:"path"`
+	Title   string         `json:"title"`
+	Status  string         `json:"status"`
+	Problem string         `json:"problem,omitempty"`
+	Regions []ReviewRegion `json:"regions"`
+}
+
+// ReviewResult is what Factory's result changes. Truncated says that not every region fits in
+// the answer; TruncatedReason says why in plain words. Kept says the result is already in the notebook.
+type ReviewResult struct {
+	Kept            bool         `json:"kept"`
+	Pages           []ReviewPage `json:"pages"`
+	Truncated       bool         `json:"truncated"`
+	TruncatedReason string       `json:"truncated_reason,omitempty"`
+}
+
+// ClashError reports pages that changed both in the notebook and in a result. Base, Mine and
+// Theirs are the commits a later combine step needs: the common ancestor, the notebook's
+// current version, and the result.
+type ClashError struct {
+	Pages  []string `json:"pages"`
+	Base   string   `json:"base"`
+	Mine   string   `json:"mine"`
+	Theirs string   `json:"theirs"`
+}
+
+func (e *ClashError) Error() string { return ErrChangesClash.Error() }
+
+// Unwrap lets errors.Is match ErrChangesClash.
+func (e *ClashError) Unwrap() error { return ErrChangesClash }
+
+// ChangedSinceKeepError lists the pages that changed after a result was kept, which stops a restore.
+type ChangedSinceKeepError struct {
+	Pages []string `json:"pages"`
+}
+
+func (e *ChangedSinceKeepError) Error() string { return ErrPagesChangedSince.Error() }
+
+// Unwrap lets errors.Is match ErrPagesChangedSince.
+func (e *ChangedSinceKeepError) Unwrap() error { return ErrPagesChangedSince }
+
+// resultChange is one file a result changes. Status is git's letter: A, D, M or T.
+type resultChange struct {
+	Status string
+	Path   string
+}
+
+// resultBase returns the single parent of a result commit, which is the notebook's version
+// when the job started. A result with another shape is refused.
+func resultBase(ctx context.Context, dir, tip string) (string, error) {
+	parents, err := commitParents(ctx, dir, tip)
+	if err != nil {
+		return "", err
+	}
+	if len(parents) != 1 {
+		return "", ErrUnsupportedLayout
+	}
+	return parents[0], nil
+}
+
+// isAncestor reports whether ancestor is in descendant's history. Only git's "no" answer
+// is false; any other failure is an error, so a result is never called unkept by mistake.
+func isAncestor(ctx context.Context, dir, ancestor, descendant string) (bool, error) {
+	_, err := git(ctx, dir, "merge-base", "--is-ancestor", ancestor, descendant)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, ErrUnsafeGitConfig) {
+		return false, err
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, ErrUnsupportedLayout
+}
+
+// resultKept reports whether a result is already in the notebook's history.
+func resultKept(ctx context.Context, dir, tip string) (bool, error) {
+	return isAncestor(ctx, dir, tip, "HEAD")
+}
+
+// diffEntries lists the files that differ between two commits, in path order.
+func diffEntries(ctx context.Context, dir, from, to string) ([]resultChange, error) {
+	out, err := gitRaw(ctx, dir, "diff", "--name-status", "-z", "--no-renames", "--no-textconv", "--no-ext-diff", from, to, "--")
+	if err != nil {
+		return nil, historyFailure(err)
+	}
+	fields := nulSplit(out)
+	if len(fields)%2 != 0 {
+		return nil, ErrUnsupportedLayout
+	}
+	changes := make([]resultChange, 0, len(fields)/2)
+	for i := 0; i < len(fields); i += 2 {
+		changes = append(changes, resultChange{Status: fields[i], Path: fields[i+1]})
+	}
+	return changes, nil
+}
+
+// pageFileMode returns the git mode of a page at a commit, or "" when the page is absent.
+func pageFileMode(ctx context.Context, dir, rev, pagePath string) (string, error) {
+	out, err := git(ctx, dir, "ls-tree", rev, "--", pagePath)
+	if err != nil {
+		return "", historyFailure(err)
+	}
+	mode, _, _ := strings.Cut(out, " ")
+	return mode, nil
+}
+
+// pageSideContent returns a page's content at a commit. A page must be a regular file
+// (100644 or 100755), at most MaxPageBytes, and plain text, or the change is refused.
+func pageSideContent(ctx context.Context, dir, rev, pagePath string) (string, error) {
+	mode, err := pageFileMode(ctx, dir, rev, pagePath)
+	if err != nil {
+		return "", err
+	}
+	if mode != "100644" && mode != "100755" {
+		return "", ErrPageUnsupported
+	}
+	return versionContent(ctx, dir, pagePath, rev)
+}
+
+// changeProblem reads both sides of one changed file. It returns the file's problem, which is
+// empty when Factory can show and keep it, along with the page's content on each side.
+func changeProblem(ctx context.Context, dir string, change resultChange, base, tip string) (before, after, problem string, err error) {
+	if !ValidPagePath(change.Path) {
+		return "", "", problemOutsidePages, nil
+	}
+	if change.Status != "A" {
+		before, err = pageSideContent(ctx, dir, base, change.Path)
+		if err != nil {
+			return "", "", pageProblemText(err), nil
+		}
+	}
+	if change.Status != "D" {
+		after, err = pageSideContent(ctx, dir, tip, change.Path)
+		if err != nil {
+			return "", "", pageProblemText(err), nil
+		}
+	}
+	return before, after, "", nil
+}
+
+// pageProblemText maps a page read failure to the plain problem shown for the file.
+func pageProblemText(err error) string {
+	if errors.Is(err, ErrPageUnsupported) {
+		return problemNotRegular
+	}
+	return pageProblem(err)
+}
+
+var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+
+// hunkRange turns a unified-diff range (start and count) into 1-based inclusive bounds. A
+// zero count is an empty side, placed after the line named by start.
+func hunkRange(start, count int) (int, int) {
+	if count == 0 {
+		return start + 1, start
+	}
+	return start, start + count - 1
+}
+
+// parseRegions reads the regions from a zero-context unified diff of one file. Each hunk is one region.
+func parseRegions(diff string) []ReviewRegion {
+	var regions []ReviewRegion
+	var region ReviewRegion
+	var before, after []string
+	oldLeft, newLeft := 0, 0
+	for _, line := range strings.Split(diff, "\n") {
+		if oldLeft == 0 && newLeft == 0 {
+			m := hunkHeader.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			oldStart, _ := strconv.Atoi(m[1])
+			oldCount, newCount := 1, 1
+			if m[2] != "" {
+				oldCount, _ = strconv.Atoi(m[2])
+			}
+			newStart, _ := strconv.Atoi(m[3])
+			if m[4] != "" {
+				newCount, _ = strconv.Atoi(m[4])
+			}
+			region = ReviewRegion{}
+			region.BeforeStart, region.BeforeEnd = hunkRange(oldStart, oldCount)
+			region.AfterStart, region.AfterEnd = hunkRange(newStart, newCount)
+			before, after = nil, nil
+			oldLeft, newLeft = oldCount, newCount
+			continue
+		}
+		switch {
+		case oldLeft > 0 && strings.HasPrefix(line, "-"):
+			before = append(before, line[1:])
+			oldLeft--
+		case newLeft > 0 && strings.HasPrefix(line, "+"):
+			after = append(after, line[1:])
+			newLeft--
+		default:
+			continue
+		}
+		if oldLeft == 0 && newLeft == 0 {
+			region.Before = strings.Join(before, "\n")
+			region.After = strings.Join(after, "\n")
+			regions = append(regions, region)
+		}
+	}
+	return regions
+}
+
+// pageRegions returns the regions where one page changed between two commits.
+func pageRegions(ctx context.Context, dir, base, tip, pagePath string) ([]ReviewRegion, error) {
+	out, err := gitRaw(ctx, dir, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", base, tip, "--", pagePath)
+	if err != nil {
+		return nil, historyFailure(err)
+	}
+	return parseRegions(out), nil
+}
+
+// reviewChanges builds the Review answer for a result. It lists every file, but reads
+// regions only while the total changed text fits ReviewMaxBytes; the rest are flagged.
+func reviewChanges(ctx context.Context, dir, base, tip string, kept bool) (ReviewResult, error) {
+	changes, err := diffEntries(ctx, dir, base, tip)
+	if err != nil {
+		return ReviewResult{}, err
+	}
+	review := ReviewResult{Kept: kept, Pages: []ReviewPage{}}
+	if len(changes) > MaxNotebookPages {
+		changes = changes[:MaxNotebookPages]
+		review.Truncated = true
+		review.TruncatedReason = "This result changes more files than Factory shows at once, so only the first ones are shown."
+	}
+	used := 0
+	for _, change := range changes {
+		before, after, problem, err := changeProblem(ctx, dir, change, base, tip)
+		if err != nil {
+			return ReviewResult{}, err
+		}
+		content := after
+		if change.Status == "D" {
+			content = before
+		}
+		page := ReviewPage{Path: change.Path, Title: pageTitle(change.Path, content), Status: changeStatus(change.Status), Problem: problem, Regions: []ReviewRegion{}}
+		if problem == "" && !review.Truncated {
+			regions, err := pageRegions(ctx, dir, base, tip, change.Path)
+			if err != nil {
+				return ReviewResult{}, err
+			}
+			for _, region := range regions {
+				size := len(region.Before) + len(region.After)
+				if used+size > ReviewMaxBytes {
+					review.Truncated = true
+					review.TruncatedReason = "The changed text is too long to show in full. Keep or Discard still applies to the whole result."
+					break
+				}
+				used += size
+				page.Regions = append(page.Regions, region)
+			}
+		}
+		review.Pages = append(review.Pages, page)
+	}
+	return review, nil
+}
+
+// changeStatus names a file change in plain words.
+func changeStatus(letter string) string {
+	switch letter {
+	case "A":
+		return "added"
+	case "D":
+		return "removed"
+	}
+	return "changed"
+}
+
+// ReviewResult lists the pages a saved result changes, with the changed regions of each.
+// It changes nothing in the notebook.
+func (f *Folder) ReviewResult(ctx context.Context, name, shortID string) (ReviewResult, error) {
+	unlock := f.lockProject(name)
+	defer unlock()
+	dir, _, err := f.openNotebookLocked(ctx, name)
+	if err != nil {
+		return ReviewResult{}, err
+	}
+	if !validShortID(shortID) {
+		return ReviewResult{}, ErrBadInput
+	}
+	tip, err := revParse(ctx, dir, branchRef(shortID))
+	if err != nil {
+		return ReviewResult{}, ErrUnsupportedLayout
+	}
+	if tip == "" {
+		return ReviewResult{}, ErrResultMissing
+	}
+	base, err := resultBase(ctx, dir, tip)
+	if err != nil {
+		return ReviewResult{}, err
+	}
+	kept, err := resultKept(ctx, dir, tip)
+	if err != nil {
+		return ReviewResult{}, err
+	}
+	return reviewChanges(ctx, dir, base, tip, kept)
+}
+
+// keepSubject is the commit subject for a kept result: a plain summary of the request, at most
+// 72 characters.
+func keepSubject(request string) string {
+	text := strings.Join(strings.Fields(request), " ")
+	subject := keepSubjectPrefix
+	if text != "" {
+		subject += ": " + text
+	}
+	if utf8.RuneCountInString(subject) > 72 {
+		subject = string([]rune(subject)[:72])
+	}
+	return subject
+}
+
+// notebookPageSet lists the valid page paths in a commit.
+func notebookPageSet(ctx context.Context, dir, rev string) (map[string]bool, error) {
+	out, err := gitRaw(ctx, dir, "ls-tree", "-r", "--name-only", "-z", rev, "--", notebookPagesDir)
+	if err != nil {
+		return nil, historyFailure(err)
+	}
+	pages := map[string]bool{}
+	for _, entry := range nulSplit(out) {
+		if ValidPagePath(entry) {
+			pages[entry] = true
+		}
+	}
+	return pages, nil
+}
+
+// KeepResult merges a saved result into the notebook under the notebook's lock. Outside
+// edits are committed as You first. The merge is refused, and nothing changes, when the
+// result is already kept, when it changes files Factory cannot keep, when a page would
+// exceed the page limit, or when a page it changes also changed in the notebook since the
+// result's base. A clash names the pages and the commits a combine step needs.
+func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) error {
+	unlock := f.lockProject(name)
+	defer unlock()
+	dir, _, err := f.openNotebookLocked(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !validShortID(shortID) {
+		return ErrBadInput
+	}
+	tip, err := revParse(ctx, dir, branchRef(shortID))
+	if err != nil {
+		return ErrUnsupportedLayout
+	}
+	if tip == "" {
+		return ErrResultMissing
+	}
+	kept, err := resultKept(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	if kept {
+		return ErrResultKept
+	}
+	if err := commitOutsideEdits(ctx, dir); err != nil {
+		return err
+	}
+	if err := requireClean(ctx, dir); err != nil {
+		return err
+	}
+	base, err := resultBase(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	head, err := git(ctx, dir, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return ErrUnsupportedLayout
+	}
+	changes, err := diffEntries(ctx, dir, base, tip)
+	if err != nil {
+		return err
+	}
+	if len(changes) > MaxNotebookPages {
+		return ErrResultUnsupported
+	}
+	for _, change := range changes {
+		_, _, problem, err := changeProblem(ctx, dir, change, base, tip)
+		if err != nil {
+			return err
+		}
+		if problem != "" {
+			return ErrResultUnsupported
+		}
+	}
+	if err := checkRoomAfterKeep(ctx, dir, changes, head); err != nil {
+		return err
+	}
+	clash, err := clashingPages(ctx, dir, base, head, changes)
+	if err != nil {
+		return err
+	}
+	if len(clash) > 0 {
+		return &ClashError{Pages: clash, Base: base, Mine: head, Theirs: tip}
+	}
+	if err := refuseOverwrites(ctx, dir, tip); err != nil {
+		return err
+	}
+	message := keepSubject(request) + "\n\nFactory-Actor: factory\nFactory-Kind: keep"
+	if err := runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "-m", message, tip); err != nil {
+		if errors.Is(err, ErrConflict) {
+			return &ClashError{Pages: clash, Base: base, Mine: head, Theirs: tip}
+		}
+		return err
+	}
+	return nil
+}
+
+// checkRoomAfterKeep refuses a Keep that would leave the notebook with more than MaxNotebookPages pages.
+func checkRoomAfterKeep(ctx context.Context, dir string, changes []resultChange, head string) error {
+	pages, err := notebookPageSet(ctx, dir, head)
+	if err != nil {
+		return err
+	}
+	count := len(pages)
+	for _, change := range changes {
+		if !ValidPagePath(change.Path) {
+			continue
+		}
+		switch {
+		case change.Status == "A" && !pages[change.Path]:
+			count++
+		case change.Status == "D" && pages[change.Path]:
+			count--
+		}
+	}
+	if count > MaxNotebookPages {
+		return ErrNotebookFull
+	}
+	return nil
+}
+
+// clashingPages returns the pages a result changes that the notebook also changed since base,
+// sorted by path.
+func clashingPages(ctx context.Context, dir, base, head string, changes []resultChange) ([]string, error) {
+	mine, err := diffEntries(ctx, dir, base, head)
+	if err != nil {
+		return nil, err
+	}
+	var clash []string
+	for _, theirs := range changes {
+		if slices.ContainsFunc(mine, func(change resultChange) bool { return change.Path == theirs.Path }) {
+			clash = append(clash, theirs.Path)
+		}
+	}
+	slices.Sort(clash)
+	return clash, nil
+}
+
+// DiscardResult deletes a saved result's copy in the notebook. A result that is already kept
+// cannot be discarded; it stays in the notebook's history.
+func (f *Folder) DiscardResult(ctx context.Context, name, shortID string) error {
+	unlock := f.lockProject(name)
+	defer unlock()
+	dir, _, err := f.openNotebookLocked(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !validShortID(shortID) {
+		return ErrBadInput
+	}
+	tip, err := revParse(ctx, dir, branchRef(shortID))
+	if err != nil {
+		return ErrUnsupportedLayout
+	}
+	if tip == "" {
+		return ErrResultMissing
+	}
+	kept, err := resultKept(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	if kept {
+		return ErrResultKept
+	}
+	if _, err := git(ctx, dir, "update-ref", "-d", branchRef(shortID), tip); err != nil {
+		return ErrUnsupportedLayout
+	}
+	return nil
+}
+
+// keptMergeOf returns the merge commit that kept a result: the merge on the notebook's
+// first-parent history whose second parent is the result.
+func keptMergeOf(ctx context.Context, dir, tip string) (string, error) {
+	out, err := git(ctx, dir, "rev-list", "--first-parent", "--merges", "--parents", "HEAD", "--")
+	if err != nil {
+		return "", historyFailure(err)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[2] == tip {
+			return fields[0], nil
+		}
+	}
+	return "", ErrResultNotKept
+}
+
+// RestoreBeforeResult puts back the pages a kept result changed, as they were just before it
+// was kept. It is a new save by You, not a rewrite of history. Nothing is restored when any of
+// those pages changed after the Keep; the error names them.
+func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) error {
+	unlock := f.lockProject(name)
+	defer unlock()
+	dir, _, err := f.openNotebookLocked(ctx, name)
+	if err != nil {
+		return err
+	}
+	if !validShortID(shortID) {
+		return ErrBadInput
+	}
+	tip, err := revParse(ctx, dir, branchRef(shortID))
+	if err != nil {
+		return ErrUnsupportedLayout
+	}
+	if tip == "" {
+		return ErrResultMissing
+	}
+	keep, err := keptMergeOf(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	if err := commitOutsideEdits(ctx, dir); err != nil {
+		return err
+	}
+	if err := requireClean(ctx, dir); err != nil {
+		return err
+	}
+	before, err := commitParentOf(ctx, dir, keep)
+	if err != nil {
+		return err
+	}
+	changes, err := diffEntries(ctx, dir, before, keep)
+	if err != nil {
+		return err
+	}
+	if len(changes) == 0 {
+		return nil
+	}
+	paths := make([]string, 0, len(changes))
+	for _, change := range changes {
+		if !ValidPagePath(change.Path) {
+			return ErrResultUnsupported
+		}
+		paths = append(paths, change.Path)
+	}
+	since, err := changedSince(ctx, dir, keep, paths)
+	if err != nil {
+		return err
+	}
+	if len(since) > 0 {
+		return &ChangedSinceKeepError{Pages: since}
+	}
+	for _, change := range changes {
+		if change.Status == "A" {
+			if err := os.Remove(filepath.Join(dir, change.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return ErrUnsupportedLayout
+			}
+			continue
+		}
+		content, err := pageSideContent(ctx, dir, before, change.Path)
+		if err != nil {
+			return err
+		}
+		if err := writePageAtomic(dir, change.Path, content); err != nil {
+			return ErrUnsupportedLayout
+		}
+	}
+	if _, err := git(ctx, dir, append([]string{"add", "--all", "--"}, paths...)...); err != nil {
+		return ErrUnsupportedLayout
+	}
+	return commitAs(ctx, dir, ActorYou, "You restored the version before Factory's result was kept", "restore", "Factory-Restored: "+before)
+}
+
+// commitParentOf returns the first parent of a commit.
+func commitParentOf(ctx context.Context, dir, commit string) (string, error) {
+	parents, err := commitParents(ctx, dir, commit)
+	if err != nil || len(parents) == 0 {
+		return "", ErrUnsupportedLayout
+	}
+	return parents[0], nil
+}
+
+// changedSince lists the given pages that differ between a commit and the notebook's current version.
+func changedSince(ctx context.Context, dir, keep string, paths []string) ([]string, error) {
+	args := append([]string{"diff", "--name-only", "-z", "--no-renames", keep, "HEAD", "--"}, paths...)
+	out, err := gitRaw(ctx, dir, args...)
+	if err != nil {
+		return nil, historyFailure(err)
+	}
+	names := nulSplit(out)
+	slices.Sort(names)
+	return names, nil
+}

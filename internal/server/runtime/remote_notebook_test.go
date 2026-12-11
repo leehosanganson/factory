@@ -99,6 +99,8 @@ func TestNotebookMessagesMapToPlainWords(t *testing.T) {
 		projectsfolder.ErrNotebookFull, projectsfolder.ErrDirty, projectsfolder.ErrTooLarge,
 		projectsfolder.ErrSecretsTracked, projectsfolder.ErrUnsafeGitConfig, projectsfolder.ErrRootInvalid, projectsfolder.ErrVersionNotFound,
 		projectsfolder.ErrNotNotebook, projectsfolder.ErrBadName, projectsfolder.ErrBadInput, errors.New("boom"),
+		projectsfolder.ErrResultKept, projectsfolder.ErrResultNotKept, projectsfolder.ErrResultMissing, projectsfolder.ErrResultUnsupported,
+		projectsfolder.ErrChangesClash, projectsfolder.ErrPagesChangedSince,
 	}
 	banned := regexp.MustCompile(`(?i)\b(chat(s|ted|ting)?|chatbot(s)?|assistant(s)?|repositor(y|ies)|repos?|branch(es|ed|ing)?|commit(s|ted|ting)?|merg(e|es|ed|ing)|conflict(s|ed|ing)?|revert(s|ed|ing)?|diffs?|git|version[ -]control|pull requests?|ask factory)\b`)
 	for _, err := range cases {
