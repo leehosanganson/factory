@@ -16,7 +16,7 @@ const reviewHash = `#notebook/house-plan/result/${jobID}`;
 const reviewShots = resolve(process.cwd(), '..', '.local', 'notebooks-f1');
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
 const submitterWords = 'An operator reviews and keeps notebook changes.';
-const keptNotice = 'Kept. These changes are now in your notebook. Changed pages are listed below.';
+const keptNotice = 'Kept. These changes are now in your notebook.';
 const keptStateNotice = 'These changes are in your notebook.';
 const discardedNotice = "Discarded. These changes are not in your notebook.";
 const restoredNotice = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
@@ -261,6 +261,7 @@ test('Keep refused because the result is already kept shows the server message a
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('This result is already kept. Use Restore instead.');
+  await expect(page.getByRole('alert')).toBeFocused();
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
 });
@@ -274,6 +275,7 @@ test('Discard asks first, then removes the result with a notice', async ({ page 
   await checkScreen(page, 'discard-confirm', { dir: reviewShots });
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect(mock.calls).toEqual(['review']);
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'Discard these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: discardedNotice })).toBeVisible();
@@ -289,6 +291,7 @@ test('Discard after the result was kept shows the server message and offers Rest
   await page.getByRole('button', { name: 'Discard these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('This result is already kept. Use Restore instead.');
+  await expect(page.getByRole('alert')).toBeFocused();
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: discardedNotice })).toHaveCount(0);
 });
@@ -324,6 +327,7 @@ test('Restore refused because a page changed lists the pages and links each one 
   await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
   const alert = page.getByRole('alert').filter({ hasText: staleMessage });
   await expect(alert).toBeVisible();
+  await expect(alert).toBeFocused();
   await expect(alert.getByRole('link', { name: 'Open History for Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md/history');
   await expect(page.getByRole('status').filter({ hasText: restoredNotice })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();

@@ -830,7 +830,7 @@ const reviewRestoreHelp = 'This puts the changed pages back the way they were be
 const keepWords = 'Keep these changes in your notebook. You can restore the version before this from History.';
 const discardWords = "Discard these changes? This can't be undone.";
 const restoreWords = "Restore the version before this? The pages this result changed go back to how they were before it was kept. The newer text stays in each page's History.";
-const keptWords = 'Kept. These changes are now in your notebook. Changed pages are listed below.';
+const keptWords = 'Kept. These changes are now in your notebook.';
 const keptStateWords = 'These changes are in your notebook.';
 const discardedWords = 'Discarded. These changes are not in your notebook.';
 const restoredWords = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
@@ -901,11 +901,16 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
 
   // Moving focus keeps keyboard and screen reader users on what changed: a confirm panel takes focus when it opens,
   // and the message an action leaves takes focus once the action has settled.
+  // Cancel hands focus back to the action button that opened the confirm panel.
+  const cancelledFrom = useRef('');
+  const cancel = () => { cancelledFrom.current = pending; setPending(''); };
   useEffect(() => {
     if (pending) sectionRef.current?.querySelector<HTMLElement>('[data-confirm]')?.focus();
+    else if (cancelledFrom.current) sectionRef.current?.querySelector<HTMLElement>(`[data-action="${cancelledFrom.current}"]`)?.focus();
+    cancelledFrom.current = '';
   }, [pending]);
   useEffect(() => {
-    if (settled) sectionRef.current?.querySelector<HTMLElement>('[data-outcome]')?.focus();
+    if (settled) (sectionRef.current?.querySelector<HTMLElement>('[role="alert"][data-outcome]') ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]'))?.focus();
   }, [settled]);
 
   const heading = <Heading id={headingID}>Review</Heading>;
@@ -1047,7 +1052,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           <p>{keepWords}</p>
           <div className="actions">
             <button type="button" data-confirm onClick={() => void act('keep')} disabled={busy}>{busy ? 'Keeping…' : 'Yes, keep these changes'}</button>
-            <button type="button" className="secondary" onClick={() => setPending('')} disabled={busy}>Cancel</button>
+            <button type="button" className="secondary" onClick={cancel} disabled={busy}>Cancel</button>
           </div>
         </div>
       )}
@@ -1056,7 +1061,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           <p>{discardWords}</p>
           <div className="actions">
             <button type="button" className="danger" data-confirm onClick={() => void act('discard')} disabled={busy}>{busy ? 'Discarding…' : 'Yes, discard these changes'}</button>
-            <button type="button" className="secondary" onClick={() => setPending('')} disabled={busy}>Cancel</button>
+            <button type="button" className="secondary" onClick={cancel} disabled={busy}>Cancel</button>
           </div>
         </div>
       )}
@@ -1065,7 +1070,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           <p>{restoreWords}</p>
           <div className="actions">
             <button type="button" data-confirm onClick={() => void act('restore')} disabled={busy}>{busy ? 'Restoring…' : 'Yes, restore it'}</button>
-            <button type="button" className="secondary" onClick={() => setPending('')} disabled={busy}>Cancel</button>
+            <button type="button" className="secondary" onClick={cancel} disabled={busy}>Cancel</button>
           </div>
         </div>
       )}
@@ -1073,9 +1078,9 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         <>
           {kept && <p className="muted review-restore-help">{reviewRestoreHelp}</p>}
           <div className="review-actions actions">
-            {!kept && !clash && <button type="button" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
-            {!kept && <button type="button" className="secondary" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
-            {kept && <button type="button" className="secondary" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
+            {!kept && !clash && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
+            {!kept && <button type="button" className="secondary" data-action="discard" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
+            {kept && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
           </div>
         </>
       )}

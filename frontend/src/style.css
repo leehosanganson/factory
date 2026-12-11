@@ -650,7 +650,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 }
 
 /* The review of an agent's result: readable text with words as labels, not code. */
-.review { display: grid; gap: 12px; min-width: 0; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 8px; background: #fff; }
+.review { display: grid; align-content: start; gap: 12px; min-width: 0; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 8px; background: #fff; }
 .review h1, .review h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
 .review-intro, .review-open, .review-notice { margin: 0; }
 .review-notice { color: #176b4b; font-weight: 650; }
@@ -667,7 +667,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .review-text { overflow-wrap: anywhere; color: var(--ink); }
 .review-text > .markdown > :first-child { margin-top: 0; }
 .review-text > .markdown > :last-child { margin-bottom: 0; }
-.review-links { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.review-links { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .review-caption, .review-restore-help { margin: 0; }
 .review-caption { font-weight: 650; }
 .review-submitter { gap: 4px; }
