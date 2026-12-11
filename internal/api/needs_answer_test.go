@@ -10,7 +10,7 @@ import (
 
 func TestNeedsAnswerAlertSaysRequestNeedsAnswerWithoutQuestion(t *testing.T) {
 	handler := &Handler{}
-	message := handler.alertForThread("alice", "00000000-0000-4000-8000-000000000009", "https://factory.example.test", true)
+	message := handler.alertForThread("alice", "00000000-0000-4000-8000-000000000009", "https://factory.example.test/ui/", true)
 	if message.Title != "A request needs your answer" {
 		t.Fatalf("alert title = %q; want the needs-answer wording", message.Title)
 	}

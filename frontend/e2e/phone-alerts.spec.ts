@@ -34,7 +34,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
     if (body.action === 'remove') return { json: { available: true, configured: false } };
     return { json: on };
   });
-  await page.getByRole('button', { name: 'Send alerts to my phone' }).click();
+  await page.getByRole('button', { name: 'Use a phone app instead' }).click();
   const form = page.getByRole('form', { name: 'Send alerts to your phone or chat' });
   await expect(form.getByLabel('Alert link')).toBeFocused();
   await expect(form).toContainText('ntfy is a free app that shows Factory\'s messages on your phone.');
@@ -44,14 +44,14 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
   await form.getByLabel('Alert link').fill('https://ntfy.sh/my-hard-to-guess-topic');
   await form.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
-  await expect(page.getByText('Phone alerts are on: when one of your requests finishes, Factory sends a message to the ntfy app on your phone, even when no Factory tab is open.')).toBeVisible();
+  await expect(page.getByText('Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.')).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin });
   expect(posted[1]).toEqual({ action: 'test' });
   await page.screenshot({ path: testInfo.outputPath('phone-alerts-on.png'), fullPage: false });
 
   await page.getByRole('button', { name: 'Turn off', exact: true }).last().click();
   await expect(page.getByRole('status').filter({ hasText: 'Phone alerts are off.' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send alerts to my phone' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use a phone app instead' })).toBeVisible();
 });
 
 test('a link that does not work is explained in plain words', async ({ page }) => {
@@ -59,7 +59,7 @@ test('a link that does not work is explained in plain words', async ({ page }) =
     if (body.action === 'test') return { status: 502, json: { error: { code: 'phone_alert_failed', message: 'Factory could not reach the alert service.' } } };
     return { status: 400, json: { error: { code: 'invalid_alert_link', message: 'Paste a full link that starts with https:// or http://.' } } };
   });
-  await expect(page.getByText('Factory sends a message to your Slack channel', { exact: false })).toBeVisible();
+  await expect(page.getByText('Factory sends a message to your phone or chat app', { exact: false })).toBeVisible();
   await expect(page.getByText(/The last alert was not sent \(.+\): The alert service did not accept the message \(HTTP 404\)\. Check the link, then use Send a test\./)).toBeVisible();
   await page.getByRole('button', { name: 'Send a test' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'The test alert was not sent: Factory could not reach the alert service.' })).toBeVisible();
@@ -72,5 +72,5 @@ test('a link that does not work is explained in plain words', async ({ page }) =
 
 test('phone alerts stay hidden when the server cannot store a link', async ({ page }) => {
   await openWorkbench(page, { available: false, configured: false }, () => ({ json: {} }));
-  await expect(page.getByRole('button', { name: 'Send alerts to my phone' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Use a phone app instead' })).toHaveCount(0);
 });
