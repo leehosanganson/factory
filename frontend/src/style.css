@@ -641,7 +641,9 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 @media (min-width: 761px) { .selection-action { left: 184px; } }
 .hand-off .quiet { color: var(--green); text-decoration: underline; border: 0; padding: 11px 8px; }
 .hand-off .quiet:hover { background: transparent; color: var(--green-dark); }
-.hand-status { margin-top: 16px; }
+.hand-status { margin: 16px 0 38px; }
+.hand-status p { margin: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .hand-status-quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .hand-off button:disabled { background: #e6e9ef; color: #3d4452; border: 1px solid #9aa3b2; opacity: 1; cursor: not-allowed; }
 .markdown { display: grid; gap: 14px; }

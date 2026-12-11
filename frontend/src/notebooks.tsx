@@ -69,6 +69,7 @@ const highlightLimit = 4000;
 const highlightBytes = 12 << 10;
 const excerptLimit = 240;
 const quoteLimit = 120;
+const selectionAnnounced = 'Hand this to an agent is available below.';
 const selectionHelp = "The agent may read the whole notebook. The highlighted words, your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
 const tooLongMessage = 'This request is too long for Factory to send. Shorten what you wrote, then send it again.';
 // A refusal for an invalid request is read as too long only when the request is this large, so the plain message is not shown for other refusals.
@@ -739,7 +740,7 @@ function HandStatus({ initial, quote }: { initial: JobStatus; quote: string | nu
       <h2 id="hand-status-title" ref={heading} tabIndex={-1}>Sent to the agent</h2>
       {quote !== null && <p className="hand-status-quote">“{quote}”</p>}
       <p>{jobWords[job.status] ?? 'Factory is working on it.'}</p>
-      <p className="muted">Sent to an agent. When it is done, its changes wait under <a href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>
+      <p className="muted">When it is done, its changes wait under <a className="back-link" href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>
     </section>
   );
 }
@@ -764,6 +765,8 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [handHighlight, setHandHighlight] = useState<Highlight | null>(null);
   const [handQuote, setHandQuote] = useState<string | null>(null);
+  // announcement is read out once when a new selection shows the action; it is cleared first so a repeat is heard too.
+  const [announcement, setAnnouncement] = useState('');
   const bodyRef = useRef<HTMLElement>(null);
   const toolRef = useRef<HTMLButtonElement>(null);
   // returnFocus is set when the form is cancelled, so focus goes back to the button that opened it.
@@ -842,6 +845,15 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
     document.addEventListener('selectionchange', update);
     return () => document.removeEventListener('selectionchange', update);
   }, [editing, handing, loaded, pagePath, file]);
+
+  // A new highlight is announced once. The reference only changes for a different selection, so repeated
+  // selectionchange events with the same words do not announce again.
+  useEffect(() => {
+    if (!highlight) return;
+    setAnnouncement('');
+    const timer = window.setTimeout(() => setAnnouncement(selectionAnnounced), 50);
+    return () => window.clearTimeout(timer);
+  }, [highlight]);
 
   // Focus returns to the button that opened the form once it closes after a cancel.
   useEffect(() => {
@@ -993,6 +1005,7 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
       )}
       {!editing && (
         <>
+          <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
           <div className="actions page-tools">
             <button type="button" className="page-tool primary-tool" onClick={startEditing} disabled={handing}>Edit page</button>
             <a className="page-tool" href={historyHref(name, file)}>History</a>

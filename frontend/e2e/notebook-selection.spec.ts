@@ -313,6 +313,16 @@ test('Edit page is disabled while the hand-off form is open, so the request keep
   expect(posted[0].body.task).toBe(expectedRequest(highlighted, '3-3', sha(pageText)));
 });
 
+test('a new selection is announced politely once, and the announcement stays after the same words are selected again', async ({ page }) => {
+  await openPage(page, pageText);
+  const announcement = page.getByRole('status').filter({ hasText: 'Hand this to an agent is available below.' });
+  await selectText(page, highlighted);
+  await expect(announcement).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: 'Hand this to an agent is available below.' })).toHaveAttribute('aria-live', 'polite');
+  await selectText(page, highlighted);
+  await expect(announcement).toHaveCount(1);
+});
+
 test('editing a page hides the selection action, so the editor is unchanged', async ({ page }) => {
   await openPage(page, pageText);
   await selectText(page, highlighted);
