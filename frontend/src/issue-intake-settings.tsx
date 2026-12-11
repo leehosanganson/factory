@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { jumpTo, reportIntakeNeedsToken } from './github-settings';
+import { jumpTo, reportIntakeNeedsToken, useIntakeStore } from './github-settings';
 
 type IntakeSource = { alias: string; repository: string; label: string; enabled: boolean; last_checked_at?: string; last_error: string };
 type GitHubState = { available: boolean; connected: boolean };
@@ -9,6 +9,8 @@ const base = '/ui/api/v1/intake';
 const githubBase = '/ui/api/v1/github';
 const loadFailure = 'Factory could not load issue settings.';
 const saveFailure = 'Factory could not save this issue setting. Try again.';
+// Codes that mean the GitHub token needs replacing; the GitHub card shows the matching next step.
+const tokenCodes = ['token_rejected', 'issues_forbidden'];
 
 // RequestFailure keeps the server's plain message for the screen.
 class RequestFailure extends Error {
@@ -29,12 +31,12 @@ async function call<T>(csrf: string, path: string, method = 'GET', body?: unknow
 function lastErrorText(code: string): string {
   switch (code) {
     case '': return '';
-    case 'issues_forbidden': return "Factory can't read this repository's issues. Make a new GitHub token that allows issues, then connect it in GitHub settings.";
-    case 'token_rejected': return "GitHub stopped accepting Factory's token. Connect a new one in GitHub settings.";
+    case 'issues_forbidden':
+    case 'token_rejected': return 'GitHub needs a new token. Create one, then disconnect and paste it.';
     case 'rate_limited': return 'GitHub asked Factory to slow down. It will try again later.';
     case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again. If this keeps happening, close the other Factory copy that uses this database.';
     case 'project_disconnected': return 'This repository is no longer connected. Add it again to keep checking its issues.';
-    case 'owner_changed': return 'Another copy of Factory is already using this label for this repository. Pick a different label in "Label to watch" below.';
+    case 'owner_changed': return 'Another copy of Factory is already using this label for this repository. This label is already used for this repository by another copy of Factory. Pick a different label in "Label to watch" above.';
     default: return 'Factory could not check GitHub issues. It will try again.';
   }
 }
@@ -72,6 +74,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
   const [notices, setNotices] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [now] = useState(() => Date.now());
+  const gitHubVersion = useIntakeStore().version;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -100,7 +103,6 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
         const list: IntakeSource[] = value.sources || [];
         setGitHub({ available: Boolean(githubValue.available), connected: Boolean(githubValue.connected) });
         setSources(list);
-        reportIntakeNeedsToken(list.some((item) => item.enabled && (item.last_error === 'token_rejected' || item.last_error === 'issues_forbidden')));
         setLabels(Object.fromEntries(list.map((item) => [item.alias, item.label])));
       } catch (cause) {
         if (!controller.signal.aborted) setLoadError(cause instanceof RequestFailure && cause.message ? cause.message : loadFailure);
@@ -108,7 +110,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
     };
     void load();
     return () => controller.abort();
-  }, [csrf, attempt]);
+  }, [csrf, attempt, gitHubVersion]);
 
   useEffect(() => () => reportIntakeNeedsToken(false), []);
 
@@ -128,6 +130,11 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
       setBusy('');
     }
   };
+
+  // One place reports whether the GitHub card should show its token notice, after each change to the GitHub state or the rows.
+  useEffect(() => {
+    reportIntakeNeedsToken(Boolean(github?.connected) && Boolean(sources?.some((item) => item.enabled && tokenCodes.includes(item.last_error))));
+  }, [github, sources]);
 
   const heading = <>
     <p className="eyebrow">Issue intake</p>
@@ -175,8 +182,8 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
     {!sources && !loadError && <p role="status">Loading issue settings...</p>}
     {sources && sources.length === 0 && <p className="muted">Add a repository above to start work from its issues.</p>}
     {sources && sources.length > 0 && !connected && <div className="issue-intake-help">
-      <p className="github-field-error" role="alert">Connect GitHub first.</p>
-      <div className="issue-intake-actions"><button type="button" onClick={() => jumpTo('github-token', 'github-title')}>Fix this in GitHub settings</button></div>
+      <p className="github-field-error" role="alert">Connect GitHub first, using the GitHub card above.</p>
+      <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => jumpTo('github-token', 'github-title')}>Fix this in GitHub settings</button></div>
     </div>}
     {connected && sources?.map((item) => {
       const label = labels[item.alias] ?? item.label;
@@ -184,7 +191,8 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
       const checked = item.last_checked_at ? `Last checked ${minutesAgo(item.last_checked_at, now)}.` : 'Factory has not checked yet.';
       const problem = item.enabled ? lastErrorText(item.last_error) : '';
       const action = item.enabled ? problemAction(item.last_error, item.repository) : null;
-      const status = item.enabled ? [notices[item.alias], checked].filter(Boolean).join(' ') : [notices[item.alias], 'Off. Factory is not checking this project.'].filter(Boolean).join(' ');
+      const hideChecked = tokenCodes.includes(item.last_error) || item.last_error === 'project_disconnected';
+      const status = item.enabled ? [notices[item.alias], hideChecked ? '' : checked].filter(Boolean).join(' ') : [notices[item.alias], 'Off. Factory is not checking this project.'].filter(Boolean).join(' ');
       const switchDisabled = busy === item.alias || !connected;
       return <div className="issue-intake-project" key={item.alias}>
         <h2>{item.repository}</h2>

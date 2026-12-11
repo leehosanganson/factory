@@ -111,7 +111,7 @@ test('not connected: numbered token steps, a password field hidden from autofill
   await expect(field).toHaveAttribute('autocomplete', 'off');
   const connect = page.getByRole('button', { name: 'Connect GitHub', exact: true });
   await expect(connect).toBeDisabled();
-  await expect(page.getByText('Paste the token to turn on Connect GitHub.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Paste the token, then select Connect GitHub.', { exact: false })).toBeVisible();
   github.answer(connected);
   await field.fill(secret);
   await expect(connect).toBeEnabled();
@@ -474,8 +474,8 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await expect(region.getByRole('heading', { name: 'Start work from GitHub issues', exact: true })).toBeVisible();
   await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
   await expect(region.getByLabel('Label to watch')).toHaveValue('factory');
-  await expect(region.getByText('Last checked 2 minutes ago.')).toBeVisible();
-  await expect(region.getByRole('alert').filter({ hasText: "Factory can't read this repository's issues. Make a new GitHub token that allows issues, then connect it in GitHub settings." })).toBeVisible();
+  await expect(region.getByText('Last checked 2 minutes ago.')).toHaveCount(0);
+  await expect(region.getByRole('alert').filter({ hasText: 'GitHub needs a new token. Create one, then disconnect and paste it.' })).toBeVisible();
   await expect(region.getByRole('link')).toHaveCount(0);
   await expect(region.getByText('When the request is created, Factory removes factory from the issue.', { exact: false })).toBeVisible();
 });

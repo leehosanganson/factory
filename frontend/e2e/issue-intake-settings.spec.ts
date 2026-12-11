@@ -78,10 +78,10 @@ const states: [string, { sources: Source[] } | Reply, GitHubStatus, boolean | nu
   ['intake-off', { sources: [project({ enabled: false })] }, githubConnected, false, 'Off. Factory is not checking this project.', null],
   ['intake-on-never-checked', { sources: [project()] }, githubConnected, true, 'Factory has not checked yet.', null],
   ['intake-on-checked', { sources: [project({ last_checked_at: minutesAgo(2) })] }, githubConnected, true, 'Last checked 2 minutes ago.', null],
-  ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, 'Last checked 2 minutes ago.', "Factory can't read this repository's issues. Make a new GitHub token that allows issues, then connect it in GitHub settings."],
-  ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, 'Last checked 2 minutes ago.', "GitHub stopped accepting Factory's token. Connect a new one in GitHub settings."],
+  ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, null, 'GitHub needs a new token. Create one, then disconnect and paste it.'],
+  ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, null, 'GitHub needs a new token. Create one, then disconnect and paste it.'],
   ['intake-rate-limited', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'rate_limited' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub asked Factory to slow down. It will try again later.'],
-  ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, null, null, 'Connect GitHub first.'],
+  ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, null, null, 'Connect GitHub first, using the GitHub card above.'],
   ['intake-github-not-set-up', { sources: [project({ enabled: false })] }, githubNotSetUp, null, null, notSetUpCopy],
   ['intake-not-available', { status: 503, body: { error: { code: 'durable_store_required', message: 'Issue intake needs the PostgreSQL store.' } } }, githubConnected, null, null, unavailableCopy],
 ];
@@ -164,7 +164,7 @@ test('a rejected token has one control that moves to a new-token link in the Git
   await expect(region.getByRole('link')).toHaveCount(0);
   await elementShot(page, region, 'intake-token-rejected');
   await region.getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
-  await expect(page.getByText('GitHub needs a new token for issues. Disconnect, then connect with a new token.', { exact: true })).toBeVisible();
+  await expect(page.locator('section.github-settings').first().getByText('GitHub needs a new token. Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
   const link = page.locator('#github-new-token');
   await expect(link).toBeFocused();
   await expect(link).toHaveAttribute('href', tokenLinkHref);
@@ -202,7 +202,7 @@ test('a label another copy already watches has a control that focuses the label 
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'owner_changed' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await expect(region.getByRole('alert').filter({ hasText: 'Pick a different label in "Label to watch" below.' })).toBeVisible();
+  await expect(region.getByRole('alert').filter({ hasText: 'Pick a different label in "Label to watch" above.' })).toBeVisible();
   await expect(region.getByRole('button', { name: 'Change the label', exact: true })).toHaveCount(0);
   await elementShot(page, region, 'intake-owner-changed');
 });
@@ -342,4 +342,58 @@ test('a request created from an issue appears on the board under Work', { tag: '
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('[data-lane="work"]').getByText('Issue 42: Fix the parser')).toBeVisible();
   await shoot(page, 'board-issue-request');
+});
+
+test('disconnecting GitHub clears the token notice and makes intake read again', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  let connectedNow = true;
+  await page.route(githubPath, (route) => {
+    if (route.request().method() === 'DELETE') {
+      connectedNow = false;
+      return route.fulfill({ json: githubNotConnected });
+    }
+    return route.fulfill({ json: connectedNow ? githubConnected : githubNotConnected });
+  });
+  let intakeReads = 0;
+  await page.route(intakePath, (route) => {
+    intakeReads += 1;
+    return route.fulfill({ json: { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] } });
+  });
+  await signInAsOperator(page, fixture);
+  const card = page.locator('section.github-settings').first();
+  await expect(card.getByText('GitHub needs a new token. Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
+  const before = intakeReads;
+  await page.locator('#github-disconnect').click();
+  await page.getByRole('button', { name: 'Yes, disconnect GitHub', exact: true }).click();
+  await expect(card.getByText('GitHub needs a new token. Create one, then disconnect and paste it.', { exact: true })).toHaveCount(0);
+  await expect(page.locator('#github-new-token')).toHaveCount(0);
+  await expect.poll(() => intakeReads).toBeGreaterThan(before);
+  await expect(intakeRegion(page).getByText('Connect GitHub first, using the GitHub card above.', { exact: true })).toBeVisible();
+});
+
+test('turning off the project with the token problem clears the GitHub card notice', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  await stubGitHub(page, githubConnected);
+  await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, (body) => project({ enabled: body.enabled, label: body.label }));
+  await signInAsOperator(page, fixture);
+  await expect(page.locator('#github-new-token')).toBeVisible();
+  await projectSwitch(intakeRegion(page), 'octo/widgets').click();
+  await expect(projectSwitch(intakeRegion(page), 'octo/widgets')).not.toBeChecked();
+  await expect(page.locator('#github-new-token')).toHaveCount(0);
+  await expect(page.locator('section.github-settings').first().getByText('GitHub needs a new token. Create one, then disconnect and paste it.', { exact: true })).toHaveCount(0);
+});
+
+test('Fix moves to the GitHub heading when the GitHub card cannot load', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  let githubReads = 0;
+  await page.route(githubPath, (route) => {
+    githubReads += 1;
+    if (githubReads === 1) return route.fulfill({ status: 500, json: {} });
+    return route.fulfill({ json: githubConnected });
+  });
+  await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] });
+  await signInAsOperator(page, fixture);
+  await expect(page.getByRole('alert').filter({ hasText: 'Factory could not load your GitHub settings.' })).toBeVisible();
+  await intakeRegion(page).getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
+  await expect(page.locator('#github-title')).toBeFocused();
 });

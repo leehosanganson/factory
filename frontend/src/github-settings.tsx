@@ -18,18 +18,26 @@ const permissionCodes = ['github_repository_not_writable', 'github_repository_no
 // Repository errors that need a new token, which also includes a rejected token from the Add form.
 const newTokenCodes = [...permissionCodes, 'github_token_rejected'];
 
-// The intake card reports whether a repository's GitHub token needs replacing, so the GitHub card can show the one next step.
-let intakeNeedsToken = false;
-const intakeListeners = new Set<(value: boolean) => void>();
-export function reportIntakeNeedsToken(value: boolean) {
-  intakeNeedsToken = value;
-  intakeListeners.forEach((listener) => listener(value));
+// The intake card reports whether a repository's GitHub token needs replacing, and the GitHub card reports when it connects or
+// disconnects so the intake card reads again. Both cards read this shared state.
+type IntakeStore = { needsToken: boolean; version: number };
+let intakeStore: IntakeStore = { needsToken: false, version: 0 };
+const intakeListeners = new Set<(value: IntakeStore) => void>();
+function updateIntakeStore(next: Partial<IntakeStore>) {
+  intakeStore = { ...intakeStore, ...next };
+  intakeListeners.forEach((listener) => listener(intakeStore));
 }
-function useIntakeNeedsToken(): boolean {
-  const [value, setValue] = useState(intakeNeedsToken);
+export function reportIntakeNeedsToken(value: boolean) {
+  if (intakeStore.needsToken !== value) updateIntakeStore({ needsToken: value });
+}
+export function notifyGitHubChanged() {
+  updateIntakeStore({ needsToken: false, version: intakeStore.version + 1 });
+}
+export function useIntakeStore(): IntakeStore {
+  const [value, setValue] = useState(intakeStore);
   useEffect(() => {
     intakeListeners.add(setValue);
-    setValue(intakeNeedsToken);
+    setValue(intakeStore);
     return () => { intakeListeners.delete(setValue); };
   }, []);
   return value;
@@ -62,7 +70,7 @@ export function jumpTo(...ids: string[]) {
   const target = ids.map((id) => document.getElementById(id)).find((item): item is HTMLElement => item !== null);
   if (!target) return;
   target.scrollIntoView({ block: 'center' });
-  if (target instanceof HTMLInputElement || target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement) target.focus({ preventScroll: true });
+  if (target instanceof HTMLInputElement || target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement || target.hasAttribute('tabindex')) target.focus({ preventScroll: true });
 }
 
 // repositoryProblem says what to do when the token cannot change or see the repository; other errors keep the server's words.
@@ -128,7 +136,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   const [errors, setErrors] = useState<Errors>({});
   const [codes, setCodes] = useState<Partial<Record<Field, string>>>({});
   const rejected = codes.token === 'github_token_rejected';
-  const intakeNeedsTokenNow = useIntakeNeedsToken();
+  const intakeNeedsTokenNow = useIntakeStore().needsToken;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -176,15 +184,19 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     const secret = token.trim();
     // Clear the field before the request, so the token is not kept in the page after it is sent.
     setToken('');
+    reportIntakeNeedsToken(false);
     void run('token', 'GitHub did not accept this token. Create a new token and paste it again.', async () => {
       const value = await call<GitHubStatus>(csrf, '/token', 'POST', { token: secret });
       setStatus(value);
+      notifyGitHubChanged();
       return value.login ? `Connected to GitHub as ${value.login}. Next, add the repositories Factory may work in.` : 'Connected to GitHub. Next, add the repositories Factory may work in.';
     });
   };
 
   const disconnect = () => void run('general', 'Factory could not disconnect GitHub. Try again.', async () => {
+    reportIntakeNeedsToken(false);
     setStatus(await call<GitHubStatus>(csrf, '', 'DELETE'));
+    notifyGitHubChanged();
     onRepositoriesChanged();
     return 'GitHub is disconnected. Factory forgot the token, and queued requests for these repositories were cancelled.';
   });
@@ -209,7 +221,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
 
   if (missing || status?.available === false) {
     return <section className="panel narrow github-settings" aria-labelledby="github-title">
-      <p className="eyebrow">GitHub setup</p><h1 id="github-title">GitHub connection</h1>
+      <p className="eyebrow">GitHub setup</p><h1 id="github-title" tabIndex={-1}>GitHub connection</h1>
       <p>This copy of Factory was started without GitHub support. Start Factory with the desktop launcher, or ask the person who set it up to turn on GitHub.</p>
       <OtherWays/>
     </section>;
@@ -217,14 +229,14 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
 
   if (starting) {
     return <section className="panel narrow github-settings" aria-labelledby="github-title">
-      <p className="eyebrow">GitHub setup</p><h1 id="github-title">GitHub connection</h1>
+      <p className="eyebrow">GitHub setup</p><h1 id="github-title" tabIndex={-1}>GitHub connection</h1>
       <p role="status">{startingText}</p>
       <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </section>;
   }
 
   return <section className="panel narrow github-settings" aria-labelledby="github-title">
-    <p className="eyebrow">GitHub setup</p><h1 id="github-title">GitHub connection</h1>
+    <p className="eyebrow">GitHub setup</p><h1 id="github-title" tabIndex={-1}>GitHub connection</h1>
     {!status && !loadError && <p role="status">Loading GitHub settings...</p>}
     {loadError && <>
       <p className="github-field-error" role="alert">{loadError}</p>
@@ -248,7 +260,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         {rejected && <div className="actions"><NewTokenLink label="Create a new GitHub token"/></div>}
         <label htmlFor="github-token">GitHub token</label>
         <input id="github-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste the token GitHub gave you" aria-describedby="github-token-help" aria-invalid={errors.token ? true : undefined} disabled={busy}/>
-        <p id="github-token-help" className="muted">{rejected ? 'Paste your new token, then select Connect GitHub.' : token.trim() === '' ? 'Paste the token to turn on Connect GitHub. Factory stores it encrypted and never shows it again.' : 'Factory stores the token encrypted and never shows it again.'}</p>
+        <p id="github-token-help" className="muted">{rejected ? 'Paste your new token, then select Connect GitHub.' : token.trim() === '' ? 'Paste the token, then select Connect GitHub.' : 'Factory stores the token encrypted and never shows it again.'}</p>
         <div className="actions"><button type="submit" disabled={busy || token.trim() === ''}>Connect GitHub</button></div>
       </form>
     </>}
@@ -258,8 +270,8 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         <p><strong>Disconnect GitHub?</strong> Factory forgets the token. Queued requests for these repositories will be cancelled. Requests already running are not stopped.</p>
         <div className="actions"><button type="button" className="danger" disabled={busy} onClick={disconnect}>Yes, disconnect GitHub</button><button type="button" className="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep it connected</button></div>
       </div> : <>
-        {intakeNeedsTokenNow && <p className="github-field-error">GitHub needs a new token for issues. Disconnect, then connect with a new token.</p>}
-        <div className="actions"><button id="github-disconnect" type="button" className="github-danger" disabled={busy} onClick={() => setConfirm({ kind: 'disconnect' })}>Disconnect</button>{intakeNeedsTokenNow && <NewTokenLink id="github-new-token" label="Create a new GitHub token"/>}</div>
+        {intakeNeedsTokenNow && <p className="github-field-error">GitHub needs a new token. Create one, then disconnect and paste it.</p>}
+        <div className="actions">{intakeNeedsTokenNow && <NewTokenLink id="github-new-token" label="Create a new GitHub token"/>}<button id="github-disconnect" type="button" className="github-danger" disabled={busy} onClick={() => setConfirm({ kind: 'disconnect' })}>Disconnect</button></div>
       </>}
 
       <h2 className="github-subheading">Repositories</h2>
