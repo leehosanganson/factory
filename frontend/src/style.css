@@ -492,6 +492,27 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .first-run .actions a.secondary:hover { background: #e9edf4; }
 @media (max-width: 480px) { .first-run .actions a { flex: 1 1 100%; justify-content: center; } }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+
+/* Next-step controls on the GitHub and issue intake cards: buttons that move to the field that fixes a problem. */
+.github-settings .github-help { margin: 12px 0 0; }
+.github-settings .github-field-error + .actions,
+.github-settings .github-field-error + .issue-intake-actions,
+.github-settings .github-field-error + .github-help { margin-top: 12px; }
+.github-settings .github-help > p { margin: 4px 0; }
+.github-settings .github-help small { display: block; margin: 8px 0 0; }
+.github-settings .issue-intake-help > .github-field-error { margin-top: 14px; }
+.github-settings .github-other-ways { margin-top: 12px; }
+/* Applies to every settings card, not only GitHub: the 44px floor is the touch-target rule for this page. */
+.github-settings button { min-height: 44px; }
+.github-settings .github-other-ways .actions,
+.github-settings .issue-intake-help .actions { margin-top: 8px; }
+.github-settings .issue-intake-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.github-settings a.github-token-button.secondary { background: #f5f6f8; color: #394252; border: 1px solid #747d8e; }
+.github-settings a.github-token-button.secondary:hover { background: #e9edf4; }
+@media (max-width: 480px) {
+  .github-settings .issue-intake-actions > button { width: 100%; }
+  .github-settings #github-title { line-height: 1.2; }
+}
 /* Notifications on the Requests board: "On this computer" and "On your phone" side by side. */
 .notify { max-width: none; width: 100%; margin-top: 20px; }
 .notify-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
