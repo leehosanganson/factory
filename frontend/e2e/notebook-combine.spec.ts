@@ -161,6 +161,10 @@ test('a combine that Factory refuses at its limit offers the hand choices, and K
   }
   await checkScreen(browser, 'hand-choices', { dir: shots });
   await expectAxeClean(browser);
+  await browser.setViewportSize({ width: 390, height: 844 });
+  const discardBox = await browser.getByRole('button', { name: 'Discard these changes', exact: true }).boundingBox();
+  expect(discardBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await expect(browser.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveCSS('text-decoration-line', 'underline');
   await browser.getByRole('button', { name: 'Keep mine', exact: true }).click();
   await expect(browser.getByRole('button', { name: 'Yes, keep mine', exact: true })).toBeFocused();
   await browser.getByRole('button', { name: 'Yes, keep mine', exact: true }).click();
@@ -301,7 +305,7 @@ test('Keep both that would make a page too long says so, and the hand choices st
   expect(mock.bodies.filter((body) => body.includes('"choice":"both"'))).toHaveLength(1);
 });
 
-test('a hand choice that finds its original settled says so and closes the review', async ({ page: browser }) => {
+test('a hand choice that finds its original settled says so, and Discard is still offered and works', async ({ page: browser }) => {
   const mock = freshMock();
   mock.combine = { status: 409, code: 'combine_limit', message: 'Factory has already combined these changes twice.' };
   mock.choose = { status: 409, code: 'result_settled_elsewhere', message: 'You already settled these changes another way.' };
@@ -313,5 +317,13 @@ test('a hand choice that finds its original settled says so and closes the revie
   await browser.getByRole('button', { name: 'Yes, keep mine', exact: true }).click();
   await expect(browser.getByRole('alert').filter({ hasText: mock.choose.message })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Keep mine', exact: true })).toHaveCount(0);
+  await expect(browser.getByRole('button', { name: "Use Factory's", exact: true })).toHaveCount(0);
+  await expect(browser.getByRole('button', { name: 'Keep both', exact: true })).toHaveCount(0);
   await expect(browser.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+  await expect(browser.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);
+  await browser.getByRole('button', { name: 'Discard these changes', exact: true }).click();
+  await expect(browser.getByRole('button', { name: 'Yes, discard these changes', exact: true })).toBeFocused();
+  await browser.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
+  await expect(browser.getByRole('status').filter({ hasText: 'Discarded. These changes are not in your notebook.' })).toBeVisible();
+  expect(mock.calls.filter((call) => call === 'discard')).toHaveLength(1);
 });

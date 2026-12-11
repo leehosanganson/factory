@@ -1173,6 +1173,8 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const [stale, setStale] = useState<string[]>();
   const [released, setReleased] = useState(false);
   const [limited, setLimited] = useState(false);
+  // A result settled another way stays open with only Discard, so the person can still remove the saved copy.
+  const [elsewhere, setElsewhere] = useState(false);
   const [combineJob, setCombineJob] = useState<JobStatus>();
   const [settled, setSettled] = useState(0);
   const inFlight = useRef(false);
@@ -1250,7 +1252,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const combining = combineJob !== undefined && (combineJob.status === 'queued' || combineJob.status === 'running' || combineJob.status === 'succeeded');
   const combineEnded = combineJob !== undefined && !combining;
   // Hand choices replace Combine once the combine has failed or has reached its limit.
-  const handChoices = !closed && !kept && !released && !combining && (limited || combineEnded);
+  const handChoices = !closed && !kept && !released && !combining && !elsewhere && (limited || combineEnded);
 
   // keyFor reuses the key of a request that is not answered yet, and makes a new one otherwise.
   function keyFor(action: ReviewAction): string {
@@ -1330,8 +1332,11 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           setError(caught.message);
           break;
         case 'result_handled':
-        case 'result_settled_elsewhere':
           setOutcome('settled');
+          setError(caught.message);
+          break;
+        case 'result_settled_elsewhere':
+          setElsewhere(true);
           setError(caught.message);
           break;
         case 'keep_both_too_long':
@@ -1409,7 +1414,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
             : <p className="muted">Its progress also shows under <a className="back-link" href="#threads-title">Requests</a>.</p>}
         </section>
       )}
-      {clash && !closed && !combining && !pending && (
+      {clash && !closed && !elsewhere && !combining && !pending && (
         <div className="review-confirm" role="alert" tabIndex={-1} data-outcome>
           <p>{clashLead}</p>
           <ul className="review-links review-history" aria-label="Pages to check">
@@ -1457,8 +1462,8 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         <>
           {kept && <p className="muted review-restore-help">{reviewRestoreHelp}</p>}
           <div className="review-actions actions">
-            {!kept && !released && !clash && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
-            {!kept && !released && clash && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
+            {!kept && !released && !clash && !elsewhere && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
+            {!kept && !released && clash && !elsewhere && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
             {!kept && <button type="button" className="secondary" data-action="discard" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
             {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
           </div>
