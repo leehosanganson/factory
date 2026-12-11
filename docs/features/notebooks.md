@@ -1,6 +1,6 @@
 # Notebooks
 
-A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. This is the data layer and REST channel only; there is no dashboard screen for notebooks yet.
+A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. The signed-in operator dashboard has a **Notebooks** screen for creating notebooks and reading and editing pages, described below. That screen does not show page history yet.
 
 ## Where notebooks live
 
@@ -34,6 +34,18 @@ A call is refused with a service-unavailable answer when no Worker has synced in
 
 A timed-out save may still have been applied by the Worker before the timeout, so the person should reload the page to see its state. Messages shown to the person use plain words and do not name version-control terms.
 
+## Dashboard screen
+
+**Notebooks** in the page navigation is shown to signed-in operators only. It lists the notebooks with their titles, and **New notebook** takes a title and a starting template, then opens the new notebook. Each notebook lists its pages by title. Files Factory cannot show appear under **Not shown** as skipped, with the plain reason.
+
+A page opens rendered from Markdown. It supports headings, paragraphs, bullet and numbered lists, block quotes, fenced code, emphasis, strong, inline code, and links. A first top-level heading that repeats the page title is not shown twice, and the other headings sit one level below the page title. Block quotes nest up to eight levels; a deeper `>` shows as text. Only absolute `http` and `https` links are clickable and open in a new tab; any other address, including a `javascript:` address, is shown as its text and address. The renderer builds page content as text, so a page cannot inject HTML.
+
+**Edit page** opens the text in a textarea with **Save** and **Cancel**. Save sends the version the person read. If the page changed since, the screen shows "This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text." **Reload** sits next to **Cancel**. It loads the newest version under the editor, under the heading "Latest version", and keeps the person's text in the editor, so nothing typed is lost.
+
+Unsaved text is kept in this browser tab's session storage, keyed by notebook, page, and the version it was typed against. Cancel asks "Discard your unsaved text?" first. Following any link, using Back or Notebooks, or choosing Sign out with unsaved text asks "You have unsaved text on this page. Leave without saving?" and stays on the page if the person declines. If the person leaves anyway, reopening the same page offers **Restore it** or **Discard it** for that text. Closing or reloading the browser tab shows the browser's own prompt.
+
+The screen does not yet show history, delegation, or Keep and Discard. Those come in later changes.
+
 ## Handing work to an agent
 
 A notebook job is a job whose project is a notebook in the projects folder. The Worker decides this by reading the notebook's own metadata file when the job starts, so nothing in the request can make a project a notebook, and a project that only looks like one is treated as an ordinary project. Before the person's request, the Worker adds a preamble for the agent. It says the agent is a colleague in this person's notebook, that it may read any page, that new material goes in a new page named `pages/<8-character job id>-<short-name>.md`, and that changes to existing text are made in place. It also asks for a source for each fact added, plain language, and work kept to Markdown pages under `pages/`. The short name is at most 60 characters and uses only lowercase letters, digits and dashes, so the page name always fits the page rule. The person's request, the job's recorded request and the commit title are unchanged; only the text the agent receives has the preamble. A follow-up on a notebook job gets the same preamble, with that follow-up's own job id.
@@ -44,7 +56,6 @@ The result is still one commit on the job's clone, stored in the notebook as `fa
 
 ## Current limits
 
-- No dashboard screen. The routes are reachable through the REST API and through the signed-in operator dashboard proxy under `/ui/api/`.
 - Listing pages skips entries that are symlinks, folders, names outside the page-name rule, files over 256 KB, or files that are not text, and reports each one with a plain reason. When a notebook has more than 200 valid pages, the first 200 in name order are listed and the list is marked truncated.
 - Every Worker that serves a notebook must use the same projects folder, because the notebook is one folder on disk.
 - A notebook title is not checked against the aliases of GitHub or Git link projects in the same folder.

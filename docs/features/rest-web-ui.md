@@ -76,6 +76,10 @@ In either browser view, selecting a Thread moves keyboard focus to its detail he
 - A request page shows its goal as a link. Its owner can pick another open goal with **Change goal**.
 - The REST endpoints are described in [Goals](goals.md).
 
+## Notebooks
+
+**Notebooks** in the operator's page navigation lists the notebooks in the projects folder. **New notebook** creates one from a title and a starting template. A notebook's page list shows skipped files with their reason, and a page opens rendered from Markdown with **Edit page** to change its text. The behaviour is described in [Notebooks](notebooks.md#dashboard-screen).
+
 ## Weekly digest ("This week")
 
 **This week** opens a digest of what got done in one calendar week. Submitters reach it from **This week** in the workspace rail; operators reach it from the top bar, where it sits between **Workbench** and **Tasks and schedules**. The page starts on the current week and has **Previous week**, **This week**, and **Next week** controls. **Next week** stops at the current week, and **This week** is disabled while the current week is shown, so the page never offers a week that has not started. A week runs Monday to the next Monday at midnight in the browser's own time zone, and the browser sends that zone to the server.
