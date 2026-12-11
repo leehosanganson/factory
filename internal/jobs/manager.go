@@ -133,7 +133,21 @@ type Request struct {
 	// Agent names the Worker agent that must run the Job. Empty means the
 	// Controller picks the first ready agent in its default order.
 	Agent string `json:"agent,omitempty"`
+	// Combine marks a notebook job that combines clashing changes. Only the
+	// Controller's combine route sets it; public admission refuses the field.
+	Combine *Combine `json:"combine,omitempty"`
 }
+
+// Combine describes a combine job. Result is the job whose changes the job combines,
+// Original is the first result of that chain, which the combine limit counts, and
+// Request is the request text of the original result, kept for the agent's helper files.
+type Combine struct {
+	Result   string `json:"result"`
+	Original string `json:"original"`
+	Request  string `json:"request"`
+}
+
+var combineJobIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 var agentNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
 
@@ -1952,6 +1966,13 @@ func normalizeAdmission(key string, request Request, maxTaskBytes int) (string, 
 	if !ValidAgentName(request.Agent) {
 		return "", Request{}, ErrInvalidInput
 	}
+	if request.Combine != nil {
+		combine := *request.Combine
+		if !combineJobIDPattern.MatchString(combine.Result) || !combineJobIDPattern.MatchString(combine.Original) || !validText(combine.Request, 1, maxTaskBytes, true) || request.Issue != nil || request.IssueProvenance != nil {
+			return "", Request{}, ErrInvalidInput
+		}
+		request.Combine = &combine
+	}
 	return key, request, nil
 }
 
@@ -2001,13 +2022,20 @@ func validText(value string, min, max int, allowWhitespaceControls bool) bool {
 }
 
 func sameRequest(a, b Request) bool {
-	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) {
+	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) {
 		return false
 	}
 	if a.Issue == nil || b.Issue == nil {
 		return a.Issue == nil && b.Issue == nil
 	}
 	return *a.Issue == *b.Issue
+}
+
+func sameCombine(a, b *Combine) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 func keyForIssueProvenance(provenance IssueProvenance) issueProvenanceKey {

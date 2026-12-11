@@ -348,6 +348,14 @@ func (f *Folder) ReviewResult(ctx context.Context, name, shortID string) (Review
 	if err != nil {
 		return ReviewResult{}, err
 	}
+	if !kept {
+		// A result a kept combine result replaced is handled, so the review reports it as kept.
+		// A released result is not kept: its changes were restored away.
+		kept, _, err = supersedeState(ctx, dir, shortID)
+		if err != nil {
+			return ReviewResult{}, err
+		}
+	}
 	return reviewChanges(ctx, dir, base, tip, kept)
 }
 
@@ -397,6 +405,17 @@ func notebookPageSet(ctx context.Context, dir, rev string) (map[string]bool, err
 // exceed the page limit, or when a page it changes also changed in the notebook since the
 // result's base. A clash names the pages and the commits a combine step needs.
 func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) error {
+	return f.KeepCombinedResult(ctx, name, shortID, request, "")
+}
+
+// KeepCombinedResult is KeepResult for a combine result. Supersedes lists, comma separated, the
+// results it replaces: the result it combined and, for a combine of a combine, the root original.
+// The kept merge records each one, so those results stop being pending.
+func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request, supersedes string) error {
+	replaced, err := parseSupersedes(supersedes)
+	if err != nil {
+		return err
+	}
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
@@ -413,7 +432,7 @@ func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) 
 	if tip == "" {
 		return ErrResultMissing
 	}
-	if err := refuseIfKept(ctx, dir, tip); err != nil {
+	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil {
 		return err
 	}
 	if err := commitOutsideEdits(ctx, dir); err != nil {
@@ -460,6 +479,9 @@ func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) 
 		return err
 	}
 	message := keepSubject(request) + "\n\nFactory-Actor: factory\nFactory-Kind: keep"
+	for _, id := range replaced {
+		message += "\nFactory-Supersedes: " + id
+	}
 	if err := runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "-m", message, tip); err != nil {
 		if errors.Is(err, ErrConflict) {
 			return &ClashError{Pages: clash, Base: base, Mine: head, Theirs: tip}
@@ -529,7 +551,8 @@ func (f *Folder) DiscardResult(ctx context.Context, name, shortID string) error 
 	if tip == "" {
 		return ErrResultMissing
 	}
-	if err := refuseIfKept(ctx, dir, tip); err != nil {
+	// A released result may be discarded: its changes are not in the notebook, so this only removes the saved copy.
+	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil && !errors.Is(err, ErrResultReleased) {
 		return err
 	}
 	if _, err := git(ctx, dir, "update-ref", "-d", branchRef(shortID), tip); err != nil {
@@ -574,7 +597,27 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 	if tip == "" {
 		return ErrResultMissing
 	}
+	kept, err := resultKept(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	if !kept {
+		superseded, released, err := supersedeState(ctx, dir, shortID)
+		if err != nil {
+			return err
+		}
+		if superseded {
+			return ErrResultSuperseded
+		}
+		if released {
+			return ErrResultReleased
+		}
+	}
 	keep, err := keptMergeOf(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	replaced, err := keptSupersedes(ctx, dir, keep)
 	if err != nil {
 		return err
 	}
@@ -617,7 +660,13 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 		resetRestoredPaths(ctx, dir, paths)
 		return ErrUnsupportedLayout
 	}
-	if err := commitAs(ctx, dir, ActorYou, "You restored the version before Factory's result was kept", "restore", "Factory-Restored: "+before); err != nil {
+	// The results this Keep replaced were combined into it, so their changes are removed with it.
+	// Each one is released, which lets it be discarded but not kept again.
+	trailers := []string{"Factory-Restored: " + before}
+	for _, id := range replaced {
+		trailers = append(trailers, "Factory-Released: "+id)
+	}
+	if err := commitAs(ctx, dir, ActorYou, "You restored the version before Factory's result was kept", "restore", trailers...); err != nil {
 		resetRestoredPaths(ctx, dir, paths)
 		return err
 	}
@@ -667,12 +716,26 @@ func resetRestoredPaths(ctx context.Context, dir string, paths []string) {
 	}
 }
 
-// refuseIfKept refuses a Keep or Discard of a result that is already kept. A kept result that a
-// restore-before has since undone gets its own refusal, because Restore no longer applies.
-func refuseIfKept(ctx context.Context, dir, tip string) error {
+// refuseIfKept refuses a Keep or Discard of a result that is no longer pending. A kept result
+// that a restore-before has since undone gets its own refusal, because Restore no longer
+// applies. A result that a kept combine result replaced is refused as done.
+func refuseIfKept(ctx context.Context, dir, tip, shortID string) error {
 	kept, err := resultKept(ctx, dir, tip)
-	if err != nil || !kept {
+	if err != nil {
 		return err
+	}
+	if !kept {
+		superseded, released, err := supersedeState(ctx, dir, shortID)
+		if err != nil {
+			return err
+		}
+		if superseded {
+			return ErrResultSuperseded
+		}
+		if released {
+			return ErrResultReleased
+		}
+		return nil
 	}
 	restored, err := resultRestored(ctx, dir, tip)
 	if err != nil {

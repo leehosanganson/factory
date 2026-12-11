@@ -66,7 +66,13 @@ func runFolderTestJob(t *testing.T, root, alias, jobID, threadID string, threadP
 		claim.Job.ThreadID = threadID
 		claim.Job.ThreadPosition = threadPosition
 	}
-	prepared, err := prepareFolderProject(context.Background(), root, alias)
+	return runFolderTestClaim(t, root, client, controller, claim, config, runner, results)
+}
+
+// runFolderTestClaim runs a prepared folder claim and returns what the Controller received as its finish.
+func runFolderTestClaim(t *testing.T, root string, client *remoteWorkerClient, controller *folderTestController, claim remoteWorkerClaim, config restserver.RemoteWorkerConfig, runner harness.Runner, results string) remoteWorkerFinish {
+	t.Helper()
+	prepared, err := prepareFolderProject(context.Background(), root, claim.FolderProject.Alias)
 	if err != nil {
 		t.Fatal(err)
 	}
