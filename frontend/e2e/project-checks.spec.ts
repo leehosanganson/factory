@@ -72,3 +72,16 @@ test('a website check that passed says so in plain words', async ({ page }, test
   await expect(page.locator('.check-headline')).toHaveText('Finished, and its check passed.');
   await expect(page.getByText('Website pages and links', { exact: false })).toBeVisible();
 });
+
+test('cancelling a settings change closes the form and returns focus to its button', async ({ page }, testInfo) => {
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
+  await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('link', { name: 'Settings', exact: true })).first().click();
+  const change = page.getByRole('button', { name: 'Change how Factory checks fixture', exact: true });
+  await change.click();
+  await expect(page.getByRole('radio', { name: /Automatic/ })).toBeVisible();
+  await expect(page.getByRole('radio', { name: /Automatic/ })).toBeFocused();
+  await expect(change).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('radio', { name: /Automatic/ })).toHaveCount(0);
+  await expect(change).toBeFocused();
+});

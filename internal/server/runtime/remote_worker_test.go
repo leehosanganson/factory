@@ -1241,3 +1241,31 @@ func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsChecksPresets(t *
 		t.Fatalf("second claim requests = %#v, want one without checks_presets", sent)
 	}
 }
+
+func TestRemoteWorkerClaimKeepsChecksPresetsWhenTheControllerRejectsEveryClaim(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef"
+	var sent int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"Request body is invalid."}}`))
+	}))
+	defer server.Close()
+	config := restserver.RemoteWorkerConfig{ControllerBaseURL: server.URL, SharedSecretFile: "/run/worker-secret", WorkerID: "worker-a", Repositories: map[string]string{"widget": "/srv/widget"}, HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"profile": {Executable: "pi", Args: []string{"{system_prompt}", "{task}"}, Repositories: []string{"widget"}}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 1024}}
+	client, err := newRemoteWorkerClient(config, []byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.bootID = "boot-a"
+	claim, err := client.claim(context.Background(), "claim-rejected")
+	if err == nil || claim != nil {
+		t.Fatalf("claim = %+v, err = %v; want the rejection returned", claim, err)
+	}
+	if sent != 2 {
+		t.Fatalf("claim requests = %d, want the claim and one retry", sent)
+	}
+	if client.checksPresetsRejected.Load() {
+		t.Fatal("a claim that failed on both attempts must not disable checks_presets for later claims")
+	}
+}

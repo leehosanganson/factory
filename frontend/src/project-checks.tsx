@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
 // The project check presets a person can choose. The names are fixed on the server too.
@@ -34,7 +34,7 @@ async function projectChecksCall(csrf: string, method: 'GET' | 'PUT', project: s
 
 // ProjectChecksForm shows the three choices as radio buttons and saves the one picked.
 // It applies to future requests only. Nothing is run again.
-export function ProjectChecksForm({ project, csrf }: { project: string; csrf: string }) {
+export function ProjectChecksForm({ project, csrf, onCancel }: { project: string; csrf: string; onCancel?: () => void }) {
   const groupID = useId();
   const [loaded, setLoaded] = useState<ProjectCheckPreset | null>(null);
   const [choice, setChoice] = useState<ProjectCheckPreset>('automatic');
@@ -89,6 +89,7 @@ export function ProjectChecksForm({ project, csrf }: { project: string; csrf: st
       {failed && loaded === null && <p className="notice error" role="alert">Factory could not read the current choice. Try again later.</p>}
       <div className="project-checks-actions">
         <button type="submit" className="project-checks-save" disabled={busy || loaded === null}>{busy ? 'Saving…' : 'Save'}</button>
+        {onCancel && <button type="button" className="secondary project-checks-cancel" disabled={busy} onClick={onCancel}>Cancel</button>}
       </div>
       <p className={failed ? 'notice error' : 'project-checks-status'} role="status" aria-live="polite">{message}</p>
     </form>
@@ -100,10 +101,31 @@ export function ProjectChecksForm({ project, csrf }: { project: string; csrf: st
 export function ProjectChecksChoice({ project, csrf, label = 'Tell Factory how to check this project', hideWhenOpen = false }: { project: string; csrf: string; label?: string; hideWhenOpen?: boolean }) {
   const [open, setOpen] = useState(false);
   const panelID = useId();
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef(false);
+  const openedByToggle = useRef(false);
+  useEffect(() => {
+    if (open && openedByToggle.current) {
+      // Opening the form moves focus to its selected radio, or the first one, so keyboard users can start choosing.
+      openedByToggle.current = false;
+      const target = panelRef.current?.querySelector<HTMLInputElement>('input[type="radio"]:checked') ?? panelRef.current?.querySelector<HTMLInputElement>('input[type="radio"]');
+      target?.focus();
+    }
+    // After Cancel closes the form, the toggle is back in the page, so focus returns to it.
+    if (!open && returnFocus.current) {
+      returnFocus.current = false;
+      toggleRef.current?.focus();
+    }
+  }, [open]);
+  function cancel() {
+    returnFocus.current = true;
+    setOpen(false);
+  }
   return (
     <div className="project-checks-choice-wrap">
-      {!(open && hideWhenOpen) && <button type="button" className="secondary project-checks-open" aria-expanded={open} aria-controls={panelID} onClick={() => setOpen(!open)}>{label}</button>}
-      {open && <div className="project-checks-panel" id={panelID}><ProjectChecksForm project={project} csrf={csrf} /></div>}
+      {!(open && hideWhenOpen) && <button ref={toggleRef} type="button" className="secondary project-checks-open" aria-expanded={open} aria-controls={panelID} onClick={() => { openedByToggle.current = !open; setOpen(!open); }}>{label}</button>}
+      {open && <div ref={panelRef} className="project-checks-panel" id={panelID}><ProjectChecksForm project={project} csrf={csrf} onCancel={hideWhenOpen ? cancel : undefined} /></div>}
     </div>
   );
 }

@@ -516,12 +516,12 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .project-checks-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-checks-save, .workbench .project-checks-save { min-height: 44px; min-width: 96px; }
 .project-checks-settings .project-checks-form { margin: 0; }
-.project-checks-settings .project-checks-choice-wrap { margin: 8px 0 0; }
+.project-checks-settings .project-checks-choice-wrap { margin: 8px 0 0; flex-basis: 100%; min-width: 0; }
 @media (forced-colors: active) { .project-checks-choice input[type="radio"]:checked { border-width: 6px; } .project-checks-choice input[type="radio"]::before { forced-color-adjust: none; background: CanvasText; } }
 .project-checks-status { margin: 12px 0 0; font-size: .875rem; color: var(--green-dark); overflow-wrap: anywhere; }
 .project-checks-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
 .project-checks-settings .project-checks-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .project-checks-settings .project-checks-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
 .project-checks-settings .project-checks-name { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
-@media (max-width: 480px) { .project-checks-panel { padding: 12px; } .project-checks-save { width: 100%; } }
+@media (max-width: 480px) { .project-checks-save { width: 100%; } }
 /* ===== Project check presets (project-checks.tsx) — end ===== */
