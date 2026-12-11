@@ -493,6 +493,36 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 @media (max-width: 480px) { .first-run .actions a { flex: 1 1 100%; justify-content: center; } }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
 
+/* ===== Project check presets (project-checks.tsx) — start ===== */
+.check-headline.chosen { color: var(--ink, inherit); font-weight: 700; }
+.project-checks-choice-wrap { margin: 8px 0; }
+.project-checks-open { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.project-checks-panel { margin-top: 8px; max-width: 100%; box-sizing: border-box; }
+.project-checks-form { display: grid; gap: 8px; min-width: 0; }
+.project-checks-choices { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
+.project-checks-choices legend { font-weight: 700; margin-bottom: 8px; padding: 0; }
+.project-checks-choice { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; box-sizing: border-box; cursor: pointer; overflow-wrap: anywhere; }
+.project-checks-choice { font-weight: 400; }
+.project-checks-choice strong { font-weight: 700; }
+.project-checks-choice input[type="radio"] { appearance: none; -webkit-appearance: none; display: grid; place-content: center; flex: none; align-self: flex-start; box-sizing: border-box; width: 22px; min-width: 22px; max-width: 22px; height: 22px; min-height: 22px; max-height: 22px; aspect-ratio: 1; margin: 2px 0 0; padding: 0; border: 2px solid var(--muted); border-radius: 50%; background: var(--panel); cursor: pointer; }
+.project-checks-choice input[type="radio"]::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--green); transform: scale(0); }
+.project-checks-choice input[type="radio"]:checked { border-color: var(--green); }
+.project-checks-choice input[type="radio"]:checked::before { transform: scale(1); }
+.project-checks-choice input[type="radio"]:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+.project-checks-current { font-size: 0.95em; }
+.project-checks-choice > span { display: grid; gap: 4px; min-width: 0; }
+.project-checks-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-checks-save, .workbench .project-checks-save { min-height: 44px; min-width: 96px; }
+.project-checks-settings .project-checks-form { margin: 0; }
+.project-checks-settings .project-checks-choice-wrap { margin: 8px 0 0; flex-basis: 100%; min-width: 0; }
+@media (forced-colors: active) { .project-checks-choice input[type="radio"]:checked { border-width: 6px; } .project-checks-choice input[type="radio"]::before { forced-color-adjust: none; background: CanvasText; } }
+.project-checks-status { margin: 12px 0 0; font-size: .875rem; color: var(--green-dark); overflow-wrap: anywhere; }
+.project-checks-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+.project-checks-settings .project-checks-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.project-checks-settings .project-checks-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.project-checks-settings .project-checks-name { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 480px) { .project-checks-save { width: 100%; } }
+/* ===== Project check presets (project-checks.tsx) — end ===== */
 /* Next-step controls on the GitHub and issue intake cards: buttons that move to the field that fixes a problem. */
 .github-settings .github-help { margin: 12px 0 0; }
 .github-settings .github-field-error + .actions,

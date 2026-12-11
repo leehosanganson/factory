@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -40,18 +41,20 @@ const remoteWorkerResponseLimit = 512 << 10
 
 type remoteWorkerClient struct {
 	// harnessMu guards harnessRuns, which the control loop and claims share.
-	harnessMu          sync.Mutex
-	harnessRuns        map[string]*harnessAgentRun
-	baseURL            string
-	workerID           string
-	bootID             string
-	repositories       []string
-	threadSessions     bool
-	secret             string
-	client             *http.Client
-	requireCredentials bool
-	publisher          restprovider.Publisher
-	publicationConfig  restserver.ProviderConfig
+	harnessMu   sync.Mutex
+	harnessRuns map[string]*harnessAgentRun
+	baseURL     string
+	workerID    string
+	bootID      string
+	// checksPresetsRejected records that the Controller rejected checks_presets, so later claims omit it.
+	checksPresetsRejected atomic.Bool
+	repositories          []string
+	threadSessions        bool
+	secret                string
+	client                *http.Client
+	requireCredentials    bool
+	publisher             restprovider.Publisher
+	publicationConfig     restserver.ProviderConfig
 	// githubProjects advertises that this Worker clones connected projects.
 	githubProjects bool
 	// gitProjects advertises that this Worker copies public link projects.
@@ -94,8 +97,10 @@ type remoteWorkerClaim struct {
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
 	GitProject    *remoteWorkerGitLinkProject       `json:"git_project,omitempty"`
 	FolderProject *remoteWorkerFolderProject        `json:"folder_project,omitempty"`
-	Job           remoteWorkerJob                   `json:"job"`
-	Attempt       remoteWorkerAttempt               `json:"attempt"`
+	// ChecksPreset is the project's check preset. An empty or unknown value means automatic.
+	ChecksPreset string              `json:"checks_preset,omitempty"`
+	Job          remoteWorkerJob     `json:"job"`
+	Attempt      remoteWorkerAttempt `json:"attempt"`
 }
 type remoteWorkerAttemptRequest struct {
 	Generation int64  `json:"generation"`
@@ -241,7 +246,32 @@ func (c *remoteWorkerClient) credentialReadiness() *bool {
 
 func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorkerClaim, error) {
 	var claim remoteWorkerClaim
-	status, err := c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
+	sendPresets := !c.checksPresetsRejected.Load()
+	status, err := c.postClaim(ctx, id, sendPresets, &claim)
+	if err != nil && sendPresets && status == http.StatusBadRequest {
+		// An older Controller decodes claims strictly and rejects checks_presets with a 400 before
+		// it makes any claim. Retry once without the field, and send no presets from now on.
+		claim = remoteWorkerClaim{}
+		status, err = c.postClaim(ctx, id, false, &claim)
+		if err == nil {
+			c.checksPresetsRejected.Store(true)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if status == http.StatusNoContent {
+		if claim.Job.ID != "" || claim.Attempt.OwnerToken != "" {
+			return nil, errors.New("remote Worker empty claim response is invalid")
+		}
+		return nil, nil
+	}
+	return c.validateClaim(&claim)
+}
+
+// postClaim sends one claim request. checksPresets controls whether the request advertises the checks_presets capability.
+func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets bool, claim *remoteWorkerClaim) (int, error) {
+	return c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
 		ClaimID        string    `json:"claim_id"`
 		WorkerID       string    `json:"worker_id"`
 		BootID         string    `json:"boot_id"`
@@ -252,16 +282,12 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		GitProjects    bool      `json:"git_projects,omitempty"`
 		FolderProjects bool      `json:"folder_projects,omitempty"`
 		ReadyAgents    *[]string `json:"ready_agents,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents()}, &claim)
-	if err != nil {
-		return nil, err
-	}
-	if status == http.StatusNoContent {
-		if claim.Job.ID != "" || claim.Attempt.OwnerToken != "" {
-			return nil, errors.New("remote Worker empty claim response is invalid")
-		}
-		return nil, nil
-	}
+		ChecksPresets  bool      `json:"checks_presets,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets}, claim)
+}
+
+// validateClaim checks a claim the Controller returned.
+func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWorkerClaim, error) {
 	if !remoteWorkerJobIDPattern.MatchString(claim.Job.ID) || claim.Attempt.JobID != claim.Job.ID || claim.Attempt.Generation < 1 || claim.Attempt.WorkerID != c.workerID || claim.Attempt.BootID != c.bootID || !remoteWorkerTokenPattern.MatchString(claim.Attempt.OwnerToken) {
 		return nil, errors.New("remote Worker claim is invalid")
 	}
@@ -285,7 +311,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	} else if claim.Publication != nil && claim.Publication.Provider != "" && (c.publisher == nil || c.publicationConfig.Backend != claim.Publication.Provider || c.publicationConfig.BaseBranch != claim.Publication.BaseBranch || c.publicationConfig.Repositories[claim.Job.Request.Repository] != claim.Publication.Repository) {
 		return nil, errors.New("remote Worker publication policy is unavailable or mismatched; attempt requires operator inspection")
 	}
-	return &claim, nil
+	return claim, nil
 }
 
 func remoteAttemptPath(jobID, action string) string {

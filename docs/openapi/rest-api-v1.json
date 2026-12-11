@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Factory REST Job API",
-    "version": "1.23.0",
+    "version": "1.24.0",
     "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits due occurrences as standalone Jobs and reports pending and skipped occurrences in schedule responses."
   },
   "paths": {
@@ -1426,6 +1426,7 @@
           "github_projects": { "type": "boolean", "description": "Worker can clone and publish connected GitHub projects. Only a Worker that sets this may claim a project job, and only such a claim carries a github_project token." },
           "git_projects": { "type": "boolean", "description": "Worker can clone public https Git link projects into a private copy. Only such a claim carries a git_project, which has no token and no publication policy." },
           "folder_projects": { "type": "boolean", "description": "Worker has the projects folder mounted and can run jobs in its version-controlled projects. Only such a claim carries a folder_project, which names the project by alias and has no token, no zip and no publication policy." },
+          "checks_presets": { "type": "boolean", "description": "Worker understands checks_preset and checks the project with its saved preset. Without this flag the claim carries no checks_preset, so an older Worker never receives a field it rejects." },
           "claim_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Worker-generated idempotency identity for this claim request. Retry an ambiguous request with the same ID and exact repository alias set." },
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Fresh Worker process identity." },
@@ -1441,6 +1442,7 @@
           "github_project": { "$ref": "#/components/schemas/RemoteWorkerGitHubProject" },
           "git_project": { "$ref": "#/components/schemas/RemoteWorkerGitLinkProject" },
           "folder_project": { "type": "object", "additionalProperties": false, "required": [ "alias" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$", "description": "Name of the project folder under the Worker's projects folder." } }, "description": "A project in the Worker's projects folder. The job works in that folder and its result is stored there as a branch." },
+          "checks_preset": { "type": "string", "enum": [ "automatic", "website", "none" ], "description": "The project's check preset for this job. A missing value means automatic." },
           "job": { "$ref": "#/components/schemas/RemoteWorkerJob" },
           "attempt": { "$ref": "#/components/schemas/RemoteWorkerAttempt" }
         }
@@ -1626,7 +1628,7 @@
           "changes": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ChangedFile" }, "description": "Repository-relative files the harness changed, recorded after the harness succeeds even when checks fail. Visible only to the Thread owner; not included in public Job snapshots." },
           "changes_truncated": { "type": "boolean", "description": "True only when more than 50 files changed; the list then holds the first 50 by path." },
           "checks": { "type": "array", "maxItems": 16, "items": { "$ref": "#/components/schemas/RemoteWorkerVerificationCheck" } },
-          "limitations": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 128, "enum": [ "No operator-configured verification checks were run.", "Factory found no tests or checks to run in this project.", "Agent-reported completion is not an independent correctness verdict." ] } }
+          "limitations": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 128, "enum": [ "No operator-configured verification checks were run.", "Factory found no tests or checks to run in this project.", "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project." ] } }
         }
       },
       "ChangedFile": {
@@ -1643,8 +1645,9 @@
       "RemoteWorkerVerificationCheck": {
         "type": "object", "additionalProperties": false, "required": [ "name", "outcome" ],
         "properties": {
-          "name": { "type": "string", "pattern": "^(check-(0[1-9]|1[0-6])|tests|lint|vet|build)$", "description": "Generated check-01 through check-16 labels for operator-configured checks, or the named IDs tests, lint, vet, and build for project checks the Worker detected. A list uses one form, never both, and each named ID appears at most once." },
-          "outcome": { "type": "string", "enum": [ "not_completed", "passed", "failed", "canceled" ] }
+          "name": { "type": "string", "pattern": "^(check-(0[1-9]|1[0-6])|tests|lint|vet|build|website)$", "description": "Generated check-01 through check-16 labels for operator-configured checks, or the named IDs tests, lint, vet, and build for project checks the Worker detected. A list uses one form, never both, and each named ID appears at most once." },
+          "outcome": { "type": "string", "enum": [ "not_completed", "passed", "failed", "canceled" ] },
+          "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about a failed or incomplete website check, such as the page and the missing file. Never a command output." }
         }
       },
       "RemoteWorkerFinishResponse": {
@@ -2378,7 +2381,7 @@
               "enum": [
                 "No operator-configured verification checks were run.",
                 "Factory found no tests or checks to run in this project.",
-                "Agent-reported completion is not an independent correctness verdict."
+                "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project."
               ]
             }
           }
@@ -2388,8 +2391,9 @@
         "type": "object",
         "required": [ "name", "outcome" ],
         "properties": {
-          "name": { "type": "string", "pattern": "^(check-[0-9]{2}|tests|lint|vet|build)$", "description": "Generated safe check label (check-NN), or a named project check (tests, lint, vet, build); check output and command are never returned." },
-          "outcome": { "type": "string", "enum": [ "not_completed", "passed", "failed", "canceled" ] }
+          "name": { "type": "string", "pattern": "^(check-[0-9]{2}|tests|lint|vet|build|website)$", "description": "Generated safe check label (check-NN), or a named project check (tests, lint, vet, build); check output and command are never returned." },
+          "outcome": { "type": "string", "enum": [ "not_completed", "passed", "failed", "canceled" ] },
+          "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about a failed or incomplete website check, such as the page and the missing file. Never a command output." }
         }
       },
       "WorkerSummary": {
