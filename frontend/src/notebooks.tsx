@@ -1040,7 +1040,6 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           {!kept && !clash && <button type="button" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
           {!kept && <button type="button" className="secondary" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
           {kept && <button type="button" className="secondary" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
-          {clash && <button type="button" className="secondary" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
         </div>
       )}
       {!standalone && <p className="review-open"><a href={notebookResultHref(name, jobID)}>Open this review on its own page</a></p>}
