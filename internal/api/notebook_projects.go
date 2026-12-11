@@ -78,6 +78,9 @@ type notebookRegistry struct {
 	reportedAt time.Time
 	hotUntil   time.Time
 	ops        []*notebookOp
+	// combines maps a combine request's idempotency key to the job it admitted, so a retry
+	// returns that job without running the Worker's checks again. It is kept in memory only.
+	combines map[combineKey]combineReplay
 }
 
 func newNotebookRegistry(now func() time.Time) *notebookRegistry {
@@ -239,7 +242,7 @@ type notebookRoute struct {
 }
 
 // notebookResultActions are the actions on a result, after its review route.
-var notebookResultActions = []string{"keep", "discard", "restore-before"}
+var notebookResultActions = []string{"keep", "discard", "restore-before", "combine"}
 
 func isNotebookPath(path string) bool {
 	return path == "/v1/folder/notebooks" || strings.HasPrefix(path, "/v1/folder/notebooks/")
@@ -356,11 +359,18 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		h.notebookCall(w, r, http.StatusOK, "review", route.name, args)
 	case "keep":
 		args["request"] = job.Request.Task
+		if combine := job.Request.Combine; combine != nil {
+			// A combine result is kept under the original request, and it replaces the result it combined.
+			args["request"] = combine.Request
+			args["supersedes"] = combine.Result[:8]
+		}
 		h.notebookCall(w, r, http.StatusOK, "keep", route.name, args)
 	case "discard":
 		h.notebookCall(w, r, http.StatusOK, "discard", route.name, args)
 	case "restore-before":
 		h.notebookCall(w, r, http.StatusOK, "restore_before", route.name, args)
+	case "combine":
+		h.combineResult(w, r, route.name, job)
 	}
 }
 
@@ -465,19 +475,35 @@ func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePat
 // notebookCall queues one call for the Worker, waits for its answer, and writes the
 // Worker's data as the response. A call the Worker does not answer in time is abandoned.
 func (h *Handler) notebookCall(w http.ResponseWriter, r *http.Request, status int, kind, notebook string, args any) {
+	data, ok := h.awaitNotebookCall(w, r, kind, notebook, args)
+	if !ok {
+		return
+	}
+	if kind == "create" {
+		h.noteNotebookCreated(data)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write(append(data, '\n'))
+}
+
+// awaitNotebookCall queues one call and waits for the Worker's answer, and returns the data the
+// Worker sent. When the call fails, its refusal is written here and ok is false. When the request
+// ends first, nothing is written and ok is false.
+func (h *Handler) awaitNotebookCall(w http.ResponseWriter, r *http.Request, kind, notebook string, args any) (json.RawMessage, bool) {
 	raw, err := json.Marshal(args)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		return
+		return nil, false
 	}
 	op, err := h.notebooks.enqueue(kind, notebook, raw)
 	switch {
 	case errors.Is(err, errNotebookBusy):
 		writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage)
-		return
+		return nil, false
 	case err != nil:
 		writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
-		return
+		return nil, false
 	}
 	timer := time.NewTimer(notebookWaitTimeout)
 	defer timer.Stop()
@@ -486,25 +512,20 @@ func (h *Handler) notebookCall(w http.ResponseWriter, r *http.Request, status in
 	case <-timer.C:
 		h.notebooks.abandon(op)
 		writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
-		return
+		return nil, false
 	case <-r.Context().Done():
 		h.notebooks.abandon(op)
-		return
+		return nil, false
 	}
 	if !op.result.ok {
 		writeNotebookFailure(w, op.result)
-		return
+		return nil, false
 	}
 	data := op.result.data
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
 	}
-	if kind == "create" {
-		h.noteNotebookCreated(data)
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write(append(data, '\n'))
+	return data, true
 }
 
 // noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves.
@@ -585,6 +606,8 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusConflict, "result_not_kept", message)
 	case "result_unsupported":
 		writeError(w, http.StatusUnprocessableEntity, "result_unsupported", message)
+	case "no_clash":
+		writeError(w, http.StatusConflict, "notebook_no_clash", message)
 	case "changes_clash":
 		writeNotebookRefusal(w, http.StatusConflict, "notebook_changes_clash", message, result.data)
 	case "pages_changed":

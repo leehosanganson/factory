@@ -11,6 +11,7 @@ import (
 
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
@@ -50,8 +51,19 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// A notebook job's prompt gets the notebook preamble. Only the prompt changes; the job's task keeps naming its commit.
 	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
+	// A combine job runs only when the Controller's claim names it, and never from the request text.
+	combine := claim.NotebookCombine
+	if combine != nil && !notebook {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+	}
 	task := job.Request.Task
-	if notebook {
+	switch {
+	case combine != nil:
+		if err := prepareNotebookCombine(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, combine); err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+		}
+		task = notebookCombinePrompt(task)
+	case notebook:
 		task = notebookTaskPrompt(job.ID, task)
 	}
 	// Only Thread Jobs can ask the owner a question, so only they get the ask instruction and marker parsing.
@@ -75,6 +87,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		WorkDir: ws.WorktreePath, StateDir: stateDir,
 		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	})
+	if combine != nil {
+		// The helper files are not part of the result, so they go before checks and the result commit.
+		_ = os.RemoveAll(filepath.Join(ws.WorktreePath, projectsfolder.CombineDirName))
+	}
 	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
 		client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
 	}

@@ -1442,6 +1442,7 @@
           "github_project": { "$ref": "#/components/schemas/RemoteWorkerGitHubProject" },
           "git_project": { "$ref": "#/components/schemas/RemoteWorkerGitLinkProject" },
           "folder_project": { "type": "object", "additionalProperties": false, "required": [ "alias" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$", "description": "Name of the project folder under the Worker's projects folder." } }, "description": "A project in the Worker's projects folder. The job works in that folder and its result is stored there as a branch." },
+          "notebook_combine": { "type": "object", "additionalProperties": false, "required": [ "result", "request" ], "properties": { "result": { "type": "string", "minLength": 1, "description": "Full job ID of the agent result this job combines." }, "request": { "type": "string", "minLength": 1, "description": "The original request the combined result answers." } }, "description": "Set only on a combine job in a notebook folder project. It tells the Worker to write its helper files before the agent starts." },
           "checks_preset": { "type": "string", "enum": [ "automatic", "website", "none" ], "description": "The project's check preset for this job. A missing value means automatic." },
           "job": { "$ref": "#/components/schemas/RemoteWorkerJob" },
           "attempt": { "$ref": "#/components/schemas/RemoteWorkerAttempt" }

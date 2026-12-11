@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"context"
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -29,6 +30,29 @@ func notebookTaskPrompt(jobID, task string) string {
 	preamble.WriteString("Cite a source for each fact you add, such as a title and link. Write in plain language. Keep your work to Markdown pages under pages/, and do not create any other files.\n\n")
 	preamble.WriteString("The person's request follows.\n\n")
 	return preamble.String() + task
+}
+
+// notebookCombinePrompt puts the combine preamble before the person's request. The helper files
+// in .factory-combine/ are written by the Worker before the agent starts, and the Worker removes
+// them before the result is kept, so the agent is told to leave them alone.
+func notebookCombinePrompt(task string) string {
+	var preamble strings.Builder
+	preamble.WriteString("You are a colleague working in this person's notebook. A notebook is a folder of Markdown pages, and the pages are under pages/.\n\n")
+	preamble.WriteString("Two sets of changes to the same pages clash, and you combine them. The folder .factory-combine/ holds, for each page that clashes, a file <page>.before.md with the text both sides started from, a file <page>.yours.md with the notebook's current text, and a file <page>.factory.md with the text of an earlier change Factory made. request.md holds the request that produced that earlier change.\n\n")
+	preamble.WriteString("Read both versions of each page, and what each side was trying to do. Then write one combined page in place at pages/<page>.md that keeps the intent of both. Do not change pages outside the clash unless that is needed. Do not add any new files, and do not edit the files in .factory-combine/.\n\n")
+	preamble.WriteString("In your reply, explain briefly how you combined the changes. Write in plain language.\n\n")
+	preamble.WriteString("The person's request follows.\n\n")
+	return preamble.String() + task
+}
+
+// prepareNotebookCombine writes the helper files of a combine job into its workspace. The
+// result's short ID names its branch, as the job's result is published.
+func prepareNotebookCombine(ctx context.Context, root, alias, workdir string, combine *remoteWorkerNotebookCombine) error {
+	folder, err := openProjectsFolder(root)
+	if err != nil {
+		return err
+	}
+	return folder.PrepareCombine(ctx, alias, combine.Result[:8], workdir, combine.Request)
 }
 
 // notebookCheckPlan runs no checks for a notebook job, and records why, so the
