@@ -16,7 +16,6 @@ import { WeeklyDigest } from './weekly-digest';
 import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { NotificationChoices, useDoneAlerts } from './alerts';
-import { PhoneAlerts } from './phone-alerts';
 import type { Thread, ThreadRequest } from './thread-board';
 
 // workStatus names one request's state in the words the board uses.
@@ -707,7 +706,7 @@ function App() {
   if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
     {session.role === 'operator' && !(session.repositories ?? []).some((name) => name !== 'local') && <FirstRunCard/>}
-    <div className="welcome requests-welcome"><div><h1>Requests</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p><NotificationChoices alerts={alerts} fallback={session.role === 'operator' ? <PhoneAlerts csrf={session.csrf ?? ''}/> : null}/></div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
+    <div className="welcome requests-welcome"><div><h1>Requests</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p><NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'}/></div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
     <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
       <div className="section-heading"><h2 id="threads-title">{boardScope === 'project' ? 'Requests on this project' : 'Your requests'}</h2></div>

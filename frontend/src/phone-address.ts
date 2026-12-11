@@ -21,3 +21,14 @@ export function phoneWay(hostname: string, secure: boolean, pushOk: boolean, app
   if (pushOk) return 'ready';
   return apple ? 'home-screen' : 'no-push';
 }
+
+// isAppleDevice is an iPhone, iPod or iPad, including an iPad in desktop mode,
+// which reports a Mac platform and has a touch screen.
+export function isAppleDevice(userAgent: string, platform: string, touchPoints: number) {
+  return /iPhone|iPad|iPod/.test(userAgent) || (platform === 'MacIntel' && touchPoints > 1);
+}
+
+// isHandheld is a phone or tablet: the device the person is holding.
+export function isHandheld(userAgent: string, platform: string, touchPoints: number) {
+  return isAppleDevice(userAgent, platform, touchPoints) || /Android|Mobi/i.test(userAgent);
+}

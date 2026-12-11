@@ -3,8 +3,6 @@ import type { FormEvent } from 'react';
 
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
-const destinations: Record<string, string> = { slack: 'your Slack channel', discord: 'your Discord channel', ntfy: 'the ntfy app on your phone' };
-
 async function call(csrf: string, body?: Record<string, string>): Promise<Status> {
   const response = await fetch('/ui/api/v1/phone-alerts', body ? { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, body: JSON.stringify(body) } : { credentials: 'same-origin', cache: 'no-store' });
   const data = await response.json().catch(() => ({}));
@@ -15,7 +13,7 @@ async function call(csrf: string, body?: Record<string, string>): Promise<Status
 // PhoneAlerts lets an operator save a link (an ntfy topic, or a Slack or
 // Discord webhook) that Factory posts to when their requests finish, so the
 // message arrives even when no Factory tab is open.
-export function PhoneAlerts({ csrf }: { csrf: string }) {
+export function PhoneAlerts({ csrf, onLinked }: { csrf: string; onLinked?: (linked: boolean) => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -30,6 +28,9 @@ export function PhoneAlerts({ csrf }: { csrf: string }) {
   }, [csrf]);
 
   useEffect(() => { if (open) field.current?.focus(); }, [open]);
+
+  const linked = Boolean(status?.configured);
+  useEffect(() => { onLinked?.(linked); }, [linked]);
 
   if (!status?.available) return null;
 
@@ -56,19 +57,17 @@ export function PhoneAlerts({ csrf }: { csrf: string }) {
     await act({ action: 'test' }, () => 'Saved. A test alert was sent. Check your phone or chat.', 'Saved, but the test alert was not sent: ');
   }
 
-  const where = status.configured ? destinations[status.service ?? ''] ?? 'the alert link you saved' : '';
-
   return <div className="phone-alerts">
     {status.configured && !open && <>
-      <p className="muted">Phone alerts are on: when one of your requests finishes, Factory sends a message to {where}, even when no Factory tab is open.</p>
+      <p className="muted">Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
       <div className="phone-alerts-links">
-        <button className="quiet" type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
-        <button className="quiet" type="button" disabled={busy} onClick={() => { setOpen(true); setNote(''); setError(''); }}>Change link</button>
-        <button className="quiet phone-alerts-off" type="button" disabled={busy} onClick={() => void act({ action: 'remove' }, () => 'Phone alerts are off.')}>Turn off</button>
+        <button className="ghost" type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
+        <button className="ghost" type="button" disabled={busy} onClick={() => { setOpen(true); setNote(''); setError(''); }}>Change link</button>
+        <button className="ghost phone-alerts-off" type="button" disabled={busy} onClick={() => void act({ action: 'remove' }, () => 'Phone alerts are off.')}>Turn off</button>
       </div>
     </>}
     {status.configured && !open && status.last_failure && <p className="phone-alerts-failure">The last alert was not sent{status.last_failure_at ? ` (${new Date(status.last_failure_at).toLocaleString()})` : ''}: {status.last_failure} Check the link, then use Send a test.</p>}
-    {!status.configured && !open && <p className="notify-app-row"><button className="quiet notify-app" type="button" onClick={() => { setOpen(true); setNote(''); setError(''); }}>Use a phone app instead</button> <span className="muted">(ntfy, Slack or Discord)</span></p>}
+    {!status.configured && !open && <p className="notify-app-row"><button className="ghost notify-app" type="button" onClick={() => { setOpen(true); setNote(''); setError(''); }}>Use a phone app instead (ntfy, Slack or Discord)</button></p>}
     {open && <form className="phone-alerts-form" onSubmit={(event) => void save(event)} aria-labelledby="phone-alerts-title">
       <h2 id="phone-alerts-title">Send alerts to your phone or chat</h2>
       <p>Factory sends a short message when one of your requests finishes or stops with a problem. It works even when no Factory tab is open.</p>

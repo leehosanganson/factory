@@ -68,7 +68,7 @@ test.describe('notifications on this computer (localhost)', () => {
     await openRequests(page, fixture.url, fixture.token);
     await expect(page.getByRole('heading', { name: 'On this computer' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'On your phone' })).toBeVisible();
-    await expect(page.getByText('This address only works on this computer. To get notifications on your phone, open Factory from the phone at a secure address your phone trusts, or use a phone app instead.')).toBeVisible();
+    await expect(page.getByText('This address only works on this computer, so a phone cannot reach it for notifications.', { exact: false }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'How to set this up' })).toHaveAttribute('href', /#notifications-on-your-phone$/);
     await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
@@ -132,8 +132,9 @@ test.describe('notifications from a secure address that is not this computer', (
     await page.addInitScript(() => { delete (window as unknown as { PushManager?: unknown }).PushManager; });
     const fixture = await runtime();
     await openRequests(page, secureAddress(fixture), fixture.token);
-    await expect(page.getByText('This browser cannot show notifications from Factory, so it cannot turn them on here.', { exact: false })).toBeVisible();
+    await expect(page.getByText("This browser can't show notifications.", { exact: false }).first()).toBeVisible();
     await expect(page.getByText('This address cannot send notifications', { exact: false })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
     await checkAndShoot(page, testInfo, 'no-push');
   });

@@ -495,8 +495,10 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 @media (max-width: 480px) { .first-run .actions a { flex: 1 1 100%; justify-content: center; } }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
 /* Notifications on the Requests board: "On this computer" and "On your phone" side by side. */
-.notify { max-width: none; }
-.notify-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; align-items: start; }
+.notify { max-width: none; width: 100%; margin-top: 12px; }
+.notify-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.notify-fallback { margin-top: 10px; }
+.notify .phone-alerts, .notify .phone-alerts-form { max-width: none; }
 .notify-choice { min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: .92rem; }
 .notify-choice h3 { margin: 0 0 2px; font-size: .95rem; }
 .notify-choice p { margin: 4px 0 0; }
@@ -505,20 +507,22 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .notify-choice .alerts-title { display: none; }
 .notify-choice .phone-alerts { margin-top: 8px; max-width: none; }
 .notify-choice .phone-alerts-form { max-width: none; margin-top: 8px; padding: 12px 14px; }
-.notify-choice a { color: var(--ink); text-decoration: underline; }
+.notify-choice a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
 .notify-choice .notify-help { margin-top: 8px; font-size: .86rem; }
 .notify button { min-height: 44px; }
 .notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.phone-alerts .notify-app { padding: 0 14px; border: 1px solid #747d8e; border-radius: 8px; background: transparent; color: #394252; text-decoration: none; }
-.phone-alerts .notify-app:hover { background: #f5f6f8; color: #394252; }
+.notify code { white-space: nowrap; padding: 1px 6px; border-radius: 6px; background: #f5f6f8; }
+.phone-alerts button.ghost { min-height: 44px; padding: 0 14px; border: 1px solid #b9bfca; border-radius: 8px; background: transparent; color: #394252; font-weight: 500; }
+.phone-alerts button.ghost:hover { background: #f5f6f8; }
+.phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.phone-alerts .phone-alerts-off { color: #a4262c; border-color: #d9a3a6; }
+.phone-alerts .phone-alerts-off:hover { background: #fdf3f3; }
 .notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: 8px; background: #f5f6f8; white-space: nowrap; overflow-x: auto; }
 .notify-solo { max-width: 640px; }
 .requests-welcome > button { flex: none; }
 .requests-welcome > div:first-child { flex: 1 1 auto; min-width: 0; }
-.notify { width: 100%; }
 @media (max-width: 760px) {
   .notify-choices { grid-template-columns: minmax(0, 1fr); }
-  .notify-choice a { display: inline-flex; align-items: center; min-height: 44px; }
   .requests-welcome > button { order: -1; align-self: flex-end; }
 }
