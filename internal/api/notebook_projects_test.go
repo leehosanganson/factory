@@ -230,7 +230,7 @@ func TestFolderReportRefusesUnknownKindAndLongTitles(t *testing.T) {
 
 func TestNotebookMessagesUsePlainWords(t *testing.T) {
 	banned := regexp.MustCompile(`(?i)\b(chat(s|ted|ting)?|chatbot(s)?|assistant(s)?|repositor(y|ies)|repos?|branch(es|ed|ing)?|commit(s|ted|ting)?|merg(e|es|ed|ing)|conflict(s|ed|ing)?|revert(s|ed|ing)?|diffs?|git|version[ -]control|pull requests?|ask factory)\b`)
-	messages := []string{notebookUnavailable, notebookBusyMessage, notebookTimeoutMessage, notebookFailedMessage, projectsfolder.ErrVersionNotFound.Error(), projectsfolder.ErrPageChanged.Error()}
+	messages := []string{notebookUnavailable, notebookBusyMessage, notebookTimeoutMessage, notebookFailedMessage, projectsfolder.ErrVersionNotFound.Error(), projectsfolder.ErrPageChanged.Error(), projectsfolder.ErrResultKept.Error(), projectsfolder.ErrChangesClash.Error(), projectsfolder.ErrPagesChangedSince.Error(), projectsfolder.ErrResultUnsupported.Error(), projectsfolder.ErrResultRestored.Error()}
 	for _, message := range messages {
 		if banned.MatchString(message) {
 			t.Fatalf("notebook message %q uses a banned word", message)

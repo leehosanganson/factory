@@ -142,6 +142,7 @@ func runNotebookDelivery(ctx context.Context, root string, call notebookCall, re
 	data, err := runNotebookCall(callCtx, root, call)
 	if err != nil {
 		result.Code, result.Message = notebookMessage(err)
+		result.Data = notebookFailureData(err)
 		return result
 	}
 	result.OK = true
@@ -263,8 +264,62 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(map[string]any{"page": notebookPageFor(page)})
+	case "review":
+		var args struct {
+			ShortID string `json:"short_id"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		review, err := folder.ReviewResult(ctx, call.Notebook, args.ShortID)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(review)
+	case "keep", "discard", "restore_before":
+		var args struct {
+			ShortID string `json:"short_id"`
+			Request string `json:"request"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		switch call.Kind {
+		case "keep":
+			err = folder.KeepResult(ctx, call.Notebook, args.ShortID, args.Request)
+		case "discard":
+			err = folder.DiscardResult(ctx, call.Notebook, args.ShortID)
+		default:
+			err = folder.RestoreBeforeResult(ctx, call.Notebook, args.ShortID)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]bool{"done": true})
 	}
 	return nil, errNotebookKindUnknown
+}
+
+// notebookFailureData carries the details a refusal needs to show: the clashing pages and the
+// commits a later combine step uses, or the pages that changed since a Keep. It is nil for
+// other failures.
+func notebookFailureData(err error) json.RawMessage {
+	var clash *projectsfolder.ClashError
+	var changed *projectsfolder.ChangedSinceKeepError
+	var data []byte
+	var encodeErr error
+	switch {
+	case errors.As(err, &clash):
+		data, encodeErr = json.Marshal(clash)
+	case errors.As(err, &changed):
+		data, encodeErr = json.Marshal(changed)
+	default:
+		return nil
+	}
+	if encodeErr != nil {
+		return nil
+	}
+	return data
 }
 
 // notebookMessage maps an error to a short failure code and the plain words shown to the person.
@@ -299,6 +354,20 @@ func notebookMessage(err error) (string, string) {
 		return "unsupported", projectsfolder.ErrPageUnsupported.Error()
 	case errors.Is(err, projectsfolder.ErrNotebookFull):
 		return "notebook_full", projectsfolder.ErrNotebookFull.Error()
+	case errors.Is(err, projectsfolder.ErrResultKept):
+		return "result_kept", projectsfolder.ErrResultKept.Error()
+	case errors.Is(err, projectsfolder.ErrResultNotKept):
+		return "result_not_kept", projectsfolder.ErrResultNotKept.Error()
+	case errors.Is(err, projectsfolder.ErrResultMissing):
+		return "not_found", projectsfolder.ErrResultMissing.Error()
+	case errors.Is(err, projectsfolder.ErrResultRestored):
+		return "result_restored", projectsfolder.ErrResultRestored.Error()
+	case errors.Is(err, projectsfolder.ErrResultUnsupported):
+		return "result_unsupported", projectsfolder.ErrResultUnsupported.Error()
+	case errors.Is(err, projectsfolder.ErrChangesClash):
+		return "changes_clash", projectsfolder.ErrChangesClash.Error()
+	case errors.Is(err, projectsfolder.ErrPagesChangedSince):
+		return "pages_changed", projectsfolder.ErrPagesChangedSince.Error()
 	case errors.Is(err, projectsfolder.ErrNotFound):
 		return "not_found", "This notebook was not found."
 	case errors.Is(err, projectsfolder.ErrDirty):

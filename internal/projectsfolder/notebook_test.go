@@ -401,6 +401,11 @@ func TestNotebookErrorsAndTemplatesUsePlainWords(t *testing.T) {
 			t.Fatalf("notebook message %q uses a banned word", err.Error())
 		}
 	}
+	for _, text := range []string{problemOutsidePages, problemNotRegular, problemLarge, problemText, problemLink, problemFolder, problemPageName, keepSubject("Draft the plan"), keepSubject("")} {
+		if notebookWordings.MatchString(text) {
+			t.Fatalf("notebook message %q uses a banned word", text)
+		}
+	}
 	for _, id := range NotebookTemplateIDs() {
 		pages, err := notebookTemplatePages(id)
 		if err != nil {
