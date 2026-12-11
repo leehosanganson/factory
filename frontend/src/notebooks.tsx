@@ -46,9 +46,12 @@ const jobWords: Record<string, string> = {
 
 class NotebookError extends Error {
   code: string;
-  constructor(code: string, message: string) {
+  // pages names the pages a refusal is about, such as the pages that clash or changed since a Keep.
+  pages: string[];
+  constructor(code: string, message: string, pages: string[] = []) {
     super(message);
     this.code = code;
+    this.pages = pages;
   }
 }
 
@@ -70,7 +73,8 @@ async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: u
   });
   const value = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new NotebookError(value.error?.code ?? '', value.error?.message || "Factory couldn't finish this. Try again.");
+    const pages = Array.isArray(value.error?.pages) ? value.error.pages.filter((page: unknown): page is string => typeof page === 'string') : [];
+    throw new NotebookError(value.error?.code ?? '', value.error?.message || "Factory couldn't finish this. Try again.", pages);
   }
   return value as T;
 }
@@ -84,14 +88,21 @@ function decodePart(part: string): string {
 }
 
 // notebookRoute reads #notebook/<name>, #notebook/<name>/<page file>, the page's History at
-// .../history, and one old version at .../history/<version>.
-export function notebookRoute(hash: string): { name: string; file: string; history: boolean; version: string } {
+// .../history, one old version at .../history/<version>, and an agent's result at
+// #notebook/<name>/result/<job id>. A page file always ends in .md, so "result" is never a page.
+export function notebookRoute(hash: string): { name: string; file: string; history: boolean; version: string; result: string } {
   const [name = '', file = '', section = '', version = ''] = hash.replace(/^#notebook\//, '').split('/').map(decodePart);
-  return { name, file, history: section === 'history', version };
+  if (file === 'result') return { name, file: '', history: false, version: '', result: section };
+  return { name, file, history: section === 'history', version, result: '' };
 }
 
 function notebookHref(name: string): string {
   return `#notebook/${encodeURIComponent(name)}`;
+}
+
+// notebookResultHref links to one agent result's review.
+export function notebookResultHref(name: string, jobID: string): string {
+  return `${notebookHref(name)}/result/${encodeURIComponent(jobID)}`;
 }
 
 function pageHref(name: string, file: string): string {
@@ -182,7 +193,10 @@ export function allowLeave(): boolean {
 
 // NotebookScreen chooses the notebook screen for the address.
 export function NotebookScreen({ csrf, hash }: { csrf: string; hash: string }) {
-  const { name, file, history, version } = notebookRoute(hash);
+  const { name, file, history, version, result } = notebookRoute(hash);
+  if (name && result) {
+    return <PageBoundary key={hash}><ResultScreen key={`${name}/${result}`} csrf={csrf} name={name} jobID={result} /></PageBoundary>;
+  }
   return (
     <PageBoundary key={hash}>
       {!name && <NotebooksPage csrf={csrf} />}
@@ -789,6 +803,257 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
           )}
         </form>
       )}
+    </section>
+  );
+}
+
+// The review of an agent's result. It shows what the agent changed in the notebook as readable text, then offers
+// Keep, Discard and Restore the version before this. Only an operator can read a result or act on it, so a
+// submitter sees one line and no request is sent.
+type ReviewRegion = { before_start: number; before_end: number; after_start: number; after_end: number; before: string; after: string };
+type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: ReviewRegion[] };
+type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string };
+type ReviewAction = 'keep' | 'discard' | 'restore';
+type ReviewOutcome = '' | 'kept' | 'discarded' | 'restored';
+
+const reviewActionPaths: Record<ReviewAction, string> = { keep: 'keep', discard: 'discard', restore: 'restore-before' };
+const reviewStatusWords: Record<string, string> = { added: 'New page', changed: 'Changed', removed: 'Removed' };
+const reviewSubmitterWords = 'An operator reviews and keeps notebook changes.';
+const reviewLoadFailure = "Factory couldn't load this review. Try again.";
+const reviewMissingWords = 'This result is no longer saved. It may have been discarded.';
+const reviewHelp = 'Review what the agent changed. Nothing changes in your notebook until you choose Keep.';
+const keepWords = 'Keep these changes in your notebook. You can restore the version before this from History.';
+const discardWords = "Discard these changes? This can't be undone.";
+const restoreWords = "Restore the version before this? The pages this result changed go back to how they were before it was kept. The newer text stays in each page's History.";
+const keptWords = 'Kept. These changes are now in your notebook. Changed pages are listed below.';
+const keptStateWords = 'These changes are in your notebook.';
+const discardedWords = 'Discarded. These changes are not in your notebook.';
+const restoredWords = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
+const clashLead = 'Some pages changed since the agent started:';
+const clashEnd = "Factory can't keep these changes yet.";
+const staleWords = 'These pages changed after this was kept, so nothing was restored. Open History on each page to choose a version:';
+
+// pageFile is the page's file name, such as plan.md, from a path such as pages/plan.md.
+function pageFile(path: string): string {
+  return path.replace(/^pages\//, '');
+}
+
+// ReviewRegionBlocks shows one changed place in a page. It is plain wrapped text, not Markdown, because a region
+// is a slice of lines and may start or end inside a list or a code block. Its labels are words, so colour is not the only cue.
+function ReviewRegionBlocks({ region }: { region: ReviewRegion }) {
+  const added = region.before === '';
+  const removed = region.after === '';
+  return (
+    <div className="review-region">
+      {!added && (
+        <div className="review-block">
+          <p className="review-label">{removed ? 'Removed' : 'Before'}</p>
+          <div className="review-text">{region.before.trimEnd()}</div>
+        </div>
+      )}
+      {!removed && (
+        <div className="review-block review-after">
+          <p className="review-label">{added ? 'Added' : 'After'}</p>
+          <div className="review-text">{region.after.trimEnd()}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// NotebookReview shows one agent result. Level 1 is the result's own page; level 3 is inside a request.
+export function NotebookReview({ name, jobID, csrf, operator, level, standalone = false }: { name: string; jobID: string; csrf: string; operator: boolean; level: 1 | 3; standalone?: boolean }) {
+  const [review, setReview] = useState<ReviewResult>();
+  const [loadError, setLoadError] = useState('');
+  const [pending, setPending] = useState<ReviewAction | ''>('');
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<ReviewOutcome>('');
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [clash, setClash] = useState<string[]>();
+  const [stale, setStale] = useState<string[]>();
+  const resultPath = `/${encodeURIComponent(name)}/results/${encodeURIComponent(jobID)}`;
+  const headingID = `review-heading-${jobID}`;
+  const Heading = level === 1 ? 'h1' : 'h3';
+  const Subheading = level === 1 ? 'h2' : 'h4';
+
+  useEffect(() => {
+    if (!operator) return;
+    let active = true;
+    notebookCall<ReviewResult>(resultPath)
+      .then((value) => { if (active) setReview({ ...value, pages: value.pages ?? [] }); })
+      .catch((caught) => {
+        if (!active) return;
+        const missing = caught instanceof NotebookError && caught.code === 'not_found';
+        setLoadError(missing ? reviewMissingWords : caught instanceof NotebookError && caught.message ? caught.message : reviewLoadFailure);
+      });
+    return () => { active = false; };
+  }, [resultPath, operator]);
+
+  const heading = <Heading id={headingID}>Review</Heading>;
+  if (!operator) {
+    return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted">{reviewSubmitterWords}</p></section>;
+  }
+  if (loadError) {
+    return <section className="review" aria-labelledby={headingID}>{heading}<p role="alert" className="notebook-error">{loadError}</p></section>;
+  }
+  if (!review) {
+    return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted" role="status">Loading the review…</p></section>;
+  }
+
+  // The outcome of this screen decides what is offered: a result that was discarded or restored has no actions left.
+  const finished = outcome === 'discarded' || outcome === 'restored';
+  const kept = !finished && (outcome === 'kept' || review.kept);
+  const titleOf = (file: string) => review.pages.find((page) => pageFile(page.path) === file)?.title || file;
+  const linkedPages = review.pages.filter((page) => page.status !== 'removed');
+  const noticeText = notice || (kept ? keptStateWords : '');
+
+  async function act(action: ReviewAction) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setClash(undefined);
+    setStale(undefined);
+    try {
+      await notebookCall(`${resultPath}/${reviewActionPaths[action]}`, 'POST', csrf);
+      setPending('');
+      if (action === 'keep') {
+        setOutcome('kept');
+        setNotice(keptWords);
+        setReview((current) => current && { ...current, kept: true });
+      } else if (action === 'discard') {
+        setOutcome('discarded');
+        setNotice(discardedWords);
+      } else {
+        setOutcome('restored');
+        setNotice(restoredWords);
+        setReview((current) => current && { ...current, kept: false });
+      }
+    } catch (caught) {
+      setPending('');
+      if (!(caught instanceof NotebookError)) {
+        setError(reviewLoadFailure);
+        return;
+      }
+      const pages = caught.pages.map(pageFile);
+      switch (caught.code) {
+        case 'notebook_changes_clash':
+          setClash(pages);
+          break;
+        case 'notebook_pages_changed':
+          setStale(pages);
+          break;
+        case 'result_kept':
+          setReview((current) => current && { ...current, kept: true });
+          setError(caught.message);
+          break;
+        case 'result_not_kept':
+          setReview((current) => current && { ...current, kept: false });
+          setError(caught.message);
+          break;
+        case 'result_restored':
+          setOutcome('restored');
+          setError(caught.message);
+          break;
+        default:
+          setError(caught.message || reviewLoadFailure);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="review" aria-labelledby={headingID}>
+      {heading}
+      {!finished && <p className="review-intro muted">{reviewHelp}</p>}
+      {noticeText && <p role="status" className="review-notice">{noticeText}</p>}
+      {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
+      {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
+      {review.pages.length > 0 && (
+        <ul className="review-pages" aria-label="Changed pages">
+          {review.pages.map((page) => {
+            const file = pageFile(page.path);
+            return (
+              <li className="review-page" key={page.path}>
+                <Subheading>{page.title || file}</Subheading>
+                <p className="review-status">{reviewStatusWords[page.status] ?? 'Changed'}</p>
+                {page.problem && <p className="review-problem">{page.problem}</p>}
+                {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} />)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {kept && linkedPages.length > 0 && (
+        <ul className="review-links" aria-label="Changed pages in your notebook">
+          {linkedPages.map((page) => <li key={page.path}><a href={pageHref(name, pageFile(page.path))}>{page.title || pageFile(page.path)}</a></li>)}
+        </ul>
+      )}
+      {clash && !finished && (
+        <div className="review-confirm" role="alert">
+          <p>
+            {clashLead}{' '}
+            {clash.map((file, index) => <span key={file}>{index > 0 && ', '}<a href={pageHref(name, file)}>{titleOf(file)}</a></span>)}
+            {clash.length > 0 && '.'} {clashEnd}
+          </p>
+        </div>
+      )}
+      {stale && !finished && (
+        <div className="review-confirm" role="alert">
+          <p>{staleWords}</p>
+          <ul className="review-links">
+            {stale.map((file) => <li key={file}><a href={historyHref(name, file)}>Open History for {titleOf(file)}</a></li>)}
+          </ul>
+        </div>
+      )}
+      {error && <p role="alert" className="notebook-error">{error}</p>}
+      {!finished && pending === 'keep' && (
+        <div className="review-confirm">
+          <p>{keepWords}</p>
+          <div className="actions">
+            <button type="button" onClick={() => void act('keep')} disabled={busy}>{busy ? 'Keeping…' : 'Yes, keep these changes'}</button>
+            <button type="button" className="secondary" onClick={() => setPending('')} disabled={busy}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {!finished && pending === 'discard' && (
+        <div className="review-confirm">
+          <p>{discardWords}</p>
+          <div className="actions">
+            <button type="button" className="danger" onClick={() => void act('discard')} disabled={busy}>{busy ? 'Discarding…' : 'Yes, discard these changes'}</button>
+            <button type="button" className="secondary" onClick={() => setPending('')} disabled={busy}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {!finished && pending === 'restore' && (
+        <div className="review-confirm">
+          <p>{restoreWords}</p>
+          <div className="actions">
+            <button type="button" onClick={() => void act('restore')} disabled={busy}>{busy ? 'Restoring…' : 'Yes, restore it'}</button>
+            <button type="button" className="secondary" onClick={() => setPending('')} disabled={busy}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {!finished && pending === '' && (
+        <div className="review-actions actions">
+          {!kept && !clash && <button type="button" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
+          {!kept && <button type="button" className="secondary" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
+          {kept && <button type="button" className="secondary" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
+          {clash && <button type="button" className="secondary" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
+        </div>
+      )}
+      {!standalone && <p className="review-open"><a href={notebookResultHref(name, jobID)}>Open this review on its own page</a></p>}
+    </section>
+  );
+}
+
+// ResultScreen is the review on its own page, at #notebook/<name>/result/<job id>.
+export function ResultScreen({ csrf, name, jobID }: { csrf: string; name: string; jobID: string }) {
+  return (
+    <section className="notebook-page review-screen">
+      <p><a className="back-link" href={notebookHref(name)}>Back to notebook</a></p>
+      <NotebookReview name={name} jobID={jobID} csrf={csrf} operator level={1} standalone />
     </section>
   );
 }

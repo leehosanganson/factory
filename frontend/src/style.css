@@ -646,4 +646,29 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
   .notebook-page { padding: 8px 0; }
   .notebook-form .actions, .page-editor .actions { flex-direction: column; }
   .notebook-form .actions button, .page-editor .actions button { width: 100%; }
+  .review-actions button { width: 100%; }
 }
+
+/* The review of an agent's result: readable text with words as labels, not code. */
+.review { display: grid; gap: 12px; min-width: 0; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--line); border-left: 3px solid var(--green); border-radius: 8px; background: #fff; }
+.review h1, .review h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.review-intro, .review-open, .review-notice { margin: 0; }
+.review-notice { color: #176b4b; font-weight: 650; }
+.review-open a, .review-links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--green); font-weight: 650; overflow-wrap: anywhere; }
+.review-pages { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.review-page { display: grid; gap: 8px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.review-page h2, .review-page h4 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.review-status { margin: 0; color: var(--muted); font-size: .875rem; font-weight: 650; }
+.review-problem { margin: 0; color: var(--amber); }
+.review-region { display: grid; gap: 8px; min-width: 0; }
+.review-block { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8f9fb; }
+.review-after { background: #f1f8f4; border-color: #b9dcc8; }
+.review-label { margin: 0; color: var(--muted); font-size: .8125rem; font-weight: 700; }
+.review-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.review-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; }
+.review-confirm { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--amber); border-radius: 8px; background: #fff8ec; min-width: 0; }
+.review-confirm p { margin: 0; overflow-wrap: anywhere; }
+.review-confirm .review-links { margin-top: 4px; }
+.review-actions { margin: 0; }
+.review-actions button, .review-confirm button { min-height: 44px; }
+.review-screen .review { margin-top: 8px; }
