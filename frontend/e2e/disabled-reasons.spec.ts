@@ -79,9 +79,18 @@ async function expectReason(button: Locator, reason: Locator, text: string) {
   await expect(reason).toBeVisible();
   // Panels fade and slide in when they open. Measure only once they have settled.
   await button.page().waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
-  const line = await reason.boundingBox();
-  const form = await reason.locator('xpath=ancestor::form[1]').boundingBox();
-  const primary = await button.boundingBox();
+  // Measure all three boxes in one step, so a layout shift above the form cannot land between readings.
+  const buttonHandle = await button.elementHandle();
+  if (!buttonHandle) throw new Error('button has no element');
+  const boxes = await reason.evaluate((node, primaryNode) => {
+    const box = (element: Element | null) => {
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+    };
+    return { line: box(node), form: box(node.closest('form')), primary: box(primaryNode as Element) };
+  }, buttonHandle);
+  const { line, form, primary } = boxes;
   if (!line || !form || !primary) throw new Error('reason, form or button has no box');
   expect(line.height).toBeGreaterThan(0);
   expect(line.x).toBeGreaterThanOrEqual(form.x - 1);
