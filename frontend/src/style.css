@@ -496,7 +496,10 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
 
 /* Next-step controls on the GitHub and issue intake cards: buttons that move to the field that fixes a problem. */
-.github-settings .github-help { margin: 0; }
+.github-settings .github-help { margin: 12px 0 0; }
+.github-settings .github-field-error + .actions,
+.github-settings .github-field-error + .issue-intake-actions,
+.github-settings .github-field-error + .github-help { margin-top: 12px; }
 .github-settings .github-help > p { margin: 4px 0; }
 .github-settings .github-help small { display: block; margin: 4px 0 0; }
 .github-settings .github-other-ways { margin-top: 12px; }

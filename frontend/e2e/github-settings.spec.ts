@@ -303,6 +303,10 @@ test('a token GitHub rejects offers a new token link that opens in a new tab', {
   await expect(link).toHaveAttribute('href', tokenLinkHref);
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  // A rejected token shows one primary new-token link; the first-time steps and the grey link are hidden.
+  await expect(githubRegion(page).getByRole('link', { name: 'Create a GitHub token', exact: true })).toHaveCount(0);
+  await expect(githubRegion(page).locator('ol li')).toHaveCount(0);
+  await expect(page.getByText('Paste your new token, then select Connect GitHub.', { exact: true })).toBeVisible();
   await elementShot(page, 'github-token-rejected-new-token-link');
 });
 
@@ -313,11 +317,13 @@ test('a repository the token cannot change offers a new token link and says how 
   github.answer({ status: 422, body: { error: { code: 'github_repository_not_writable', message: 'This token can read the repository but not change it. Give it Contents and Pull requests: Read and write.' } } });
   await page.getByLabel('Add a repository', { exact: true }).fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'can read the repository but not change it' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: "This token can see the repository but can't make changes." })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'then disconnect GitHub above and paste it' })).toBeVisible();
   const link = githubRegion(page).getByRole('link', { name: 'Create a new GitHub token', exact: true });
   await expect(link).toHaveAttribute('href', tokenLinkHref);
   await expect(link).toHaveAttribute('target', '_blank');
-  await expect(githubRegion(page).getByText('disconnect GitHub above and paste the new token', { exact: false })).toBeVisible();
+  // Add stays on the page but is secondary while the permission error shows.
+  await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveClass(/secondary/);
   await elementShot(page, 'github-repository-not-writable-new-token-link');
 });
 
@@ -445,7 +451,8 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
   await expect(region.getByLabel('Label to watch')).toHaveValue('factory');
   await expect(region.getByText('Last checked 2 minutes ago.')).toBeVisible();
-  await expect(region.getByRole('alert').filter({ hasText: 'GitHub would not let Factory read issues. Your token needs Issues: Read and write.' })).toBeVisible();
+  await expect(region.getByRole('alert').filter({ hasText: "GitHub doesn't let Factory read this repository's issues yet. Create a new token that allows issues, then reconnect." })).toBeVisible();
+  await expect(region.getByRole('link')).toHaveCount(0);
   await expect(region.getByText('When the request is created, Factory removes factory from the issue.', { exact: false })).toBeVisible();
 });
 

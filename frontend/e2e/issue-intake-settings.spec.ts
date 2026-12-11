@@ -70,7 +70,7 @@ async function shoot(page: Page, name: string, scrollTo?: Locator) {
 
 const project = (overrides: Partial<Source> = {}): Source => ({ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: true, last_error: '', ...overrides });
 
-const unavailableCopy = "Checking GitHub issues needs Factory's shared database (PostgreSQL). This copy uses a simpler one.";
+const unavailableCopy = "GitHub issue checking isn't available in this copy of Factory.";
 const notSetUpCopy = "GitHub isn't set up for this copy of Factory, so it can't watch issues. Start Factory with the desktop launcher, or ask the person who set it up to turn on GitHub.";
 
 // Each state: name, the intake answer, the GitHub status, whether the switch is on, the status line, and an optional alert.
@@ -78,10 +78,10 @@ const states: [string, { sources: Source[] } | Reply, GitHubStatus, boolean | nu
   ['intake-off', { sources: [project({ enabled: false })] }, githubConnected, false, 'Off. Factory is not checking this project.', null],
   ['intake-on-never-checked', { sources: [project()] }, githubConnected, true, 'Factory has not checked yet.', null],
   ['intake-on-checked', { sources: [project({ last_checked_at: minutesAgo(2) })] }, githubConnected, true, 'Last checked 2 minutes ago.', null],
-  ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub would not let Factory read issues. Your token needs Issues: Read and write.'],
-  ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub no longer accepts the saved token. Disconnect GitHub, then connect it with a new token.'],
+  ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, 'Last checked 2 minutes ago.', "GitHub doesn't let Factory read this repository's issues yet. Create a new token that allows issues, then reconnect."],
+  ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub no longer accepts the saved token.'],
   ['intake-rate-limited', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'rate_limited' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub asked Factory to slow down. It will try again later.'],
-  ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, false, null, 'Connect GitHub above first.'],
+  ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, false, null, 'Connect GitHub first.'],
   ['intake-github-not-set-up', { sources: [project({ enabled: false })] }, githubNotSetUp, null, null, notSetUpCopy],
   ['intake-not-available', { status: 503, body: { error: { code: 'durable_store_required', message: 'Issue intake needs the PostgreSQL store.' } } }, githubConnected, null, null, unavailableCopy],
 ];
@@ -133,41 +133,51 @@ async function elementShot(page: Page, region: Locator, name: string) {
 
 const tokenLinkHref = /^https:\/\/github\.com\/settings\/personal-access-tokens\/new\?/;
 
-test('a forbidden token offers a new token link that opens in a new tab', { tag: '@core' }, async ({ page }) => {
+test('a forbidden token points to the GitHub card with one control, and offers no token link here', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  const link = region.getByRole('link', { name: 'Create a new token with Issues: Read and write', exact: true });
-  await expect(link).toHaveAttribute('href', tokenLinkHref);
-  await expect(link).toHaveAttribute('target', '_blank');
-  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-  await expect(region.getByText('GitHub cannot add a permission to a token that already exists', { exact: false })).toBeVisible();
+  await expect(region.getByRole('link')).toHaveCount(0);
+  await expect(region.getByRole('button', { name: 'Fix this in GitHub settings', exact: true })).toBeVisible();
   await elementShot(page, region, 'intake-issues-forbidden');
 });
 
-test('Connect GitHub above first has a control that focuses the token field', { tag: '@core' }, async ({ page }) => {
+test('Connect GitHub first has one control that focuses the token field', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await stubGitHub(page, githubNotConnected);
   await stubIntake(page, { sources: [project({ enabled: false })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await region.getByRole('button', { name: 'Open GitHub settings', exact: true }).click();
+  await region.getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
   await expect(page.getByLabel('GitHub token', { exact: true })).toBeFocused();
   await elementShot(page, region, 'intake-github-not-connected');
 });
 
-test('a rejected token has a Reconnect GitHub control that moves to Disconnect, and a new-token link', { tag: '@core' }, async ({ page }) => {
+test('a rejected token has one control that moves to Disconnect, and no token link in the intake card', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await expect(region.getByRole('link', { name: 'Create a new GitHub token', exact: true })).toHaveAttribute('href', tokenLinkHref);
-  await region.getByRole('button', { name: 'Reconnect GitHub', exact: true }).click();
+  await expect(region.getByRole('link')).toHaveCount(0);
+  await region.getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeFocused();
   await elementShot(page, region, 'intake-token-rejected');
+});
+
+test('an intake card with no GitHub routes on this copy is hidden, not left loading', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  await stubGitHub(page, githubConnected);
+  await stubIntake(page, { status: 404, body: { error: { code: 'not_found', message: 'Not found.' } } });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openSettings(page);
+  await expect(page.locator('#github-title')).toBeVisible();
+  await expect(intakeRegion(page)).toHaveCount(0);
+  await expect(page.getByText('Loading issue settings...', { exact: false })).toHaveCount(0);
 });
 
 test('a repository that was disconnected has a control that focuses the Add repository field', { tag: '@core' }, async ({ page }) => {
@@ -187,9 +197,8 @@ test('a label another copy already watches has a control that focuses the label 
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'owner_changed' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await expect(region.getByRole('alert').filter({ hasText: 'Another copy of Factory is already using this label' })).toBeVisible();
-  await region.getByRole('button', { name: 'Change the label', exact: true }).click();
-  await expect(region.getByLabel('Label to watch', { exact: true })).toBeFocused();
+  await expect(region.getByRole('alert').filter({ hasText: 'Pick a different label in "Label to watch" below.' })).toBeVisible();
+  await expect(region.getByRole('button', { name: 'Change the label', exact: true })).toHaveCount(0);
   await elementShot(page, region, 'intake-owner-changed');
 });
 
@@ -232,7 +241,7 @@ test('a failed load of issue settings says so briefly and offers Try again', { t
   });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await expect(region.getByRole('alert').filter({ hasText: 'Issue settings did not load.' })).toBeVisible();
+  await expect(region.getByRole('alert').filter({ hasText: 'Factory could not load issue settings.' })).toBeVisible();
   await elementShot(page, region, 'intake-load-error');
   await region.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(projectSwitch(region, 'octo/widgets')).toBeVisible();
