@@ -245,6 +245,8 @@ const (
 	LimitationChecksChosenNone = "You chose to check this project yourself."
 	// LimitationNoWebPagesFound means the website check found no .html or .htm files.
 	LimitationNoWebPagesFound = "Factory found no web pages (.html files) in this project."
+	// LimitationNotebookChecksSkipped means the job worked in a notebook, where no project checks apply.
+	LimitationNotebookChecksSkipped = "Factory did not run checks because this is a notebook."
 )
 
 const MaxTaskReplyBytes = 8 << 10
@@ -403,7 +405,7 @@ func namedVerificationCheck(name string) bool {
 
 func knownVerificationLimitation(limitation string) bool {
 	switch limitation {
-	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound:
+	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped:
 		return true
 	}
 	return false

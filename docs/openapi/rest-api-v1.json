@@ -1628,7 +1628,7 @@
           "changes": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ChangedFile" }, "description": "Repository-relative files the harness changed, recorded after the harness succeeds even when checks fail. Visible only to the Thread owner; not included in public Job snapshots." },
           "changes_truncated": { "type": "boolean", "description": "True only when more than 50 files changed; the list then holds the first 50 by path." },
           "checks": { "type": "array", "maxItems": 16, "items": { "$ref": "#/components/schemas/RemoteWorkerVerificationCheck" } },
-          "limitations": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 128, "enum": [ "No operator-configured verification checks were run.", "Factory found no tests or checks to run in this project.", "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project." ] } }
+          "limitations": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 128, "enum": [ "No operator-configured verification checks were run.", "Factory found no tests or checks to run in this project.", "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project.", "Factory did not run checks because this is a notebook." ] } }
         }
       },
       "ChangedFile": {
@@ -2381,7 +2381,7 @@
               "enum": [
                 "No operator-configured verification checks were run.",
                 "Factory found no tests or checks to run in this project.",
-                "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project."
+                "Agent-reported completion is not an independent correctness verdict.", "You chose to check this project yourself.", "Factory found no web pages (.html files) in this project.", "Factory did not run checks because this is a notebook."
               ]
             }
           }
