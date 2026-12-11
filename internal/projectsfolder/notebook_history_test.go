@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // historyDescriptions is each version's who and description, newest first, for comparison.
@@ -277,5 +278,20 @@ func TestPageHistoryIsBounded(t *testing.T) {
 func TestHistoryErrorsUsePlainWords(t *testing.T) {
 	if got := ErrVersionNotFound.Error(); notebookWordings.MatchString(got) {
 		t.Fatalf("message %q uses a banned word", got)
+	}
+}
+
+func TestParseVersionRecordCapsLongDescriptions(t *testing.T) {
+	long := strings.Repeat("é", 500)
+	record := strings.Join([]string{strings.Repeat("a", 40), "2026-12-11T10:00:00Z", "Someone <s@example.com>", long}, "\x1f")
+	version, err := parseVersionRecord(record)
+	if err != nil {
+		t.Fatalf("parseVersionRecord: %v", err)
+	}
+	if got := utf8.RuneCountInString(version.Description); got != 72 {
+		t.Fatalf("description has %d characters, want 72", got)
+	}
+	if version.Who != "Factory" {
+		t.Fatalf("who = %q, want Factory", version.Who)
 	}
 }

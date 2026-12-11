@@ -95,7 +95,13 @@ func parseVersionRecord(record string) (Version, error) {
 	if fields[2] == historyYouAuthor {
 		who = "You"
 	}
-	return Version{ID: fields[0], Time: when.UTC(), Who: who, Description: fields[3]}, nil
+	// A subject written outside Factory can be any length; cap it like Factory's own subjects so
+	// fifty versions always fit in one Worker result.
+	description := fields[3]
+	if utf8.RuneCountInString(description) > 72 {
+		description = string([]rune(description)[:72])
+	}
+	return Version{ID: fields[0], Time: when.UTC(), Who: who, Description: description}, nil
 }
 
 // historyFailure keeps the refusal for an unsafe settings file and maps any other git failure
