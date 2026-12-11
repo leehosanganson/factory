@@ -317,7 +317,7 @@ test('a repository the token cannot change offers a new token link and says how 
   github.answer({ status: 422, body: { error: { code: 'github_repository_not_writable', message: 'This token can read the repository but not change it. Give it Contents and Pull requests: Read and write.' } } });
   await page.getByLabel('Add a repository', { exact: true }).fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: "This token can see the repository but can't make changes." })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: "This token can't change this repository." })).toBeVisible();
   await expect(page.getByRole('alert').filter({ hasText: 'then disconnect GitHub above and paste it' })).toBeVisible();
   const link = githubRegion(page).getByRole('link', { name: 'Create a new GitHub token', exact: true });
   await expect(link).toHaveAttribute('href', tokenLinkHref);
@@ -325,6 +325,30 @@ test('a repository the token cannot change offers a new token link and says how 
   // Add stays on the page but is secondary while the permission error shows.
   await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveClass(/secondary/);
   await elementShot(page, 'github-repository-not-writable-new-token-link');
+});
+
+test('a rejected token found while adding a repository gets the same next step as a rejected token', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const github = await stubGitHub(page, connected);
+  await signInAsOperator(page, fixture);
+  github.answer({ status: 422, body: { error: { code: 'github_token_rejected', message: 'GitHub did not accept that token.' } } });
+  await page.getByLabel('Add a repository', { exact: true }).fill('octo/site');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'GitHub no longer accepts the saved token. Disconnect GitHub, then connect it with a new token.' })).toBeVisible();
+  const link = githubRegion(page).getByRole('link', { name: 'Create a new GitHub token', exact: true });
+  await expect(link).toHaveAttribute('href', tokenLinkHref);
+  await expect(link).toHaveAttribute('target', '_blank');
+});
+
+test('a repository the token cannot find says to check the name, then offers a new token', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const github = await stubGitHub(page, connected);
+  await signInAsOperator(page, fixture);
+  github.answer({ status: 409, body: { error: { code: 'github_repository_not_found', message: 'GitHub cannot find this repository, or this token cannot see it.' } } });
+  await page.getByLabel('Add a repository', { exact: true }).fill('octo/site');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: "Factory can't find that repository. Check the name (owner/name)." })).toBeVisible();
+  await expect(githubRegion(page).getByRole('link', { name: 'Create a new GitHub token', exact: true })).toHaveAttribute('href', tokenLinkHref);
 });
 
 test('a Factory that is starting is not called unconfigured, and Try again loads GitHub', { tag: '@core' }, async ({ page }) => {
@@ -451,7 +475,7 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
   await expect(region.getByLabel('Label to watch')).toHaveValue('factory');
   await expect(region.getByText('Last checked 2 minutes ago.')).toBeVisible();
-  await expect(region.getByRole('alert').filter({ hasText: "GitHub doesn't let Factory read this repository's issues yet. Create a new token that allows issues, then reconnect." })).toBeVisible();
+  await expect(region.getByRole('alert').filter({ hasText: "Factory can't read this repository's issues. Make a new GitHub token that allows issues, then connect it in GitHub settings." })).toBeVisible();
   await expect(region.getByRole('link')).toHaveCount(0);
   await expect(region.getByText('When the request is created, Factory removes factory from the issue.', { exact: false })).toBeVisible();
 });

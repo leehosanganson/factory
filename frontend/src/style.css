@@ -501,7 +501,8 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .github-settings .github-field-error + .issue-intake-actions,
 .github-settings .github-field-error + .github-help { margin-top: 12px; }
 .github-settings .github-help > p { margin: 4px 0; }
-.github-settings .github-help small { display: block; margin: 4px 0 0; }
+.github-settings .github-help small { display: block; margin: 8px 0 0; }
+.github-settings .issue-intake-help > .github-field-error { margin-top: 14px; }
 .github-settings .github-other-ways { margin-top: 12px; }
 /* Applies to every settings card, not only GitHub: the 44px floor is the touch-target rule for this page. */
 .github-settings button { min-height: 44px; }
@@ -510,3 +511,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .github-settings .issue-intake-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
 .github-settings a.github-token-button.secondary { background: #f5f6f8; color: #394252; border: 1px solid #747d8e; }
 .github-settings a.github-token-button.secondary:hover { background: #e9edf4; }
+@media (max-width: 480px) {
+  .github-settings .issue-intake-actions > button { width: 100%; }
+  .github-settings #github-title { line-height: 1.2; }
+}

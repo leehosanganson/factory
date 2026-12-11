@@ -78,10 +78,10 @@ const states: [string, { sources: Source[] } | Reply, GitHubStatus, boolean | nu
   ['intake-off', { sources: [project({ enabled: false })] }, githubConnected, false, 'Off. Factory is not checking this project.', null],
   ['intake-on-never-checked', { sources: [project()] }, githubConnected, true, 'Factory has not checked yet.', null],
   ['intake-on-checked', { sources: [project({ last_checked_at: minutesAgo(2) })] }, githubConnected, true, 'Last checked 2 minutes ago.', null],
-  ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, 'Last checked 2 minutes ago.', "GitHub doesn't let Factory read this repository's issues yet. Create a new token that allows issues, then reconnect."],
-  ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub no longer accepts the saved token.'],
+  ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, 'Last checked 2 minutes ago.', "Factory can't read this repository's issues. Make a new GitHub token that allows issues, then connect it in GitHub settings."],
+  ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, 'Last checked 2 minutes ago.', "GitHub stopped accepting Factory's token. Connect a new one in GitHub settings."],
   ['intake-rate-limited', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'rate_limited' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub asked Factory to slow down. It will try again later.'],
-  ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, false, null, 'Connect GitHub first.'],
+  ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, null, null, 'Connect GitHub first.'],
   ['intake-github-not-set-up', { sources: [project({ enabled: false })] }, githubNotSetUp, null, null, notSetUpCopy],
   ['intake-not-available', { status: 503, body: { error: { code: 'durable_store_required', message: 'Issue intake needs the PostgreSQL store.' } } }, githubConnected, null, null, unavailableCopy],
 ];
@@ -155,16 +155,21 @@ test('Connect GitHub first has one control that focuses the token field', { tag:
   await elementShot(page, region, 'intake-github-not-connected');
 });
 
-test('a rejected token has one control that moves to Disconnect, and no token link in the intake card', { tag: '@core' }, async ({ page }) => {
+test('a rejected token has one control that moves to a new-token link in the GitHub card, and no token link in the intake card', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
   await expect(region.getByRole('link')).toHaveCount(0);
-  await region.getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeFocused();
   await elementShot(page, region, 'intake-token-rejected');
+  await region.getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
+  await expect(page.getByText('GitHub needs a new token for issues. Disconnect, then connect with a new token.', { exact: true })).toBeVisible();
+  const link = page.locator('#github-new-token');
+  await expect(link).toBeFocused();
+  await expect(link).toHaveAttribute('href', tokenLinkHref);
+  await expect(link).toBeInViewport();
+  await elementShot(page, page.locator('.github-settings').first(), 'github-after-fix');
 });
 
 test('an intake card with no GitHub routes on this copy is hidden, not left loading', { tag: '@core' }, async ({ page }) => {

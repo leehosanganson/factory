@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { jumpTo } from './github-settings';
+import { jumpTo, reportIntakeNeedsToken } from './github-settings';
 
 type IntakeSource = { alias: string; repository: string; label: string; enabled: boolean; last_checked_at?: string; last_error: string };
 type GitHubState = { available: boolean; connected: boolean };
@@ -29,8 +29,8 @@ async function call<T>(csrf: string, path: string, method = 'GET', body?: unknow
 function lastErrorText(code: string): string {
   switch (code) {
     case '': return '';
-    case 'issues_forbidden': return "GitHub doesn't let Factory read this repository's issues yet. Create a new token that allows issues, then reconnect.";
-    case 'token_rejected': return 'GitHub no longer accepts the saved token.';
+    case 'issues_forbidden': return "Factory can't read this repository's issues. Make a new GitHub token that allows issues, then connect it in GitHub settings.";
+    case 'token_rejected': return "GitHub stopped accepting Factory's token. Connect a new one in GitHub settings.";
     case 'rate_limited': return 'GitHub asked Factory to slow down. It will try again later.';
     case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again. If this keeps happening, close the other Factory copy that uses this database.';
     case 'project_disconnected': return 'This repository is no longer connected. Add it again to keep checking its issues.';
@@ -43,7 +43,7 @@ function lastErrorText(code: string): string {
 function problemAction(code: string, repository: string): ReactNode {
   switch (code) {
     case 'issues_forbidden':
-    case 'token_rejected': return <div className="issue-intake-actions"><button type="button" onClick={() => jumpTo('github-disconnect', 'github-token', 'github-title')}>Fix this in GitHub settings</button></div>;
+    case 'token_rejected': return <div className="issue-intake-actions"><button type="button" onClick={() => jumpTo('github-new-token', 'github-title')}>Fix this in GitHub settings</button></div>;
     case 'project_disconnected': return <div className="issue-intake-actions"><button type="button" onClick={() => jumpTo('github-repository', 'github-title')}>{`Add ${repository} again`}</button></div>;
     default: return null;
   }
@@ -100,6 +100,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
         const list: IntakeSource[] = value.sources || [];
         setGitHub({ available: Boolean(githubValue.available), connected: Boolean(githubValue.connected) });
         setSources(list);
+        reportIntakeNeedsToken(list.some((item) => item.enabled && (item.last_error === 'token_rejected' || item.last_error === 'issues_forbidden')));
         setLabels(Object.fromEntries(list.map((item) => [item.alias, item.label])));
       } catch (cause) {
         if (!controller.signal.aborted) setLoadError(cause instanceof RequestFailure && cause.message ? cause.message : loadFailure);
@@ -108,6 +109,8 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
     void load();
     return () => controller.abort();
   }, [csrf, attempt]);
+
+  useEffect(() => () => reportIntakeNeedsToken(false), []);
 
   // save stores one project's enabled state and label, then shows the saved row and a short notice.
   const save = async (item: IntakeSource, enabled: boolean, label: string, notice: string) => {
@@ -175,7 +178,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
       <p className="github-field-error" role="alert">Connect GitHub first.</p>
       <div className="issue-intake-actions"><button type="button" onClick={() => jumpTo('github-token', 'github-title')}>Fix this in GitHub settings</button></div>
     </div>}
-    {sources?.map((item) => {
+    {connected && sources?.map((item) => {
       const label = labels[item.alias] ?? item.label;
       const error = errors[item.alias];
       const checked = item.last_checked_at ? `Last checked ${minutesAgo(item.last_checked_at, now)}.` : 'Factory has not checked yet.';
