@@ -1426,6 +1426,7 @@
           "github_projects": { "type": "boolean", "description": "Worker can clone and publish connected GitHub projects. Only a Worker that sets this may claim a project job, and only such a claim carries a github_project token." },
           "git_projects": { "type": "boolean", "description": "Worker can clone public https Git link projects into a private copy. Only such a claim carries a git_project, which has no token and no publication policy." },
           "folder_projects": { "type": "boolean", "description": "Worker has the projects folder mounted and can run jobs in its version-controlled projects. Only such a claim carries a folder_project, which names the project by alias and has no token, no zip and no publication policy." },
+          "checks_presets": { "type": "boolean", "description": "Worker understands checks_preset and checks the project with its saved preset. Without this flag the claim carries no checks_preset, so an older Worker never receives a field it rejects." },
           "claim_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Worker-generated idempotency identity for this claim request. Retry an ambiguous request with the same ID and exact repository alias set." },
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Fresh Worker process identity." },
@@ -1644,7 +1645,7 @@
       "RemoteWorkerVerificationCheck": {
         "type": "object", "additionalProperties": false, "required": [ "name", "outcome" ],
         "properties": {
-          "name": { "type": "string", "pattern": "^(check-(0[1-9]|1[0-6])|tests|lint|vet|build)$", "description": "Generated check-01 through check-16 labels for operator-configured checks, or the named IDs tests, lint, vet, and build for project checks the Worker detected. A list uses one form, never both, and each named ID appears at most once." },
+          "name": { "type": "string", "pattern": "^(check-(0[1-9]|1[0-6])|tests|lint|vet|build|website)$", "description": "Generated check-01 through check-16 labels for operator-configured checks, or the named IDs tests, lint, vet, and build for project checks the Worker detected. A list uses one form, never both, and each named ID appears at most once." },
           "outcome": { "type": "string", "enum": [ "not_completed", "passed", "failed", "canceled" ] },
           "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about a failed or incomplete website check, such as the page and the missing file. Never a command output." }
         }

@@ -50,6 +50,8 @@ type remoteClaimRequest struct {
 	GitProjects bool `json:"git_projects,omitempty"`
 	// FolderProjects is set by a Worker that has the projects folder mounted. Only such a Worker may claim a folder job.
 	FolderProjects bool `json:"folder_projects,omitempty"`
+	// ChecksPresets is set by a Worker that understands checks_preset. Only then does the claim carry one, so older Workers never see the field they reject.
+	ChecksPresets bool `json:"checks_presets,omitempty"`
 	// ReadyAgents lists the named agents this Worker can run now. Only a
 	// Worker that sends it may claim with an agent selection.
 	ReadyAgents []string `json:"ready_agents,omitempty"`
@@ -154,6 +156,7 @@ type remoteEvidenceDTO struct {
 type remoteVerificationCheckDTO struct {
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
+	Detail  string `json:"detail,omitempty"`
 }
 
 func isRemoteWorkerPath(path string) bool {
@@ -449,8 +452,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if project != nil {
 		githubProject = &remoteGitHubProjectDTO{Alias: project.Alias, Repository: project.Repository, BaseBranch: project.BaseBranch, Token: projectToken, CommitName: projectIdentity.Name, CommitEmail: projectIdentity.Email}
 	}
-	checksPreset := restjobs.ProjectChecksAutomatic
-	if presetStore, ok := store.(restjobs.ProjectCheckPresetStore); ok {
+	var checksPreset string
+	if request.ChecksPresets {
+		checksPreset = restjobs.ProjectChecksAutomatic
+	}
+	if presetStore, ok := store.(restjobs.ProjectCheckPresetStore); ok && request.ChecksPresets {
 		preset, err := presetStore.ProjectCheckPreset(claim.Job.Request.Repository)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
@@ -558,7 +564,7 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 	}
 	evidence := restjobs.VerificationEvidence{Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated, AwaitingAnswer: request.Evidence.AwaitingAnswer}
 	for index, check := range request.Evidence.Checks {
-		evidence.Checks[index] = restjobs.VerificationCheck{Name: check.Name, Outcome: check.Outcome}
+		evidence.Checks[index] = restjobs.VerificationCheck{Name: check.Name, Outcome: check.Outcome, Detail: check.Detail}
 	}
 	if !validRemoteEvidence(evidence) || (evidence.Reply != "" || evidence.AwaitingAnswer != nil) && request.Status != restjobs.StatusSucceeded {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")

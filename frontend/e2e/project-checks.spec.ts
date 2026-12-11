@@ -43,7 +43,7 @@ test('the operator sees the check choice on an unchecked result and saves a pres
   await expect(page.getByRole('radio', { name: /Check the website's pages and links/ })).toBeVisible();
   await page.getByRole('radio', { name: /Check the website's pages and links/ }).check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for the next request in this project.');
+  await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future requests in this project. This result stays as it is.');
 });
 
 test('a teammate does not see the check choice on an unchecked result', async ({ page }, testInfo) => {
@@ -56,14 +56,15 @@ test('a result the operator chose not to check reads as a choice, not a warning'
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: ['You chose to check this project yourself.'] } }, 'none');
   await expect(page.locator('.check-headline')).toHaveText('Finished. You chose to check this project yourself, so Factory ran no checks.');
   await expect(page.locator('.check-headline')).not.toHaveClass(/unchecked/);
+  await expect(page.getByText('You can change this in Settings.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
 });
 
 test('a website check that failed names the first problem in plain words', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'failed', detail: 'about.html links to images/team.jpg, which is missing' }], limitations: [] } });
-  await expect(page.locator('.check-headline')).toHaveText('Finished, but not every check passed. Look at the checks below before you use this.');
+  await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'failed', detail: 'about.html links to images/team.jpg, which is missing.' }], limitations: [] } });
+  await expect(page.locator('.check-headline')).toHaveText('Finished, but not every check passed. Look at the problem below before you use this.');
   await expect(page.getByText('Website pages and links', { exact: false })).toBeVisible();
-  await expect(page.locator('.check-detail')).toHaveText('about.html links to images/team.jpg, which is missing');
+  await expect(page.locator('.check-detail')).toHaveText('about.html links to images/team.jpg, which is missing.');
 });
 
 test('a website check that passed says so in plain words', async ({ page }, testInfo) => {

@@ -64,7 +64,7 @@ export function ProjectChecksForm({ project, csrf }: { project: string; csrf: st
     try {
       const saved = await projectChecksCall(csrf, 'PUT', project, { preset: choice });
       setLoaded(saved);
-      setMessage('Saved. Factory will use this for the next request in this project.');
+      setMessage('Saved. Factory will use this for future requests in this project. This result stays as it is.');
     } catch (cause) {
       setFailed(true);
       setMessage(cause instanceof ProjectChecksFailure ? cause.message : 'Factory could not save that choice. Try again.');
@@ -108,6 +108,29 @@ export function ProjectChecksChoice({ project, csrf, label = 'Tell Factory how t
   );
 }
 
+// CurrentChoice shows the preset a project uses now, so the owner sees it before changing it.
+function CurrentChoice({ project, csrf }: { project: string; csrf: string }) {
+  const [preset, setPreset] = useState<ProjectCheckPreset | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    projectChecksCall(csrf, 'GET', project)
+      .then((value) => {
+        if (active) setPreset(value);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [csrf, project]);
+  if (failed) return <span className="muted project-checks-current">Factory could not read the current choice.</span>;
+  if (preset === null) return <span className="muted project-checks-current">Reading the current choice…</span>;
+  const title = presetChoices.find((option) => option.value === preset)?.title ?? preset;
+  return <span className="muted project-checks-current">Currently: {title}</span>;
+}
+
 // ProjectChecksSettings lists the projects an operator can see and sets each one's check preset.
 export function ProjectChecksSettings({ csrf, projects }: { csrf: string; projects: string[] }) {
   return (
@@ -119,6 +142,7 @@ export function ProjectChecksSettings({ csrf, projects }: { csrf: string; projec
         {projects.map((project) => (
           <li key={project}>
             <span className="project-checks-name">{project}</span>
+            <CurrentChoice project={project} csrf={csrf} />
             <ProjectChecksChoice project={project} csrf={csrf} label={`Change how Factory checks ${project}`} />
           </li>
         ))}

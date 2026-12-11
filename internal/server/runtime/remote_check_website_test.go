@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -66,7 +67,7 @@ func TestWebsiteCheckReportsMissingLinkInPlainWords(t *testing.T) {
 	if got.Outcome != restjobs.VerificationFailed {
 		t.Fatalf("outcome = %q, want failed", got.Outcome)
 	}
-	if want := "about.html links to images/team.jpg, which is missing"; got.Detail != want {
+	if want := "about.html links to images/team.jpg, which is missing."; got.Detail != want {
 		t.Fatalf("detail = %q, want %q", got.Detail, want)
 	}
 }
@@ -95,14 +96,14 @@ func TestWebsiteCheckFailsOnLinkOutsideProjectAndMissingFolderIndex(t *testing.T
 	writeSiteFiles(t, root, map[string]string{
 		"index.html": `<html><body><a href="../secret.html">x</a></body></html>`,
 	})
-	if got := runSiteCheck(t, root); got.Outcome != restjobs.VerificationFailed || got.Detail != "index.html links to ../secret.html, which is outside the project" {
+	if got := runSiteCheck(t, root); got.Outcome != restjobs.VerificationFailed || got.Detail != "index.html links to ../secret.html, which is outside the project." {
 		t.Fatalf("outside link check = %+v", got)
 	}
 	writeSiteFiles(t, root, map[string]string{"index.html": `<html><body><a href="docs/">x</a></body></html>`})
 	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := runSiteCheck(t, root); got.Outcome != restjobs.VerificationFailed || got.Detail != "index.html links to docs/, which is missing" {
+	if got := runSiteCheck(t, root); got.Outcome != restjobs.VerificationFailed || got.Detail != "index.html links to docs/, which is missing." {
 		t.Fatalf("folder without index check = %+v", got)
 	}
 }
@@ -210,5 +211,74 @@ func TestPlanRemoteChecksByPreset(t *testing.T) {
 				t.Fatalf("limitation = %q, want %q", plan.limitation, tt.wantLimit)
 			}
 		})
+	}
+}
+
+// A symbolic link that points outside the project must neither pass nor reveal
+// whether the outside file exists. The check does not follow the link.
+func TestWebsiteCheckDoesNotFollowASymlinkOutsideTheProject(t *testing.T) {
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(root, "evil")); err != nil {
+		t.Skipf("symbolic links are not available: %v", err)
+	}
+	writeSiteFiles(t, root, map[string]string{
+		"index.html": `<html><body><a href="evil/secret.txt">a</a><a href="evil/missing.txt">b</a></body></html>`,
+	})
+	got := runSiteCheck(t, root)
+	if got.Outcome != restjobs.VerificationNotCompleted {
+		t.Fatalf("outcome = %q, want not_completed for a link through a symbolic link", got.Outcome)
+	}
+	if strings.Contains(got.Detail, "missing") || strings.Contains(got.Detail, outside) {
+		t.Fatalf("detail reveals host paths: %q", got.Detail)
+	}
+}
+
+// A symbolic link inside the project is not followed either. The check reports
+// not_completed rather than guessing about the target.
+func TestWebsiteCheckTreatsASymlinkInsideTheProjectAsNotChecked(t *testing.T) {
+	root := t.TempDir()
+	writeSiteFiles(t, root, map[string]string{"assets/logo.png": "png", "index.html": `<html><body><img src="brand/logo.png"></body></html>`})
+	if err := os.Symlink(filepath.Join(root, "assets"), filepath.Join(root, "brand")); err != nil {
+		t.Skipf("symbolic links are not available: %v", err)
+	}
+	if got := runSiteCheck(t, root); got.Outcome != restjobs.VerificationNotCompleted {
+		t.Fatalf("outcome = %q, want not_completed for a link through a symbolic link inside the project", got.Outcome)
+	}
+}
+
+// Link lookups are bounded per run. Past the budget the check is not completed.
+func TestWebsiteCheckCapsLinkLookupsAndReportsNotCompleted(t *testing.T) {
+	root := t.TempDir()
+	var links strings.Builder
+	for i := 0; i <= maxWebsiteLinkChecks; i++ {
+		links.WriteString(`<img src="ok.png">`)
+	}
+	writeSiteFiles(t, root, map[string]string{"ok.png": "png", "index.html": "<html><body>" + links.String() + "</body></html>"})
+	if got := runSiteCheck(t, root); got.Outcome != restjobs.VerificationNotCompleted {
+		t.Fatalf("outcome = %q, want not_completed after the lookup budget", got.Outcome)
+	}
+}
+
+// A hostile file name or link with a tab, a control byte, or invalid UTF-8
+// must still produce valid, bounded evidence the job can store.
+func TestWebsiteCheckDetailIsSanitisedForEvidence(t *testing.T) {
+	root := t.TempDir()
+	writeSiteFiles(t, root, map[string]string{
+		"p\xffq.html": `<html><body><img src="gone	file\x01.png"></body></html>`,
+		"plain.html":  `<html><body><img src="also-gone.png"></body></html>`,
+	})
+	got := runSiteCheck(t, root)
+	if got.Outcome != restjobs.VerificationFailed {
+		t.Fatalf("outcome = %q, want failed", got.Outcome)
+	}
+	if !utf8.ValidString(got.Detail) || strings.ContainsAny(got.Detail, "\t\n\r\x00\x01") {
+		t.Fatalf("detail is not clean evidence: %q", got.Detail)
+	}
+	if !restjobs.ValidVerificationChecks([]restjobs.VerificationCheck{got}) {
+		t.Fatalf("sanitised detail %q is refused as evidence", got.Detail)
 	}
 }

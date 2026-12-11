@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -23,6 +24,8 @@ const (
 	maxWebsitePages = 100
 	// maxWebsitePageBytes bounds one page. A larger page is skipped and the check is not completed.
 	maxWebsitePageBytes = 512 << 10
+	// maxWebsiteLinkChecks bounds the filesystem lookups for one job's links. Lookups past it are skipped and the check is not completed.
+	maxWebsiteLinkChecks = 5000
 )
 
 var (
@@ -44,6 +47,13 @@ var (
 type websitePagesPlan struct {
 	pages  []string
 	capped bool
+}
+
+// websiteState carries one run's root, its skip flag, and its link lookup budget.
+type websiteState struct {
+	root    string
+	skipped bool
+	lookups int
 }
 
 // listWebsitePages returns up to maxWebsitePages .html and .htm files under root,
@@ -89,34 +99,35 @@ func listWebsitePages(root string) websitePagesPlan {
 func runWebsiteCheck(ctx context.Context, root string, plan remoteCheck) restjobs.VerificationCheck {
 	check := restjobs.VerificationCheck{Name: restjobs.VerificationCheckWebsite, Outcome: restjobs.VerificationPassed}
 	var problems []string
-	skipped := plan.PagesCapped
+	state := &websiteState{root: root, skipped: plan.PagesCapped}
 	for _, page := range plan.Pages {
 		if ctx.Err() != nil {
 			return restjobs.VerificationCheck{Name: restjobs.VerificationCheckWebsite, Outcome: restjobs.VerificationCanceled}
 		}
-		problems = append(problems, checkWebsitePage(root, page, &skipped)...)
+		problems = append(problems, checkWebsitePage(state, page)...)
 	}
 	switch {
 	case len(problems) > 0:
 		check.Outcome = restjobs.VerificationFailed
 		check.Detail = websiteDetail(problems)
-	case skipped:
+	case state.skipped:
 		check.Outcome = restjobs.VerificationNotCompleted
-		check.Detail = fmt.Sprintf("Factory checked up to %d pages, and skipped larger or extra pages.", maxWebsitePages)
+		check.Detail = fmt.Sprintf("Factory could not check every page or link, so this check is not complete. It checks up to %d pages.", maxWebsitePages)
 	}
 	return check
 }
 
-// checkWebsitePage returns the problems in one page. It sets skipped when the page is too large to read.
-func checkWebsitePage(root, page string, skipped *bool) []string {
-	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(page)))
+// checkWebsitePage returns the problems in one page. It sets state.skipped when the page is too large to read.
+func checkWebsitePage(state *websiteState, page string) []string {
+	file := filepath.Join(state.root, filepath.FromSlash(page))
+	info, err := os.Lstat(file)
 	if err != nil || info.Size() > maxWebsitePageBytes {
-		*skipped = true
+		state.skipped = true
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(page)))
+	data, err := os.ReadFile(file)
 	if err != nil {
-		*skipped = true
+		state.skipped = true
 		return nil
 	}
 	text := string(data)
@@ -134,7 +145,7 @@ func checkWebsitePage(root, page string, skipped *bool) []string {
 		if match[1] == "" {
 			for _, link := range websiteLinkPattern.FindAllStringSubmatch(match[3], -1) {
 				value := firstNonEmpty(link[1], link[2], link[3])
-				if problem := checkWebsiteLink(root, page, value); problem != "" {
+				if problem := checkWebsiteLink(state, page, value); problem != "" {
 					problems = append(problems, problem)
 				}
 			}
@@ -162,7 +173,8 @@ func nestTag(page, name string, closing, selfClosing bool, open, problems []stri
 }
 
 // checkWebsiteLink returns a problem when a local link does not point to a file in the project.
-func checkWebsiteLink(root, page, raw string) string {
+// A link that passes through a symbolic link is not followed and is not checked.
+func checkWebsiteLink(state *websiteState, page, raw string) string {
 	value := strings.TrimSpace(html.UnescapeString(raw))
 	if value == "" || strings.HasPrefix(value, "#") || strings.HasPrefix(value, "//") || websiteSchemePattern.MatchString(value) {
 		return ""
@@ -185,14 +197,63 @@ func checkWebsiteLink(root, page, raw string) string {
 	if target == ".." || strings.HasPrefix(target, "../") {
 		return fmt.Sprintf("%s links to %s, which is outside the project", page, value)
 	}
-	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(target)))
-	if err == nil && info.IsDir() {
-		_, err = os.Stat(filepath.Join(root, filepath.FromSlash(target), "index.html"))
+	if state.lookups >= maxWebsiteLinkChecks {
+		state.skipped = true
+		return ""
 	}
-	if err != nil {
+	state.lookups++
+	info, entry := statWorkspacePath(state.root, target)
+	if entry == workspaceLink {
+		state.skipped = true
+		return ""
+	}
+	if entry == workspaceFound && info.IsDir() {
+		_, entry = statWorkspacePath(state.root, path.Join(target, "index.html"))
+		if entry == workspaceLink {
+			state.skipped = true
+			return ""
+		}
+	}
+	if entry != workspaceFound {
 		return fmt.Sprintf("%s links to %s, which is missing", page, value)
 	}
 	return ""
+}
+
+// workspaceEntry says what a path under the workspace root is.
+type workspaceEntry int
+
+const (
+	// workspaceFound means every component exists and none is a symbolic link.
+	workspaceFound workspaceEntry = iota
+	// workspaceMissing means a component does not exist, or is not a directory where one is needed.
+	workspaceMissing
+	// workspaceLink means a component is a symbolic link. Its target is never read.
+	workspaceLink
+)
+
+// statWorkspacePath looks up a root-relative, slash-separated path one component at a
+// time with Lstat. It stops at the first symbolic link, so nothing outside root is probed.
+func statWorkspacePath(root, rel string) (os.FileInfo, workspaceEntry) {
+	info, err := os.Lstat(root)
+	if err != nil {
+		return nil, workspaceMissing
+	}
+	current := root
+	for _, part := range strings.Split(rel, "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		current = filepath.Join(current, part)
+		info, err = os.Lstat(current)
+		if err != nil {
+			return nil, workspaceMissing
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return nil, workspaceLink
+		}
+	}
+	return info, workspaceFound
 }
 
 func firstNonEmpty(values ...string) string {
@@ -204,18 +265,34 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
+// sanitizeWebsiteText replaces invalid UTF-8 and control characters, such as
+// tabs and line breaks from a hostile file name, with spaces. The result is
+// safe to store as check evidence.
+func sanitizeWebsiteText(text string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text))
+}
+
 // websiteDetail shows the first problem, and how many more there are, within the evidence byte bound.
 func websiteDetail(problems []string) string {
-	detail := problems[0]
+	detail := sanitizeWebsiteText(problems[0])
 	if len(problems) > 1 {
 		detail = fmt.Sprintf("%s (and %d more problems)", detail, len(problems)-1)
 	}
-	if len(detail) > restjobs.MaxVerificationDetailBytes {
-		cut := restjobs.MaxVerificationDetailBytes
+	// Keep one byte for the closing full stop, so a cut detail still ends as a sentence.
+	if len(detail) > restjobs.MaxVerificationDetailBytes-1 {
+		cut := restjobs.MaxVerificationDetailBytes - 1
 		for cut > 0 && !utf8.RuneStart(detail[cut]) {
 			cut--
 		}
 		detail = detail[:cut]
+	}
+	if !strings.HasSuffix(detail, ".") {
+		detail += "."
 	}
 	return detail
 }

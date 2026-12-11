@@ -59,7 +59,7 @@ func TestRemoteWorkerClientAuthDTOAndIdempotentRetry(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
-		if len(payload) != 4 || payload["worker_id"] != "worker-a" || payload["boot_id"] != "boot-a" {
+		if len(payload) != 5 || payload["worker_id"] != "worker-a" || payload["boot_id"] != "boot-a" || payload["checks_presets"] != true {
 			t.Errorf("non-Pi claim did not retain its original envelope: %#v", payload)
 		}
 		if repositories, ok := payload["repositories"].([]any); !ok || !reflect.DeepEqual(repositories, []any{"widget"}) {
@@ -579,8 +579,8 @@ func TestRemoteWorkerCompletesControllerClaimWithLocalHarnessAndChecks(t *testin
 			if _, exists := payload["harness"]; exists {
 				t.Errorf("Controller claim request chose a harness: %#v", payload["harness"])
 			}
-			if len(payload) != 4 {
-				t.Errorf("claim fields=%#v, want only claim identity and repository capabilities", payload)
+			if len(payload) != 5 || payload["checks_presets"] != true {
+				t.Errorf("claim fields=%#v, want claim identity, repository capabilities, and the checks_presets flag", payload)
 			}
 			firstClaim := claimCount == 1
 			finished := finishCount > 0

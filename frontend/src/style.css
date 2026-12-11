@@ -504,7 +504,14 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .project-checks-choices { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
 .project-checks-choices legend { font-weight: 700; margin-bottom: 8px; padding: 0; }
 .project-checks-choice { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; box-sizing: border-box; cursor: pointer; overflow-wrap: anywhere; }
-.project-checks-choice input[type="radio"] { width: 20px; height: 20px; margin: 4px 0 0; flex: 0 0 auto; }
+.project-checks-choice { font-weight: 400; }
+.project-checks-choice strong { font-weight: 700; }
+.project-checks-choice input[type="radio"] { appearance: none; -webkit-appearance: none; display: grid; place-content: center; flex: 0 0 auto; width: 20px; height: 20px; margin: 4px 0 0; border: 2px solid var(--muted); border-radius: 50%; background: var(--panel); cursor: pointer; }
+.project-checks-choice input[type="radio"]::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--green); transform: scale(0); }
+.project-checks-choice input[type="radio"]:checked { border-color: var(--green); }
+.project-checks-choice input[type="radio"]:checked::before { transform: scale(1); }
+.project-checks-choice input[type="radio"]:focus-visible { outline: 3px solid var(--green); outline-offset: 3px; }
+.project-checks-current { font-size: 0.95em; }
 .project-checks-choice > span { display: grid; gap: 4px; min-width: 0; }
 .project-checks-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-checks-save { min-height: 44px; min-width: 96px; }

@@ -37,7 +37,7 @@ const limitationWords: Record<string, string> = {
   'No operator-configured verification checks were run.': 'No automatic checks are set up for this project.',
   'Factory found no tests or checks to run in this project.': 'Factory found no tests or checks to run in this project.',
   [noWebPagesLimitation]: noWebPagesLimitation,
-  [chosenNoChecksLimitation]: chosenNoChecksLimitation,
+  [chosenNoChecksLimitation]: 'You can change this in Settings.',
 };
 const stageWords: Record<string, string> = { requirements: 'reading your request', implement: 'making the change', review: 'checking the change', document: 'writing up the change' };
 const stateWords: Record<string, string> = { started: 'started', completed: 'done', failed: 'failed' };
@@ -64,7 +64,7 @@ function checkVerdict(job: Job): { text: string; tone: string } {
   if (!checks.length && job.verification?.limitations?.includes(chosenNoChecksLimitation)) return { text: 'Finished. You chose to check this project yourself, so Factory ran no checks.', tone: 'chosen' };
   if (!checks.length) return { text: 'Finished, but not checked: no tests or checks ran.', tone: 'unchecked' };
   if (checks.every((check) => check.outcome === 'passed')) return { text: checks.length === 1 ? 'Finished, and its check passed.' : `Finished, and all ${checks.length} checks passed.`, tone: 'checked' };
-  return { text: 'Finished, but not every check passed. Look at the checks below before you use this.', tone: 'unchecked' };
+  return { text: 'Finished, but not every check passed. Look at the problem below before you use this.', tone: 'unchecked' };
 }
 // uncheckedNextStep turns "not checked" into one thing the owner can do now.
 function uncheckedNextStep(job: Job, canAskForCheck: boolean) {

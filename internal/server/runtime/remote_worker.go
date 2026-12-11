@@ -254,7 +254,8 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		GitProjects    bool      `json:"git_projects,omitempty"`
 		FolderProjects bool      `json:"folder_projects,omitempty"`
 		ReadyAgents    *[]string `json:"ready_agents,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents()}, &claim)
+		ChecksPresets  bool      `json:"checks_presets,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), true}, &claim)
 	if err != nil {
 		return nil, err
 	}
