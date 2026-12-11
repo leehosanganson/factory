@@ -815,13 +815,18 @@ type ReviewPage = { path: string; title: string; status: string; problem?: strin
 type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string };
 type ReviewAction = 'keep' | 'discard' | 'restore';
 type ReviewOutcome = '' | 'kept' | 'discarded' | 'restored';
+type ReviewLoad = '' | 'missing' | 'failed';
 
 const reviewActionPaths: Record<ReviewAction, string> = { keep: 'keep', discard: 'discard', restore: 'restore-before' };
 const reviewStatusWords: Record<string, string> = { added: 'New page', changed: 'Changed', removed: 'Removed' };
+const reviewCannotKeep = "Can't keep";
 const reviewSubmitterWords = 'An operator reviews and keeps notebook changes.';
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
+const reviewActionFailure = "Factory couldn't finish that. Try again.";
 const reviewMissingWords = 'This result is no longer saved. It may have been discarded.';
 const reviewHelp = 'Review what the agent changed. Nothing changes in your notebook until you choose Keep.';
+const reviewKeptHelp = 'You kept these changes. You can restore the version before this from here or from History.';
+const reviewRestoreHelp = 'This puts the changed pages back the way they were before you kept them.';
 const keepWords = 'Keep these changes in your notebook. You can restore the version before this from History.';
 const discardWords = "Discard these changes? This can't be undone.";
 const restoreWords = "Restore the version before this? The pages this result changed go back to how they were before it was kept. The newer text stays in each page's History.";
@@ -829,8 +834,8 @@ const keptWords = 'Kept. These changes are now in your notebook. Changed pages a
 const keptStateWords = 'These changes are in your notebook.';
 const discardedWords = 'Discarded. These changes are not in your notebook.';
 const restoredWords = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
-const clashLead = 'Some pages changed since the agent started:';
-const clashEnd = "Factory can't keep these changes yet.";
+const clashLead = 'Some pages changed since the agent started. Open each page\'s History to see its newer text:';
+const clashEnd = "Factory can't keep these changes yet. Discard these changes, or open the page and hand the work to an agent again.";
 const staleWords = 'These pages changed after this was kept, so nothing was restored. Open History on each page to choose a version:';
 
 // pageFile is the page's file name, such as plan.md, from a path such as pages/plan.md.
@@ -838,8 +843,9 @@ function pageFile(path: string): string {
   return path.replace(/^pages\//, '');
 }
 
-// ReviewRegionBlocks shows one changed place in a page. It is plain wrapped text, not Markdown, because a region
-// is a slice of lines and may start or end inside a list or a code block. Its labels are words, so colour is not the only cue.
+// ReviewRegionBlocks shows one changed place in a page. The text is shown with the bounded Markdown renderer, so a
+// heading or list reads as one, and a region that starts or ends inside a list or code block still shows its text.
+// Its labels are words, so colour is not the only cue.
 function ReviewRegionBlocks({ region }: { region: ReviewRegion }) {
   const added = region.before === '';
   const removed = region.after === '';
@@ -847,14 +853,14 @@ function ReviewRegionBlocks({ region }: { region: ReviewRegion }) {
     <div className="review-region">
       {!added && (
         <div className="review-block">
-          <p className="review-label">{removed ? 'Removed' : 'Before'}</p>
-          <div className="review-text">{region.before.trimEnd()}</div>
+          <p className="review-label">Before</p>
+          <div className="review-text"><Markdown source={region.before.trimEnd()} shift={3} /></div>
         </div>
       )}
       {!removed && (
         <div className="review-block review-after">
           <p className="review-label">{added ? 'Added' : 'After'}</p>
-          <div className="review-text">{region.after.trimEnd()}</div>
+          <div className="review-text"><Markdown source={region.after.trimEnd()} shift={3} /></div>
         </div>
       )}
     </div>
@@ -864,7 +870,8 @@ function ReviewRegionBlocks({ region }: { region: ReviewRegion }) {
 // NotebookReview shows one agent result. Level 1 is the result's own page; level 3 is inside a request.
 export function NotebookReview({ name, jobID, csrf, operator, level, standalone = false }: { name: string; jobID: string; csrf: string; operator: boolean; level: 1 | 3; standalone?: boolean }) {
   const [review, setReview] = useState<ReviewResult>();
-  const [loadError, setLoadError] = useState('');
+  const [loadError, setLoadError] = useState<ReviewLoad>('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [pending, setPending] = useState<ReviewAction | ''>('');
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<ReviewOutcome>('');
@@ -872,6 +879,9 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const [error, setError] = useState('');
   const [clash, setClash] = useState<string[]>();
   const [stale, setStale] = useState<string[]>();
+  const [settled, setSettled] = useState(0);
+  const inFlight = useRef(false);
+  const sectionRef = useRef<HTMLElement>(null);
   const resultPath = `/${encodeURIComponent(name)}/results/${encodeURIComponent(jobID)}`;
   const headingID = `review-heading-${jobID}`;
   const Heading = level === 1 ? 'h1' : 'h3';
@@ -884,18 +894,35 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
       .then((value) => { if (active) setReview({ ...value, pages: value.pages ?? [] }); })
       .catch((caught) => {
         if (!active) return;
-        const missing = caught instanceof NotebookError && caught.code === 'not_found';
-        setLoadError(missing ? reviewMissingWords : caught instanceof NotebookError && caught.message ? caught.message : reviewLoadFailure);
+        setLoadError(caught instanceof NotebookError && caught.code === 'not_found' ? 'missing' : 'failed');
       });
     return () => { active = false; };
-  }, [resultPath, operator]);
+  }, [resultPath, operator, loadAttempt]);
+
+  // Moving focus keeps keyboard and screen reader users on what changed: a confirm panel takes focus when it opens,
+  // and the message an action leaves takes focus once the action has settled.
+  useEffect(() => {
+    if (pending) sectionRef.current?.querySelector<HTMLElement>('[data-confirm]')?.focus();
+  }, [pending]);
+  useEffect(() => {
+    if (settled) sectionRef.current?.querySelector<HTMLElement>('[data-outcome]')?.focus();
+  }, [settled]);
 
   const heading = <Heading id={headingID}>Review</Heading>;
   if (!operator) {
-    return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted">{reviewSubmitterWords}</p></section>;
+    return <section className="review review-submitter" aria-labelledby={headingID}>{heading}<p className="muted">{reviewSubmitterWords}</p></section>;
   }
-  if (loadError) {
-    return <section className="review" aria-labelledby={headingID}>{heading}<p role="alert" className="notebook-error">{loadError}</p></section>;
+  if (loadError === 'failed') {
+    return (
+      <section className="review" aria-labelledby={headingID}>
+        {heading}
+        <p role="alert" tabIndex={-1} data-outcome className="notebook-error">{reviewLoadFailure}</p>
+        <p><button type="button" className="secondary" onClick={() => { setLoadError(''); setLoadAttempt((count) => count + 1); }}>Try again</button></p>
+      </section>
+    );
+  }
+  if (loadError === 'missing') {
+    return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted">{reviewMissingWords}</p></section>;
   }
   if (!review) {
     return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted" role="status">Loading the review…</p></section>;
@@ -909,6 +936,8 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const noticeText = notice || (kept ? keptStateWords : '');
 
   async function act(action: ReviewAction) {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError('');
     setNotice('');
@@ -932,7 +961,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
     } catch (caught) {
       setPending('');
       if (!(caught instanceof NotebookError)) {
-        setError(reviewLoadFailure);
+        setError(reviewActionFailure);
         return;
       }
       const pages = caught.pages.map(pageFile);
@@ -956,18 +985,20 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           setError(caught.message);
           break;
         default:
-          setError(caught.message || reviewLoadFailure);
+          setError(caught.message || reviewActionFailure);
       }
     } finally {
+      inFlight.current = false;
       setBusy(false);
+      setSettled((count) => count + 1);
     }
   }
 
   return (
-    <section className="review" aria-labelledby={headingID}>
+    <section className="review" aria-labelledby={headingID} ref={sectionRef}>
       {heading}
-      {!finished && <p className="review-intro muted">{reviewHelp}</p>}
-      {noticeText && <p role="status" className="review-notice">{noticeText}</p>}
+      {!finished && <p className="review-intro muted">{kept ? reviewKeptHelp : reviewHelp}</p>}
+      {noticeText && <p role="status" tabIndex={-1} data-outcome className="review-notice">{noticeText}</p>}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
       {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
       {review.pages.length > 0 && (
@@ -977,7 +1008,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
             return (
               <li className="review-page" key={page.path}>
                 <Subheading>{page.title || file}</Subheading>
-                <p className="review-status">{reviewStatusWords[page.status] ?? 'Changed'}</p>
+                <p className="review-status">{page.problem ? reviewCannotKeep : reviewStatusWords[page.status] ?? 'Changed'}</p>
                 {page.problem && <p className="review-problem">{page.problem}</p>}
                 {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} />)}
               </li>
@@ -986,33 +1017,36 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         </ul>
       )}
       {kept && linkedPages.length > 0 && (
-        <ul className="review-links" aria-label="Changed pages in your notebook">
-          {linkedPages.map((page) => <li key={page.path}><a href={pageHref(name, pageFile(page.path))}>{page.title || pageFile(page.path)}</a></li>)}
-        </ul>
+        <>
+          <p className="review-caption">Changed pages:</p>
+          <ul className="review-links" aria-label="Changed pages in your notebook">
+            {linkedPages.map((page) => <li key={page.path}><a href={pageHref(name, pageFile(page.path))}>{page.title || pageFile(page.path)}</a></li>)}
+          </ul>
+        </>
       )}
       {clash && !finished && (
-        <div className="review-confirm" role="alert">
-          <p>
-            {clashLead}{' '}
-            {clash.map((file, index) => <span key={file}>{index > 0 && ', '}<a href={pageHref(name, file)}>{titleOf(file)}</a></span>)}
-            {clash.length > 0 && '.'} {clashEnd}
-          </p>
+        <div className="review-confirm" role="alert" tabIndex={-1} data-outcome>
+          <p>{clashLead}</p>
+          <ul className="review-links">
+            {clash.map((file) => <li key={file}><a href={historyHref(name, file)}>Open History for {titleOf(file)}</a></li>)}
+          </ul>
+          <p>{clashEnd}</p>
         </div>
       )}
       {stale && !finished && (
-        <div className="review-confirm" role="alert">
+        <div className="review-confirm" role="alert" tabIndex={-1} data-outcome>
           <p>{staleWords}</p>
           <ul className="review-links">
             {stale.map((file) => <li key={file}><a href={historyHref(name, file)}>Open History for {titleOf(file)}</a></li>)}
           </ul>
         </div>
       )}
-      {error && <p role="alert" className="notebook-error">{error}</p>}
+      {error && <p role="alert" tabIndex={-1} data-outcome className="notebook-error">{error}</p>}
       {!finished && pending === 'keep' && (
         <div className="review-confirm">
           <p>{keepWords}</p>
           <div className="actions">
-            <button type="button" onClick={() => void act('keep')} disabled={busy}>{busy ? 'Keeping…' : 'Yes, keep these changes'}</button>
+            <button type="button" data-confirm onClick={() => void act('keep')} disabled={busy}>{busy ? 'Keeping…' : 'Yes, keep these changes'}</button>
             <button type="button" className="secondary" onClick={() => setPending('')} disabled={busy}>Cancel</button>
           </div>
         </div>
@@ -1021,7 +1055,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         <div className="review-confirm">
           <p>{discardWords}</p>
           <div className="actions">
-            <button type="button" className="danger" onClick={() => void act('discard')} disabled={busy}>{busy ? 'Discarding…' : 'Yes, discard these changes'}</button>
+            <button type="button" className="danger" data-confirm onClick={() => void act('discard')} disabled={busy}>{busy ? 'Discarding…' : 'Yes, discard these changes'}</button>
             <button type="button" className="secondary" onClick={() => setPending('')} disabled={busy}>Cancel</button>
           </div>
         </div>
@@ -1030,17 +1064,20 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         <div className="review-confirm">
           <p>{restoreWords}</p>
           <div className="actions">
-            <button type="button" onClick={() => void act('restore')} disabled={busy}>{busy ? 'Restoring…' : 'Yes, restore it'}</button>
+            <button type="button" data-confirm onClick={() => void act('restore')} disabled={busy}>{busy ? 'Restoring…' : 'Yes, restore it'}</button>
             <button type="button" className="secondary" onClick={() => setPending('')} disabled={busy}>Cancel</button>
           </div>
         </div>
       )}
       {!finished && pending === '' && (
-        <div className="review-actions actions">
-          {!kept && !clash && <button type="button" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
-          {!kept && <button type="button" className="secondary" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
-          {kept && <button type="button" className="secondary" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
-        </div>
+        <>
+          {kept && <p className="muted review-restore-help">{reviewRestoreHelp}</p>}
+          <div className="review-actions actions">
+            {!kept && !clash && <button type="button" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
+            {!kept && <button type="button" className="secondary" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
+            {kept && <button type="button" className="secondary" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
+          </div>
+        </>
       )}
       {!standalone && <p className="review-open"><a href={notebookResultHref(name, jobID)}>Open this review on its own page</a></p>}
     </section>

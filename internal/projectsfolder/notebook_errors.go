@@ -10,7 +10,7 @@ var (
 	ErrPageExists        = errors.New("A page with this name already exists.")
 	ErrPageNotFound      = errors.New("This page no longer exists. Reload the notebook.")
 	ErrPageTooLarge      = errors.New("This page is too large. Pages can be up to 256 KB.")
-	ErrPageUnsupported   = errors.New("This page is not plain text, or it is not a regular file, so Factory cannot open it.")
+	ErrPageUnsupported   = errors.New("Factory can't open this page. It is not plain text or a regular file. Check it in your notebook folder.")
 	ErrNotebookFull      = errors.New("This notebook is full (200 pages).")
 	ErrBadPageName       = errors.New("That page name cannot be used. Use lowercase letters, numbers, dashes and dots, ending in .md.")
 	ErrBadTitle          = errors.New("Give the notebook a name of 1 to 80 characters.")

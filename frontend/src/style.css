@@ -664,8 +664,13 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .review-block { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: #f8f9fb; }
 .review-after { background: #f1f8f4; border-color: #b9dcc8; }
 .review-label { margin: 0; color: var(--muted); font-size: .8125rem; font-weight: 700; }
-.review-text { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
-.review-links { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; }
+.review-text { overflow-wrap: anywhere; color: var(--ink); }
+.review-text > .markdown > :first-child { margin-top: 0; }
+.review-text > .markdown > :last-child { margin-bottom: 0; }
+.review-links { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.review-caption, .review-restore-help { margin: 0; }
+.review-caption { font-weight: 650; }
+.review-submitter { gap: 4px; }
 .review-confirm { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--amber); border-radius: 8px; background: #fff8ec; min-width: 0; }
 .review-confirm p { margin: 0; overflow-wrap: anywhere; }
 .review-confirm .review-links { margin-top: 4px; }
