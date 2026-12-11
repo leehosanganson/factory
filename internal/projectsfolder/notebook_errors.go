@@ -23,6 +23,9 @@ var (
 	ErrResultUnsupported = errors.New("Factory can't keep this result. It changes files outside the notebook's pages, or a page Factory cannot read. Discard it instead.")
 	ErrChangesClash      = errors.New("Some pages changed both in this notebook and in Factory's result, so the changes clash. Nothing was kept.")
 	ErrPagesChangedSince = errors.New("These pages changed after this result was kept, so nothing was restored. Open History on each page to choose a version.")
+	ErrResultSuperseded  = errors.New("A combined version of this result is already kept, so this result is done.")
+	ErrNoClash           = errors.New("These changes no longer clash. Keep them instead.")
+	ErrResultReleased    = errors.New("A combined version of this result was restored, so its changes are not in the notebook. Discard this result to remove it.")
 )
 
 // NotebookErrors lists every notebook error, so tests can check the wording of each one.
@@ -30,5 +33,5 @@ var NotebookErrors = []error{
 	ErrNotNotebook, ErrPageChanged, ErrPageExists, ErrPageNotFound, ErrPageTooLarge,
 	ErrPageUnsupported, ErrNotebookFull, ErrBadPageName, ErrBadTitle, ErrUnknownTemplate,
 	ErrVersionNotFound, ErrResultKept, ErrResultRestored, ErrResultNotKept, ErrResultMissing, ErrResultUnsupported,
-	ErrChangesClash, ErrPagesChangedSince,
+	ErrChangesClash, ErrPagesChangedSince, ErrResultSuperseded, ErrNoClash, ErrResultReleased,
 }

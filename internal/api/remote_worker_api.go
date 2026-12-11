@@ -70,6 +70,8 @@ type remoteClaimResponse struct {
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
 	GitProject    *remoteGitLinkProjectDTO          `json:"git_project,omitempty"`
 	FolderProject *remoteFolderProjectDTO           `json:"folder_project,omitempty"`
+	// NotebookCombine is set only for a combine job, and names the result the job combines.
+	NotebookCombine *remoteNotebookCombineDTO `json:"notebook_combine,omitempty"`
 	// ChecksPreset is the project's check preset, sent with the job. A Worker that does not know the field runs automatic checks.
 	ChecksPreset string           `json:"checks_preset,omitempty"`
 	Job          remoteJobDTO     `json:"job"`
@@ -92,6 +94,14 @@ type remoteGitHubProjectDTO struct {
 // folder itself, so the claim carries only the alias and no credential.
 type remoteFolderProjectDTO struct {
 	Alias string `json:"alias"`
+}
+
+// remoteNotebookCombineDTO tells a Worker that a folder job combines a result. The Controller
+// sets it from the job's own admitted request, never from the claim request, so a Worker cannot
+// ask for a combine that the Controller did not admit.
+type remoteNotebookCombineDTO struct {
+	Result  string `json:"result"`
+	Request string `json:"request"`
 }
 
 // remoteGitLinkProjectDTO carries a public link project's alias and URL. It has
@@ -383,8 +393,12 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 	}
 	var folderProject *remoteFolderProjectDTO
+	var notebookCombine *remoteNotebookCombineDTO
 	if err == nil && slices.Contains(folderNames, claim.Job.Request.Repository) {
 		folderProject = &remoteFolderProjectDTO{Alias: claim.Job.Request.Repository}
+		if combine := claim.Job.Request.Combine; combine != nil {
+			notebookCombine = &remoteNotebookCombineDTO{Result: combine.Result, Request: combine.Request}
+		}
 	}
 	releaseGitHub()
 	h.harness.mu.Unlock()
@@ -475,14 +489,15 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		gitLinkProject = &remoteGitLinkProjectDTO{Alias: gitProject.Alias, URL: gitProject.URL}
 	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
-		Harness:       harnessSettings,
-		Publication:   publication,
-		GitHubProject: githubProject,
-		GitProject:    gitLinkProject,
-		FolderProject: folderProject,
-		ChecksPreset:  checksPreset,
-		Job:           job,
-		Attempt:       remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
+		Harness:         harnessSettings,
+		Publication:     publication,
+		GitHubProject:   githubProject,
+		GitProject:      gitLinkProject,
+		FolderProject:   folderProject,
+		NotebookCombine: notebookCombine,
+		ChecksPreset:    checksPreset,
+		Job:             job,
+		Attempt:         remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
 }
 

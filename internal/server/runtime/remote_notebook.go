@@ -276,17 +276,29 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(review)
-	case "keep", "discard", "restore_before":
+	case "combine_check":
 		var args struct {
 			ShortID string `json:"short_id"`
-			Request string `json:"request"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		if err := folder.CheckCombine(ctx, call.Notebook, args.ShortID); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]bool{"ok": true})
+	case "keep", "discard", "restore_before":
+		var args struct {
+			ShortID    string `json:"short_id"`
+			Request    string `json:"request"`
+			Supersedes string `json:"supersedes"`
 		}
 		if err := json.Unmarshal(call.Args, &args); err != nil {
 			return nil, projectsfolder.ErrBadInput
 		}
 		switch call.Kind {
 		case "keep":
-			err = folder.KeepResult(ctx, call.Notebook, args.ShortID, args.Request)
+			err = folder.KeepCombinedResult(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes)
 		case "discard":
 			err = folder.DiscardResult(ctx, call.Notebook, args.ShortID)
 		default:
@@ -356,6 +368,12 @@ func notebookMessage(err error) (string, string) {
 		return "notebook_full", projectsfolder.ErrNotebookFull.Error()
 	case errors.Is(err, projectsfolder.ErrResultKept):
 		return "result_kept", projectsfolder.ErrResultKept.Error()
+	case errors.Is(err, projectsfolder.ErrResultSuperseded):
+		return "result_kept", projectsfolder.ErrResultSuperseded.Error()
+	case errors.Is(err, projectsfolder.ErrResultReleased):
+		return "result_released", projectsfolder.ErrResultReleased.Error()
+	case errors.Is(err, projectsfolder.ErrNoClash):
+		return "no_clash", projectsfolder.ErrNoClash.Error()
 	case errors.Is(err, projectsfolder.ErrResultNotKept):
 		return "result_not_kept", projectsfolder.ErrResultNotKept.Error()
 	case errors.Is(err, projectsfolder.ErrResultMissing):
