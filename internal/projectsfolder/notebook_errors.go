@@ -15,10 +15,12 @@ var (
 	ErrBadPageName     = errors.New("That page name cannot be used. Use lowercase letters, numbers, dashes and dots, ending in .md.")
 	ErrBadTitle        = errors.New("Give the notebook a name of 1 to 80 characters.")
 	ErrUnknownTemplate = errors.New("That template is not available.")
+	ErrVersionNotFound = errors.New("That version of this page was not found. Open History and choose another one.")
 )
 
 // NotebookErrors lists every notebook error, so tests can check the wording of each one.
 var NotebookErrors = []error{
 	ErrNotNotebook, ErrPageChanged, ErrPageExists, ErrPageNotFound, ErrPageTooLarge,
 	ErrPageUnsupported, ErrNotebookFull, ErrBadPageName, ErrBadTitle, ErrUnknownTemplate,
+	ErrVersionNotFound,
 }
