@@ -248,8 +248,6 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 4px; }
 .phone-alerts .quiet { padding: 6px 0; color: var(--green); text-decoration: underline; }
 .phone-alerts .quiet:hover { background: transparent; color: var(--green-dark); }
-.phone-alerts .phone-alerts-off { color: var(--red); }
-.phone-alerts .phone-alerts-off:hover { color: #832428; }
 .phone-alerts-form { display: grid; gap: 10px; max-width: 640px; margin-top: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .phone-alerts-form a { color: var(--green); font-weight: 650; }
 .phone-alerts-privacy { padding: 10px 12px; border-left: 3px solid var(--amber); border-radius: 0 8px 8px 0; background: #fff8ec; }
@@ -494,6 +492,36 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .first-run .actions a.secondary:hover { background: #e9edf4; }
 @media (max-width: 480px) { .first-run .actions a { flex: 1 1 100%; justify-content: center; } }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+/* Notifications on the Requests board: "On this computer" and "On your phone" side by side. */
+.notify { max-width: none; width: 100%; margin-top: 20px; }
+.notify-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.notify-fallback { margin-top: 10px; }
+.notify .phone-alerts, .notify .phone-alerts-form { max-width: none; }
+.notify-choice { min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: .92rem; }
+.notify-choice h3 { margin: 0 0 2px; font-size: .95rem; }
+.notify-choice p { margin: 4px 0 0; }
+.notify-choice .alerts-control { margin-top: 6px; max-width: none; }
+.notify-choice .alerts-panel { margin-top: 0; max-width: none; padding: 0; border: 0; }
+.notify-choice .alerts-title { display: none; }
+.notify-choice .phone-alerts { margin-top: 8px; max-width: none; }
+.notify-choice .phone-alerts-form { max-width: none; margin-top: 8px; padding: 12px 14px; }
+.notify-choice a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
+.notify button { min-height: 44px; }
+.notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.notify code { white-space: nowrap; padding: 1px 6px; border-radius: 6px; background: #f5f6f8; }
+.phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.phone-alerts .phone-alerts-links button { min-height: 44px; }
+.notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: 8px; background: #f5f6f8; white-space: nowrap; overflow-x: auto; }
+.notify-solo { max-width: none; }
+.notify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.notify-app-helper { margin: 6px 0 0; }
+.requests-welcome > button { flex: none; }
+.requests-welcome > div:first-child { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 760px) {
+  .notify-choices { grid-template-columns: minmax(0, 1fr); }
+  .requests-welcome > button { order: -1; align-self: flex-end; }
+}
 
 /* ---- Batch 9: reasons for disabled actions ---- */
 /* A short line names what is missing. In a wide action row it takes its own line below the buttons, so the buttons stay in one row. On a phone the row is a column and the line sits directly under the primary button. */
