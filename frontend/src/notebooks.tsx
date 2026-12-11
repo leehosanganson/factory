@@ -9,6 +9,15 @@ type NotebookSummary = { name: string; title: string };
 type PageInfo = { file: string; title: string; hash: string; size: number; updated_at: string };
 type PageList = { pages: PageInfo[]; truncated: boolean; skipped: { file: string; problem: string }[] };
 type PageRead = { page: PageInfo; content: string };
+type Version = { id: string; time: string; who: string; description: string };
+type VersionList = { versions: Version[]; truncated: boolean };
+type VersionRead = { version: Version; content: string };
+type JobStatus = { id: string; status: string };
+
+// notebookChecksSkippedLimitation is the fixed limitation the Worker records on a notebook job. It is how the
+// dashboard knows a job ran in a notebook, because a job snapshot names only its project.
+export const notebookChecksSkippedLimitation = 'Factory did not run checks because this is a notebook.';
+export const notebookReviewWords = 'Review the changes before you keep them. Factory does not run checks on notebooks.';
 
 export const notebookTemplates = [
   { id: 'blank', label: 'Blank' },
@@ -23,6 +32,17 @@ const loadFailure = "Factory couldn't load your notebooks. Refresh the page to t
 const leaveWarning = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
 const discardWarning = 'Discard your unsaved text?';
 const staleMessage = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
+const staleRestoreMessage = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
+const restoredNotice = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
+const handFailure = "Factory couldn't send this to an agent. Try again.";
+const handHelp = "The agent may read the whole notebook. Your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
+const jobWords: Record<string, string> = {
+  queued: 'Waiting for a Worker to start it.',
+  running: 'The agent is working on it.',
+  succeeded: 'Finished. Review the changes before you keep them.',
+  failed: 'Stopped with a problem. Open Requests to see why.',
+  canceled: 'Canceled.',
+};
 
 class NotebookError extends Error {
   code: string;
@@ -63,10 +83,11 @@ function decodePart(part: string): string {
   }
 }
 
-// notebookRoute reads #notebook/<name> or #notebook/<name>/<page file> from the address.
-export function notebookRoute(hash: string): { name: string; file: string } {
-  const [name = '', file = ''] = hash.replace(/^#notebook\//, '').split('/').map(decodePart);
-  return { name, file };
+// notebookRoute reads #notebook/<name>, #notebook/<name>/<page file>, the page's History at
+// .../history, and one old version at .../history/<version>.
+export function notebookRoute(hash: string): { name: string; file: string; history: boolean; version: string } {
+  const [name = '', file = '', section = '', version = ''] = hash.replace(/^#notebook\//, '').split('/').map(decodePart);
+  return { name, file, history: section === 'history', version };
 }
 
 function notebookHref(name: string): string {
@@ -77,9 +98,46 @@ function pageHref(name: string, file: string): string {
   return `#notebook/${encodeURIComponent(name)}/${encodeURIComponent(file)}`;
 }
 
+function historyHref(name: string, file: string): string {
+  return `${pageHref(name, file)}/history`;
+}
+
+function versionHref(name: string, file: string, version: string): string {
+  return `${historyHref(name, file)}/${encodeURIComponent(version)}`;
+}
+
+// carriedNotice is one line shown on the page after a screen change, such as a restore. The page reads it
+// when it opens and clears it once it has been shown.
+let carriedNotice = '';
+
+// whenText shows a version time to the minute, such as "Dec 10, 2026, 9:00 AM".
+function whenText(value: string): string {
+  const time = new Date(value);
+  return Number.isNaN(time.getTime()) ? '' : time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 function updatedText(value: string): string {
   const time = new Date(value);
-  return Number.isNaN(time.getTime()) ? '' : `Updated ${time.toLocaleString()}`;
+  return Number.isNaN(time.getTime()) ? '' : `Updated ${time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
+}
+
+// notebookRepositories holds the names of this operator's notebooks. Only an operator can read the notebook
+// routes, so a job on a notebook is known from this list for operators, and from the Worker's limitation for
+// everyone else. The limitation string must match LimitationNotebookChecksSkipped in internal/jobs/manager.go.
+let notebookRepositories = new Set<string>();
+
+export function isNotebookRepository(name: string): boolean {
+  return notebookRepositories.has(name);
+}
+
+// refreshNotebookRepositories reads the notebook names. A failed read keeps the names already known.
+export async function refreshNotebookRepositories(): Promise<void> {
+  try {
+    const value = await notebookCall<{ notebooks: NotebookSummary[] }>('');
+    notebookRepositories = new Set(value.notebooks.map((notebook) => notebook.name));
+  } catch {
+    // Keep the names already known; the limitation still marks finished notebook jobs.
+  }
 }
 
 // Unsaved text is kept in this tab's session storage, keyed by notebook, page and the version it was
@@ -124,11 +182,13 @@ export function allowLeave(): boolean {
 
 // NotebookScreen chooses the notebook screen for the address.
 export function NotebookScreen({ csrf, hash }: { csrf: string; hash: string }) {
-  const { name, file } = notebookRoute(hash);
+  const { name, file, history, version } = notebookRoute(hash);
   return (
     <PageBoundary key={hash}>
       {!name && <NotebooksPage csrf={csrf} />}
-      {name && file && <NotebookPage key={`${name}/${file}`} csrf={csrf} name={name} file={file} />}
+      {name && file && history && version && <OldVersion key={`${name}/${file}/${version}`} csrf={csrf} name={name} file={file} version={version} />}
+      {name && file && history && !version && <PageHistory key={`${name}/${file}/history`} name={name} file={file} />}
+      {name && file && !history && <NotebookPage key={`${name}/${file}`} csrf={csrf} name={name} file={file} />}
       {name && !file && <NotebookPages key={name} name={name} />}
     </PageBoundary>
   );
@@ -285,6 +345,233 @@ function NotebookPages({ name }: { name: string }) {
   );
 }
 
+// jobCall sends one request to the request routes, such as admitting a job. Changes send the CSRF token and
+// the idempotency key, so a retried admission returns the job it already made. Reads send no key.
+async function jobCall<T>(path: string, method = 'GET', csrf = '', body?: unknown, key?: string): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (key) headers['Idempotency-Key'] = key;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
+  const response = await fetch(`/ui/api${path}`, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new NotebookError(value.error?.code ?? value.code ?? '', value.error?.message || value.message || handFailure);
+  }
+  return value as T;
+}
+
+// PageHistory lists the saved versions of one page, newest first. Each version opens read-only.
+function PageHistory({ name, file }: { name: string; file: string }) {
+  const [page, setPage] = useState<PageRead>();
+  const [history, setHistory] = useState<VersionList>();
+  const [failed, setFailed] = useState('');
+  const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
+  useEffect(() => {
+    let active = true;
+    Promise.all([notebookCall<PageRead>(pagePath), notebookCall<VersionList>(`${pagePath}/history`)])
+      .then(([loaded, versions]) => {
+        if (!active) return;
+        setPage(loaded);
+        setHistory(versions);
+        setFailed('');
+      })
+      .catch((caught) => { if (active) setFailed(messageOf(caught)); });
+    return () => { active = false; };
+  }, [pagePath]);
+  return (
+    <section className="notebook-page history-page" aria-labelledby="history-title">
+      <p><a className="back-link" href={pageHref(name, file)}>Back to page</a></p>
+      <h1 id="history-title">History</h1>
+      <p className="muted">{page?.page.title || file}</p>
+      {failed && <p role="alert" className="notebook-error">{failed}</p>}
+      {!failed && !history && <p className="muted" role="status">Loading history…</p>}
+      {history && history.versions.length === 0 && <p className="empty">No earlier versions yet.</p>}
+      {history && history.versions.length > 0 && (
+        <ol className="history-list" aria-label="Versions">
+          {history.versions.map((version, index) => (
+            <li key={version.id} className="history-item">
+              <a className="history-version" href={versionHref(name, file, version.id)}>{version.description || 'Changed this page'}</a>
+              <span className="history-meta"><time dateTime={version.time}>{whenText(version.time)}</time> · Made by {version.who}</span>
+              {index === 0 && <span className="history-current">Current</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {history?.truncated && <p className="muted">Only the newest 50 versions are listed. Older versions are not shown here.</p>}
+    </section>
+  );
+}
+
+// OldVersion shows one saved version of a page, read-only. Restore asks first, then saves this version as the
+// person's new save. The base hash is the page's hash as it was when this screen opened, so a page changed since
+// is refused and nothing is written.
+function OldVersion({ csrf, name, file, version }: { csrf: string; name: string; file: string; version: string }) {
+  const [page, setPage] = useState<PageRead>();
+  const [old, setOld] = useState<VersionRead>();
+  const [failed, setFailed] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState('');
+  const [stale, setStale] = useState(false);
+  const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
+  const versionPath = `${pagePath}/history/${encodeURIComponent(version)}`;
+  useEffect(() => {
+    let active = true;
+    Promise.all([notebookCall<PageRead>(pagePath), notebookCall<VersionRead>(versionPath)])
+      .then(([loaded, read]) => {
+        if (!active) return;
+        setPage(loaded);
+        setOld(read);
+        setFailed('');
+      })
+      .catch((caught) => { if (active) setFailed(messageOf(caught)); });
+    return () => { active = false; };
+  }, [pagePath, versionPath]);
+
+  async function restore() {
+    if (!page) return;
+    setRestoring(true);
+    setRestoreError('');
+    setStale(false);
+    try {
+      await notebookCall(`${versionPath}/restore`, 'POST', csrf, { base_hash: page.page.hash });
+      carriedNotice = restoredNotice;
+      window.location.hash = pageHref(name, file);
+    } catch (caught) {
+      const isStale = caught instanceof NotebookError && caught.code === 'page_changed';
+      setStale(isStale);
+      setRestoreError(isStale ? staleRestoreMessage : messageOf(caught));
+      setConfirming(false);
+    } finally {
+      setRestoring(false);
+    }
+  }
+
+  if (failed) {
+    return (
+      <section className="notebook-page" aria-labelledby="old-version-title">
+        <p><a className="back-link" href={historyHref(name, file)}>Back to History</a></p>
+        <h1 id="old-version-title">Old version</h1>
+        <p role="alert" className="notebook-error">{failed}</p>
+      </section>
+    );
+  }
+  if (!page || !old) return <p className="muted" role="status">Loading old version…</p>;
+  return (
+    <section className="notebook-page page-view old-version" aria-labelledby="old-version-title">
+      <p><a className="back-link" href={historyHref(name, file)}>Back to History</a></p>
+      <h1 id="old-version-title">Old version</h1>
+      <section className="old-version-note" aria-label="Old version notice">
+        <p><strong>Old version.</strong> This is not the current page. It was saved {whenText(old.version.time)} by {old.version.who}, and it is read only.</p>
+      </section>
+      {restoreError && <p role="alert" className="notebook-error">{restoreError}</p>}
+      {stale && (
+        <div className="actions">
+          <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Reload History</button>
+        </div>
+      )}
+      {!confirming && !stale && <div className="actions"><button type="button" onClick={() => setConfirming(true)} disabled={restoring}>Restore this version</button></div>}
+      {confirming && (
+        <section className="restore-confirm" aria-label="Confirm restore">
+          <h2>Restore this version?</h2>
+          <p>The page will show this old version. The newer text stays in the page's History, so you can get it back.</p>
+          <div className="actions">
+            <button type="button" onClick={() => void restore()} disabled={restoring}>{restoring ? 'Restoring…' : 'Yes, restore this version'}</button>
+            <button type="button" className="secondary" onClick={() => setConfirming(false)} disabled={restoring}>Cancel</button>
+          </div>
+        </section>
+      )}
+      <article className="page-body old-version-text" aria-label="Old version text">
+        <PageBoundary>
+          <Markdown source={old.content} shift={1} skipTitle={page.page.title} />
+        </PageBoundary>
+      </article>
+    </section>
+  );
+}
+
+// HandToAgent asks for one job on this notebook. The job goes through the normal request path, with the
+// notebook as its project. Its text stays in the page until it is sent or the person cancels.
+function HandToAgent({ csrf, name, title, text, onText, onCancel, onSent }: {
+  csrf: string;
+  name: string;
+  title: string;
+  text: string;
+  onText: (value: string) => void;
+  onCancel: () => void;
+  onSent: (job: JobStatus) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  // The key stays the same while the same request is retried, so a send whose reply was lost does not
+  // queue a second job. A changed request gets a new key.
+  const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  const hint = text.trim() === '' ? 'hand-off-hint' : undefined;
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const body = { repository: name, task: text.trim() };
+    const fingerprint = JSON.stringify(body);
+    if (!attempt.current || attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
+    const key = attempt.current.key;
+    setBusy(true);
+    setError('');
+    try {
+      const created = await jobCall<{ job: JobStatus }>('/v1/jobs', 'POST', csrf, body, key);
+      attempt.current = null;
+      onSent(created.job);
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="hand-off" aria-labelledby="hand-off-title">
+      <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
+        <h2 id="hand-off-title">Hand to an agent</h2>
+        <p className="muted">Started from {title}.</p>
+        <label htmlFor="hand-off-task">What should the agent do?</label>
+        <textarea id="hand-off-task" className="page-textarea" rows={5} value={text} disabled={busy} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
+        <p id="hand-off-help" className="muted">{handHelp}</p>
+        {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
+        {error && <p role="alert" className="notebook-error">{error}</p>}
+        <div className="actions">
+          <button type="submit" disabled={busy || text.trim() === ''} aria-describedby={hint ? 'hand-off-hint' : undefined}>{busy ? 'Sending…' : 'Send to the agent'}</button>
+          <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+// HandStatus shows where a job handed to an agent stands, and checks again while it is queued or running.
+function HandStatus({ initial }: { initial: JobStatus }) {
+  const [job, setJob] = useState(initial);
+  useEffect(() => {
+    if (job.status !== 'queued' && job.status !== 'running') return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      jobCall<JobStatus>(`/v1/jobs/${encodeURIComponent(job.id)}`)
+        .then((latest) => { if (active) setJob(latest); })
+        .catch(() => undefined);
+    }, 3000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [job.id, job.status]);
+  return (
+    <section className="hand-status" aria-labelledby="hand-status-title">
+      <h2 id="hand-status-title">Sent to the agent</h2>
+      <p>{jobWords[job.status] ?? 'Factory is working on it.'}</p>
+      <p className="muted">The result appears under <a className="page-action" href="#threads-title">Requests</a> when the agent finishes.</p>
+    </section>
+  );
+}
+
 // NotebookPage shows one page rendered from Markdown, and edits it in a textarea.
 function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: string }) {
   const [loaded, setLoaded] = useState<PageRead>();
@@ -295,14 +582,24 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   const [saving, setSaving] = useState(false);
   const [stale, setStale] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(() => carriedNotice);
   const [latest, setLatest] = useState<PageRead>();
   const [offer, setOffer] = useState<string | null>(null);
+  const [handing, setHanding] = useState(false);
+  const [handText, setHandText] = useState('');
+  const [handJob, setHandJob] = useState<JobStatus>();
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
   const dirty = editing && !!loaded && draft !== loaded.content;
+  // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
+  const unsaved = dirty || (handing && handText.trim() !== '');
   const key = draftKey(name, file, baseHash);
   const dirtyRef = useRef(false);
-  dirtyRef.current = dirty;
+  dirtyRef.current = unsaved;
+
+  // The carried notice is shown once, so a later visit does not repeat it.
+  useEffect(() => {
+    carriedNotice = '';
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -334,14 +631,20 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   }, [editing, loaded, baseHash, dirty, draft, key, offer]);
 
   useEffect(() => {
-    if (!dirty) return;
+    if (!unsaved) return;
     const warnOnClose = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warnOnClose);
     return () => window.removeEventListener('beforeunload', warnOnClose);
-  }, [dirty]);
+  }, [unsaved]);
+
+  function cancelHanding() {
+    if (handText.trim() !== '' && !window.confirm(discardWarning)) return;
+    setHanding(false);
+    setHandText('');
+  }
 
   if (failed) {
     return (
@@ -440,9 +743,23 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
       )}
       {!editing && (
         <>
-          <div className="actions">
-            <button type="button" className={offer !== null ? 'secondary' : undefined} onClick={startEditing}>Edit page</button>
+          <div className="actions page-tools">
+            <button type="button" className="page-tool primary-tool" onClick={startEditing}>Edit page</button>
+            <a className="page-tool" href={historyHref(name, file)}>History</a>
+            <button type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
           </div>
+          {handing && (
+            <HandToAgent
+              csrf={csrf}
+              name={name}
+              title={loaded.page.title || file}
+              text={handText}
+              onText={setHandText}
+              onCancel={cancelHanding}
+              onSent={(job) => { setHandJob(job); setHanding(false); setHandText(''); }}
+            />
+          )}
+          {handJob && <HandStatus key={handJob.id} initial={handJob} />}
           <article className="page-body" aria-label="Page">
             <PageBoundary>
               <Markdown source={loaded.content} shift={1} skipTitle={loaded.page.title} />

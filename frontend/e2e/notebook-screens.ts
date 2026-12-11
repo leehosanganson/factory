@@ -1,0 +1,44 @@
+import { expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expectNoBannedNotebookWords } from './notebook-wording.js';
+
+// Shared checks for the History and hand-off screens: no sideways scroll, 44px tap targets, the wording scan and
+// screenshots at desktop and phone widths. Screenshots go to NOTEBOOK_SHOT_DIR, or to .local/notebooks-cd in the checkout.
+export const screenshotDir = process.env.NOTEBOOK_SHOT_DIR ?? resolve(process.cwd(), '..', '.local', 'notebooks-cd');
+export const widths = [
+  { name: '1280', width: 1280, height: 900 },
+  { name: '390', width: 390, height: 844 },
+];
+
+export async function expectNoHorizontalScroll(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+// Every control and link on the notebook screen is at least 44px tall, measured in one evaluate.
+export async function expectTapTargets(page: Page) {
+  const targets = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.back-link, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).map((element) => ({
+    label: element.textContent?.trim() || element.id || element.tagName,
+    height: element.getBoundingClientRect().height,
+  })));
+  expect(targets.length).toBeGreaterThan(0);
+  for (const target of targets) expect(target.height, target.label).toBeGreaterThanOrEqual(44);
+}
+
+// checkScreen runs the layout, wording and (for notebook screens) tap target checks at both widths, and saves a
+// screenshot per width when the state is named. A scope limits the wording scan to one region.
+export async function checkScreen(page: Page, state: string, options: { tap?: boolean; shoot?: boolean; scope?: string } = {}) {
+  const { tap = true, shoot = true, scope } = options;
+  for (const size of widths) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await expectNoHorizontalScroll(page);
+    if (tap) await expectTapTargets(page);
+    await expectNoBannedNotebookWords(page, scope);
+    if (shoot) {
+      mkdirSync(screenshotDir, { recursive: true });
+      await page.screenshot({ path: `${screenshotDir}/${state}-${size.name}.png`, fullPage: true });
+    }
+  }
+}

@@ -145,6 +145,43 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'notebook history',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'History', exact: true }).click();
+      await expect(page.getByRole('list', { name: 'Versions' })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook old version',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'History', exact: true }).click();
+      await page.getByRole('link', { name: 'You edited Renovation plan', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook hand-off form',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
+      await expect(page.getByLabel('What should the agent do?')).toBeVisible();
+    },
+  },
+  {
     name: 'first run',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
@@ -168,6 +205,8 @@ async function mockNotebooks(page: Page) {
     if (path === '/ui/api/v1/folder/notebooks') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
     if (path.endsWith('/pages')) return route.fulfill({ json: { pages: [info], truncated: false, skipped: [{ file: 'archive.md', problem: 'This file is larger than 256 KB.' }] } });
     if (request.method() === 'PUT') return route.fulfill({ status: 409, json: { error: { code: 'page_changed', message: 'This page changed while you were editing. Reload it to see the new version.' } } });
+    if (path.endsWith('/history')) return route.fulfill({ json: { versions: [{ id: 'c'.repeat(40), time: updated, who: 'You', description: 'You edited Renovation plan' }], truncated: false } });
+    if (path.includes('/history/')) return route.fulfill({ json: { version: { id: 'c'.repeat(40), time: updated, who: 'You', description: 'You edited Renovation plan' }, content: '# Renovation plan\n\nAn old version for the accessibility check.' } });
     return route.fulfill({ json: { page: info, content } });
   });
 }

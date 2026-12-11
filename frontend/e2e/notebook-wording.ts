@@ -22,14 +22,18 @@ const bannedPatterns: RegExp[] = [
 ];
 
 // expectNoBannedNotebookWords waits for the notebook screen to settle, then fails with each banned word
-// found in the readable text or labels of the page.
-export async function expectNoBannedNotebookWords(page: Page) {
+// found in the readable text or labels of the page. A scope is a CSS selector for one region, such as a
+// notebook job's request review; without one the whole page is checked.
+export async function expectNoBannedNotebookWords(page: Page, scope?: string) {
+  const area = scope ?? '.notebook-page';
   // The screen has loaded when its main heading is shown and no loading message remains.
-  await expect(page.locator('.notebook-page h1, .notebook-page h2').first()).toBeVisible();
+  await expect(page.locator(`${area} h1, ${area} h2`).first()).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: /^Loading/ })).toHaveCount(0);
-  const readable = await page.evaluate(() => {
-    const parts = [document.body.innerText];
-    for (const element of Array.from(document.querySelectorAll('*'))) {
+  const readable = await page.evaluate((selector) => {
+    const root = selector ? document.querySelector(selector) : document.body;
+    if (!root) return `missing scope ${selector}`;
+    const parts = [root instanceof HTMLElement ? root.innerText : root.textContent ?? ''];
+    for (const element of [root, ...Array.from(root.querySelectorAll('*'))]) {
       for (const name of ['aria-label', 'title', 'placeholder', 'alt']) {
         const value = element.getAttribute(name);
         if (value) parts.push(value);
@@ -45,7 +49,7 @@ export async function expectNoBannedNotebookWords(page: Page) {
       }
     }
     return parts.join('\n');
-  });
+  }, scope ?? '');
   const found = bannedPatterns.flatMap((pattern) => readable.match(new RegExp(pattern.source, 'gi')) ?? []);
   expect(found, 'banned wording on a notebook screen').toEqual([]);
 }

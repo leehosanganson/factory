@@ -1,0 +1,224 @@
+import { expect, test } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { Runtime } from './runtime.js';
+import { checkScreen } from './notebook-screens.js';
+import { expectNoBannedNotebookWords } from './notebook-wording.js';
+
+// The hand-off form on a notebook page, and a notebook job's request review, against mocked routes.
+const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.';
+const task = 'List the questions the builder should answer before work starts.';
+const leaveText = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
+const discardText = 'Discard your unsaved text?';
+const helpSentences = [
+  'The agent may read the whole notebook.',
+  'Your request and the notebook text are sent to the AI service.',
+  "The agent's result comes back for you to review before anything is kept.",
+];
+const notebookLimitation = 'Factory did not run checks because this is a notebook.';
+const reviewWords = 'Review the changes before you keep them. Factory does not run checks on notebooks.';
+const created = '2026-12-10T09:00:00Z';
+const sha = (content: string) => createHash('sha256').update(content).digest('hex');
+
+async function fixture(): Promise<Runtime> {
+  const path = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+function pageInfo() {
+  return { file: 'plan.md', title: 'Renovation plan', hash: sha(pageText), size: Buffer.byteLength(pageText), updated_at: created };
+}
+
+// serveFolder answers the notebook list and page routes the hand-off screen uses.
+async function serveFolder(route: Route) {
+  const path = new URL(route.request().url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
+  if (path === '') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
+  if (path === '/house-plan/pages') return route.fulfill({ json: { pages: [pageInfo()], truncated: false, skipped: [] } });
+  return route.fulfill({ json: { page: pageInfo(), content: pageText } });
+}
+
+type Posted = { body: { repository: string; task: string }; key: string };
+
+// The admission the hand-off makes is recorded. The job is queued at first, then reports finished on the next check.
+async function mockJobs(page: Page, posted: Posted[]) {
+  await page.route('**/ui/api/v1/jobs', async (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posted.push({ body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] ?? '' });
+    return route.fulfill({ status: 201, json: { job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } } } });
+  });
+  await page.route('**/ui/api/v1/jobs/hand-job-1', (route) => route.fulfill({
+    json: { id: 'hand-job-1', status: 'succeeded', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } },
+  }));
+}
+
+async function openPage(page: Page) {
+  const runtime = await fixture();
+  await page.route('**/ui/api/v1/folder/notebooks**', serveFolder);
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+}
+
+async function openHandOff(page: Page) {
+  await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Hand to an agent', exact: true, level: 2 })).toBeVisible();
+}
+
+test('the hand-off form explains what the agent may read and what is sent, and sends one job to this notebook', async ({ page }) => {
+  const posted: Posted[] = [];
+  await mockJobs(page, posted);
+  await openPage(page);
+  await openHandOff(page);
+  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  await expect(form.getByLabel('What should the agent do?')).toBeVisible();
+  const help = page.locator('#hand-off-help');
+  for (const sentence of helpSentences) await expect(help).toContainText(sentence);
+  await checkScreen(page, 'hand-off-form');
+  const send = form.getByRole('button', { name: 'Send to the agent', exact: true });
+  await expect(send).toBeDisabled();
+  await form.getByLabel('What should the agent do?').fill(task);
+  await send.click();
+  expect(posted).toHaveLength(1);
+  expect(posted[0].body).toEqual({ repository: 'house-plan', task });
+  expect(posted[0].key).toMatch(/^[0-9a-f-]{36}$/);
+  const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });
+  await expect(status).toContainText('Waiting for a Worker to start it.');
+  await expect(page.getByRole('textbox', { name: 'What should the agent do?' })).toHaveCount(0);
+  // The job is checked again while it is queued, so the finished state appears without a reload.
+  await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
+  await expect(status.getByRole('link', { name: 'Requests', exact: true })).toHaveAttribute('href', '#threads-title');
+  await expectNoBannedNotebookWords(page);
+});
+
+test('unsent hand-off text asks before leaving the page, and Cancel asks before discarding it', async ({ page }) => {
+  await mockJobs(page, []);
+  await openPage(page);
+  await openHandOff(page);
+  await page.getByLabel('What should the agent do?').fill('A question not yet sent.');
+  const cancelling = page.waitForEvent('dialog');
+  const cancelClick = page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const discard = await cancelling;
+  expect(discard.message()).toBe(discardText);
+  await discard.dismiss();
+  await cancelClick;
+  await expect(page.getByLabel('What should the agent do?')).toHaveValue('A question not yet sent.');
+  const leaving = page.waitForEvent('dialog');
+  const backClick = page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  const leave = await leaving;
+  expect(leave.message()).toBe(leaveText);
+  await leave.dismiss();
+  await backClick;
+  await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
+});
+
+test('a failed hand-off says so in plain words and keeps the text', async ({ page }) => {
+  await page.route('**/ui/api/v1/jobs', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory is not ready to start work yet.' } } }));
+  await openPage(page);
+  await openHandOff(page);
+  await page.getByLabel('What should the agent do?').fill(task);
+  await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('Factory is not ready to start work yet.');
+  await expect(page.getByLabel('What should the agent do?')).toHaveValue(task);
+});
+
+// notebookJob is a finished job on a notebook, as the Worker records it: no checks, the notebook limitation, and
+// one changed page. It has no pull request, because a notebook is not a code project.
+const notebookJob = {
+  id: 'notebook-job-1',
+  status: 'succeeded',
+  created_at: created,
+  updated_at: created,
+  specification: { repository: 'house-plan', task },
+  reply: 'Added a page of questions for the builder.',
+  download: false,
+  changes: [{ path: 'pages/notebook-j-questions.md', added: 4, deleted: 0, preview: '@@ -0,0 +1,4 @@\n+# Questions\n+\n+- Who is the builder?\n+' }],
+  verification: { checks: [], limitations: [notebookLimitation] },
+  // The Worker publishes a folder result for every folder job, notebooks included.
+  folder_result: { project: 'house-plan', branch: 'factory/ab12cd34', applied: false, undone: false },
+};
+
+// openNotebookJob opens the request that holds the notebook job, signed in with the given token.
+async function openNotebookJob(page: Page, token: string, job: object = notebookJob, status = 'done') {
+  const thread = { id: 'notebook-thread', status, created_at: created, updated_at: created };
+  const runtime = await fixture();
+  await page.route('**/ui/api/v1/folder/notebooks**', serveFolder);
+  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route(`**/ui/api/v1/threads/${thread.id}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`).click();
+  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+}
+
+// expectNoCodeWording checks that a notebook job's review shows no code-project result or check wording.
+async function expectNoCodeWording(review: Locator) {
+  await expect(review.getByText('no tests or checks ran')).toHaveCount(0);
+  await expect(review.getByText('No pull request was opened')).toHaveCount(0);
+  await expect(review.getByText('What to do next')).toHaveCount(0);
+  await expect(review.getByText(notebookLimitation)).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Ask Factory to check this work', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Apply to project', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Undo', exact: true })).toHaveCount(0);
+  await expect(review.getByText(/on branch factory\//)).toHaveCount(0);
+}
+
+test('a notebook job shows the review wording and hides the code-check and pull request notes', async ({ page }) => {
+  await openNotebookJob(page, (await fixture()).submitterToken);
+  const review = page.locator('.thread-result');
+  await expect(review.locator('.check-headline')).toHaveText(reviewWords);
+  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
+  await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
+  await expectNoCodeWording(review);
+  await expectNoBannedNotebookWords(page, '.thread-result');
+  await checkScreen(page, 'notebook-job', { tap: false, scope: '.thread-result' });
+});
+
+test('an operator sees a notebook job as a notebook while it runs, with no folder result or code wording', async ({ page }) => {
+  const runningJob = { ...notebookJob, status: 'running', verification: undefined, changes: undefined, reply: undefined };
+  await openNotebookJob(page, (await fixture()).token, runningJob, 'in_progress');
+  const review = page.locator('.thread-result');
+  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
+  await expectNoCodeWording(review);
+  await expectNoBannedNotebookWords(page, '.thread-result');
+});
+
+test('an operator sees the notebook review wording on a finished notebook job', async ({ page }) => {
+  await openNotebookJob(page, (await fixture()).token);
+  const review = page.locator('.thread-result');
+  await expect(review.locator('.check-headline')).toHaveText(reviewWords);
+  await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
+  await expectNoCodeWording(review);
+  await expectNoBannedNotebookWords(page, '.thread-result');
+});
+
+test('a retried hand-off sends the same idempotency key, so a lost reply cannot queue a second job', async ({ page }) => {
+  const posted: Posted[] = [];
+  await page.route('**/ui/api/v1/jobs', async (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    posted.push({ body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] ?? '' });
+    if (posted.length === 1) return route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory is not ready to start work yet.' } } });
+    return route.fulfill({ status: 201, json: { job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } } } });
+  });
+  await page.route('**/ui/api/v1/jobs/hand-job-1', (route) => route.fulfill({ json: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created } }));
+  await openPage(page);
+  await openHandOff(page);
+  await page.getByLabel('What should the agent do?').fill(task);
+  const send = page.getByRole('button', { name: 'Send to the agent', exact: true });
+  await send.click();
+  await expect(page.getByRole('alert')).toHaveText('Factory is not ready to start work yet.');
+  await send.click();
+  await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
+  expect(posted).toHaveLength(2);
+  expect(posted[1].key).toBe(posted[0].key);
+  expect(posted[0].key).toMatch(/^[0-9a-f-]{36}$/);
+});
