@@ -32,7 +32,7 @@ The operator owns the machine, the secrets, the repositories, the LLM accounts, 
 
 Factory runs one service for many unrelated people. Each person signs up, gets their own space, and never has to install anything. The operator of the service owns the infrastructure, the sign-up flow, the billing, and the abuse response. Users are not trusted with host access, and they must not be able to see one another's data, projects, or Workers.
 
-The two shapes must share one codebase where possible (see the open questions). The same product should run on a laptop and in the managed service, and a user should be able to export their data from one and import it into the other.
+The two shapes must share one codebase where possible (see the open questions). The same product should run on a laptop and in the managed service, and, as a goal (not yet decided), a user could export their data from one and import it into the other.
 
 ### Who is trusted in each shape
 
@@ -89,7 +89,7 @@ Factory holds the provider key and pays for the calls. Users do not need a key. 
 
 ## Rules for current self-hosted work
 
-These rules keep today's work from blocking managed hosting. They are guidance for new code. They do not describe current behavior.
+These rules keep today's work from blocking managed hosting. They are proposed guidance for new code. They do not describe current behavior.
 
 - Do not assume one global projects root in new APIs. Pass a project or workspace identifier, and resolve the path inside the Worker.
 - Use tenant-ready identifiers for new records, such as opaque IDs that are unique without a global counter. Keep an owner field on every new record, even when there is one owner.
@@ -100,9 +100,9 @@ These rules keep today's work from blocking managed hosting. They are guidance f
 - Keep secrets behind a small interface, so per-tenant secret storage can replace the current file-based storage.
 - Keep export formats in mind. Prefer documented, versioned formats over internal row layouts for any new user data.
 
-## Phased path
+## Proposed phased path
 
-The phases are ordered. They have no dates.
+This is a proposal, not a decision. The phases are ordered and have no dates.
 
 - **Phase 0: self-host polish.** Make the self-hosted install reliable for non-developers. This includes the notebook projects work, clear sign-in defaults, backups, and documented upgrades. No managed code is added.
 - **Phase 1: tenant-ready seams.** Add tenant identifiers, owner checks, per-tenant workspace paths, pluggable secrets, usage events, and an export format. Each seam ships with tests that prove one owner cannot see another's data. The self-hosted product keeps working with one tenant.
