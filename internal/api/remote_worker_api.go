@@ -184,6 +184,12 @@ func (h *Handler) serveRemoteWorkerHTTP(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		h.remoteFolderSync(w, r)
+	case r.URL.Path == notebookSyncPath:
+		if r.Method != http.MethodPost {
+			methodNotAllowed(w, http.MethodPost)
+			return
+		}
+		h.remoteNotebookSync(w, r)
 	case r.URL.Path == "/v1/worker/harness":
 		if r.Method != http.MethodPost {
 			methodNotAllowed(w, http.MethodPost)

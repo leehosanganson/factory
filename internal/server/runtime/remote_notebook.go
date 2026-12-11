@@ -1,0 +1,288 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+// Intervals are variables so tests can shorten them.
+var (
+	// notebookSyncInterval is how often an idle Worker asks the Controller for notebook calls.
+	// A new call waits up to one idle interval, so this keeps a create on an idle Worker inside
+	// the 3 second target. The poll is a cheap in-memory request.
+	notebookSyncInterval = 2 * time.Second
+	// notebookHotInterval is the faster interval the Controller asks for after a browser call.
+	notebookHotInterval = time.Second
+)
+
+const (
+	// notebookCallMaxQueued is the oldest a delivered call may be. An older call is dropped
+	// unrun, so a late request never changes a notebook.
+	notebookCallMaxQueued = 15 * time.Second
+	// notebookCallTimeout bounds one call's work in the folder.
+	notebookCallTimeout = 10 * time.Second
+)
+
+var errNotebookKindUnknown = errors.New("that notebook action is not known")
+
+// notebookSyncRequest is what the Worker sends to the Controller's notebook endpoint.
+type notebookSyncRequest struct {
+	WorkerID string           `json:"worker_id"`
+	BootID   string           `json:"boot_id"`
+	Results  []notebookResult `json:"results"`
+}
+
+// notebookResult answers one call. Code is a short machine word the Controller maps to a status;
+// Message is plain words for the person.
+type notebookResult struct {
+	ID      string          `json:"id"`
+	OK      bool            `json:"ok"`
+	Code    string          `json:"code,omitempty"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+type notebookSyncResponse struct {
+	Hot bool           `json:"hot"`
+	Ops []notebookCall `json:"ops"`
+}
+
+// notebookCall is one call the Controller hands to the Worker.
+type notebookCall struct {
+	ID       string          `json:"id"`
+	Kind     string          `json:"kind"`
+	Notebook string          `json:"notebook"`
+	Args     json.RawMessage `json:"args"`
+	QueuedMS int64           `json:"queued_ms"`
+}
+
+// runNotebookSync posts the Worker's answers and runs the calls the Controller hands back.
+// It polls every few seconds, every second while the Controller is hot, and returns when ctx ends.
+// Answers that did not reach the Controller are sent again on the next sync.
+func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) {
+	var pending []notebookResult
+	for {
+		// One result goes per request, so a single refused result never holds back the others.
+		var send []notebookResult
+		if len(pending) > 0 {
+			send = pending[:1]
+		}
+		response, err := client.notebookSync(ctx, notebookSyncRequest{WorkerID: client.workerID, BootID: client.bootID, Results: send})
+		received := time.Now()
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			var retryable remoteWorkerRetryableError
+			if len(send) > 0 && !errors.As(err, &retryable) {
+				log.Printf("notebook result %s was refused and dropped", send[0].ID)
+				pending = pending[1:]
+				continue
+			}
+			log.Printf("notebook sync not sent")
+			if !sleepNotebook(ctx, notebookSyncInterval) {
+				return
+			}
+			continue
+		}
+		if len(send) > 0 {
+			pending = pending[1:]
+		}
+		for _, call := range response.Ops {
+			pending = append(pending, runNotebookDelivery(ctx, config.ProjectsFolder, call, received))
+		}
+		if len(pending) > 0 {
+			continue
+		}
+		wait := notebookSyncInterval
+		if response.Hot {
+			wait = notebookHotInterval
+		}
+		if !sleepNotebook(ctx, wait) {
+			return
+		}
+	}
+}
+
+func sleepNotebook(ctx context.Context, wait time.Duration) bool {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+// notebookResultMaxBytes keeps one encoded result under the Controller's result data limit
+// and its sync body limit. A page can grow past both once JSON escapes it, so a result that
+// would be too large is replaced by a page_too_large answer.
+const notebookResultMaxBytes = 900 << 10
+
+// runNotebookDelivery runs one delivered call. The call is refused as timed out when it waited
+// too long on the Controller or on this Worker, measured from when this Worker received it.
+func runNotebookDelivery(ctx context.Context, root string, call notebookCall, received time.Time) notebookResult {
+	result := notebookResult{ID: call.ID}
+	if time.Duration(call.QueuedMS)*time.Millisecond > notebookCallMaxQueued || time.Since(received) > notebookCallMaxQueued {
+		result.Code = "timeout"
+		result.Message = notebookTimeoutMessage
+		return result
+	}
+	callCtx, cancel := context.WithTimeout(ctx, notebookCallTimeout)
+	defer cancel()
+	data, err := runNotebookCall(callCtx, root, call)
+	if err != nil {
+		result.Code, result.Message = notebookMessage(err)
+		return result
+	}
+	result.OK = true
+	result.Data = data
+	if encoded, err := json.Marshal(result); err != nil || len(encoded) > notebookResultMaxBytes {
+		return notebookResult{ID: call.ID, Code: "page_too_large", Message: projectsfolder.ErrPageTooLarge.Error()}
+	}
+	return result
+}
+
+const notebookTimeoutMessage = "Factory couldn't reach your notebook folder in time. Try again."
+
+// notebookPageDTO describes one page in the answers the Controller passes to the browser.
+type notebookPageDTO struct {
+	File      string    `json:"file"`
+	Title     string    `json:"title"`
+	Hash      string    `json:"hash"`
+	Size      int64     `json:"size"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func notebookPageFor(page projectsfolder.Page) notebookPageDTO {
+	return notebookPageDTO{File: strings.TrimPrefix(page.Path, "pages/"), Title: page.Title, Hash: page.Hash, Size: page.Size, UpdatedAt: page.UpdatedAt}
+}
+
+// runNotebookCall runs one notebook operation against the projects folder and returns its data.
+// Saves are made as You, since the person asked for them.
+func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.RawMessage, error) {
+	folder, err := openProjectsFolder(root)
+	if err != nil {
+		return nil, err
+	}
+	switch call.Kind {
+	case "create":
+		var args struct {
+			Title    string `json:"title"`
+			Template string `json:"template"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		name, err := folder.NewNotebook(ctx, args.Title, args.Template)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]string{"name": name, "title": strings.TrimSpace(args.Title)})
+	case "list_pages":
+		list, err := folder.ListPages(ctx, call.Notebook)
+		if err != nil {
+			return nil, err
+		}
+		dtos := make([]notebookPageDTO, 0, len(list.Pages))
+		for _, page := range list.Pages {
+			dtos = append(dtos, notebookPageFor(page))
+		}
+		return json.Marshal(map[string]any{"pages": dtos, "truncated": list.Truncated, "skipped": list.Skipped})
+	case "read_page":
+		var args struct {
+			Path string `json:"path"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		page, content, err := folder.ReadPage(ctx, call.Notebook, args.Path)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"page": notebookPageFor(page), "content": content})
+	case "save_page":
+		var args struct {
+			Path     string `json:"path"`
+			Content  string `json:"content"`
+			BaseHash string `json:"base_hash"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		page, err := folder.SavePage(ctx, call.Notebook, args.Path, args.Content, args.BaseHash, projectsfolder.ActorYou, "")
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"page": notebookPageFor(page)})
+	}
+	return nil, errNotebookKindUnknown
+}
+
+// notebookMessage maps an error to a short failure code and the plain words shown to the person.
+// Messages avoid developer terms such as repository, branch, commit and version control.
+func notebookMessage(err error) (string, string) {
+	switch {
+	case errors.Is(err, projectsfolder.ErrBadPageName):
+		return "invalid", projectsfolder.ErrBadPageName.Error()
+	case errors.Is(err, projectsfolder.ErrBadTitle):
+		return "invalid", projectsfolder.ErrBadTitle.Error()
+	case errors.Is(err, projectsfolder.ErrUnknownTemplate):
+		return "invalid", projectsfolder.ErrUnknownTemplate.Error()
+	case errors.Is(err, errNotebookKindUnknown):
+		return "invalid", errNotebookKindUnknown.Error()
+	case errors.Is(err, projectsfolder.ErrBadInput):
+		return "invalid", "That request is not valid."
+	case errors.Is(err, projectsfolder.ErrBadName):
+		return "invalid", "This name cannot be used. Use lowercase letters, numbers and dashes."
+	case errors.Is(err, projectsfolder.ErrNotNotebook):
+		return "not_notebook", "This folder is not a notebook."
+	case errors.Is(err, projectsfolder.ErrPageChanged):
+		return "page_changed", projectsfolder.ErrPageChanged.Error()
+	case errors.Is(err, projectsfolder.ErrPageExists):
+		return "page_exists", projectsfolder.ErrPageExists.Error()
+	case errors.Is(err, projectsfolder.ErrPageNotFound):
+		return "not_found", projectsfolder.ErrPageNotFound.Error()
+	case errors.Is(err, projectsfolder.ErrPageTooLarge):
+		return "page_too_large", projectsfolder.ErrPageTooLarge.Error()
+	case errors.Is(err, projectsfolder.ErrPageUnsupported):
+		return "unsupported", projectsfolder.ErrPageUnsupported.Error()
+	case errors.Is(err, projectsfolder.ErrNotebookFull):
+		return "notebook_full", projectsfolder.ErrNotebookFull.Error()
+	case errors.Is(err, projectsfolder.ErrNotFound):
+		return "not_found", "This notebook was not found."
+	case errors.Is(err, projectsfolder.ErrDirty):
+		return "failed", "This notebook has changes that are not saved yet. Save or discard them, then try again."
+	case errors.Is(err, projectsfolder.ErrTooLarge):
+		return "unsupported", "This notebook is larger than 200 MB or 5000 files, so Factory cannot open it."
+	case errors.Is(err, projectsfolder.ErrSecretsTracked):
+		return "unsupported", "This notebook holds secret-looking files, so Factory will not open it until they are removed."
+	case errors.Is(err, projectsfolder.ErrUnsafeGitConfig):
+		return "unsupported", "This notebook has settings that could run other programs, so Factory will not open it."
+	case errors.Is(err, projectsfolder.ErrRootInvalid):
+		return "failed", "The projects folder is not available on this Worker."
+	}
+	return "failed", "Factory couldn't finish this. Try again."
+}
+
+// notebookSync posts one notebook sync and returns the Controller's answer.
+func (c *remoteWorkerClient) notebookSync(ctx context.Context, request notebookSyncRequest) (notebookSyncResponse, error) {
+	var response notebookSyncResponse
+	status, err := c.do(ctx, http.MethodPost, "/v1/worker/notebook/sync", request, &response)
+	if err != nil {
+		return notebookSyncResponse{}, err
+	}
+	if status != http.StatusOK {
+		return notebookSyncResponse{}, errors.New("notebook sync was refused")
+	}
+	return response, nil
+}
