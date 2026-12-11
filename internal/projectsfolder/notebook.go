@@ -503,6 +503,13 @@ func (f *Folder) SavePage(ctx context.Context, name, pagePath, content, baseHash
 	if !utf8.ValidString(content) || strings.IndexByte(content, 0) >= 0 {
 		return Page{}, ErrPageUnsupported
 	}
+	return savePageLocked(ctx, dir, pagePath, content, baseHash, actor, summary, "", nil)
+}
+
+// savePageLocked writes and commits a page. The caller holds the notebook's lock and has
+// checked the page path, the actor and the content. An empty kind means a save, or a create
+// when the page is new; trailers are extra "Key: value" lines for the commit message.
+func savePageLocked(ctx context.Context, dir, pagePath, content, baseHash string, actor Actor, summary, kind string, trailers []string) (Page, error) {
 	removeStaleSaveFiles(dir)
 	if err := commitOutsideEdits(ctx, dir); err != nil {
 		return Page{}, err
@@ -548,11 +555,13 @@ func (f *Folder) SavePage(ctx context.Context, name, pagePath, content, baseHash
 	if _, err := git(ctx, dir, "add", "--", pagePath); err != nil {
 		return Page{}, ErrUnsupportedLayout
 	}
-	kind := "save"
-	if !exists {
-		kind = "create"
+	if kind == "" {
+		kind = "save"
+		if !exists {
+			kind = "create"
+		}
 	}
-	if err := commitAs(ctx, dir, actor, pageSubject(actor, summary, pageTitle(pagePath, content)), kind); err != nil {
+	if err := commitAs(ctx, dir, actor, pageSubject(actor, summary, pageTitle(pagePath, content)), kind, trailers...); err != nil {
 		return Page{}, err
 	}
 	page, _, err := readPageFile(dir, pagePath)
@@ -576,8 +585,10 @@ func pageSubject(actor Actor, summary, title string) string {
 }
 
 // commitAs commits what is staged, with the actor's identity and the trailers History reads.
-func commitAs(ctx context.Context, dir string, actor Actor, subject, kind string) error {
-	message := subject + "\n\nFactory-Actor: " + string(actor) + "\nFactory-Kind: " + kind
+// Extra trailers are whole "Key: value" lines.
+func commitAs(ctx context.Context, dir string, actor Actor, subject, kind string, trailers ...string) error {
+	lines := append([]string{"Factory-Actor: " + string(actor), "Factory-Kind: " + kind}, trailers...)
+	message := subject + "\n\n" + strings.Join(lines, "\n")
 	args := append(actorIdentity(actor), "commit", "--quiet", "-m", message)
 	if _, err := git(ctx, dir, args...); err != nil {
 		if errors.Is(err, ErrUnsafeGitConfig) {

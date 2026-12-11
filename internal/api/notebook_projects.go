@@ -226,6 +226,11 @@ type notebookRoute struct {
 	name string
 	// file is the page's base name, such as plan.md. It is empty for the page list.
 	file string
+	// history is set for a page's version list. version names one version of the page, and
+	// restore is set for restoring that version.
+	history bool
+	version string
+	restore bool
 }
 
 func isNotebookPath(path string) bool {
@@ -242,6 +247,12 @@ func parseNotebookRoute(path string) (notebookRoute, bool) {
 		return notebookRoute{name: parts[0]}, true
 	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
 		return notebookRoute{name: parts[0], file: parts[2]}, true
+	case len(parts) == 4 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history":
+		return notebookRoute{name: parts[0], file: parts[2], history: true}, true
+	case len(parts) == 5 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "":
+		return notebookRoute{name: parts[0], file: parts[2], version: parts[4]}, true
+	case len(parts) == 6 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "" && parts[5] == "restore":
+		return notebookRoute{name: parts[0], file: parts[2], version: parts[4], restore: true}, true
 	}
 	return notebookRoute{}, false
 }
@@ -253,6 +264,10 @@ func notebookRouteAllowed(path, method string) bool {
 		return false
 	case route.root:
 		return method == http.MethodGet || method == http.MethodPost
+	case route.restore:
+		return method == http.MethodPost
+	case route.history || route.version != "":
+		return method == http.MethodGet
 	case route.file == "":
 		return method == http.MethodGet
 	default:
@@ -287,11 +302,48 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrBadPageName.Error())
 		return
 	}
+	if route.history || route.version != "" {
+		if route.version != "" && !projectsfolder.ValidVersionID(route.version) {
+			writeError(w, http.StatusNotFound, "not_found", projectsfolder.ErrVersionNotFound.Error())
+			return
+		}
+		h.serveHistory(w, r, route, pagePath)
+		return
+	}
 	if r.Method == http.MethodGet {
 		h.notebookCall(w, r, http.StatusOK, "read_page", route.name, map[string]string{"path": pagePath})
 		return
 	}
 	h.savePage(w, r, route.name, pagePath)
+}
+
+// serveHistory answers the history routes of one page: the version list, one old version, and
+// restoring that version.
+func (h *Handler) serveHistory(w http.ResponseWriter, r *http.Request, route notebookRoute, pagePath string) {
+	switch {
+	case route.restore:
+		h.restoreVersion(w, r, route.name, pagePath, route.version)
+	case route.version != "":
+		h.notebookCall(w, r, http.StatusOK, "read_version", route.name, map[string]string{"path": pagePath, "version": route.version})
+	default:
+		h.notebookCall(w, r, http.StatusOK, "history", route.name, map[string]string{"path": pagePath})
+	}
+}
+
+// restoreVersion saves an old version of a page as the person's new save. The base hash is the
+// hash of the page the person was looking at; a page that changed since is refused with 409.
+func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, pagePath, version string) {
+	var input struct {
+		BaseHash string `json:"base_hash"`
+	}
+	if !decodeRemoteWorkerJSON(w, r, &input, maxNotebookRequestBytes) {
+		return
+	}
+	if !sha256HexPattern.MatchString(input.BaseHash) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	h.notebookCall(w, r, http.StatusOK, "restore_page", name, map[string]string{"path": pagePath, "version": version, "base_hash": input.BaseHash})
 }
 
 // notebookSummary is one ready notebook in the notebook list.

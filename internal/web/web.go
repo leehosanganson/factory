@@ -415,6 +415,12 @@ func notebookProxyAllowed(path, method string) bool {
 		return method == http.MethodGet
 	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
 		return method == http.MethodGet || method == http.MethodPut
+	case len(parts) == 4 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history":
+		return method == http.MethodGet
+	case len(parts) == 5 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "":
+		return method == http.MethodGet
+	case len(parts) == 6 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "" && parts[5] == "restore":
+		return method == http.MethodPost
 	}
 	return false
 }

@@ -1,6 +1,6 @@
 # Notebooks
 
-A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, and save a page. This is the data layer and REST channel only; there is no dashboard screen for notebooks yet.
+A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. This is the data layer and REST channel only; there is no dashboard screen for notebooks yet.
 
 ## Where notebooks live
 
@@ -17,6 +17,14 @@ Every notebook is a versioned project, so each change is recorded. A save made b
 A save sends the hash of the version the person last read. If the page has changed since then, the save is refused with a conflict and nothing is overwritten. Saving identical content returns the page without recording a change. A save with an empty hash creates a new page, and it is refused when the page already exists.
 
 Saves write to a temporary file in `pages/` first and then replace the page. A temporary file left behind by an interrupted save is ignored by listing and saving, and is removed once it is more than a minute old.
+
+## Page history
+
+Each page has a history, listed newest first by `GET /v1/folder/notebooks/{notebook}/pages/{file}/history`. Each version has an `id`, which is a full 40-character commit id, a `time`, a `who` of `You` for the person's own saves or `Factory` for anything else, and a short `description`. A Keep that merges work into a page appears as one version. The list holds at most 50 versions, and `truncated` is true when more exist. Who made a version is read from the commit's author, so every commit that is not the person's own, including the first commit, shows as `Factory`. Each commit also records its kind in a `Factory-Kind` trailer, and a restore records the version it restored in a `Factory-Restored` trailer.
+
+`GET /v1/folder/notebooks/{notebook}/pages/{file}/history/{version}` reads one old version without changing anything, and returns its `version` and its `content`. A version id that is not 40 lowercase hex characters, or that does not change this page, answers 404 `not_found`.
+
+`POST /v1/folder/notebooks/{notebook}/pages/{file}/history/{version}/restore` saves that version's content as a new save by the person. Its body is `{"base_hash": "<hash of the page the person is looking at>"}`, which is required. The restore uses the same stale check as a save, so when the page changed since, the answer is 409 `page_changed` and nothing is written. Restoring content the page already has makes no change.
 
 ## Reaching the Worker
 
