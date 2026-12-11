@@ -403,7 +403,20 @@ func templateListQueryAllowed(query map[string][]string) bool {
 	return true
 }
 
+// projectChecksProxyAllowed allows reading and saving one project's check preset.
+func projectChecksProxyAllowed(path, method string) bool {
+	rest, ok := strings.CutPrefix(path, "/ui/api/v1/projects/")
+	if !ok {
+		return false
+	}
+	alias, ok := strings.CutSuffix(rest, "/checks")
+	return ok && alias != "" && !strings.Contains(alias, "/") && (method == http.MethodGet || method == http.MethodPut)
+}
+
 func dashboardProxyAllowed(path, method string) bool {
+	if strings.HasPrefix(path, "/ui/api/v1/projects/") {
+		return projectChecksProxyAllowed(path, method)
+	}
 	if path == "/ui/api/v1/folder/projects" {
 		return method == http.MethodGet
 	}

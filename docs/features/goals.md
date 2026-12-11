@@ -1,6 +1,6 @@
 # Goals
 
-A goal is a named group of related requests in one project. It shows how many of its requests are done, in progress, or need attention, and lists the pull requests those requests produced. Goals are part of the REST service and the browser dashboard. The REST contract is in the [API specification](../openapi/rest-api-v1.json), at version 1.23.0.
+A goal is a named group of related requests in one project. It shows how many of its requests are done, in progress, or need attention, and lists the pull requests those requests produced. Goals are part of the REST service and the browser dashboard. The REST contract is in the [API specification](../openapi/rest-api-v1.json), at version 1.24.0.
 
 ## Who can do what
 

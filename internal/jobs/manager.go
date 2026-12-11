@@ -216,7 +216,12 @@ type ProviderOutcome struct {
 type VerificationCheck struct {
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
+	// Detail is one short, plain sentence about a failed check, such as the page and the missing file.
+	Detail string `json:"detail,omitempty"`
 }
+
+// MaxVerificationDetailBytes bounds one check's plain detail sentence.
+const MaxVerificationDetailBytes = 240
 
 const (
 	VerificationNotCompleted = "not_completed"
@@ -230,10 +235,16 @@ const (
 	VerificationCheckLint  = "lint"
 	VerificationCheckVet   = "vet"
 	VerificationCheckBuild = "build"
+	// VerificationCheckWebsite is the built-in check of a website's pages and local links.
+	VerificationCheckWebsite = "website"
 
 	LimitationNoChecksConfigured   = "No operator-configured verification checks were run."
 	LimitationNoProjectChecksFound = "Factory found no tests or checks to run in this project."
 	LimitationAgentNotVerdict      = "Agent-reported completion is not an independent correctness verdict."
+	// LimitationChecksChosenNone means the project's owner chose to check it themselves.
+	LimitationChecksChosenNone = "You chose to check this project yourself."
+	// LimitationNoWebPagesFound means the website check found no .html or .htm files.
+	LimitationNoWebPagesFound = "Factory found no web pages (.html files) in this project."
 )
 
 const MaxTaskReplyBytes = 8 << 10
@@ -354,7 +365,7 @@ func ValidVerificationChecks(checks []VerificationCheck) bool {
 	named := len(checks) > 0 && namedVerificationCheck(checks[0].Name)
 	seen := make(map[string]bool, len(checks))
 	for index, check := range checks {
-		if !validVerificationOutcome(check.Outcome) {
+		if !validVerificationOutcome(check.Outcome) || !validText(check.Detail, 0, MaxVerificationDetailBytes, false) {
 			return false
 		}
 		if named {
@@ -384,7 +395,7 @@ func ValidVerificationLimitations(limitations []string) bool {
 
 func namedVerificationCheck(name string) bool {
 	switch name {
-	case VerificationCheckTests, VerificationCheckLint, VerificationCheckVet, VerificationCheckBuild:
+	case VerificationCheckTests, VerificationCheckLint, VerificationCheckVet, VerificationCheckBuild, VerificationCheckWebsite:
 		return true
 	}
 	return false
@@ -392,7 +403,7 @@ func namedVerificationCheck(name string) bool {
 
 func knownVerificationLimitation(limitation string) bool {
 	switch limitation {
-	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict:
+	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound:
 		return true
 	}
 	return false
@@ -677,25 +688,26 @@ const legacySharedPrincipalID = "legacy-shared"
 
 // LocalManager is an in-memory bounded registry and pending queue.
 type LocalManager struct {
-	mu                 sync.Mutex
-	config             Config
-	jobs               map[string]*job
-	idempotency        map[idempotencyIdentity]string
-	provenance         map[issueProvenanceKey]string
-	threads            map[string]*threadRecord
-	threadIdempotency  map[idempotencyIdentity]string
-	threadJobKeys      map[threadJobIdentity]string
-	requestTemplates   map[string]RequestTemplate
-	goals              map[string]Goal
-	goalThreads        map[string]string
-	notifications      []memoryNotification
-	nextNotificationID int64
-	queue              []string
-	running            int
-	nextSequence       uint64
-	registryBytes      uint64
-	notify             chan struct{}
-	closed             bool
+	mu                  sync.Mutex
+	config              Config
+	jobs                map[string]*job
+	idempotency         map[idempotencyIdentity]string
+	provenance          map[issueProvenanceKey]string
+	threads             map[string]*threadRecord
+	threadIdempotency   map[idempotencyIdentity]string
+	threadJobKeys       map[threadJobIdentity]string
+	requestTemplates    map[string]RequestTemplate
+	projectCheckPresets map[string]string
+	goals               map[string]Goal
+	goalThreads         map[string]string
+	notifications       []memoryNotification
+	nextNotificationID  int64
+	queue               []string
+	running             int
+	nextSequence        uint64
+	registryBytes       uint64
+	notify              chan struct{}
+	closed              bool
 }
 
 var _ Manager = (*LocalManager)(nil)
@@ -725,17 +737,18 @@ func NewManager(config Config) (*LocalManager, error) {
 		return nil, fmt.Errorf("%w: capacity bounds are outside supported limits", ErrInvalidInput)
 	}
 	return &LocalManager{
-		config:            config,
-		jobs:              make(map[string]*job),
-		idempotency:       make(map[idempotencyIdentity]string),
-		provenance:        make(map[issueProvenanceKey]string),
-		threads:           make(map[string]*threadRecord),
-		threadIdempotency: make(map[idempotencyIdentity]string),
-		threadJobKeys:     make(map[threadJobIdentity]string),
-		requestTemplates:  make(map[string]RequestTemplate),
-		goals:             make(map[string]Goal),
-		goalThreads:       make(map[string]string),
-		notify:            make(chan struct{}),
+		config:              config,
+		jobs:                make(map[string]*job),
+		idempotency:         make(map[idempotencyIdentity]string),
+		provenance:          make(map[issueProvenanceKey]string),
+		threads:             make(map[string]*threadRecord),
+		threadIdempotency:   make(map[idempotencyIdentity]string),
+		threadJobKeys:       make(map[threadJobIdentity]string),
+		requestTemplates:    make(map[string]RequestTemplate),
+		projectCheckPresets: make(map[string]string),
+		goals:               make(map[string]Goal),
+		goalThreads:         make(map[string]string),
+		notify:              make(chan struct{}),
 	}, nil
 }
 

@@ -106,20 +106,20 @@ func TestPlanRemoteChecksPrefersConfiguredAndHonorsOptOut(t *testing.T) {
 	dir := t.TempDir()
 	writeProjectFiles(t, dir, map[string]string{"Makefile": "test:\n\ttrue\n"})
 	configured := [][]string{{"test", "-d", "."}}
-	plan := planRemoteChecks(configRemoteWithChecks(configured, nil), dir)
+	plan := planRemoteChecks(configRemoteWithChecks(configured, nil), dir, restjobs.ProjectChecksAutomatic)
 	if len(plan.checks) != 1 || plan.checks[0].Advisory || plan.checks[0].Name != "check-01" || plan.limitation != "" {
 		t.Fatalf("configured checks did not win: %+v", plan)
 	}
 	off := false
-	plan = planRemoteChecks(configRemoteWithChecks(nil, &off), dir)
+	plan = planRemoteChecks(configRemoteWithChecks(nil, &off), dir, restjobs.ProjectChecksAutomatic)
 	if len(plan.checks) != 0 || plan.limitation != restjobs.LimitationNoChecksConfigured {
 		t.Fatalf("auto_checks=false: %+v", plan)
 	}
-	plan = planRemoteChecks(configRemoteWithChecks(nil, nil), dir)
+	plan = planRemoteChecks(configRemoteWithChecks(nil, nil), dir, restjobs.ProjectChecksAutomatic)
 	if len(plan.checks) != 1 || !plan.checks[0].Advisory || plan.checks[0].Name != restjobs.VerificationCheckTests {
 		t.Fatalf("default auto detection: %+v", plan)
 	}
-	plan = planRemoteChecks(configRemoteWithChecks(nil, nil), t.TempDir())
+	plan = planRemoteChecks(configRemoteWithChecks(nil, nil), t.TempDir(), restjobs.ProjectChecksAutomatic)
 	if len(plan.checks) != 0 || plan.limitation != restjobs.LimitationNoProjectChecksFound {
 		t.Fatalf("empty project: %+v", plan)
 	}

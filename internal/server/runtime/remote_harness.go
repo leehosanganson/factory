@@ -82,7 +82,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	var plan remoteCheckPlan
 	if err == nil {
-		plan = planRemoteChecks(config, ws.WorktreePath)
+		plan = planRemoteChecks(config, ws.WorktreePath, claim.ChecksPreset)
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	}
 	// Changes are computed after checks, so advisory checks have already removed

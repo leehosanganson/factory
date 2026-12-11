@@ -114,6 +114,10 @@ On the Settings page, operators see "Your projects folder": the folder's path, w
 
 The first-run card on Requests offers a third option, "Use a folder in your projects folder". The project picker labels a folder project "(projects folder)". A finished request in a folder project shows "Your changes are saved in <project> on branch factory/<first 8 characters of the request ID>." Operators also get "Apply to project" and "Undo". A refusal is shown as a plain sentence, such as uncommitted changes in the project. Teammates see the saved-in line only. A zip download appears only when the request has one.
 
+## How Factory checks projects (operators)
+
+On a finished request that Factory did not check, the operator sees "Tell Factory how to check this project". It opens three choices: Automatic, "Check the website's pages and links", and "I'll check it myself". Save applies to the next request in that project only; nothing is run again. Teammates do not see this control. The Settings page lists each project with the same choice under "How Factory checks projects". A result the owner chose not to check reads as a choice, not a warning. A failed website check shows its first problem in plain words.
+
 ## Notifications on your phone
 
 The Requests board shows **Notifications** with two choices. **On this computer** is the browser control described above. **On your phone** depends on the address Factory is open at.

@@ -30,6 +30,11 @@ type remoteCheck struct {
 	Name     string
 	Argv     []string
 	Advisory bool
+	// Website marks the built-in website check, which runs no program. Pages and
+	// PagesCapped record the HTML files it reads, listed when the plan was made.
+	Website     bool
+	Pages       []string
+	PagesCapped bool
 }
 
 // remoteCheckPlan lists the checks to run. When it has none, limitation
@@ -50,11 +55,18 @@ func configuredCheckPlan(checks [][]string) remoteCheckPlan {
 	return plan
 }
 
-// planRemoteChecks chooses operator-configured checks, then advisory project
-// checks detected in worktree, unless auto_checks is disabled.
-func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree string) remoteCheckPlan {
+// planRemoteChecks chooses operator-configured checks first. Otherwise the
+// project's chosen preset decides; automatic (or a missing or unknown preset)
+// uses advisory project checks detected in worktree, unless auto_checks is disabled.
+func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree, preset string) remoteCheckPlan {
 	if len(config.VerificationChecks) > 0 {
 		return configuredCheckPlan(config.VerificationChecks)
+	}
+	switch preset {
+	case restjobs.ProjectChecksNone:
+		return remoteCheckPlan{limitation: restjobs.LimitationChecksChosenNone}
+	case restjobs.ProjectChecksWebsite:
+		return websiteCheckPlan(worktree)
 	}
 	if !config.AutoChecksEnabled() {
 		return configuredCheckPlan(nil)
@@ -67,6 +79,15 @@ func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree string) rem
 		plan.limitation = ""
 	}
 	return plan
+}
+
+// websiteCheckPlan plans the built-in website check when the worktree has HTML pages.
+func websiteCheckPlan(worktree string) remoteCheckPlan {
+	pages := listWebsitePages(worktree)
+	if len(pages.pages) == 0 {
+		return remoteCheckPlan{limitation: restjobs.LimitationNoWebPagesFound}
+	}
+	return remoteCheckPlan{checks: []remoteCheck{{Name: restjobs.VerificationCheckWebsite, Website: true, Pages: pages.pages, PagesCapped: pages.capped}}}
 }
 
 func (p remoteCheckPlan) evidence() restjobs.VerificationEvidence {
@@ -93,6 +114,14 @@ func runRemoteChecks(ctx context.Context, workdir string, checks [][]string) (re
 func runRemoteCheckPlan(ctx context.Context, workdir string, plan remoteCheckPlan, cacheRoot string) (restjobs.VerificationEvidence, error) {
 	evidence := plan.evidence()
 	if len(plan.checks) == 0 {
+		return evidence, nil
+	}
+	if plan.checks[0].Website {
+		// The website check reads files only, so it skips the advisory process setup.
+		evidence.Checks[0] = runWebsiteCheck(ctx, workdir, plan.checks[0])
+		if evidence.Checks[0].Outcome == restjobs.VerificationCanceled {
+			return evidence, ctx.Err()
+		}
 		return evidence, nil
 	}
 	var env []string
