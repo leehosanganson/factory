@@ -79,6 +79,72 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'notebooks',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook new form',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('button', { name: 'New notebook', exact: true }).click();
+      await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook page list',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+      await expect(page.getByRole('list', { name: 'Skipped files' })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook page',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook editor',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+      await expect(page.getByLabel('Page text')).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook stale save',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+      await page.getByLabel('Page text').fill('# Renovation plan\n\nA typed change.');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+    },
+  },
+  {
     name: 'first run',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
@@ -89,6 +155,22 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
 ];
+
+// mockNotebooks answers the notebook routes with one notebook, one page and one skipped file. Saves are
+// refused as stale, so the stale state can be scanned.
+async function mockNotebooks(page: Page) {
+  const updated = created;
+  const content = '# Renovation plan\n\nA short page for the accessibility check.';
+  const info = { file: 'plan.md', title: 'Renovation plan', hash: 'a'.repeat(64), size: content.length, updated_at: updated };
+  await page.route('**/ui/api/v1/folder/notebooks**', (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/ui/api/v1/folder/notebooks') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
+    if (path.endsWith('/pages')) return route.fulfill({ json: { pages: [info], truncated: false, skipped: [{ file: 'archive.md', problem: 'This file is larger than 256 KB.' }] } });
+    if (request.method() === 'PUT') return route.fulfill({ status: 409, json: { error: { code: 'page_changed', message: 'This page changed while you were editing. Reload it to see the new version.' } } });
+    return route.fulfill({ json: { page: info, content } });
+  });
+}
 
 function describe(violations: Violation[]) {
   return violations.map((violation) => `${violation.impact ?? 'unknown'} ${violation.id}: ${violation.help} (${violation.nodes.map((node) => `${JSON.stringify(node.target)} ${node.failureSummary?.split('\n').pop() ?? ''}`).join('; ')})`);

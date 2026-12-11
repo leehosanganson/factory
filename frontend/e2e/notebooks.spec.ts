@@ -1,0 +1,450 @@
+import { expect, test } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import type { Runtime } from './runtime.js';
+import { expectNoBannedNotebookWords } from './notebook-wording.js';
+
+// The notebook screens against mocked /ui/api/v1/folder/notebooks routes. The mock keeps files
+// in memory and checks base hashes the way the Worker does, so a stale save is refused for real.
+// Screenshots go to NOTEBOOK_SHOT_DIR, or to .local/notebooks-b in the checkout.
+const shotDir = process.env.NOTEBOOK_SHOT_DIR ?? resolve(process.cwd(), '..', '.local', 'notebooks-b');
+const created = '2026-12-10T09:00:00Z';
+const widths = [
+  { name: '1280', width: 1280, height: 900 },
+  { name: '390', width: 390, height: 844 },
+];
+const staleText = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
+const leaveText = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
+const discardText = 'Discard your unsaved text?';
+const planText = [
+  '# Renovation plan',
+  '',
+  'The kitchen needs new **cabinets** and *careful* planning, with `code` too.',
+  '',
+  '- Order cabinets',
+  '- Book the electrician',
+  '',
+  '1. Measure the room',
+  '2. Get two quotes',
+  '',
+  '> Ask the builder about timing.',
+  '',
+  '```',
+  'const budget = 4000;',
+  '```',
+  '',
+  'See [the council](https://example.com/council) for the rules.',
+  '',
+  '## Next steps',
+  '',
+  '### Contractors',
+  '',
+  'Call two contractors this week.',
+].join('\n');
+
+type Notebook = { title: string; pages: Record<string, string>; skipped: { file: string; problem: string }[] };
+type Mock = { notebooks: Record<string, Notebook>; saves: { file: string; baseHash: string; content: string }[]; created: string[] };
+
+const sha = (content: string) => createHash('sha256').update(content).digest('hex');
+
+function freshMock(): Mock {
+  return {
+    notebooks: {
+      'house-plan': {
+        title: 'House renovation plan',
+        pages: { 'plan.md': planText, 'budget.md': '# Budget\n\nKeep the total under 40,000.' },
+        skipped: [{ file: 'archive.md', problem: 'This file is larger than 256 KB.' }],
+      },
+    },
+    saves: [],
+    created: [],
+  };
+}
+
+async function fixture(): Promise<Runtime> {
+  const path = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+async function shot(page: Page, name: string) {
+  mkdirSync(shotDir, { recursive: true });
+  await page.screenshot({ path: `${shotDir}/${name}.png`, fullPage: true });
+}
+
+async function expectNoHorizontalScroll(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+// The controls and links on a notebook screen are at least 44px tall, measured in one evaluate.
+async function expectTapTargets(page: Page) {
+  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).map((element) => ({
+    label: element.textContent?.trim() || element.id || element.tagName,
+    height: element.getBoundingClientRect().height,
+  })));
+  expect(heights.length).toBeGreaterThan(0);
+  for (const target of heights) expect(target.height, target.label).toBeGreaterThanOrEqual(44);
+}
+
+// checkAt runs the layout, tap target and wording checks at each width. Named screen states also save
+// a screenshot per width; the other checks pass shoot as false.
+async function checkAt(page: Page, state: string, shoot = true) {
+  for (const size of widths) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await expectNoHorizontalScroll(page);
+    await expectTapTargets(page);
+    await expectNoBannedNotebookWords(page);
+    if (shoot) await shot(page, `${state}-${size.name}`);
+  }
+}
+
+function pageInfo(file: string, content: string) {
+  const heading = /^# (.+)$/m.exec(content);
+  return { file, title: heading ? heading[1] : file, hash: sha(content), size: Buffer.byteLength(content), updated_at: created };
+}
+
+// The mock answers the notebook routes from the in-memory store, as the Worker would.
+async function serveNotebooks(route: Route, mock: Mock) {
+  const request = route.request();
+  const path = new URL(request.url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
+  const parts = path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  if (parts.length === 0 && request.method() === 'GET') {
+    const notebooks = Object.entries(mock.notebooks).map(([name, notebook]) => ({ name, title: notebook.title }));
+    return route.fulfill({ json: { notebooks } });
+  }
+  if (parts.length === 0 && request.method() === 'POST') {
+    const body = request.postDataJSON() as { title: string; template: string };
+    const name = body.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    mock.created.push(`${body.title}|${body.template}`);
+    mock.notebooks[name] = { title: body.title, pages: { 'welcome.md': '# Welcome\n\nStart writing here.' }, skipped: [] };
+    return route.fulfill({ status: 201, json: { name, title: body.title } });
+  }
+  const notebook = mock.notebooks[parts[0]];
+  if (!notebook) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This notebook is not in your projects folder.' } } });
+  if (parts[1] === 'pages' && parts.length === 2) {
+    const pages = Object.entries(notebook.pages).map(([file, content]) => pageInfo(file, content));
+    return route.fulfill({ json: { pages, truncated: false, skipped: notebook.skipped } });
+  }
+  const file = parts[2];
+  const content = notebook.pages[file];
+  if (parts[1] !== 'pages' || content === undefined) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This page is not in this notebook.' } } });
+  if (request.method() === 'GET') return route.fulfill({ json: { page: pageInfo(file, content), content } });
+  const body = request.postDataJSON() as { content: string; base_hash: string };
+  mock.saves.push({ file, baseHash: body.base_hash, content: body.content });
+  if (body.base_hash !== sha(content)) {
+    return route.fulfill({ status: 409, json: { error: { code: 'page_changed', message: 'This page changed while you were editing. Reload it to see the new version.' } } });
+  }
+  notebook.pages[file] = body.content;
+  return route.fulfill({ json: { page: pageInfo(file, body.content) } });
+}
+
+async function open(page: Page, mock: Mock) {
+  const runtime = await fixture();
+  await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveNotebooks(route, mock));
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
+}
+
+async function openPlan(page: Page) {
+  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+}
+
+test('lists notebooks, creates one from a template, and opens it', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
+  await checkAt(page, 'list');
+  await page.getByRole('button', { name: 'New notebook', exact: true }).click();
+  await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New notebook', exact: true, level: 2 })).toBeVisible();
+  const create = page.getByRole('button', { name: 'Create notebook', exact: true });
+  await expect(create).toBeDisabled();
+  await expect(create).toHaveAccessibleDescription('Add a title first.');
+  await checkAt(page, 'new-notebook');
+  await page.getByLabel('Notebook title').fill('Garden plan');
+  await page.getByLabel('Start from').selectOption({ label: 'Product research' });
+  await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Garden plan', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Welcome', exact: true })).toBeVisible();
+  expect(mock.created).toEqual(['Garden plan|product-research']);
+});
+
+test('a page renders from Markdown, hides the repeated title, and keeps each block source lines', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  const blocks = await page.$$eval('.markdown [data-line-start]', (elements) => elements.map((element) => ({
+    tag: element.tagName.toLowerCase(),
+    start: (element as HTMLElement).dataset.lineStart,
+    end: (element as HTMLElement).dataset.lineEnd,
+  })));
+  // Line 1 is the page title, which the page heading already shows, so the read view leaves it out.
+  expect(blocks.find((block) => block.start === '1')).toBeUndefined();
+  expect(blocks).toEqual(expect.arrayContaining([
+    { tag: 'p', start: '3', end: '3' },
+    { tag: 'ul', start: '5', end: '6' },
+    { tag: 'li', start: '5', end: '5' },
+    { tag: 'li', start: '6', end: '6' },
+    { tag: 'ol', start: '8', end: '9' },
+    { tag: 'blockquote', start: '11', end: '11' },
+    { tag: 'pre', start: '13', end: '15' },
+    { tag: 'h3', start: '19', end: '19' },
+    { tag: 'h4', start: '21', end: '21' },
+  ]));
+  const markdown = page.locator('.markdown');
+  await expect(markdown.locator('h1')).toHaveCount(0);
+  await expect(markdown.locator('p').first().locator('strong')).toHaveText('cabinets');
+  await expect(markdown.locator('p').first().locator('em')).toHaveText('careful');
+  await expect(markdown.locator('code').first()).toHaveText('code');
+  await expect(markdown.locator('pre code')).toHaveText('const budget = 4000;');
+  const council = markdown.getByRole('link', { name: 'the council', exact: true });
+  await expect(council).toHaveAttribute('href', 'https://example.com/council');
+  await expect(council).toHaveAttribute('target', '_blank');
+  await expect(council).toHaveAttribute('rel', 'noopener noreferrer');
+  const linkColor = await council.evaluate((element) => getComputedStyle(element).color);
+  const bodyColor = await page.locator('.notebook-page h1').evaluate((element) => getComputedStyle(element).color);
+  expect(linkColor).not.toBe(bodyColor);
+  await checkAt(page, 'rendered-page');
+});
+
+test('the rendered page refuses unsafe links and stays bounded on unusual input', async ({ page }) => {
+  const mock = freshMock();
+  const long = 'x'.repeat(20000);
+  mock.notebooks['render-checks'] = {
+    title: 'Render checks',
+    pages: {
+      'links.md': '# Link checks\n\n[bad](JaVaScRiPt:alert(1)) and [plain](http:foo) and [ok](https://example.com/a) and [nested [brackets]](https://example.com/n).',
+      'stress.md': [
+        '# Stress checks',
+        '',
+        `[${'['.repeat(20000)}`,
+        '',
+        `${'*a '.repeat(5000)}end`,
+        '',
+        `# a${' '.repeat(20000)}x`,
+        '',
+        `# ${' '.repeat(20000)}\u2028y`,
+        '',
+        `- ${' '.repeat(20000)}\u2028y`,
+        '',
+        `1. ${' '.repeat(20000)}\ry`,
+        '',
+        `* ${' '.repeat(20000)}\u00a0y`,
+        '',
+        `${'`'.repeat(5000)}x`,
+        '',
+        `${'> '.repeat(40)}deep text`,
+        '',
+        long,
+      ].join('\n'),
+    },
+    skipped: [],
+  };
+  await open(page, mock);
+  await page.getByRole('link', { name: 'Render checks', exact: true }).click();
+  await page.getByRole('link', { name: 'Link checks', exact: true }).click();
+  const markdown = page.locator('.markdown');
+  await expect(markdown).toContainText('bad (JaVaScRiPt:alert(1))');
+  await expect(markdown).toContainText('plain (http:foo)');
+  const hrefs = await markdown.locator('a').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  // Brackets inside a link label do not make a link; the text stays as written.
+  expect(hrefs).toEqual(['https://example.com/a']);
+  await expect(markdown).toContainText('[nested [brackets]](https://example.com/n).');
+  await checkAt(page, 'links', false);
+
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await page.getByRole('link', { name: 'Stress checks', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Stress checks', exact: true, level: 1 })).toBeVisible();
+  const stress = page.locator('.markdown');
+  await expect(stress).toContainText('deep text');
+  // Quotes nest at most eight levels. A deeper > stays as ordinary text.
+  await expect(stress.locator('blockquote blockquote blockquote blockquote blockquote blockquote blockquote blockquote blockquote')).toHaveCount(0);
+  await expect(stress).toContainText('> > >');
+  await expectNoHorizontalScroll(page);
+  await expectNoBannedNotebookWords(page);
+});
+
+test('the notebook list shows skipped files with their plain reason', async ({ page }) => {
+  await open(page, freshMock());
+  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+  const skipped = page.getByRole('list', { name: 'Skipped files' });
+  await expect(skipped).toContainText('Skipped');
+  await expect(skipped).toContainText('archive.md');
+  await expect(skipped).toContainText('This file is larger than 256 KB.');
+  await checkAt(page, 'page-list');
+});
+
+test('saving an edited page sends its base hash and shows the new text', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  // Opening the editor shows no banner or notice, only the text and the actions.
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await checkAt(page, 'editor');
+  await page.getByLabel('Page text').fill('# Renovation plan\n\nNew kitchen plan.');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await expect(page.getByText('New kitchen plan.', { exact: true })).toBeVisible();
+  expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: '# Renovation plan\n\nNew kitchen plan.' }]);
+});
+
+test('a stale save keeps the typed text and offers Reload beside Cancel', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  const typed = 'My notes on the cabinets, typed while away.';
+  await page.getByLabel('Page text').fill(typed);
+  // Someone else changes the page after this person opened it.
+  mock.notebooks['house-plan'].pages['plan.md'] = '# Renovation plan\n\nChanged by someone else.';
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(staleText);
+  await expect(page.getByLabel('Page text')).toHaveValue(typed);
+  await checkAt(page, 'stale');
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Latest version' })).toContainText('Changed by someone else.');
+  await expect(page.getByLabel('Page text')).toHaveValue(typed);
+  await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCount(0);
+  await checkAt(page, 'latest-version');
+});
+
+test('save errors from the server show a plain message and keep the text', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await openPlan(page);
+  const failures = [
+    { status: 503, code: 'notebook_unavailable', message: "Factory can't reach your notebooks right now. Your text is kept. Try Save again in a moment." },
+    { status: 504, code: 'notebook_timeout', message: 'Saving took too long. Your text is kept. Try Save again.' },
+    { status: 409, code: 'notebook_busy', message: 'Another save is still running for this notebook. Try Save again in a moment.' },
+  ];
+  let next = 0;
+  await page.route('**/ui/api/v1/folder/notebooks/house-plan/pages/plan.md', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const failure = failures[next++];
+    return route.fulfill({ status: failure.status, json: { error: { code: failure.code, message: failure.message } } });
+  });
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  const typed = 'A plan I want to keep.';
+  await page.getByLabel('Page text').fill(typed);
+  for (const failure of failures) {
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText(failure.message);
+    await expect(page.getByLabel('Page text')).toHaveValue(typed);
+    await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCount(0);
+  }
+  await checkAt(page, 'save-error', false);
+});
+
+test('unsaved text asks before Cancel or leaving the page', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Half a thought');
+  // A click that opens a confirm does not finish until the confirm is answered, so the click is started
+  // first, the dialog is answered, and then the click is awaited.
+  const cancelling = page.waitForEvent('dialog');
+  const cancelClick = page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const discard = await cancelling;
+  expect(discard.message()).toBe(discardText);
+  await discard.dismiss();
+  await cancelClick;
+  const leaving = page.waitForEvent('dialog');
+  const backClick = page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  const leave = await leaving;
+  expect(leave.message()).toBe(leaveText);
+  await leave.dismiss();
+  await backClick;
+  // Both dismissed: the editor still holds the text and the page is still open.
+  await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
+  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought');
+});
+
+test('unsaved text survives leaving the page and is offered again on return', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Half a thought, typed before going back.');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Pages' })).toBeVisible();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
+  await expect(offer).toContainText('You have unsaved text from earlier.');
+  await checkAt(page, 'restore-offer');
+  await offer.getByRole('button', { name: 'Restore it', exact: true }).click();
+  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought, typed before going back.');
+});
+
+test('Edit page keeps an offered draft visible until it is restored or discarded', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Kept for later.');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
+  await expect(offer).toBeVisible();
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await expect(offer).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toHaveCount(0);
+  // Cancel with no edits leaves the offered draft in place.
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(offer).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toBeVisible();
+  await checkAt(page, 'restore-offer');
+  await page.getByRole('region', { name: 'Unsaved text from earlier' }).getByRole('button', { name: 'Restore it', exact: true }).click();
+  await expect(page.getByLabel('Page text')).toHaveValue('Kept for later.');
+});
+
+test('a discarded draft is not offered again', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Something to throw away.');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
+  await offer.getByRole('button', { name: 'Discard it', exact: true }).click();
+  await expect(offer).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toHaveCount(0);
+});
+
+test('Sign out keeps the page open while unsaved text is not confirmed', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Keep me.');
+  const signingOut = page.waitForEvent('dialog');
+  const signOutClick = page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const prompt = await signingOut;
+  expect(prompt.message()).toBe(leaveText);
+  await prompt.dismiss();
+  await signOutClick;
+  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByLabel('Page text')).toHaveValue('Keep me.');
+});
+
+test('the notebook screens pass the wording and layout checks at both widths', async ({ page }) => {
+  await open(page, freshMock());
+  await checkAt(page, 'wording', false);
+  await page.getByRole('button', { name: 'New notebook', exact: true }).click();
+  await expectNoBannedNotebookWords(page);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+  await expectNoBannedNotebookWords(page);
+});
