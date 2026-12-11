@@ -14,17 +14,22 @@ type Block =
   | { kind: 'quote'; blocks: Block[]; start: number; end: number }
   | { kind: 'code'; text: string; start: number; end: number };
 
-const headingLine = /^\s{0,3}(#{1,6})\s+(.*?)\s*$/;
+// Patterns here are anchored and have no nested or overlapping quantifiers, so a long line
+// parses in linear time.
+const headingLine = /^[ \t]{0,3}(#{1,6})[ \t]+(.*)$/;
+const maxQuoteDepth = 8;
 const fenceLine = /^\s{0,3}(`{3,}|~{3,})/;
 const quoteLine = /^\s{0,3}>/;
 const itemLine = /^\s{0,3}([-*+]|\d{1,9}[.)])\s+(.*)$/;
 
-function startsBlock(line: string): boolean {
-  return headingLine.test(line) || fenceLine.test(line) || quoteLine.test(line) || itemLine.test(line);
+function startsBlock(line: string, quotes: boolean): boolean {
+  return headingLine.test(line) || fenceLine.test(line) || (quotes && quoteLine.test(line)) || itemLine.test(line);
 }
 
 // parseBlocks reads lines whose first line is numbered first (1-based) and returns the blocks.
-function parseBlocks(lines: string[], first: number): Block[] {
+// Block quotes nest at most maxQuoteDepth levels; a deeper > is ordinary text.
+function parseBlocks(lines: string[], first: number, depth: number): Block[] {
+  const quotes = depth < maxQuoteDepth;
   const blocks: Block[] = [];
   let i = 0;
   while (i < lines.length) {
@@ -46,18 +51,18 @@ function parseBlocks(lines: string[], first: number): Block[] {
     }
     const heading = headingLine.exec(raw);
     if (heading) {
-      blocks.push({ kind: 'heading', level: heading[1].length, text: heading[2], start: line, end: line });
+      blocks.push({ kind: 'heading', level: heading[1].length, text: heading[2].trim(), start: line, end: line });
       i++;
       continue;
     }
-    if (quoteLine.test(raw)) {
+    if (quotes && quoteLine.test(raw)) {
       const inner: string[] = [];
       let j = i;
-      while (j < lines.length && quoteLine.test(lines[j])) {
+      while (j < lines.length && quotes && quoteLine.test(lines[j])) {
         inner.push(lines[j].replace(/^\s{0,3}>\s?/, ''));
         j++;
       }
-      blocks.push({ kind: 'quote', blocks: parseBlocks(inner, line), start: line, end: first + j - 1 });
+      blocks.push({ kind: 'quote', blocks: parseBlocks(inner, line, depth + 1), start: line, end: first + j - 1 });
       i = j;
       continue;
     }
@@ -85,7 +90,7 @@ function parseBlocks(lines: string[], first: number): Block[] {
     }
     const parts = [raw.trim()];
     let j = i + 1;
-    while (j < lines.length && lines[j].trim() !== '' && !startsBlock(lines[j])) {
+    while (j < lines.length && lines[j].trim() !== '' && !startsBlock(lines[j], quotes)) {
       parts.push(lines[j].trim());
       j++;
     }
@@ -97,12 +102,16 @@ function parseBlocks(lines: string[], first: number): Block[] {
 
 // The alternatives are: inline code, a link, strong with ** or __, and emphasis with * or _.
 // An underscore pair must not touch a word character, so names such as my_file stay as they are.
-const inlinePattern = /`([^`\n]+)`|\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|\*([^*\n]+?)\*|(?<!\w)_([^_\n]+?)_(?!\w)/g;
+// Every span is capped, so an unmatched delimiter costs a bounded search, not the rest of the text.
+const inlinePattern = /`([^`\n]{1,300})`|\[([^\]\n]{1,200})\]\(((?:[^()\s]|\([^()\s]{0,200}\)){1,300})\)|\*\*([^*\n]{1,300}?)\*\*|__([^_\n]{1,300}?)__|\*([^*\n]{1,300}?)\*|(?<!\w)_([^_\n]{1,300}?)_(?!\w)/g;
 
+// safeHref accepts only an absolute http or https address. The // after the scheme is required,
+// so http:foo and mixed-case javascript: schemes are never links.
 function safeHref(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false;
   try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    new URL(url);
+    return true;
   } catch {
     return false;
   }
@@ -169,7 +178,11 @@ function renderBlock(block: Block, index: number, shift: number): ReactNode {
 }
 
 // shift moves every heading down that many levels, so a page with its own title keeps one h1.
-export function Markdown({ source, shift = 0 }: { source: string; shift?: number }) {
+// skipTitle hides a first level-1 heading with that text, since the page already shows it as its title.
+export function Markdown({ source, shift = 0, skipTitle }: { source: string; shift?: number; skipTitle?: string }) {
   const lines = source.split('\n').map((line) => line.replace(/\r$/, ''));
-  return <div className="markdown">{parseBlocks(lines, 1).map((block, index) => renderBlock(block, index, shift))}</div>;
+  const blocks = parseBlocks(lines, 1, 0);
+  const first = blocks[0];
+  const shown = skipTitle !== undefined && first?.kind === 'heading' && first.level === 1 && first.text === skipTitle.trim() ? blocks.slice(1) : blocks;
+  return <div className="markdown">{shown.map((block, index) => renderBlock(block, index, shift))}</div>;
 }

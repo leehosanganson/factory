@@ -16,6 +16,9 @@ const widths = [
   { name: '1280', width: 1280, height: 900 },
   { name: '390', width: 390, height: 844 },
 ];
+const staleText = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
+const leaveText = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
+const discardText = 'Discard your unsaved text?';
 const planText = [
   '# Renovation plan',
   '',
@@ -33,7 +36,7 @@ const planText = [
   'const budget = 4000;',
   '```',
   '',
-  'See [the council](https://example.com/council) and [the bad link](javascript:alert(1)).',
+  'See [the council](https://example.com/council) for the rules.',
 ].join('\n');
 
 type Notebook = { title: string; pages: Record<string, string>; skipped: { file: string; problem: string }[] };
@@ -73,12 +76,24 @@ async function expectNoHorizontalScroll(page: Page) {
 
 // The controls and links on a notebook screen are at least 44px tall, measured in one evaluate.
 async function expectTapTargets(page: Page) {
-  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).map((element) => ({
+  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
   })));
   expect(heights.length).toBeGreaterThan(0);
   for (const target of heights) expect(target.height, target.label).toBeGreaterThanOrEqual(44);
+}
+
+// checkAt runs the layout, tap target and wording checks at each width. Named screen states also save
+// a screenshot per width; the other checks pass shoot as false.
+async function checkAt(page: Page, state: string, shoot = true) {
+  for (const size of widths) {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await expectNoHorizontalScroll(page);
+    await expectTapTargets(page);
+    await expectNoBannedNotebookWords(page);
+    if (shoot) await shot(page, `${state}-${size.name}`);
+  }
 }
 
 function pageInfo(file: string, content: string) {
@@ -142,33 +157,29 @@ test('lists notebooks, creates one from a template, and opens it', async ({ page
   const mock = freshMock();
   await open(page, mock);
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
+  await checkAt(page, 'list');
   await page.getByRole('button', { name: 'New notebook', exact: true }).click();
+  await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
+  await checkAt(page, 'new-notebook');
   await page.getByLabel('Notebook title').fill('Garden plan');
   await page.getByLabel('Start from').selectOption({ label: 'Product research' });
   await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Garden plan', exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Welcome', exact: true })).toBeVisible();
   expect(mock.created).toEqual(['Garden plan|product-research']);
-  for (const size of widths) {
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await expectNoHorizontalScroll(page);
-    await expectTapTargets(page);
-    await expectNoBannedNotebookWords(page);
-  }
 });
 
-test('a page renders from Markdown with each block carrying its source lines', async ({ page }) => {
+test('a page renders from Markdown, hides the repeated title, and keeps each block source lines', async ({ page }) => {
   await open(page, freshMock());
-  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
-  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+  await openPlan(page);
   const blocks = await page.$$eval('.markdown [data-line-start]', (elements) => elements.map((element) => ({
     tag: element.tagName.toLowerCase(),
     start: (element as HTMLElement).dataset.lineStart,
     end: (element as HTMLElement).dataset.lineEnd,
   })));
+  // Line 1 is the page title, which the page heading already shows, so the read view leaves it out.
+  expect(blocks.find((block) => block.start === '1')).toBeUndefined();
   expect(blocks).toEqual(expect.arrayContaining([
-    { tag: 'h2', start: '1', end: '1' },
     { tag: 'p', start: '3', end: '3' },
     { tag: 'ul', start: '5', end: '6' },
     { tag: 'li', start: '5', end: '5' },
@@ -178,6 +189,7 @@ test('a page renders from Markdown with each block carrying its source lines', a
     { tag: 'pre', start: '13', end: '15' },
   ]));
   const markdown = page.locator('.markdown');
+  await expect(markdown.locator('h1')).toHaveCount(0);
   await expect(markdown.locator('p').first().locator('strong')).toHaveText('cabinets');
   await expect(markdown.locator('p').first().locator('em')).toHaveText('careful');
   await expect(markdown.locator('code').first()).toHaveText('code');
@@ -186,16 +198,59 @@ test('a page renders from Markdown with each block carrying its source lines', a
   await expect(council).toHaveAttribute('href', 'https://example.com/council');
   await expect(council).toHaveAttribute('target', '_blank');
   await expect(council).toHaveAttribute('rel', 'noopener noreferrer');
-  // A javascript link is shown as text with its address, and is not a link.
-  await expect(markdown.locator('a')).toHaveCount(1);
-  await expect(markdown).toContainText('the bad link (javascript:alert(1))');
-  for (const size of widths) {
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await expectNoHorizontalScroll(page);
-    await expectTapTargets(page);
-    await expectNoBannedNotebookWords(page);
-    await shot(page, `page-${size.name}`);
-  }
+  const linkColor = await council.evaluate((element) => getComputedStyle(element).color);
+  const bodyColor = await page.locator('.notebook-page h1').evaluate((element) => getComputedStyle(element).color);
+  expect(linkColor).not.toBe(bodyColor);
+  await checkAt(page, 'rendered-page');
+});
+
+test('the rendered page refuses unsafe links and stays bounded on unusual input', async ({ page }) => {
+  const mock = freshMock();
+  const long = 'x'.repeat(20000);
+  mock.notebooks['render-checks'] = {
+    title: 'Render checks',
+    pages: {
+      'links.md': '# Link checks\n\n[bad](JaVaScRiPt:alert(1)) and [plain](http:foo) and [ok](https://example.com/a) and [nested [brackets]](https://example.com/n).',
+      'stress.md': [
+        '# Stress checks',
+        '',
+        `[${'['.repeat(20000)}`,
+        '',
+        `${'*a '.repeat(5000)}end`,
+        '',
+        `# a${' '.repeat(20000)}x`,
+        '',
+        `${'`'.repeat(5000)}x`,
+        '',
+        `${'> '.repeat(40)}deep text`,
+        '',
+        long,
+      ].join('\n'),
+    },
+    skipped: [],
+  };
+  await open(page, mock);
+  await page.getByRole('link', { name: 'Render checks', exact: true }).click();
+  await page.getByRole('link', { name: 'Link checks', exact: true }).click();
+  const markdown = page.locator('.markdown');
+  await expect(markdown).toContainText('bad (JaVaScRiPt:alert(1))');
+  await expect(markdown).toContainText('plain (http:foo)');
+  const hrefs = await markdown.locator('a').evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  // Brackets inside a link label do not make a link; the text stays as written.
+  expect(hrefs).toEqual(['https://example.com/a']);
+  await expect(markdown).toContainText('[nested [brackets]](https://example.com/n).');
+  await checkAt(page, 'links', false);
+
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await page.getByRole('link', { name: 'Stress checks', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Stress checks', exact: true, level: 1 })).toBeVisible();
+  const stress = page.locator('.markdown');
+  await expect(stress).toContainText('deep text');
+  // Quotes nest at most eight levels. A deeper > stays as ordinary text.
+  await expect(stress.locator('blockquote blockquote blockquote blockquote blockquote blockquote blockquote blockquote blockquote')).toHaveCount(0);
+  await expect(stress).toContainText('> > >');
+  await expectNoHorizontalScroll(page);
+  await expectNoBannedNotebookWords(page);
 });
 
 test('the notebook list shows skipped files with their plain reason', async ({ page }) => {
@@ -205,12 +260,7 @@ test('the notebook list shows skipped files with their plain reason', async ({ p
   await expect(skipped).toContainText('Skipped');
   await expect(skipped).toContainText('archive.md');
   await expect(skipped).toContainText('This file is larger than 256 KB.');
-  for (const size of widths) {
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await expectNoHorizontalScroll(page);
-    await expectNoBannedNotebookWords(page);
-    await shot(page, `list-${size.name}`);
-  }
+  await checkAt(page, 'page-list');
 });
 
 test('saving an edited page sends its base hash and shows the new text', async ({ page }) => {
@@ -218,6 +268,9 @@ test('saving an edited page sends its base hash and shows the new text', async (
   await open(page, mock);
   await openPlan(page);
   await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  // Opening the editor shows no banner or notice, only the text and the actions.
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await checkAt(page, 'editor');
   await page.getByLabel('Page text').fill('# Renovation plan\n\nNew kitchen plan.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
@@ -225,7 +278,7 @@ test('saving an edited page sends its base hash and shows the new text', async (
   expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: '# Renovation plan\n\nNew kitchen plan.' }]);
 });
 
-test('a stale save keeps the typed text and offers Reload', async ({ page }) => {
+test('a stale save keeps the typed text and offers Reload beside Cancel', async ({ page }) => {
   const mock = freshMock();
   await open(page, mock);
   await openPlan(page);
@@ -235,24 +288,41 @@ test('a stale save keeps the typed text and offers Reload', async ({ page }) => 
   // Someone else changes the page after this person opened it.
   mock.notebooks['house-plan'].pages['plan.md'] = '# Renovation plan\n\nChanged by someone else.';
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('This page changed while you were editing. Reload it to see the new version.');
+  await expect(page.getByRole('alert')).toHaveText(staleText);
   await expect(page.getByLabel('Page text')).toHaveValue(typed);
-  for (const size of widths) {
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await expectNoHorizontalScroll(page);
-    await expectNoBannedNotebookWords(page);
-    await shot(page, `stale-${size.name}`);
-  }
+  await checkAt(page, 'stale');
   await page.getByRole('button', { name: 'Reload', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Latest version' })).toContainText('Changed by someone else.');
   await expect(page.getByLabel('Page text')).toHaveValue(typed);
   await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCount(0);
-  for (const size of widths) {
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await expectNoHorizontalScroll(page);
-    await expectNoBannedNotebookWords(page);
-    await shot(page, `editor-${size.name}`);
+  await checkAt(page, 'latest-version');
+});
+
+test('save errors from the server show a plain message and keep the text', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await openPlan(page);
+  const failures = [
+    { status: 503, code: 'notebook_unavailable', message: "Factory can't reach your notebooks right now. Your text is kept. Try Save again in a moment." },
+    { status: 504, code: 'notebook_timeout', message: 'Saving took too long. Your text is kept. Try Save again.' },
+    { status: 409, code: 'notebook_busy', message: 'Another save is still running for this notebook. Try Save again in a moment.' },
+  ];
+  let next = 0;
+  await page.route('**/ui/api/v1/folder/notebooks/house-plan/pages/plan.md', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const failure = failures[next++];
+    return route.fulfill({ status: failure.status, json: { error: { code: failure.code, message: failure.message } } });
+  });
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  const typed = 'A plan I want to keep.';
+  await page.getByLabel('Page text').fill(typed);
+  for (const failure of failures) {
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText(failure.message);
+    await expect(page.getByLabel('Page text')).toHaveValue(typed);
+    await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCount(0);
   }
+  await checkAt(page, 'save-error', false);
 });
 
 test('unsaved text asks before Cancel or leaving the page', async ({ page }) => {
@@ -260,27 +330,75 @@ test('unsaved text asks before Cancel or leaving the page', async ({ page }) => 
   await openPlan(page);
   await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await page.getByLabel('Page text').fill('Half a thought');
-  const asked: string[] = [];
-  page.on('dialog', (dialog) => {
-    asked.push(dialog.message());
-    void dialog.dismiss();
-  });
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
-  expect(asked).toEqual(['Discard your unsaved text?', 'You have unsaved text on this page. Leave without saving?']);
+  // A click that opens a confirm does not finish until the confirm is answered, so the click is started
+  // first, the dialog is answered, and then the click is awaited.
+  const cancelling = page.waitForEvent('dialog');
+  const cancelClick = page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const discard = await cancelling;
+  expect(discard.message()).toBe(discardText);
+  await discard.dismiss();
+  await cancelClick;
+  const leaving = page.waitForEvent('dialog');
+  const backClick = page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  const leave = await leaving;
+  expect(leave.message()).toBe(leaveText);
+  await leave.dismiss();
+  await backClick;
   // Both dismissed: the editor still holds the text and the page is still open.
+  await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
   await expect(page.getByLabel('Page text')).toHaveValue('Half a thought');
+});
+
+test('unsaved text survives leaving the page and is offered again on return', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Half a thought, typed before going back.');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Pages' })).toBeVisible();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
+  await expect(offer).toContainText('You have unsaved text from earlier.');
+  await checkAt(page, 'restore-offer');
+  await offer.getByRole('button', { name: 'Restore it', exact: true }).click();
+  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought, typed before going back.');
+});
+
+test('a discarded draft is not offered again', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Something to throw away.');
+  page.once('dialog', (dialog) => void dialog.accept());
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
+  await offer.getByRole('button', { name: 'Discard it', exact: true }).click();
+  await expect(offer).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toHaveCount(0);
+});
+
+test('Sign out keeps the page open while unsaved text is not confirmed', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Keep me.');
+  const signingOut = page.waitForEvent('dialog');
+  const signOutClick = page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const prompt = await signingOut;
+  expect(prompt.message()).toBe(leaveText);
+  await prompt.dismiss();
+  await signOutClick;
+  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByLabel('Page text')).toHaveValue('Keep me.');
 });
 
 test('the notebook screens pass the wording and layout checks at both widths', async ({ page }) => {
   await open(page, freshMock());
-  for (const size of widths) {
-    await page.setViewportSize({ width: size.width, height: size.height });
-    await expectNoHorizontalScroll(page);
-    await expectTapTargets(page);
-    await expectNoBannedNotebookWords(page);
-    await shot(page, `list-${size.name}`);
-  }
+  await checkAt(page, 'wording', false);
   await page.getByRole('button', { name: 'New notebook', exact: true }).click();
   await expectNoBannedNotebookWords(page);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
