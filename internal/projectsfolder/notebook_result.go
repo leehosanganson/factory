@@ -3,6 +3,7 @@ package projectsfolder
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 // ReviewMaxBytes caps the changed text Review returns, before and after text together. A
@@ -256,20 +256,23 @@ func pageRegions(ctx context.Context, dir, base, tip, pagePath string) ([]Review
 	return parseRegions(out), nil
 }
 
-// reviewChanges builds the Review answer for a result. It lists every file, but reads
-// regions only while the total changed text fits ReviewMaxBytes; the rest are flagged.
+// reviewChanges builds the Review answer for a result. It lists the first MaxNotebookPages
+// files and reads regions for them while the total changed text fits ReviewMaxBytes. Each
+// cap that applies is named in TruncatedReason.
 func reviewChanges(ctx context.Context, dir, base, tip string, kept bool) (ReviewResult, error) {
 	changes, err := diffEntries(ctx, dir, base, tip)
 	if err != nil {
 		return ReviewResult{}, err
 	}
 	review := ReviewResult{Kept: kept, Pages: []ReviewPage{}}
+	var reasons []string
 	if len(changes) > MaxNotebookPages {
 		changes = changes[:MaxNotebookPages]
 		review.Truncated = true
-		review.TruncatedReason = "This result changes more files than Factory shows at once, so only the first ones are shown."
+		reasons = append(reasons, fmt.Sprintf("This result changes more than %d files, so only the first %d are listed.", MaxNotebookPages, MaxNotebookPages))
 	}
 	used := 0
+	textCapped := false
 	for _, change := range changes {
 		before, after, problem, err := changeProblem(ctx, dir, change, base, tip)
 		if err != nil {
@@ -280,7 +283,7 @@ func reviewChanges(ctx context.Context, dir, base, tip string, kept bool) (Revie
 			content = before
 		}
 		page := ReviewPage{Path: change.Path, Title: pageTitle(change.Path, content), Status: changeStatus(change.Status), Problem: problem, Regions: []ReviewRegion{}}
-		if problem == "" && !review.Truncated {
+		if problem == "" && !textCapped {
 			regions, err := pageRegions(ctx, dir, base, tip, change.Path)
 			if err != nil {
 				return ReviewResult{}, err
@@ -288,8 +291,7 @@ func reviewChanges(ctx context.Context, dir, base, tip string, kept bool) (Revie
 			for _, region := range regions {
 				size := len(region.Before) + len(region.After)
 				if used+size > ReviewMaxBytes {
-					review.Truncated = true
-					review.TruncatedReason = "The changed text is too long to show in full. Keep or Discard still applies to the whole result."
+					textCapped = true
 					break
 				}
 				used += size
@@ -297,6 +299,13 @@ func reviewChanges(ctx context.Context, dir, base, tip string, kept bool) (Revie
 			}
 		}
 		review.Pages = append(review.Pages, page)
+	}
+	if textCapped {
+		review.Truncated = true
+		reasons = append(reasons, "The changed text is too long to show in full, so later regions are left out.")
+	}
+	if review.Truncated {
+		review.TruncatedReason = strings.Join(append(reasons, "Keep or Discard still applies to the whole result."), " ")
 	}
 	return review, nil
 }
@@ -342,18 +351,29 @@ func (f *Folder) ReviewResult(ctx context.Context, name, shortID string) (Review
 	return reviewChanges(ctx, dir, base, tip, kept)
 }
 
-// keepSubject is the commit subject for a kept result: a plain summary of the request, at most
-// 72 characters.
+// keepSubjectMax is the longest commit subject Keep writes, in characters.
+const keepSubjectMax = 72
+
+// keepSubject is the commit subject for a kept result: a plain summary of the request. A subject
+// too long for keepSubjectMax is cut at the last word that fits, and ends with an ellipsis. A
+// cut that leaves no whole word after the prefix falls back to the last space in the prefix.
 func keepSubject(request string) string {
 	text := strings.Join(strings.Fields(request), " ")
-	subject := keepSubjectPrefix
+	subject := []rune(keepSubjectPrefix)
 	if text != "" {
-		subject += ": " + text
+		subject = []rune(keepSubjectPrefix + ": " + text)
 	}
-	if utf8.RuneCountInString(subject) > 72 {
-		subject = string([]rune(subject)[:72])
+	if len(subject) <= keepSubjectMax {
+		return string(subject)
 	}
-	return subject
+	cut := subject[:keepSubjectMax-1]
+	for i := len(cut) - 1; i > 0; i-- {
+		if cut[i] == ' ' {
+			cut = cut[:i]
+			break
+		}
+	}
+	return strings.TrimRight(string(cut), " :") + "…"
 }
 
 // notebookPageSet lists the valid page paths in a commit.
@@ -393,17 +413,13 @@ func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) 
 	if tip == "" {
 		return ErrResultMissing
 	}
-	kept, err := resultKept(ctx, dir, tip)
-	if err != nil {
+	if err := refuseIfKept(ctx, dir, tip); err != nil {
 		return err
-	}
-	if kept {
-		return ErrResultKept
 	}
 	if err := commitOutsideEdits(ctx, dir); err != nil {
 		return err
 	}
-	if err := requireClean(ctx, dir); err != nil {
+	if err := requireNotebookClean(ctx, dir); err != nil {
 		return err
 	}
 	base, err := resultBase(ctx, dir, tip)
@@ -513,12 +529,8 @@ func (f *Folder) DiscardResult(ctx context.Context, name, shortID string) error 
 	if tip == "" {
 		return ErrResultMissing
 	}
-	kept, err := resultKept(ctx, dir, tip)
-	if err != nil {
+	if err := refuseIfKept(ctx, dir, tip); err != nil {
 		return err
-	}
-	if kept {
-		return ErrResultKept
 	}
 	if _, err := git(ctx, dir, "update-ref", "-d", branchRef(shortID), tip); err != nil {
 		return ErrUnsupportedLayout
@@ -569,7 +581,7 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 	if err := commitOutsideEdits(ctx, dir); err != nil {
 		return err
 	}
-	if err := requireClean(ctx, dir); err != nil {
+	if err := requireNotebookClean(ctx, dir); err != nil {
 		return err
 	}
 	before, err := commitParentOf(ctx, dir, keep)
@@ -597,6 +609,28 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 	if len(since) > 0 {
 		return &ChangedSinceKeepError{Pages: since}
 	}
+	if err := writeBeforeContent(ctx, dir, before, changes); err != nil {
+		resetRestoredPaths(ctx, dir, paths)
+		return err
+	}
+	if _, err := git(ctx, dir, append([]string{"add", "--all", "--"}, paths...)...); err != nil {
+		resetRestoredPaths(ctx, dir, paths)
+		return ErrUnsupportedLayout
+	}
+	if err := commitAs(ctx, dir, ActorYou, "You restored the version before Factory's result was kept", "restore", "Factory-Restored: "+before); err != nil {
+		resetRestoredPaths(ctx, dir, paths)
+		return err
+	}
+	return nil
+}
+
+// restoreWriteFault, when a test sets it, fails the write of a page during a restore, so the
+// rollback can be checked. It is nil in normal use.
+var restoreWriteFault func(path string) error
+
+// writeBeforeContent puts each changed page back to its content in the commit before the Keep.
+// A page the Keep added is removed.
+func writeBeforeContent(ctx context.Context, dir, before string, changes []resultChange) error {
 	for _, change := range changes {
 		if change.Status == "A" {
 			if err := os.Remove(filepath.Join(dir, change.Path)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -608,14 +642,64 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 		if err != nil {
 			return err
 		}
+		if restoreWriteFault != nil {
+			if err := restoreWriteFault(change.Path); err != nil {
+				return ErrUnsupportedLayout
+			}
+		}
 		if err := writePageAtomic(dir, change.Path, content); err != nil {
 			return ErrUnsupportedLayout
 		}
 	}
-	if _, err := git(ctx, dir, append([]string{"add", "--all", "--"}, paths...)...); err != nil {
-		return ErrUnsupportedLayout
+	return nil
+}
+
+// resetRestoredPaths puts the given pages back to the notebook's current commit, in the index
+// and in the folder, after a restore fails part-way. A page the commit does not have is removed.
+func resetRestoredPaths(ctx context.Context, dir string, paths []string) {
+	_, _ = git(ctx, dir, append([]string{"reset", "-q", "HEAD", "--"}, paths...)...)
+	for _, p := range paths {
+		if _, err := git(ctx, dir, "cat-file", "-e", "HEAD:"+p); err == nil {
+			_, _ = git(ctx, dir, "checkout", "--", p)
+		} else {
+			_ = os.Remove(filepath.Join(dir, p))
+		}
 	}
-	return commitAs(ctx, dir, ActorYou, "You restored the version before Factory's result was kept", "restore", "Factory-Restored: "+before)
+}
+
+// refuseIfKept refuses a Keep or Discard of a result that is already kept. A kept result that a
+// restore-before has since undone gets its own refusal, because Restore no longer applies.
+func refuseIfKept(ctx context.Context, dir, tip string) error {
+	kept, err := resultKept(ctx, dir, tip)
+	if err != nil || !kept {
+		return err
+	}
+	restored, err := resultRestored(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	if restored {
+		return ErrResultRestored
+	}
+	return ErrResultKept
+}
+
+// resultRestored reports whether a restore-before has undone a kept result. Each restore records
+// the version it returned to in a Factory-Restored trailer, which names the commit before the Keep.
+func resultRestored(ctx context.Context, dir, tip string) (bool, error) {
+	keep, err := keptMergeOf(ctx, dir, tip)
+	if err != nil {
+		return false, err
+	}
+	before, err := commitParentOf(ctx, dir, keep)
+	if err != nil {
+		return false, err
+	}
+	out, err := git(ctx, dir, "log", "--first-parent", "--format=%B", keep+"..HEAD", "--")
+	if err != nil {
+		return false, historyFailure(err)
+	}
+	return strings.Contains(out, "Factory-Restored: "+before), nil
 }
 
 // commitParentOf returns the first parent of a commit.

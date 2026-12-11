@@ -579,6 +579,8 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusUnprocessableEntity, "unsupported", message)
 	case "result_kept":
 		writeError(w, http.StatusConflict, "result_kept", message)
+	case "result_restored":
+		writeError(w, http.StatusConflict, "result_restored", message)
 	case "result_not_kept":
 		writeError(w, http.StatusConflict, "result_not_kept", message)
 	case "result_unsupported":

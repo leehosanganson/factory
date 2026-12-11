@@ -360,8 +360,10 @@ func notebookMessage(err error) (string, string) {
 		return "result_not_kept", projectsfolder.ErrResultNotKept.Error()
 	case errors.Is(err, projectsfolder.ErrResultMissing):
 		return "not_found", projectsfolder.ErrResultMissing.Error()
+	case errors.Is(err, projectsfolder.ErrResultRestored):
+		return "result_restored", projectsfolder.ErrResultRestored.Error()
 	case errors.Is(err, projectsfolder.ErrResultUnsupported):
-		return "unsupported", projectsfolder.ErrResultUnsupported.Error()
+		return "result_unsupported", projectsfolder.ErrResultUnsupported.Error()
 	case errors.Is(err, projectsfolder.ErrChangesClash):
 		return "changes_clash", projectsfolder.ErrChangesClash.Error()
 	case errors.Is(err, projectsfolder.ErrPagesChangedSince):

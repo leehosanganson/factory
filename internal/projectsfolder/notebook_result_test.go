@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -421,7 +422,126 @@ func TestKeepSubjectIsPlainAndShort(t *testing.T) {
 	if got := keepSubject(""); got != keepSubjectPrefix {
 		t.Fatalf("empty request subject = %q", got)
 	}
-	if got := keepSubject(strings.Repeat("é", 200)); len([]rune(got)) != 72 {
-		t.Fatalf("long subject has %d characters", len([]rune(got)))
+	if got := keepSubject(strings.Repeat("é", 200)); len([]rune(got)) > keepSubjectMax || !strings.HasSuffix(got, "…") {
+		t.Fatalf("long single word subject = %q", got)
+	}
+}
+
+func TestKeepSubjectCutsAtAWordBoundary(t *testing.T) {
+	got := keepSubject(strings.Repeat("alpha beta ", 20))
+	if len([]rune(got)) > keepSubjectMax || !strings.HasSuffix(got, "…") {
+		t.Fatalf("subject = %q", got)
+	}
+	whole := strings.TrimSuffix(got, "…")
+	if !strings.HasSuffix(whole, " alpha") && !strings.HasSuffix(whole, " beta") && !strings.HasSuffix(whole, "changes") {
+		t.Fatalf("subject cut inside a word: %q", got)
+	}
+	if got := keepSubject(strings.Repeat("x", 100)); got != "Kept Factory's changes…" {
+		t.Fatalf("a word longer than the limit = %q", got)
+	}
+}
+
+func TestReviewOverTwoHundredFilesStillShowsRegions(t *testing.T) {
+	folder, name, dir := resultFixture(t)
+	ctx := context.Background()
+	publishTestResult(t, dir, testShortID, func() {
+		for i := 0; i < MaxNotebookPages+1; i++ {
+			writeFile(t, filepath.Join(dir, "pages", "many-"+strconv.Itoa(i+1000)+".md"), "# Many\nline\n")
+		}
+	})
+	review, err := folder.ReviewResult(ctx, name, testShortID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !review.Truncated || !strings.Contains(review.TruncatedReason, strconv.Itoa(MaxNotebookPages)) || len(review.Pages) != MaxNotebookPages {
+		t.Fatalf("review = truncated %v reason %q pages %d", review.Truncated, review.TruncatedReason, len(review.Pages))
+	}
+	for _, page := range []ReviewPage{review.Pages[0], review.Pages[len(review.Pages)-1]} {
+		if len(page.Regions) == 0 {
+			t.Fatalf("listed page %s has no regions", page.Path)
+		}
+	}
+}
+
+func TestRestoreBeforeRollsBackWhenAPageWriteFails(t *testing.T) {
+	folder, name, dir := resultFixture(t)
+	ctx := context.Background()
+	publishTestResult(t, dir, testShortID, editWelcomeAndAddNew(t, dir))
+	if err := folder.KeepResult(ctx, name, testShortID, "Draft the plan"); err != nil {
+		t.Fatal(err)
+	}
+	restoreWriteFault = func(path string) error {
+		if path == "pages/welcome.md" {
+			return errors.New("disk full")
+		}
+		return nil
+	}
+	defer func() { restoreWriteFault = nil }()
+
+	if err := folder.RestoreBeforeResult(ctx, name, testShortID); !errors.Is(err, ErrUnsupportedLayout) {
+		t.Fatalf("restore with a failing write = %v", err)
+	}
+	assertCleanTree(t, dir)
+	if _, content, err := folder.ReadPage(ctx, name, "pages/welcome.md"); err != nil || content != welcomeEdited() {
+		t.Fatalf("welcome after rollback = %q %v", content, err)
+	}
+	if _, _, err := folder.ReadPage(ctx, name, "pages/extra.md"); !errors.Is(err, ErrPageNotFound) {
+		t.Fatalf("restored extra page survived the rollback: %v", err)
+	}
+	if _, _, err := folder.ReadPage(ctx, name, "pages/new.md"); err != nil {
+		t.Fatalf("added page lost by the rollback: %v", err)
+	}
+}
+
+func TestRestoreBeforeAfterLaterUnrelatedSaves(t *testing.T) {
+	folder, name, dir := resultFixture(t)
+	ctx := context.Background()
+	publishTestResult(t, dir, testShortID, editWelcomeAndAddNew(t, dir))
+	if err := folder.KeepResult(ctx, name, testShortID, "Draft the plan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := folder.SavePage(ctx, name, "pages/other.md", "# Other\n", "", ActorYou, "Add other"); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.RestoreBeforeResult(ctx, name, testShortID); err != nil {
+		t.Fatalf("restore after an unrelated save: %v", err)
+	}
+	if _, content, _ := folder.ReadPage(ctx, name, "pages/welcome.md"); content != "# Welcome\n\none\ntwo\nthree\nfour\n" {
+		t.Fatalf("welcome after restore = %q", content)
+	}
+	if _, content, err := folder.ReadPage(ctx, name, "pages/other.md"); err != nil || content != "# Other\n" {
+		t.Fatalf("unrelated page after restore = %q %v", content, err)
+	}
+	assertCleanTree(t, dir)
+}
+
+func TestKeptThenRestoredResultSaysSo(t *testing.T) {
+	folder, name, dir := resultFixture(t)
+	ctx := context.Background()
+	publishTestResult(t, dir, testShortID, editWelcomeAndAddNew(t, dir))
+	if err := folder.KeepResult(ctx, name, testShortID, "Draft the plan"); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.RestoreBeforeResult(ctx, name, testShortID); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.KeepResult(ctx, name, testShortID, "Draft the plan"); !errors.Is(err, ErrResultRestored) {
+		t.Fatalf("keep after restore = %v", err)
+	}
+	if err := folder.DiscardResult(ctx, name, testShortID); !errors.Is(err, ErrResultRestored) {
+		t.Fatalf("discard after restore = %v", err)
+	}
+}
+
+func TestKeepIgnoresLeftoverSaveFiles(t *testing.T) {
+	folder, name, dir := resultFixture(t)
+	ctx := context.Background()
+	publishTestResult(t, dir, testShortID, editWelcomeAndAddNew(t, dir))
+	writeFile(t, filepath.Join(dir, "pages", ".save-stale.tmp"), "half written")
+	if err := folder.KeepResult(ctx, name, testShortID, "Draft the plan"); err != nil {
+		t.Fatalf("keep with a leftover save file = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pages", ".save-stale.tmp")); err != nil {
+		t.Fatalf("leftover save file was removed by keep: %v", err)
 	}
 }

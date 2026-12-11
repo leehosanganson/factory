@@ -9,6 +9,7 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 // notebookWordingPattern matches the words no notebook message may show a person.
@@ -83,6 +84,16 @@ func TestNotebookResultRefusalsCarryTheirDetails(t *testing.T) {
 	response, _ = historyAnswer(t, handler, http.MethodPost, base+"/keep", "", notebookResultDTO{OK: false, Code: "result_kept", Message: "This result is already kept. Use Restore instead."})
 	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), "This result is already kept. Use Restore instead.") {
 		t.Fatalf("kept status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	response, _ = historyAnswer(t, handler, http.MethodPost, base+"/keep", "", notebookResultDTO{OK: false, Code: "result_unsupported", Message: projectsfolder.ErrResultUnsupported.Error()})
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), `"code":"result_unsupported"`) {
+		t.Fatalf("unsupported status=%d body=%s", response.Code, response.Body.String())
+	}
+
+	response, _ = historyAnswer(t, handler, http.MethodPost, base+"/discard", "", notebookResultDTO{OK: false, Code: "result_restored", Message: projectsfolder.ErrResultRestored.Error()})
+	if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"result_restored"`) {
+		t.Fatalf("restored status=%d body=%s", response.Code, response.Body.String())
 	}
 
 	response, _ = historyAnswer(t, handler, http.MethodPost, base+"/discard", "", notebookResultDTO{OK: false, Code: "not_found", Message: "This result is no longer saved. It may have been discarded."})
