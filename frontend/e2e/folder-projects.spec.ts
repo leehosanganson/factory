@@ -189,11 +189,14 @@ test('the request page applies and undoes a folder result for an operator', asyn
   const undoHeight = await undo.evaluate((el) => parseFloat(getComputedStyle(el).height));
   expect(height).toBeGreaterThanOrEqual(44);
   expect(undoHeight).toBeGreaterThanOrEqual(44);
-  const applyBox = await apply.boundingBox();
-  const undoBox = await undo.boundingBox();
-  const container = await apply.evaluate((el) => (el.parentElement as HTMLElement).getBoundingClientRect().width);
-  expect(applyBox && undoBox).toBeTruthy();
-  if (!applyBox || !undoBox) throw new Error('Apply or Undo has no box');
+  // Measure both buttons in one frame so a reflow between two calls cannot skew the gap.
+  const undoHandle = await undo.elementHandle();
+  const boxes = await apply.evaluate((el, other) => {
+    const a = el.getBoundingClientRect();
+    const u = (other as HTMLElement).getBoundingClientRect();
+    return { applyBox: { y: a.y, height: a.height, width: a.width }, undoBox: { y: u.y, width: u.width }, container: (el.parentElement as HTMLElement).getBoundingClientRect().width };
+  }, undoHandle);
+  const { applyBox, undoBox, container } = boxes;
   expect(applyBox.width).toBeGreaterThanOrEqual(container - 1);
   expect(undoBox.width).toBeGreaterThanOrEqual(container - 1);
   const gap = undoBox.y - (applyBox.y + applyBox.height);
