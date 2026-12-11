@@ -202,7 +202,7 @@ test('an operator sees the notebook review wording on a finished notebook job', 
   await openNotebookJob(page, (await fixture()).token);
   const review = page.locator('.thread-result');
   await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
-  await expect(review.getByRole('list', { name: 'Changed pages', exact: true }).getByRole('listitem')).toHaveCount(1);
+  await expect(review.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li')).toHaveCount(1);
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
   await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
   await expectNoCodeWording(review);
