@@ -14,6 +14,8 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'https://localhost:18444',
     ignoreHTTPSErrors: true,
+    // A non-UTC zone, so time labels are checked the way most people see them.
+    timezoneId: 'America/New_York',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
