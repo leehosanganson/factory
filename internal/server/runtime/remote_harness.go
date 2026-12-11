@@ -48,15 +48,21 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 	}
+	// A notebook job's prompt gets the notebook preamble. Only the prompt changes; the job's task keeps naming its commit.
+	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
+	task := job.Request.Task
+	if notebook {
+		task = notebookTaskPrompt(job.ID, task)
+	}
 	// Only Thread Jobs can ask the owner a question, so only they get the ask instruction and marker parsing.
-	prompt, nonce := job.Request.Task, ""
+	prompt, nonce := task, ""
 	if thread {
 		var nonceErr error
 		nonce, nonceErr = harness.NewAskNonce()
 		if nonceErr != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 		}
-		prompt = harness.WithAskInstruction(job.Request.Task, nonce)
+		prompt = harness.WithAskInstruction(task, nonce)
 	}
 	stateDir := ws.StatePath
 	if stateAgent != "" {
@@ -82,7 +88,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	var plan remoteCheckPlan
 	if err == nil {
-		plan = planRemoteChecks(config, ws.WorktreePath, claim.ChecksPreset)
+		if notebook {
+			plan = notebookCheckPlan()
+		} else {
+			plan = planRemoteChecks(config, ws.WorktreePath, claim.ChecksPreset)
+		}
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	}
 	// Changes are computed after checks, so advisory checks have already removed
