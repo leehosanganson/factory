@@ -1,0 +1,485 @@
+import { expect, test } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import type { Runtime } from './runtime.js';
+import { checkScreen } from './notebook-screens.js';
+import { expectNoBannedNotebookWords } from './notebook-wording.js';
+
+// The review of an agent's result in a notebook, against mocked routes. The mock answers the review and the
+// Keep, Discard and Restore the version before this routes with the same status codes and error bodies the
+// server sends, and it keeps the result's state, so a refused action changes nothing.
+const jobID = 'review-job-1';
+const created = '2026-12-10T09:00:00Z';
+const task = 'Add the builder questions and the kitchen sink to the plan.';
+const reviewHash = `#notebook/house-plan/result/${jobID}`;
+const reviewShots = resolve(process.cwd(), '..', '.local', 'notebooks-f1');
+const notebookLimitation = 'Factory did not run checks because this is a notebook.';
+const submitterWords = 'An operator reviews and keeps notebook changes.';
+const keptNotice = 'Kept. These changes are now in your notebook.';
+const keptStateNotice = 'These changes are in your notebook.';
+const discardedNotice = "Discarded. These changes are not in your notebook.";
+const restoredNotice = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
+const clashLead = 'Some pages changed since the agent started: Renovation plan. Factory can\'t keep these changes yet.';
+const staleMessage = 'These pages changed after this was kept, so nothing was restored. Open History on each page to choose a version:';
+const goneMessage = 'This result is no longer saved. It may have been discarded.';
+const truncatedReason = 'The changed text is too long to show in full, so later regions are left out. Keep or Discard still applies to the whole result.';
+
+type Refusal = { status: number; code: string; message: string; pages?: string[] };
+type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: { before_start: number; before_end: number; after_start: number; after_end: number; before: string; after: string }[] };
+type Mock = {
+  kept: boolean;
+  gone: boolean;
+  truncated: boolean;
+  calls: string[];
+  keep?: Refusal;
+  discard?: Refusal;
+  restore?: Refusal;
+  load?: Refusal;
+  delayMs?: number;
+  pages: ReviewPage[];
+};
+const reviewKeptHelp = 'You kept these changes. You can restore the version before this from here or from History.';
+const restoreHelp = 'This puts the changed pages back the way they were before you kept them.';
+const loadFailure = "Factory couldn't load this review. Try again.";
+const actionFailure = "Factory couldn't finish that. Try again.";
+
+// freshMock is a result with a new page, a changed page, a removed page and a page Factory cannot keep.
+function freshMock(): Mock {
+  return {
+    kept: false,
+    gone: false,
+    truncated: false,
+    calls: [],
+    pages: [
+      {
+        path: 'pages/questions.md',
+        title: 'Questions for the builder',
+        status: 'added',
+        regions: [{ before_start: 1, before_end: 0, after_start: 1, after_end: 3, before: '', after: '# Questions for the builder\n\n- Who is the builder?' }],
+      },
+      {
+        path: 'pages/plan.md',
+        title: 'Renovation plan',
+        status: 'changed',
+        regions: [{ before_start: 3, before_end: 3, after_start: 3, after_end: 3, before: 'The kitchen needs new cabinets.', after: 'The kitchen needs new cabinets and a sink.' }],
+      },
+      {
+        path: 'pages/old-notes.md',
+        title: 'Old notes',
+        status: 'removed',
+        regions: [{ before_start: 1, before_end: 2, after_start: 1, after_end: 0, before: 'Measure the hallway.\nCheck the boiler.', after: '' }],
+      },
+      {
+        path: 'pages/linked.md',
+        title: 'Shared links',
+        status: 'changed',
+        problem: "Factory can't show or keep this page's changes. Check it in your notebook folder.",
+        regions: [],
+      },
+    ],
+  };
+}
+
+// reviewBody is the review as the Worker sends it through the server, including its truncation fields.
+function reviewBody(mock: Mock) {
+  return {
+    kept: mock.kept,
+    pages: mock.pages,
+    truncated: mock.truncated,
+    ...(mock.truncated ? { truncated_reason: truncatedReason } : {}),
+  };
+}
+
+async function fixture(): Promise<Runtime> {
+  const path = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+// serveNotebook answers the notebook list and the one result's routes.
+async function serveNotebook(route: Route, mock: Mock) {
+  const request = route.request();
+  const path = new URL(request.url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
+  const parts = path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
+  if (parts.length === 0) return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
+  if (parts[0] !== 'house-plan' || parts[1] !== 'results' || parts[2] !== jobID) {
+    return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This result is not in this notebook.' } } });
+  }
+  const action = parts[3] ?? '';
+  mock.calls.push(action || 'review');
+  if (action === '') {
+    // A load with no code answers with the raw message as plain text, which is not an error body the page can read.
+    if (mock.load && !mock.load.code) return route.fulfill({ status: mock.load.status, contentType: 'text/plain', body: mock.load.message });
+    if (mock.load) return route.fulfill({ status: mock.load.status, json: { error: { code: mock.load.code, message: mock.load.message } } });
+    if (mock.gone) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: goneMessage } } });
+    return route.fulfill({ json: reviewBody(mock) });
+  }
+  const refusal = action === 'keep' ? mock.keep : action === 'discard' ? mock.discard : mock.restore;
+  // A slow answer keeps the action in progress, so a second click can land while it is busy.
+  if (mock.delayMs) await new Promise((resolve) => setTimeout(resolve, mock.delayMs));
+  if (refusal) {
+    return route.fulfill({ status: refusal.status, json: { error: { code: refusal.code, message: refusal.message, ...(refusal.pages ? { pages: refusal.pages } : {}) } } });
+  }
+  if (action === 'keep') mock.kept = true;
+  if (action === 'discard') mock.gone = true;
+  if (action === 'restore-before') mock.kept = false;
+  return route.fulfill({ json: { done: true } });
+}
+
+// openResult signs in and opens the result's own review page.
+async function openResult(page: Page, mock: Mock) {
+  const runtime = await fixture();
+  await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveNotebook(route, mock));
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.evaluate((hash) => { window.location.hash = hash; }, reviewHash);
+  await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Loading/ })).toHaveCount(0);
+}
+
+// The request holding the notebook job, as the Worker records it: no checks, the notebook limitation and one new page.
+const notebookJob = {
+  id: jobID,
+  status: 'succeeded',
+  created_at: created,
+  updated_at: created,
+  specification: { repository: 'house-plan', task },
+  reply: 'Added a page of questions and a sink note.',
+  download: false,
+  changes: [{ path: 'pages/questions.md', added: 3, deleted: 0, preview: '@@ -0,0 +1,3 @@\n+# Questions for the builder\n' }],
+  verification: { checks: [], limitations: [notebookLimitation] },
+  folder_result: { project: 'house-plan', branch: `factory/${jobID.slice(0, 8)}`, applied: false, undone: false },
+};
+
+// openThread signs in with the given token and opens the request holding the job.
+async function openThread(page: Page, token: string, mock: Mock, job: object = notebookJob) {
+  const runtime = await fixture();
+  const thread = { id: 'review-thread', status: 'done', created_at: created, updated_at: created };
+  await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveNotebook(route, mock));
+  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route(`**/ui/api/v1/threads/${thread.id}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`).click();
+  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+}
+
+test('the review shows new, changed and removed pages as readable Before and After text, with a page it cannot keep', async ({ page }) => {
+  const mock = freshMock();
+  await openResult(page, mock);
+  const list = page.getByRole('list', { name: 'Changed pages', exact: true });
+  await expect(list.locator(':scope > li')).toHaveCount(4);
+  const added = list.locator(':scope > li').filter({ hasText: 'Questions for the builder' });
+  await expect(added.getByText('New page', { exact: true })).toBeVisible();
+  await expect(added.getByText('Added', { exact: true })).toBeVisible();
+  await expect(added).toContainText('Who is the builder?');
+  await expect(added).not.toContainText('- Who is the builder?');
+  await expect(added).not.toContainText('# Questions');
+  const changed = list.locator(':scope > li').filter({ hasText: 'Renovation plan' });
+  await expect(changed.getByText('Changed', { exact: true })).toBeVisible();
+  await expect(changed.getByText('Before', { exact: true })).toBeVisible();
+  await expect(changed.getByText('After', { exact: true })).toBeVisible();
+  await expect(changed).toContainText('The kitchen needs new cabinets and a sink.');
+  const removed = list.locator(':scope > li').filter({ hasText: 'Old notes' });
+  await expect(removed.locator('.review-status')).toHaveText('Removed');
+  await expect(removed.locator('.review-label')).toHaveText('Before');
+  await expect(removed.locator('.review-label', { hasText: 'Removed' })).toHaveCount(0);
+  await expect(removed).toContainText('Check the boiler.');
+  const problem = list.locator(':scope > li').filter({ hasText: 'Shared links' });
+  await expect(problem.locator('.review-status')).toHaveText("Can't keep");
+  await expect(problem.locator('.review-problem')).toHaveText("Factory can't show or keep this page's changes. Check it in your notebook folder.");
+  await expect(page.locator('.review code, .review pre')).toHaveCount(0);
+  await expect(page.getByText('Some of this review is left out.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
+  await checkScreen(page, 'review', { dir: reviewShots });
+});
+
+test('a truncated review says so and gives the reason in plain words', async ({ page }) => {
+  const mock = freshMock();
+  mock.truncated = true;
+  await openResult(page, mock);
+  const note = page.getByText('Some of this review is left out.', { exact: false });
+  await expect(note).toContainText(truncatedReason);
+  await expectNoBannedNotebookWords(page);
+});
+
+test('Keep asks first, then keeps the result, names the changed pages and offers Restore the version before this', async ({ page }) => {
+  const mock = freshMock();
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await expect(page.getByText('Keep these changes in your notebook. You can restore the version before this from History.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Yes, keep these changes', exact: true })).toBeFocused();
+  expect(mock.calls).toEqual(['review']);
+  await checkScreen(page, 'keep-confirm', { dir: reviewShots });
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeFocused();
+  await expect(page.locator('.review-intro')).toHaveText(reviewKeptHelp);
+  await expect(page.getByText('Changed pages:', { exact: true })).toBeVisible();
+  expect(mock.calls).toEqual(['review', 'keep']);
+  const links = page.getByRole('list', { name: 'Changed pages in your notebook', exact: true });
+  await expect(links.getByRole('link', { name: 'Questions for the builder', exact: true })).toHaveAttribute('href', '#notebook/house-plan/questions.md');
+  await expect(links.getByRole('link', { name: 'Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md');
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
+  await checkScreen(page, 'kept', { dir: reviewShots });
+});
+
+test('Keep refused because some pages changed names the pages, offers Discard, and keeps nothing', async ({ page }) => {
+  const mock = freshMock();
+  mock.keep = {
+    status: 409,
+    code: 'notebook_changes_clash',
+    message: "Some pages changed both in this notebook and in Factory's result, so the changes clash. Nothing was kept.",
+    pages: ['pages/plan.md'],
+  };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  const alert = page.getByRole('alert').filter({ hasText: 'Some pages changed since the agent started' });
+  await expect(alert).toContainText("Factory can't keep these changes yet. Discard these changes, or open the page and hand the work to an agent again.");
+  await expect(alert.getByRole('link', { name: 'Open History for Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md/history');
+  await expect(alert).toBeFocused();
+  await expect(page.getByText('Nothing was kept')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
+  await checkScreen(page, 'clash', { dir: reviewShots });
+});
+
+test('Keep refused because the result is already kept shows the server message and offers Restore', async ({ page }) => {
+  const mock = freshMock();
+  mock.keep = { status: 409, code: 'result_kept', message: 'This result is already kept. Use Restore instead.' };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('This result is already kept. Use Restore instead.');
+  await expect(page.getByRole('alert')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+});
+
+test('Discard asks first, then removes the result with a notice', async ({ page }) => {
+  const mock = freshMock();
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Discard these changes', exact: true }).click();
+  await expect(page.getByText("Discard these changes? This can't be undone.")).toBeVisible();
+  expect(mock.calls).toEqual(['review']);
+  await checkScreen(page, 'discard-confirm', { dir: reviewShots });
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(mock.calls).toEqual(['review']);
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Discard these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: discardedNotice })).toBeVisible();
+  expect(mock.calls).toEqual(['review', 'discard']);
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toHaveCount(0);
+});
+
+test('Discard after the result was kept shows the server message and offers Restore the version before this', async ({ page }) => {
+  const mock = freshMock();
+  mock.discard = { status: 409, code: 'result_kept', message: 'This result is already kept. Use Restore instead.' };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Discard these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('This result is already kept. Use Restore instead.');
+  await expect(page.getByRole('alert')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: discardedNotice })).toHaveCount(0);
+});
+
+test('Restore the version before this asks first, then restores the pages and says so', async ({ page }) => {
+  const mock = freshMock();
+  mock.kept = true;
+  await openResult(page, mock);
+  await expect(page.getByRole('status').filter({ hasText: keptStateNotice })).toBeVisible();
+  await expect(page.getByText(restoreHelp, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Yes, restore it', exact: true })).toBeFocused();
+  await expect(page.getByText("The pages this result changed go back to how they were before it was kept.")).toBeVisible();
+  expect(mock.calls).toEqual(['review']);
+  await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: restoredNotice })).toBeVisible();
+  expect(mock.calls).toEqual(['review', 'restore-before']);
+  await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+});
+
+test('Restore refused because a page changed lists the pages and links each one to its History', async ({ page }) => {
+  const mock = freshMock();
+  mock.kept = true;
+  mock.restore = {
+    status: 409,
+    code: 'notebook_pages_changed',
+    message: 'These pages changed after this result was kept, so nothing was restored. Open History on each page to choose a version.',
+    pages: ['pages/plan.md'],
+  };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
+  const alert = page.getByRole('alert').filter({ hasText: staleMessage });
+  await expect(alert).toBeVisible();
+  await expect(alert).toBeFocused();
+  await expect(alert.getByRole('link', { name: 'Open History for Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md/history');
+  await expect(page.getByRole('status').filter({ hasText: restoredNotice })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
+  await checkScreen(page, 'restore-before-refused', { dir: reviewShots });
+});
+
+test('a result that is no longer saved says so in plain words', async ({ page }) => {
+  const mock = freshMock();
+  mock.gone = true;
+  await openResult(page, mock);
+  await expect(page.getByText(goneMessage, { exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+});
+
+test('a submitter sees the review wording on the request, with no review, Keep, Discard or Restore actions', async ({ page }) => {
+  const mock = freshMock();
+  const runtime = await fixture();
+  await openThread(page, runtime.submitterToken, mock);
+  const review = page.locator('.thread-result');
+  await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
+  await expect(review.getByText(submitterWords, { exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Restore the version before this', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('alert')).toHaveCount(0);
+  expect(mock.calls).toEqual([]);
+  await checkScreen(page, 'submitter-view', { tap: false, scope: '.thread-result', dir: reviewShots });
+});
+
+test('an operator sees the review on the request, and can open it on its own page', async ({ page }) => {
+  const mock = freshMock();
+  const runtime = await fixture();
+  await openThread(page, runtime.token, mock);
+  const review = page.locator('.thread-result');
+  await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
+  await expect(review.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li')).toHaveCount(4);
+  await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
+  await expect(review.getByText('Technical details')).toHaveCount(1);
+  await expect(review.getByRole('heading', { name: 'How it was checked', exact: true })).toHaveCount(0);
+  await review.getByRole('link', { name: 'Open this review on its own page', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`#notebook/house-plan/result/${jobID}$`));
+  await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
+  await expectNoBannedNotebookWords(page);
+});
+
+test('a code project job still shows its folder result with Apply and Undo, and no notebook review', async ({ page }) => {
+  const mock = freshMock();
+  const runtime = await fixture();
+  const codeJob = {
+    id: 'code-job-1',
+    status: 'succeeded',
+    created_at: created,
+    updated_at: created,
+    specification: { repository: 'site', task: 'Fix the contact form.' },
+    reply: 'Fixed the contact form.',
+    download: false,
+    changes: [{ path: 'src/contact.js', added: 2, deleted: 1, preview: '@@ -1 +1,2 @@\n-old\n+new\n+more\n' }],
+    verification: { checks: [], limitations: [] },
+    folder_result: { project: 'site', branch: 'factory/code-job', applied: false, undone: false },
+  };
+  await openThread(page, runtime.token, mock, codeJob);
+  const thread = page.locator('.thread-result');
+  await expect(thread.getByText('Your changes are saved in site on branch factory/code-job.')).toBeVisible();
+  await expect(thread.getByRole('button', { name: 'Apply to project', exact: true })).toBeVisible();
+  await expect(thread.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  await expect(thread.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toHaveCount(0);
+  expect(mock.calls).toEqual([]);
+});
+
+test('Keep refused because the result was restored shows the server message and keeps nothing', async ({ page }) => {
+  const mock = freshMock();
+  mock.keep = { status: 409, code: 'result_restored', message: 'This result was kept and then restored. Hand the work to an agent again to redo it.' };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText(mock.keep.message);
+  await expect(alert).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+  expect(mock.calls).toEqual(['review', 'keep']);
+});
+
+test('Discard refused because the result was restored shows the server message and keeps nothing', async ({ page }) => {
+  const mock = freshMock();
+  mock.discard = { status: 409, code: 'result_restored', message: 'This result was kept and then restored. Hand the work to an agent again to redo it.' };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Discard these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(mock.discard.message);
+  await expect(page.getByRole('alert')).toBeFocused();
+  expect(mock.calls).toEqual(['review', 'discard']);
+});
+
+test('Keep refused as unsupported shows the server message and offers Discard', async ({ page }) => {
+  const mock = freshMock();
+  const message = "Factory can't keep this result. It changes files outside the notebook's pages, or a page Factory cannot read. Discard it instead.";
+  mock.keep = { status: 422, code: 'result_unsupported', message };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(message);
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
+});
+
+test('Restore refused because the result is not kept shows the server message', async ({ page }) => {
+  const mock = freshMock();
+  mock.kept = true;
+  mock.restore = { status: 409, code: 'result_not_kept', message: 'This result is not kept yet, so there is no earlier version to restore.' };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(mock.restore.message);
+  await expect(page.getByRole('alert')).toBeFocused();
+});
+
+test('Keep refused because the notebook is full shows the server message and keeps nothing', async ({ page }) => {
+  const mock = freshMock();
+  mock.keep = { status: 409, code: 'notebook_full', message: 'This notebook is full (200 pages).' };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('This notebook is full (200 pages).');
+  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toHaveCount(0);
+});
+
+test('a review that fails to load says so and retries when asked', async ({ page }) => {
+  const mock = freshMock();
+  mock.load = { status: 503, code: '', message: 'service unavailable' };
+  await openResult(page, mock);
+  await expect(page.getByRole('alert')).toHaveText(loadFailure);
+  mock.load = undefined;
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('an answer the page cannot read shows the plain load failure, not a raw error', async ({ page }) => {
+  const mock = freshMock();
+  mock.load = { status: 500, code: '', message: '<html>internal error</html>' };
+  await openResult(page, mock);
+  await expect(page.getByRole('alert')).toHaveText(loadFailure);
+  await expect(page.getByText('internal error')).toHaveCount(0);
+});
+
+test('a double click on Yes, keep sends one request', async ({ page }) => {
+  const mock = freshMock();
+  mock.delayMs = 400;
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).dblclick();
+  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
+  expect(mock.calls.filter((call) => call === 'keep')).toHaveLength(1);
+});

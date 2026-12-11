@@ -29,16 +29,16 @@ export async function expectTapTargets(page: Page) {
 
 // checkScreen runs the layout, wording and (for notebook screens) tap target checks at both widths, and saves a
 // screenshot per width when the state is named. A scope limits the wording scan to one region.
-export async function checkScreen(page: Page, state: string, options: { tap?: boolean; shoot?: boolean; scope?: string } = {}) {
-  const { tap = true, shoot = true, scope } = options;
+export async function checkScreen(page: Page, state: string, options: { tap?: boolean; shoot?: boolean; scope?: string; dir?: string } = {}) {
+  const { tap = true, shoot = true, scope, dir = screenshotDir } = options;
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectNoHorizontalScroll(page);
     if (tap) await expectTapTargets(page);
     await expectNoBannedNotebookWords(page, scope);
     if (shoot) {
-      mkdirSync(screenshotDir, { recursive: true });
-      await page.screenshot({ path: `${screenshotDir}/${state}-${size.name}.png`, fullPage: true });
+      mkdirSync(dir, { recursive: true });
+      await page.screenshot({ path: `${dir}/${state}-${size.name}.png`, fullPage: true });
     }
   }
 }

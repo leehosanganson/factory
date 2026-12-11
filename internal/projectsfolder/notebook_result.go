@@ -19,7 +19,7 @@ const ReviewMaxBytes = 128 << 10
 
 const (
 	problemOutsidePages = "This change touches a file outside the notebook's pages, so Factory can't show or keep it."
-	problemNotRegular   = "This page is not a regular file, so Factory can't show or keep it."
+	problemNotRegular   = "Factory can't show or keep this page's changes. Check it in your notebook folder."
 	keepSubjectPrefix   = "Kept Factory's changes"
 )
 
