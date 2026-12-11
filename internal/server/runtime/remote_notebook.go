@@ -16,7 +16,9 @@ import (
 // Intervals are variables so tests can shorten them.
 var (
 	// notebookSyncInterval is how often an idle Worker asks the Controller for notebook calls.
-	notebookSyncInterval = 5 * time.Second
+	// A new call waits up to one idle interval, so this keeps a create on an idle Worker inside
+	// the 3 second target. The poll is a cheap in-memory request.
+	notebookSyncInterval = 2 * time.Second
 	// notebookHotInterval is the faster interval the Controller asks for after a browser call.
 	notebookHotInterval = time.Second
 )

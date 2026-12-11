@@ -100,7 +100,7 @@ func TestNotebookMessagesMapToPlainWords(t *testing.T) {
 		projectsfolder.ErrSecretsTracked, projectsfolder.ErrUnsafeGitConfig, projectsfolder.ErrRootInvalid,
 		projectsfolder.ErrNotNotebook, projectsfolder.ErrBadName, projectsfolder.ErrBadInput, errors.New("boom"),
 	}
-	banned := regexp.MustCompile(`(?i)\b(chat|chatbot|assistant|repository|repo|branch|commit|merge|conflict|revert|diff|git|version control|pull request|ask factory)\b`)
+	banned := regexp.MustCompile(`(?i)\b(chat(s|ted|ting)?|chatbot(s)?|assistant(s)?|repositor(y|ies)|repos?|branch(es|ed|ing)?|commit(s|ted|ting)?|merg(e|es|ed|ing)|conflict(s|ed|ing)?|revert(s|ed|ing)?|diffs?|git|version[ -]control|pull requests?|ask factory)\b`)
 	for _, err := range cases {
 		code, message := notebookMessage(err)
 		if code == "" || message == "" {
