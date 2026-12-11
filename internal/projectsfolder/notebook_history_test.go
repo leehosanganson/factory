@@ -1,0 +1,281 @@
+package projectsfolder
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+// historyDescriptions is each version's who and description, newest first, for comparison.
+func historyDescriptions(list VersionList) []string {
+	out := make([]string, 0, len(list.Versions))
+	for _, version := range list.Versions {
+		out = append(out, version.Who+"|"+version.Description)
+	}
+	return out
+}
+
+// A history lists the saves by You and by Factory, newest first. Both trailer spellings that
+// Factory writes are read: the first commit is Factory/created and a page Factory creates is
+// factory/create. An unknown author shows as Factory.
+func TestPageHistoryReadsWhoMadeEachVersion(t *testing.T) {
+	root := t.TempDir()
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+	name := newNotebookForTest(t, folder, "History", "blank")
+	dir := notebookDirFor(root, name)
+
+	list, err := folder.ListPages(ctx, name)
+	if err != nil || len(list.Pages) != 1 {
+		t.Fatalf("list: %+v err=%v", list, err)
+	}
+	welcome := list.Pages[0]
+	yours, err := folder.SavePage(ctx, name, welcome.Path, "# Mine\n", welcome.Hash, ActorYou, "You wrote the welcome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := folder.SavePage(ctx, name, welcome.Path, "# Factory\n", yours.Hash, ActorFactory, "Factory tidied the welcome"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := folder.SavePage(ctx, name, "pages/new.md", "# New\n", "", ActorFactory, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := testGit(t, dir, "log", "--format=%B", "-n", "1", "--", "pages/new.md"); !strings.Contains(got, "Factory-Actor: factory") || !strings.Contains(got, "Factory-Kind: create") {
+		t.Fatalf("factory create trailers = %q", got)
+	}
+
+	history, err := folder.PageHistory(ctx, name, welcome.Path)
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	want := []string{"Factory|Factory tidied the welcome", "You|You wrote the welcome", "Factory|Notebook created"}
+	if got := historyDescriptions(history); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("history = %q, want %q", got, want)
+	}
+	if history.Truncated {
+		t.Fatal("a short history reported as truncated")
+	}
+	if history.Versions[0].Time.IsZero() || !ValidVersionID(history.Versions[0].ID) {
+		t.Fatalf("version has no time or id: %+v", history.Versions[0])
+	}
+
+	created, err := folder.PageHistory(ctx, name, "pages/new.md")
+	if err != nil || len(created.Versions) != 1 || created.Versions[0].Who != "Factory" {
+		t.Fatalf("created page history = %+v err=%v", created, err)
+	}
+}
+
+// A Keep is a merge. It shows once, as one version of the page, and the commits it brought in
+// from the side branch do not appear as separate versions.
+func TestPageHistoryShowsAMergeOnce(t *testing.T) {
+	root := t.TempDir()
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+	name := newNotebookForTest(t, folder, "Merged", "blank")
+	dir := notebookDirFor(root, name)
+	list, _ := folder.ListPages(ctx, name)
+	welcome := list.Pages[0]
+
+	testGit(t, dir, "checkout", "-q", "-b", "side")
+	writeFile(t, dir+"/pages/welcome.md", "# Side\n")
+	testGit(t, dir, "commit", "-q", "-am", "Side work")
+	testGit(t, dir, "checkout", "-q", "main")
+	writeFile(t, dir+"/pages/other.md", "# Other\n")
+	testGit(t, dir, "add", "pages/other.md")
+	testGit(t, dir, "commit", "-q", "-m", "Main work")
+	testGit(t, dir, "merge", "-q", "--no-ff", "-m", "Kept the side work", "side")
+
+	history, err := folder.PageHistory(ctx, name, welcome.Path)
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	seen := map[string]int{}
+	for _, version := range history.Versions {
+		seen[version.Description]++
+	}
+	if seen["Kept the side work"] != 1 || seen["Side work"] != 0 {
+		t.Fatalf("merge versions = %v in %+v", seen, history.Versions)
+	}
+	if history.Versions[0].Description != "Kept the side work" {
+		t.Fatalf("newest version = %+v", history.Versions[0])
+	}
+}
+
+// Reading a version returns the page as it was then and changes nothing.
+func TestReadVersionReturnsTheOldContent(t *testing.T) {
+	root := t.TempDir()
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+	name := newNotebookForTest(t, folder, "Reading", "blank")
+	dir := notebookDirFor(root, name)
+	list, _ := folder.ListPages(ctx, name)
+	welcome := list.Pages[0]
+	original := testGit(t, dir, "rev-parse", "HEAD")
+	if _, err := folder.SavePage(ctx, name, welcome.Path, "# Changed\n", welcome.Hash, ActorYou, ""); err != nil {
+		t.Fatal(err)
+	}
+	before := testGit(t, dir, "rev-parse", "HEAD")
+
+	version, content, err := folder.ReadVersion(ctx, name, welcome.Path, original)
+	if err != nil {
+		t.Fatalf("read version: %v", err)
+	}
+	if content == "# Changed\n" || version.ID != original {
+		t.Fatalf("old version = %+v content=%q", version, content)
+	}
+	if after := testGit(t, dir, "rev-parse", "HEAD"); after != before {
+		t.Fatal("reading a version changed the notebook")
+	}
+}
+
+// Restoring a version saves its content as a new save by You, with a trailer naming the version.
+func TestRestoreVersionSavesOldContentAsYou(t *testing.T) {
+	root := t.TempDir()
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+	name := newNotebookForTest(t, folder, "Restoring", "blank")
+	dir := notebookDirFor(root, name)
+	list, _ := folder.ListPages(ctx, name)
+	welcome := list.Pages[0]
+	original := testGit(t, dir, "rev-parse", "HEAD")
+	_, oldContent, err := folder.ReadVersion(ctx, name, welcome.Path, original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited, err := folder.SavePage(ctx, name, welcome.Path, "# Edited\n", welcome.Hash, ActorFactory, "Factory edited the welcome")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored, err := folder.RestoreVersion(ctx, name, welcome.Path, original, edited.Hash)
+	if err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if restored.Hash != welcome.Hash {
+		t.Fatalf("restored hash = %s, want the original %s", restored.Hash, welcome.Hash)
+	}
+	_, content, err := folder.ReadPage(ctx, name, welcome.Path)
+	if err != nil || content != oldContent {
+		t.Fatalf("content after restore = %q err=%v, want %q", content, err, oldContent)
+	}
+	message := testGit(t, dir, "log", "-1", "--format=%an <%ae>|%B")
+	if !strings.HasPrefix(message, "You <you@localhost>|") || !strings.Contains(message, "Factory-Kind: restore") || !strings.Contains(message, "Factory-Restored: "+original) {
+		t.Fatalf("restore commit = %q", message)
+	}
+	history, err := folder.PageHistory(ctx, name, welcome.Path)
+	if err != nil || history.Versions[0].Who != "You" {
+		t.Fatalf("history after restore = %+v err=%v", history, err)
+	}
+}
+
+// A restore made on a stale base is refused like a stale save, and the page is unchanged.
+func TestRestoreVersionOnStaleBaseIsRefused(t *testing.T) {
+	root := t.TempDir()
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+	name := newNotebookForTest(t, folder, "Stale restore", "blank")
+	dir := notebookDirFor(root, name)
+	list, _ := folder.ListPages(ctx, name)
+	welcome := list.Pages[0]
+	original := testGit(t, dir, "rev-parse", "HEAD")
+	if _, err := folder.SavePage(ctx, name, welcome.Path, "# Newer\n", welcome.Hash, ActorYou, ""); err != nil {
+		t.Fatal(err)
+	}
+	before := testGit(t, dir, "rev-parse", "HEAD")
+
+	_, err := folder.RestoreVersion(ctx, name, welcome.Path, original, welcome.Hash)
+	if !errors.Is(err, ErrPageChanged) {
+		t.Fatalf("stale restore err = %v, want ErrPageChanged", err)
+	}
+	if after := testGit(t, dir, "rev-parse", "HEAD"); after != before {
+		t.Fatal("a refused restore changed the notebook")
+	}
+	if _, content, _ := folder.ReadPage(ctx, name, welcome.Path); content != "# Newer\n" {
+		t.Fatalf("page after refused restore = %q", content)
+	}
+	if _, err := folder.RestoreVersion(ctx, name, welcome.Path, original, ""); !errors.Is(err, ErrBadInput) {
+		t.Fatalf("restore without a base = %v, want ErrBadInput", err)
+	}
+}
+
+// Version ids must be full hex commit ids that touch the page. Anything else is not found, and
+// a page name that is not valid is refused as a bad name.
+func TestVersionIDsAndPagesAreValidated(t *testing.T) {
+	root := t.TempDir()
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+	name := newNotebookForTest(t, folder, "Validated", "house-renovation")
+	dir := notebookDirFor(root, name)
+	list, _ := folder.ListPages(ctx, name)
+	if len(list.Pages) < 2 {
+		t.Fatalf("template pages = %+v", list.Pages)
+	}
+	first, second := list.Pages[0], list.Pages[1]
+	firstCommit := testGit(t, dir, "log", "-1", "--format=%H", "--", first.Path)
+	secondOnly, err := folder.SavePage(ctx, name, second.Path, "# Only the second\n", second.Hash, ActorYou, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCommit := testGit(t, dir, "rev-parse", "HEAD")
+
+	badIDs := []string{
+		"", "abc", strings.ToUpper(firstCommit), firstCommit[:12], "../../" + firstCommit,
+		"0000000000000000000000000000000000000000", "zz" + firstCommit[2:],
+		testGit(t, dir, "rev-parse", "HEAD^{tree}"),
+		otherCommit,
+	}
+	for _, id := range badIDs {
+		if _, _, err := folder.ReadVersion(ctx, name, first.Path, id); !errors.Is(err, ErrVersionNotFound) {
+			t.Fatalf("ReadVersion(%q) err = %v, want ErrVersionNotFound", id, err)
+		}
+		if _, err := folder.RestoreVersion(ctx, name, first.Path, id, first.Hash); !errors.Is(err, ErrVersionNotFound) {
+			t.Fatalf("RestoreVersion(%q) err = %v, want ErrVersionNotFound", id, err)
+		}
+	}
+	if _, _, err := folder.ReadVersion(ctx, name, "pages/../plan.md", firstCommit); !errors.Is(err, ErrBadPageName) {
+		t.Fatalf("bad page name err = %v", err)
+	}
+	if _, err := folder.PageHistory(ctx, name, "pages/.env.md"); !errors.Is(err, ErrBadPageName) {
+		t.Fatalf("secret-looking page name err = %v", err)
+	}
+	if _, _, err := folder.ReadVersion(ctx, name, first.Path, secondOnly.Hash); !errors.Is(err, ErrVersionNotFound) {
+		t.Fatalf("a page hash used as a version err = %v", err)
+	}
+}
+
+// History is bounded: at most MaxHistoryVersions are returned, and Truncated says more exist.
+func TestPageHistoryIsBounded(t *testing.T) {
+	root := t.TempDir()
+	folder := openFolder(t, root, plentyLimits())
+	ctx := context.Background()
+	name := newNotebookForTest(t, folder, "Long", "blank")
+	list, _ := folder.ListPages(ctx, name)
+	page := list.Pages[0]
+	hash := page.Hash
+	for i := range MaxHistoryVersions + 4 {
+		saved, err := folder.SavePage(ctx, name, page.Path, fmt.Sprintf("# Version %d\n", i), hash, ActorYou, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash = saved.Hash
+	}
+	history, err := folder.PageHistory(ctx, name, page.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(history.Versions) != MaxHistoryVersions || !history.Truncated {
+		t.Fatalf("bounded history: %d versions truncated=%v", len(history.Versions), history.Truncated)
+	}
+	if history.Versions[0].Description != fmt.Sprintf("You edited Version %d", MaxHistoryVersions+3) {
+		t.Fatalf("newest first: %+v", history.Versions[0])
+	}
+}
+
+// The new messages avoid the words the wording rules forbid.
+func TestHistoryErrorsUsePlainWords(t *testing.T) {
+	if got := ErrVersionNotFound.Error(); notebookWordings.MatchString(got) {
+		t.Fatalf("message %q uses a banned word", got)
+	}
+}
