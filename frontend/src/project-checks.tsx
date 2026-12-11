@@ -1,0 +1,174 @@
+import { useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+
+// The project check presets a person can choose. The names are fixed on the server too.
+export type ProjectCheckPreset = 'automatic' | 'website' | 'none';
+
+// Limitation sentences that mean "not checked, and the owner can say how to check it".
+export const noProjectChecksLimitation = 'Factory found no tests or checks to run in this project.';
+export const noWebPagesLimitation = 'Factory found no web pages (.html files) in this project.';
+export const chosenNoChecksLimitation = 'You chose to check this project yourself.';
+
+const presetChoices: { value: ProjectCheckPreset; title: string; detail: string }[] = [
+  { value: 'automatic', title: 'Automatic', detail: 'Run the tests and checks the project already has, if Factory can find them.' },
+  { value: 'website', title: "Check the website's pages and links", detail: 'Make sure every page opens and every link to a file in the project points to a file that exists.' },
+  { value: 'none', title: "I'll check it myself", detail: 'Factory runs no checks for this project. Results say that you chose this.' },
+];
+
+// The URL of one project's preset. The project name is always encoded.
+export function projectChecksPath(project: string) {
+  return `/ui/api/v1/projects/${encodeURIComponent(project)}/checks`;
+}
+
+class ProjectChecksFailure extends Error {}
+
+async function projectChecksCall(csrf: string, method: 'GET' | 'PUT', project: string, body?: { preset: ProjectCheckPreset }): Promise<ProjectCheckPreset> {
+  const headers: Record<string, string> = {};
+  if (body) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
+  const response = await fetch(projectChecksPath(project), { method, headers, credentials: 'same-origin', cache: 'no-store', body: body ? JSON.stringify(body) : undefined });
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ProjectChecksFailure(value.error?.message || 'Factory could not save that choice. Try again.');
+  return value.preset as ProjectCheckPreset;
+}
+
+// ProjectChecksForm shows the three choices as radio buttons and saves the one picked.
+// It applies to future requests only. Nothing is run again.
+export function ProjectChecksForm({ project, csrf, onCancel }: { project: string; csrf: string; onCancel?: () => void }) {
+  const groupID = useId();
+  const [loaded, setLoaded] = useState<ProjectCheckPreset | null>(null);
+  const [choice, setChoice] = useState<ProjectCheckPreset>('automatic');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    projectChecksCall(csrf, 'GET', project)
+      .then((preset) => {
+        if (!active) return;
+        setLoaded(preset);
+        setChoice(preset);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [csrf, project]);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setFailed(false);
+    setMessage('');
+    try {
+      const saved = await projectChecksCall(csrf, 'PUT', project, { preset: choice });
+      setLoaded(saved);
+      setMessage('Saved. Factory will use this for future requests in this project. This result stays as it is.');
+    } catch (cause) {
+      setFailed(true);
+      setMessage(cause instanceof ProjectChecksFailure ? cause.message : 'Factory could not save that choice. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="project-checks-form" onSubmit={(event) => void save(event)}>
+      <fieldset className="project-checks-choices" disabled={busy}>
+        <legend>How should Factory check this project?</legend>
+        {presetChoices.map((option) => (
+          <label className="project-checks-choice" key={option.value}>
+            <input type="radio" name={`${groupID}-preset`} value={option.value} checked={choice === option.value} onChange={() => setChoice(option.value)} />
+            <span>
+              <strong>{option.title}</strong>
+              <span className="muted">{option.detail}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      {failed && loaded === null && <p className="notice error" role="alert">Factory could not read the current choice. Try again later.</p>}
+      <div className="project-checks-actions">
+        <button type="submit" className="project-checks-save" disabled={busy || loaded === null}>{busy ? 'Saving…' : 'Save'}</button>
+        {onCancel && <button type="button" className="secondary project-checks-cancel" disabled={busy} onClick={onCancel}>Cancel</button>}
+      </div>
+      <p className={failed ? 'notice error' : 'project-checks-status'} role="status" aria-live="polite">{message}</p>
+    </form>
+  );
+}
+
+// ProjectChecksChoice is the "Tell Factory how to check this project" control shown on a
+// finished result that was not checked. Only the operator sees it.
+export function ProjectChecksChoice({ project, csrf, label = 'Tell Factory how to check this project', hideWhenOpen = false }: { project: string; csrf: string; label?: string; hideWhenOpen?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const panelID = useId();
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef(false);
+  const openedByToggle = useRef(false);
+  useEffect(() => {
+    if (open && openedByToggle.current) {
+      // Opening the form moves focus to its selected radio, or the first one, so keyboard users can start choosing.
+      openedByToggle.current = false;
+      const target = panelRef.current?.querySelector<HTMLInputElement>('input[type="radio"]:checked') ?? panelRef.current?.querySelector<HTMLInputElement>('input[type="radio"]');
+      target?.focus();
+    }
+    // After Cancel closes the form, the toggle is back in the page, so focus returns to it.
+    if (!open && returnFocus.current) {
+      returnFocus.current = false;
+      toggleRef.current?.focus();
+    }
+  }, [open]);
+  function cancel() {
+    returnFocus.current = true;
+    setOpen(false);
+  }
+  return (
+    <div className="project-checks-choice-wrap">
+      {!(open && hideWhenOpen) && <button ref={toggleRef} type="button" className="secondary project-checks-open" aria-expanded={open} aria-controls={panelID} onClick={() => { openedByToggle.current = !open; setOpen(!open); }}>{label}</button>}
+      {open && <div ref={panelRef} className="project-checks-panel" id={panelID}><ProjectChecksForm project={project} csrf={csrf} onCancel={hideWhenOpen ? cancel : undefined} /></div>}
+    </div>
+  );
+}
+
+// CurrentChoice shows the preset a project uses now, so the owner sees it before changing it.
+function CurrentChoice({ project, csrf }: { project: string; csrf: string }) {
+  const [preset, setPreset] = useState<ProjectCheckPreset | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    projectChecksCall(csrf, 'GET', project)
+      .then((value) => {
+        if (active) setPreset(value);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [csrf, project]);
+  if (failed) return <span className="muted project-checks-current">Factory could not read the current choice.</span>;
+  if (preset === null) return <span className="muted project-checks-current">Reading the current choice…</span>;
+  const title = presetChoices.find((option) => option.value === preset)?.title ?? preset;
+  return <span className="muted project-checks-current">Currently: {title}</span>;
+}
+
+// ProjectChecksSettings lists the projects an operator can see and sets each one's check preset.
+export function ProjectChecksSettings({ csrf, projects }: { csrf: string; projects: string[] }) {
+  return (
+    <section className="panel narrow project-checks-settings" aria-labelledby="project-checks-title">
+      <h2 id="project-checks-title">How Factory checks projects</h2>
+      <p className="muted">Choose how Factory checks each project when a request finishes. This applies to future requests only.</p>
+      {projects.length === 0 && <p className="muted">No projects are set up yet.</p>}
+      <ul className="project-checks-list">
+        {projects.map((project) => (
+          <li key={project}>
+            <span className="project-checks-name">{project}</span>
+            <CurrentChoice project={project} csrf={csrf} />
+            <ProjectChecksChoice project={project} csrf={csrf} label={`Change how Factory checks ${project}`} hideWhenOpen />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
