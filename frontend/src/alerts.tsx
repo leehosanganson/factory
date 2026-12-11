@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
-import { PhoneAlerts } from './phone-alerts';
+import { PhoneAlertsSaved, PhoneAlertsSetup, usePhoneAlerts } from './phone-alerts';
 import { threadLabel } from './thread-board';
 import type { Thread } from './thread-board';
 
@@ -163,8 +163,11 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
       // With push on, the Controller already sends these to this browser, so a local notification would duplicate them.
       const sentByPush = thread.status === 'done' || thread.status === 'needs_answer';
       if (enabled && permission() === 'granted' && document.hidden && !(push === 'on' && sentByPush)) {
-        const note = new window.Notification(`"${threadLabel(thread)}" ${words.title}`, { body: words.body, tag: thread.id });
-        note.onclick = () => { window.focus(); open.current(thread.id); note.close(); };
+        // Some browsers allow notifications only from a service worker and throw here; the page must keep working.
+        try {
+          const note = new window.Notification(`"${threadLabel(thread)}" ${words.title}`, { body: words.body, tag: thread.id });
+          note.onclick = () => { window.focus(); open.current(thread.id); note.close(); };
+        } catch { /* the tab title still shows the change */ }
       }
     }
   }, [threads, enabled, push]);
@@ -244,12 +247,14 @@ const insecureLine = "This page isn't a secure address, so your phone can't show
 const insecureComputerLine = "This page isn't a secure address, so this browser can't show notifications from it.";
 const noPushLine = "This browser can't show notifications.";
 
+type Phone = ReturnType<typeof usePhoneAlerts>;
+
 // phoneOptions says how to reach a phone with the address this page has. The phone
 // app is named only where the person can set one up: operators, not teammates.
 function phoneOptions(operator: boolean) {
   return operator
-    ? 'Open Factory at an https:// address your phone can open, or use a phone app instead.'
-    : 'Open Factory at an https:// address your phone can open.';
+    ? 'To get them on your phone, open Factory at a secure address (starting with https://), or use a phone app instead.'
+    : 'To get them on your phone, open Factory at a secure address (starting with https://).';
 }
 
 // computerChoice is this computer's browser control. A browser that has the
@@ -265,51 +270,63 @@ function computerChoice(alerts: ReturnType<typeof useDoneAlerts>) {
   return <AlertsControl alerts={alerts}/>;
 }
 
-// handheldBody is the text of the one card on a phone or tablet. It uses the same
-// states as the phone card, so the reason shown is the one that applies.
-function handheldBody(alerts: ReturnType<typeof useDoneAlerts>, linked: boolean) {
+// handheldBody is the content of the one card on a phone or tablet. It uses the
+// same states as the phone card, so the reason shown is the one that applies.
+function handheldBody(alerts: ReturnType<typeof useDoneAlerts>, s: Phone) {
   const apple = appleDevice() && !openedFromHomeScreen();
   const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), apple);
-  if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return computerChoice(alerts);
-  if (linked) return null;
+  const saved = s.linked ? <PhoneAlertsSaved s={s}/> : null;
+  if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return <>{computerChoice(alerts)}{saved}</>;
+  if (saved) return saved;
   const text = way === 'local' ? localLine : way === 'insecure' ? insecureLine : way === 'no-push' ? noPushLine : homeScreenHint;
   return <p>{text}</p>;
 }
 
 // PhoneChoice says how a phone gets notifications for the address this page was
-// opened at. The phone app fallback sits in the row below both cards.
-function PhoneChoice({ linked, operator }: { linked: boolean; operator: boolean }) {
+// opened at. Once a phone link is saved, the card shows the saved panel instead.
+function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
   const [copied, setCopied] = useState(false);
   const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), appleDevice() && !openedFromHomeScreen());
   const address = `${window.location.origin}/ui/`;
-  const help = <a href={phoneHelpUrl} target="_blank" rel="noreferrer">How to set this up</a>;
+  const help = <button className="secondary" type="button" onClick={() => { window.open(phoneHelpUrl, '_blank', 'noopener'); }}>How to set this up</button>;
+  const actions = <div className="notify-actions">{help}</div>;
 
-  if (linked) return <p>Phone alerts are on.</p>;
-  if (way === 'local') return <p>{localLine} {phoneOptions(operator)} {help}</p>;
-  if (way === 'insecure') return <p>{insecureLine} {phoneOptions(operator)} {help}</p>;
-  if (way === 'no-push') return <p>To get notifications on a phone, open Factory on that phone and use its browser{operator ? ', or use a phone app instead' : ''}. {help}</p>;
+  if (s.linked) return <PhoneAlertsSaved s={s}/>;
+  if (way === 'local') return <>
+    <p>{localLine} {phoneOptions(operator)}</p>
+    {actions}
+  </>;
+  if (way === 'insecure') return <>
+    <p>{insecureLine} {phoneOptions(operator)}</p>
+    {actions}
+  </>;
+  if (way === 'no-push') return <>
+    <p>To get notifications on a phone, open Factory on that phone and use its browser{operator ? ', or use a phone app instead' : ''}.</p>
+    {actions}
+  </>;
 
   function copy() {
     void navigator.clipboard?.writeText(address).then(() => setCopied(true), () => { /* the address is on screen to copy by hand */ });
   }
 
   return <>
-    <p>Open this page on your phone, sign in, then press <strong>Notify me when work finishes</strong>. {help}</p>
+    <p>Open this page on your phone, sign in, then press <strong>Notify me when work finishes</strong>.</p>
     <div className="notify-address"><code>{address}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy address'}</button></div>
+    {actions}
   </>;
 }
 
 // NotificationChoices puts this computer's browser and the phone side by side, with
-// the phone app fallback in a full-width row below them, on phones and computers alike.
+// the phone app setup in a full-width row below them, on phones and computers alike.
 export function NotificationChoices({ alerts, csrf, operator }: { alerts: ReturnType<typeof useDoneAlerts>; csrf: string; operator: boolean }) {
-  const [linked, setLinked] = useState(false);
-  const fallback = operator ? <div className="notify-fallback"><PhoneAlerts csrf={csrf} onLinked={setLinked}/></div> : null;
+  const s = usePhoneAlerts(csrf, operator);
+  const row = operator ? <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div> : null;
   if (handheld()) return <div className="notify">
     <section className="notify-choice notify-solo" aria-labelledby="notify-phone-device">
       <h3 id="notify-phone-device">Notifications</h3>
-      {handheldBody(alerts, linked)}
+      {handheldBody(alerts, s)}
     </section>
-    {fallback}
+    {row}
   </div>;
   return <div className="notify">
     <div className="notify-choices">
@@ -319,9 +336,9 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
       </section>
       <section className="notify-choice" aria-labelledby="notify-phone">
         <h3 id="notify-phone">On your phone</h3>
-        <PhoneChoice linked={linked} operator={operator}/>
+        <PhoneChoice s={s} operator={operator}/>
       </section>
     </div>
-    {fallback}
+    {row}
   </div>;
 }

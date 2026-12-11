@@ -69,7 +69,7 @@ test.describe('notifications on this computer (localhost)', () => {
     await expect(page.getByRole('heading', { name: 'On this computer' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'On your phone' })).toBeVisible();
     await expect(page.getByText('This address only works on this computer, so a phone cannot reach it for notifications.', { exact: false }).first()).toBeVisible();
-    await expect(page.getByRole('link', { name: 'How to set this up' })).toHaveAttribute('href', /#notifications-on-your-phone$/);
+    await expect(page.getByRole('button', { name: 'How to set this up' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
     await checkAndShoot(page, testInfo, 'localhost');

@@ -519,7 +519,9 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .phone-alerts .phone-alerts-off:hover { background: #fdf3f3; }
 .notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
 .notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: 8px; background: #f5f6f8; white-space: nowrap; overflow-x: auto; }
-.notify-solo { max-width: 640px; }
+.notify-solo { max-width: none; }
+.notify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.notify-app-helper { margin: 6px 0 0; }
 .requests-welcome > button { flex: none; }
 .requests-welcome > div:first-child { flex: 1 1 auto; min-width: 0; }
 @media (max-width: 760px) {
