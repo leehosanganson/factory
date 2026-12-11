@@ -24,6 +24,13 @@ type remoteWorkerFolderProject struct {
 	Alias string `json:"alias"`
 }
 
+// remoteWorkerNotebookCombine is the claim's combine instruction for a notebook job: the job whose
+// changes to combine, and the request text of the original result.
+type remoteWorkerNotebookCombine struct {
+	Result  string `json:"result"`
+	Request string `json:"request"`
+}
+
 // folderReport is one first-level folder as the Worker sees it. It matches the
 // Controller's FolderProject shape.
 type folderReport struct {

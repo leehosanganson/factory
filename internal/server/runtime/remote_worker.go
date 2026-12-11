@@ -97,6 +97,9 @@ type remoteWorkerClaim struct {
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
 	GitProject    *remoteWorkerGitLinkProject       `json:"git_project,omitempty"`
 	FolderProject *remoteWorkerFolderProject        `json:"folder_project,omitempty"`
+	// NotebookCombine is set by the Controller only for a combine job it admitted. It names the
+	// result to combine, and the Worker prepares the helper files from it.
+	NotebookCombine *remoteWorkerNotebookCombine `json:"notebook_combine,omitempty"`
 	// ChecksPreset is the project's check preset. An empty or unknown value means automatic.
 	ChecksPreset string              `json:"checks_preset,omitempty"`
 	Job          remoteWorkerJob     `json:"job"`
@@ -294,6 +297,11 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 	if claim.FolderProject != nil {
 		if !c.folderProjects || claim.GitHubProject != nil || claim.GitProject != nil || !projectsfolder.ValidName(claim.FolderProject.Alias) {
 			return nil, errors.New("remote Worker folder claim is invalid")
+		}
+	}
+	if combine := claim.NotebookCombine; combine != nil {
+		if claim.FolderProject == nil || !remoteWorkerJobIDPattern.MatchString(combine.Result) || !validRemoteWorkerTask(combine.Request) {
+			return nil, errors.New("remote Worker combine claim is invalid")
 		}
 	}
 	if claim.GitHubProject != nil {
