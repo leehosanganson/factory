@@ -495,16 +495,30 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 @media (max-width: 480px) { .first-run .actions a { flex: 1 1 100%; justify-content: center; } }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
 /* Notifications on the Requests board: "On this computer" and "On your phone" side by side. */
-.notify { max-width: 900px; }
-.notify-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-.notify-choice { min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: .92rem; }
-.notify-choice h3 { margin: 0 0 4px; font-size: .95rem; }
-.notify-choice p { margin: 6px 0 0; }
-.notify-choice a { color: var(--green); font-weight: 650; }
-.notify-choice .alerts-control { margin-top: 0; max-width: none; }
+.notify { max-width: none; }
+.notify-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; align-items: start; }
+.notify-choice { min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font-size: .92rem; }
+.notify-choice h3 { margin: 0 0 2px; font-size: .95rem; }
+.notify-choice p { margin: 4px 0 0; }
+.notify-choice .alerts-control { margin-top: 6px; max-width: none; }
 .notify-choice .alerts-panel { margin-top: 0; max-width: none; padding: 0; border: 0; }
+.notify-choice .alerts-title { display: none; }
+.notify-choice .phone-alerts { margin-top: 8px; max-width: none; }
+.notify-choice .phone-alerts-form { max-width: none; margin-top: 8px; padding: 12px 14px; }
+.notify-choice a { color: var(--ink); text-decoration: underline; }
+.notify-choice .notify-help { margin-top: 8px; font-size: .86rem; }
 .notify button { min-height: 44px; }
-.notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-.notify-address code { flex: 1 1 200px; min-width: 0; padding: 10px 12px; border-radius: 8px; background: #f5f6f8; overflow-wrap: anywhere; }
-.notify > .phone-alerts { margin-top: 10px; }
-@media (max-width: 760px) { .notify-choices { grid-template-columns: minmax(0, 1fr); } }
+.notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.phone-alerts .notify-app { padding: 0 14px; border: 1px solid #747d8e; border-radius: 8px; background: transparent; color: #394252; text-decoration: none; }
+.phone-alerts .notify-app:hover { background: #f5f6f8; color: #394252; }
+.notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: 8px; background: #f5f6f8; white-space: nowrap; overflow-x: auto; }
+.notify-solo { max-width: 640px; }
+.requests-welcome > button { flex: none; }
+.requests-welcome > div:first-child { flex: 1 1 auto; min-width: 0; }
+.notify { width: 100%; }
+@media (max-width: 760px) {
+  .notify-choices { grid-template-columns: minmax(0, 1fr); }
+  .notify-choice a { display: inline-flex; align-items: center; min-height: 44px; }
+  .requests-welcome > button { order: -1; align-self: flex-end; }
+}

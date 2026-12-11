@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { phoneWay } from './phone-address';
 import { threadLabel } from './thread-board';
 import type { Thread } from './thread-board';
 
@@ -44,20 +45,9 @@ export function needsHomeScreen() {
   return appleDevice() && !openedFromHomeScreen() && !pushSupported();
 }
 
-// Loopback addresses reach only the computer that runs Factory, never a phone.
-export function isLoopbackHost(hostname: string) {
-  const host = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1');
-  return host === 'localhost' || host === '::1' || /^127\.\d+\.\d+\.\d+$/.test(host);
-}
-
-// phoneWay says what a phone can do with the address this page was opened at.
-// "local": only this computer can reach it. "ready": the phone can open it and
-// push works there. "home-screen": an iPhone or iPad needs the Home Screen step
-// first. "insecure": the page is not a secure address, so push cannot register.
-export function phoneWay(hostname: string, pushOk: boolean, apple: boolean): 'local' | 'ready' | 'home-screen' | 'insecure' {
-  if (isLoopbackHost(hostname)) return 'local';
-  if (pushOk) return 'ready';
-  return apple ? 'home-screen' : 'insecure';
+// A phone or tablet is the device the person is holding, so it needs one card, not a card about a phone.
+function handheld() {
+  return appleDevice() || /Android|Mobi/i.test(navigator.userAgent);
 }
 
 function keyBytes(key: string) {
@@ -247,15 +237,26 @@ export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAle
 }
 
 // PhoneChoice says how a phone gets notifications, given the address this page
-// was opened at. A phone cannot reach a loopback address, so that case says so.
-function PhoneChoice() {
+// was opened at. The phone app fallback sits under it, inside the same card.
+function PhoneChoice({ fallback }: { fallback: ReactNode }) {
   const [copied, setCopied] = useState(false);
-  const apple = appleDevice() && window.isSecureContext && !openedFromHomeScreen();
-  const way = phoneWay(window.location.hostname, pushSupported(), apple);
+  const apple = appleDevice() && !openedFromHomeScreen();
+  const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), apple);
   const address = `${window.location.origin}/ui/`;
+  const help = <a href={phoneHelpUrl} target="_blank" rel="noreferrer">How to set this up</a>;
 
-  if (way === 'local') return <p className="muted">This address only works on this computer. To get notifications on your phone, open Factory from the phone at a secure address your phone trusts, or use a phone app instead. <a href={phoneHelpUrl} target="_blank" rel="noreferrer">How to set this up</a></p>;
-  if (way === 'insecure') return <p className="muted">This address cannot send notifications to a phone. To get them on your phone, open Factory from the phone at a secure address your phone trusts, or use a phone app instead. <a href={phoneHelpUrl} target="_blank" rel="noreferrer">How to set this up</a></p>;
+  if (way === 'local') return <>
+    <p className="muted">This address only works on this computer. To get notifications on your phone, open Factory from the phone at a secure address your phone trusts, or use a phone app instead. {help}</p>
+    {fallback}
+  </>;
+  if (way === 'insecure') return <>
+    <p className="muted">This address cannot send notifications to a phone. To get them on your phone, open Factory from the phone at a secure address your phone trusts, or use a phone app instead. {help}</p>
+    {fallback}
+  </>;
+  if (way === 'no-push') return <>
+    <p className="muted">This browser cannot show notifications from Factory, so it cannot turn them on here. To get them on a phone, open Factory on that phone and use the phone's browser, or use a phone app instead. {help}</p>
+    {fallback}
+  </>;
 
   function copy() {
     void navigator.clipboard?.writeText(address).then(() => setCopied(true), () => { /* the address is on screen to copy by hand */ });
@@ -265,24 +266,43 @@ function PhoneChoice() {
     {apple && <p className="muted">{homeScreenHint}</p>}
     <p>Open this page on your phone, sign in, then press <strong>Notify me when work finishes</strong>.</p>
     <div className="notify-address"><code>{address}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy address'}</button></div>
+    {fallback}
+    <p className="muted notify-help">{help}</p>
   </>;
 }
 
-// NotificationChoices puts the two ways to get a notification side by side:
-// this computer's browser, and the phone. The phone app fallback follows them.
+// computerChoice is this computer's browser control, shared by both layouts.
+function computerChoice(alerts: ReturnType<typeof useDoneAlerts>) {
+  if (alerts.allowed === 'unsupported' && !needsHomeScreen()) return <p className="muted">This browser does not support notifications from Factory.</p>;
+  return <AlertsControl alerts={alerts}/>;
+}
+
+// NotificationChoices puts this computer's browser and the phone side by side.
+// On a phone or tablet the person is already holding the phone, so there is one
+// card for the browser control and, on iPhone and iPad, the Home Screen step.
 export function NotificationChoices({ alerts, fallback }: { alerts: ReturnType<typeof useDoneAlerts>; fallback: ReactNode }) {
-  const unsupported = alerts.allowed === 'unsupported' && !needsHomeScreen();
+  if (handheld()) {
+    const apple = appleDevice() && !openedFromHomeScreen();
+    const needsStep = apple && !pushSupported() && alerts.allowed !== 'unsupported';
+    return <div className="notify">
+      <section className="notify-choice notify-solo" aria-labelledby="notify-phone-device">
+        <h3 id="notify-phone-device">Notifications</h3>
+        {computerChoice(alerts)}
+        {needsStep && <p className="muted">{homeScreenHint}</p>}
+        {fallback}
+      </section>
+    </div>;
+  }
   return <div className="notify">
     <div className="notify-choices">
       <section className="notify-choice" aria-labelledby="notify-computer">
         <h3 id="notify-computer">On this computer</h3>
-        {unsupported ? <p className="muted">This browser does not support notifications from Factory.</p> : <AlertsControl alerts={alerts}/>}
+        {computerChoice(alerts)}
       </section>
       <section className="notify-choice" aria-labelledby="notify-phone">
         <h3 id="notify-phone">On your phone</h3>
-        <PhoneChoice/>
+        <PhoneChoice fallback={fallback}/>
       </section>
     </div>
-    {fallback}
   </div>;
 }

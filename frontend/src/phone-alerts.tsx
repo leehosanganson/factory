@@ -68,7 +68,7 @@ export function PhoneAlerts({ csrf }: { csrf: string }) {
       </div>
     </>}
     {status.configured && !open && status.last_failure && <p className="phone-alerts-failure">The last alert was not sent{status.last_failure_at ? ` (${new Date(status.last_failure_at).toLocaleString()})` : ''}: {status.last_failure} Check the link, then use Send a test.</p>}
-    {!status.configured && !open && <p><button className="secondary" type="button" onClick={() => { setOpen(true); setNote(''); setError(''); }}>Use a phone app instead (ntfy, Slack or Discord)</button></p>}
+    {!status.configured && !open && <p className="notify-app-row"><button className="quiet notify-app" type="button" onClick={() => { setOpen(true); setNote(''); setError(''); }}>Use a phone app instead</button> <span className="muted">(ntfy, Slack or Discord)</span></p>}
     {open && <form className="phone-alerts-form" onSubmit={(event) => void save(event)} aria-labelledby="phone-alerts-title">
       <h2 id="phone-alerts-title">Send alerts to your phone or chat</h2>
       <p>Factory sends a short message when one of your requests finishes or stops with a problem. It works even when no Factory tab is open.</p>

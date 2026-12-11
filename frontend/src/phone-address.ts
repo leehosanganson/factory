@@ -1,0 +1,23 @@
+// Loopback addresses reach only the computer that runs Factory, never a phone.
+// This module has no DOM access so the Playwright tests can import it directly.
+export function isLoopbackHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '');
+  if (host === 'localhost' || host === '::1' || /^127\.\d+\.\d+\.\d+$/.test(host)) return true;
+  // IPv4-mapped loopback, written either dotted or in the hex form browsers report.
+  return /^::ffff:127\.\d+\.\d+\.\d+$/.test(host) || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(host);
+}
+
+export type PhoneWay = 'local' | 'ready' | 'home-screen' | 'no-push' | 'insecure';
+
+// phoneWay says what a phone can do with the address this page was opened at.
+// "local": only this computer can reach it. "insecure": the address is not a
+// secure page, so no browser can register push there. "ready": this browser
+// supports push, so the page can be opened on a phone and registered. "home-screen":
+// an iPhone or iPad needs the Home Screen step first. "no-push": the address is
+// secure but this browser cannot show notifications, so the cause is this browser.
+export function phoneWay(hostname: string, secure: boolean, pushOk: boolean, apple: boolean): PhoneWay {
+  if (isLoopbackHost(hostname)) return 'local';
+  if (!secure) return 'insecure';
+  if (pushOk) return 'ready';
+  return apple ? 'home-screen' : 'no-push';
+}
