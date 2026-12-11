@@ -1088,27 +1088,27 @@ type ChoiceAction = 'mine' | 'factory' | 'both';
 
 const reviewActionPaths: Record<'keep' | 'discard' | 'restore', string> = { keep: 'keep', discard: 'discard', restore: 'restore-before' };
 const combineStarting = "Combining your changes with Factory's…";
-const combineWords = 'An agent reads both versions and what each was trying to do, then writes one page for you to review. Each choice asks first.';
+const combineWords = "An agent will read your page and Factory's changes and write one page for you to review. Nothing is kept until you say so.";
 const combinedWords = "This combines your changes with Factory's.";
 const combineLimitWords = 'Factory has tried to combine these twice.';
-const combineFailedWords = "Factory couldn't combine these changes.";
-const choiceWords = 'Choose one by hand:';
+const combineFailedWords = "Factory couldn't combine these pages. Choose what to keep:";
+const combiningLeaveWords = "You'll see the combined page here when it's ready. You can leave this page.";
 const choiceNotices: Record<ChoiceAction, string> = {
   mine: "Kept your pages. Factory's changes are not in your notebook.",
-  factory: "Kept. Factory's version of the clashing pages is now in your notebook.",
-  both: "Kept both versions. Each clashing page has your text, then Factory's.",
+  factory: "Kept. Factory's version of the pages you both changed is now in your notebook.",
+  both: "Kept both versions. Each page you both changed has your text, then Factory's.",
 };
 const choiceLines: Record<ChoiceAction | 'discard', string> = {
-  mine: "Keep your pages as they are, and drop Factory's changes.",
-  factory: "Use Factory's version of each clashing page. Your text on those pages is replaced.",
-  both: "Keep your text and Factory's text on each clashing page, one under the other.",
+  mine: "Keep your pages as they are. Factory's changes are not kept, and this review closes.",
+  factory: "Use Factory's version of each page you both changed. Your text on those pages is replaced.",
+  both: "Keep your text and Factory's text on each page you both changed, one under the other.",
   discard: "Drop Factory's changes without keeping them. This can't be undone.",
 };
 const choiceLabels: Record<ChoiceAction, string> = { mine: 'Keep mine', factory: "Use Factory's", both: 'Keep both' };
 const choiceAsks: Record<ChoiceAction, string> = {
-  mine: "Keep your pages as they are? Factory's changes will not be kept.",
-  factory: "Use Factory's version of each page that clashes? Your text on those pages is replaced, and it stays in each page's History. Other changes are kept.",
-  both: "Keep both versions on each page that clashes? Your text stays, with Factory's text below a divider. Other changes are kept.",
+  mine: "Keep your pages as they are? Factory's changes will not be kept, and this review closes.",
+  factory: "Use Factory's version of each page you both changed? Your text on those pages is replaced, and it stays in each page's History. Other changes are kept.",
+  both: "Keep both versions on each page you both changed? Your text stays, with Factory's text below a divider. Other changes are kept.",
 };
 const choiceYes: Record<ChoiceAction, string> = { mine: 'Yes, keep mine', factory: "Yes, use Factory's", both: 'Yes, keep both' };
 const reviewStatusWords: Record<string, string> = { added: 'New page', changed: 'Changed', removed: 'Removed' };
@@ -1127,8 +1127,7 @@ const keptWords = 'Kept. These changes are now in your notebook.';
 const keptStateWords = 'These changes are in your notebook.';
 const discardedWords = 'Discarded. These changes are not in your notebook.';
 const restoredWords = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
-const clashLead = 'Some pages changed since the agent started. Open each page\'s History to see its newer text:';
-const clashEnd = "Factory can't keep these changes yet. Discard these changes, or open the page and hand the work to an agent again.";
+const clashLead = "Your pages changed while Factory was working, so these changes can't be kept as they are. Combine them into one page you can review, or discard Factory's changes.";
 const staleWords = 'These pages changed after this was kept, so nothing was restored. Open History on each page to choose a version:';
 
 // pageFile is the page's file name, such as plan.md, from a path such as pages/plan.md.
@@ -1331,7 +1330,11 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           setError(caught.message);
           break;
         case 'result_handled':
+        case 'result_settled_elsewhere':
           setOutcome('settled');
+          setError(caught.message);
+          break;
+        case 'keep_both_too_long':
           setError(caught.message);
           break;
         case 'result_released':
@@ -1373,7 +1376,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
       {noticeText && <p role="status" tabIndex={-1} data-outcome className="review-notice">{noticeText}</p>}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
       {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
-      {review.pages.length > 0 && (
+      {review.pages.length > 0 && !combining && (
         <ul className="review-pages" aria-label="Changed pages">
           {review.pages.map((page) => {
             const file = pageFile(page.path);
@@ -1400,18 +1403,18 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         <section className="review-combining" role="status" tabIndex={-1} data-outcome aria-labelledby={`${headingID}-combining`}>
           <p id={`${headingID}-combining`}><strong>{combineStarting}</strong></p>
           <p>{jobWords[combineJob.status] ?? 'Factory is working on it.'}</p>
+          <p>{combiningLeaveWords}</p>
           {combineJob.status === 'succeeded'
             ? <p><a href={notebookResultHref(name, combineJob.id)}>Review the combined changes</a></p>
             : <p className="muted">Its progress also shows under <a className="back-link" href="#threads-title">Requests</a>.</p>}
         </section>
       )}
-      {clash && !closed && !combining && (
+      {clash && !closed && !combining && !pending && (
         <div className="review-confirm" role="alert" tabIndex={-1} data-outcome>
           <p>{clashLead}</p>
-          <ul className="review-links">
-            {clash.map((file) => <li key={file}><a href={historyHref(name, file)}>Open History for {titleOf(file)}</a></li>)}
+          <ul className="review-links review-history" aria-label="Pages to check">
+            {clash.map((file) => <li key={file}><a href={historyHref(name, file)}>History for {titleOf(file)}</a></li>)}
           </ul>
-          <p>{clashEnd}</p>
         </div>
       )}
       {stale && !closed && (
@@ -1434,16 +1437,17 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
       )}
       {handChoices && !pending && (
         <section className="review-choices" aria-labelledby={`${headingID}-choices`}>
-          <p id={`${headingID}-choices`} className="review-caption">{limited ? combineLimitWords : combineFailedWords} {choiceWords}</p>
+          <p id={`${headingID}-choices`} className="review-caption">{combineFailedWords}</p>
+          {limited && <p className="muted">{combineLimitWords}</p>}
           <ul className="review-choice-list">
             {(['mine', 'factory', 'both'] as const).map((choice) => (
-              <li key={choice}>
+              <li key={choice} className="review-choice">
                 <button type="button" className="secondary" data-action={choice} aria-describedby={`${headingID}-${choice}`} onClick={() => setPending(choice)} disabled={busy}>{choiceLabels[choice]}</button>
                 <p id={`${headingID}-${choice}`} className="muted">{choiceLines[choice]}</p>
               </li>
             ))}
-            <li>
-              <button type="button" className="secondary" data-action="discard" aria-describedby={`${headingID}-discard`} onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>
+            <li className="review-choice review-choice-discard">
+              <button type="button" className="quiet" data-action="discard" aria-describedby={`${headingID}-discard`} onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>
               <p id={`${headingID}-discard`} className="muted">{choiceLines.discard}</p>
             </li>
           </ul>

@@ -106,7 +106,7 @@ func TestNotebookMessagesMapToPlainWords(t *testing.T) {
 		projectsfolder.ErrNotNotebook, projectsfolder.ErrBadName, projectsfolder.ErrBadInput, errors.New("boom"),
 		projectsfolder.ErrResultKept, projectsfolder.ErrResultRestored, projectsfolder.ErrResultNotKept, projectsfolder.ErrResultMissing, projectsfolder.ErrResultUnsupported,
 		projectsfolder.ErrChangesClash, projectsfolder.ErrPagesChangedSince,
-		projectsfolder.ErrResultHandled, projectsfolder.ErrResultReleased, projectsfolder.ErrNoClash,
+		projectsfolder.ErrResultHandled, projectsfolder.ErrResultReleased, projectsfolder.ErrNoClash, projectsfolder.ErrSettledElsewhere,
 	}
 	banned := regexp.MustCompile(`(?i)\b(chat(s|ted|ting)?|chatbot(s)?|assistant(s)?|repositor(y|ies)|repos?|branch(es|ed|ing)?|commit(s|ted|ting)?|merg(e|es|ed|ing)|conflict(s|ed|ing)?|revert(s|ed|ing)?|diffs?|git|version[ -]control|pull requests?|ask factory)\b`)
 	for _, err := range cases {
@@ -322,6 +322,7 @@ func TestNotebookResultCodesUsePlainWordsAndTheWireNames(t *testing.T) {
 		projectsfolder.ErrResultKept:        "result_kept",
 		projectsfolder.ErrResultHandled:     "result_handled",
 		projectsfolder.ErrResultSuperseded:  "result_superseded",
+		projectsfolder.ErrSettledElsewhere:  "result_settled_elsewhere",
 		projectsfolder.ErrChangesClash:      "changes_clash",
 		projectsfolder.ErrPagesChangedSince: "pages_changed",
 	}

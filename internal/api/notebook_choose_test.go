@@ -109,6 +109,8 @@ func TestNotebookChooseWireRefusals(t *testing.T) {
 		{"kept", notebookResultDTO{OK: false, Code: "result_kept", Message: projectsfolder.ErrResultKept.Error()}, http.StatusConflict, "result_kept"},
 		{"superseded", notebookResultDTO{OK: false, Code: "result_superseded", Message: projectsfolder.ErrResultSuperseded.Error()}, http.StatusConflict, "result_superseded"},
 		{"restored", notebookResultDTO{OK: false, Code: "result_restored", Message: projectsfolder.ErrResultRestored.Error()}, http.StatusConflict, "result_restored"},
+		{"settled elsewhere", notebookResultDTO{OK: false, Code: "result_settled_elsewhere", Message: projectsfolder.ErrSettledElsewhere.Error()}, http.StatusConflict, "result_settled_elsewhere"},
+		{"both too long", notebookResultDTO{OK: false, Code: "keep_both_too_long", Message: projectsfolder.ErrKeepBothTooLong.Error()}, http.StatusConflict, "keep_both_too_long"},
 		{"no clash", notebookResultDTO{OK: false, Code: "no_clash", Message: projectsfolder.ErrNoClash.Error()}, http.StatusConflict, "notebook_no_clash"},
 		{"full", notebookResultDTO{OK: false, Code: "notebook_full", Message: projectsfolder.ErrNotebookFull.Error()}, http.StatusConflict, "notebook_full"},
 		{"missing", notebookResultDTO{OK: false, Code: "not_found", Message: projectsfolder.ErrResultMissing.Error()}, http.StatusNotFound, "not_found"},
@@ -123,7 +125,13 @@ func TestNotebookChooseWireRefusals(t *testing.T) {
 }
 
 func TestNotebookChooseMessagesUsePlainWords(t *testing.T) {
-	if notebookWordingPattern.MatchString(projectsfolder.ErrResultHandled.Error()) {
-		t.Fatalf("message %q uses a banned word", projectsfolder.ErrResultHandled.Error())
+	messages := []string{(&projectsfolder.BothTooLongError{Page: "welcome.md"}).Error()}
+	for _, err := range projectsfolder.NotebookErrors {
+		messages = append(messages, err.Error())
+	}
+	for _, message := range messages {
+		if notebookWordingPattern.MatchString(message) {
+			t.Fatalf("message %q uses a banned word", message)
+		}
 	}
 }

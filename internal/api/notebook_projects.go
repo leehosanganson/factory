@@ -621,6 +621,10 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusConflict, "result_released", message)
 	case "result_handled":
 		writeError(w, http.StatusConflict, "result_handled", message)
+	case "keep_both_too_long":
+		writeError(w, http.StatusConflict, "keep_both_too_long", message)
+	case "result_settled_elsewhere":
+		writeError(w, http.StatusConflict, "result_settled_elsewhere", message)
 	case "result_superseded":
 		writeError(w, http.StatusConflict, "result_superseded", message)
 	case "result_not_kept":

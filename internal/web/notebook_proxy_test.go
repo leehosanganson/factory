@@ -37,6 +37,12 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history/" + strings.Repeat("a", 40) + "/restore", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history/" + strings.Repeat("a", 40) + "/other", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history/" + strings.Repeat("a", 40) + "/restore/x", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/combine", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/combine", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/choose", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/choose", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/choose/extra", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/results/job-1/other", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/restore", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history//restore", http.MethodPost, false},
 	}

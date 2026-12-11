@@ -440,6 +440,9 @@ func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request,
 	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil {
 		return err
 	}
+	if err := refuseSettledOriginals(ctx, dir, replaced); err != nil {
+		return err
+	}
 	if err := commitOutsideEdits(ctx, dir); err != nil {
 		return err
 	}
@@ -766,11 +769,16 @@ func resultRestored(ctx context.Context, dir, tip string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	out, err := git(ctx, dir, "log", "--first-parent", "--format=%B", keep+"..HEAD", "--")
+	records, err := trailerRecords(ctx, dir, "Factory-Restored", []string{"--first-parent", keep + "..HEAD"}, "Factory-Restored")
 	if err != nil {
 		return false, historyFailure(err)
 	}
-	return strings.Contains(out, "Factory-Restored: "+before), nil
+	for _, record := range records {
+		if record.hasTrailer("Factory-Restored", before) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // commitParentOf returns the first parent of a commit.

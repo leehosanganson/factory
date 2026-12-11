@@ -67,11 +67,17 @@ func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, reques
 	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil {
 		return err
 	}
+	if err := refuseSettledOriginals(ctx, dir, replaced); err != nil {
+		return err
+	}
 	if err := commitOutsideEdits(ctx, dir); err != nil {
 		return err
 	}
 	if err := requireNotebookClean(ctx, dir); err != nil {
 		return err
+	}
+	if choice == ChooseMine {
+		return markHandled(ctx, dir, shortID)
 	}
 	base, err := resultBase(ctx, dir, tip)
 	if err != nil {
@@ -97,9 +103,6 @@ func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, reques
 			return ErrResultUnsupported
 		}
 	}
-	if choice == ChooseMine {
-		return markHandled(ctx, dir, shortID)
-	}
 	if err := checkRoomAfterKeep(ctx, dir, changes, head); err != nil {
 		return err
 	}
@@ -113,7 +116,34 @@ func (f *Folder) ChooseResult(ctx context.Context, name, shortID, choice, reques
 	if err := refuseOverwrites(ctx, dir, tip); err != nil {
 		return err
 	}
+	if choice == ChooseBoth {
+		if err := refuseBothTooLong(ctx, dir, head, tip, changes, clash); err != nil {
+			return err
+		}
+	}
 	return mergeChoice(ctx, dir, choice, request, replaced, tip, head, changes, clash)
+}
+
+// refuseBothTooLong refuses Keep both before anything is written, when a clashing page with both
+// versions would be over MaxPageBytes, the largest page Factory saves.
+func refuseBothTooLong(ctx context.Context, dir, head, tip string, changes []resultChange, clash []string) error {
+	for _, change := range changes {
+		if change.Status == "D" || !slices.Contains(clash, change.Path) {
+			continue
+		}
+		theirs, err := pageSideContent(ctx, dir, tip, change.Path)
+		if err != nil {
+			return err
+		}
+		mine, hasMine, err := pageAt(ctx, dir, head, change.Path)
+		if err != nil {
+			return err
+		}
+		if len(bothContent(mine, hasMine, theirs)) > MaxPageBytes {
+			return &BothTooLongError{Page: strings.TrimPrefix(change.Path, "pages/")}
+		}
+	}
+	return nil
 }
 
 // markHandled records that the person kept their own pages. It is an empty commit by You, so
@@ -229,12 +259,14 @@ func bothContent(mine string, hasMine bool, theirs string) string {
 // refuseIfHandled refuses a result the person settled with ChooseMine, as done. The newest
 // commit that names the result as handled decides.
 func refuseIfHandled(ctx context.Context, dir, shortID string) error {
-	out, err := git(ctx, dir, "log", "--first-parent", "-n", "1", "-E", "--grep", "^Factory-Handled: "+shortID+"$", "--format=%B", "HEAD", "--")
+	records, err := trailerRecords(ctx, dir, shortID, []string{"--first-parent", "HEAD"}, "Factory-Handled")
 	if err != nil {
 		return historyFailure(err)
 	}
-	if strings.Contains(out, handledTrailer+shortID) {
-		return ErrResultHandled
+	for _, record := range records {
+		if record.hasTrailer("Factory-Handled", shortID) {
+			return ErrResultHandled
+		}
 	}
 	return nil
 }

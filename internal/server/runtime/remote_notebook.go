@@ -388,6 +388,10 @@ func notebookMessage(err error) (string, string) {
 		return "result_released", projectsfolder.ErrResultReleased.Error()
 	case errors.Is(err, projectsfolder.ErrResultHandled):
 		return "result_handled", projectsfolder.ErrResultHandled.Error()
+	case errors.Is(err, projectsfolder.ErrKeepBothTooLong):
+		return "keep_both_too_long", err.Error()
+	case errors.Is(err, projectsfolder.ErrSettledElsewhere):
+		return "result_settled_elsewhere", projectsfolder.ErrSettledElsewhere.Error()
 	case errors.Is(err, projectsfolder.ErrNoClash):
 		return "no_clash", projectsfolder.ErrNoClash.Error()
 	case errors.Is(err, projectsfolder.ErrResultNotKept):

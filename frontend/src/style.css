@@ -682,8 +682,19 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .review-text > .markdown > :first-child { margin-top: 0; }
 .review-text > .markdown > :last-child { margin-bottom: 0; }
 .review-links { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-.review-choice-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.review-choice-list p { margin: 4px 0 0; }
+.review-choices { display: grid; gap: 12px; min-width: 0; }
+.review-choice-list { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.review-choice { display: grid; gap: 8px; min-width: 0; }
+.review-choice button { width: 100%; min-height: 44px; }
+.review-choice p { margin: 0; overflow-wrap: anywhere; }
+.review-choice-discard { padding-top: 16px; border-top: 1px solid var(--line); }
+.review-choice-list .quiet { color: var(--muted); background: transparent; border-color: transparent; }
+.review-choice-list .quiet:hover { color: var(--ink); background: #f5f6f8; }
+.review-combined { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border-radius: 8px; background: #eef4ff; }
+.review-combined p { margin: 0; overflow-wrap: anywhere; }
+.review-combining { display: grid; gap: 8px; min-width: 0; }
+.review-combining p { margin: 0; }
+.review-history a { min-height: 44px; font-size: .875rem; font-weight: 600; color: var(--muted); }
 .review-caption, .review-restore-help { margin: 0; }
 .review-caption { font-weight: 650; }
 .review-submitter { gap: 4px; }

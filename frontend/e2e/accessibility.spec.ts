@@ -219,7 +219,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
       await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
       await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-      await expect(page.getByRole('alert').filter({ hasText: 'Some pages changed since the agent started' })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: 'Your pages changed while Factory was working' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Combine the changes', exact: true })).toBeVisible();
     },
   },

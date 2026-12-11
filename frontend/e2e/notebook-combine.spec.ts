@@ -18,8 +18,8 @@ const created = '2026-12-10T09:00:00Z';
 const shots = resolve(process.cwd(), '..', '.local', 'notebooks-f2');
 const combineStarting = "Combining your changes with Factory's…";
 const combinedWords = "This combines your changes with Factory's.";
-const limitWords = 'Factory has tried to combine these twice. Choose one by hand:';
-const failedWords = "Factory couldn't combine these changes. Choose one by hand:";
+const limitWords = 'Factory has tried to combine these twice.';
+const failedWords = "Factory couldn't combine these pages. Choose what to keep:";
 const supersededWords = 'A combined version of this result is already kept, so this result is done.';
 const mineNotice = "Kept your pages. Factory's changes are not in your notebook.";
 const releasedMessage = 'A combined version of this result was restored, so its changes are not in the notebook. Discard this result to remove it.';
@@ -216,7 +216,7 @@ test('Use Factory\'s asks first, sends one choose with the factory choice, and s
   expect(mock.calls.filter((call) => call === 'choose')).toHaveLength(0);
   await browser.getByRole('button', { name: "Use Factory's", exact: true }).click();
   await browser.getByRole('button', { name: "Yes, use Factory's", exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: "Kept. Factory's version of the clashing pages is now in your notebook." })).toBeFocused();
+  await expect(browser.getByRole('status').filter({ hasText: "Kept. Factory's version of the pages you both changed is now in your notebook." })).toBeFocused();
   expect(mock.calls.filter((call) => call === 'choose')).toHaveLength(1);
   expect(mock.keys.choose).toHaveLength(1);
   expect(mock.bodies.filter((body) => body === '{"choice":"factory"}')).toHaveLength(1);
@@ -233,7 +233,7 @@ test('Keep both asks first, sends one choose with the both choice, and says both
   await expect(browser.getByRole('button', { name: 'Keep both', exact: true })).toBeFocused();
   await browser.getByRole('button', { name: 'Keep both', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, keep both', exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: 'Kept both versions. Each clashing page has your text, then Factory' })).toBeFocused();
+  await expect(browser.getByRole('status').filter({ hasText: 'Kept both versions. Each page you both changed has your text, then Factory' })).toBeFocused();
   expect(mock.calls.filter((call) => call === 'choose')).toHaveLength(1);
   expect(mock.bodies.filter((body) => body === '{"choice":"both"}')).toHaveLength(1);
 });
@@ -283,4 +283,35 @@ test('a combine on a result that is already kept says it is done, with no choice
   await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
   await expect(browser.getByRole('alert').filter({ hasText: supersededWords })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Keep mine', exact: true })).toHaveCount(0);
+});
+
+test('Keep both that would make a page too long says so, and the hand choices stay open', async ({ page: browser }) => {
+  const mock = freshMock();
+  mock.combine = { status: 409, code: 'combine_limit', message: 'Factory has already combined these changes twice.' };
+  mock.choose = { status: 409, code: 'keep_both_too_long', message: 'Keeping both versions would make plan.md too long. Choose one version instead.' };
+  await clashed(browser, mock);
+  await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
+  await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
+  await expect(browser.getByText(limitWords, { exact: true })).toBeVisible();
+  await browser.getByRole('button', { name: 'Keep both', exact: true }).click();
+  await browser.getByRole('button', { name: 'Yes, keep both', exact: true }).click();
+  await expect(browser.getByRole('alert').filter({ hasText: mock.choose.message })).toBeVisible();
+  await expect(browser.getByRole('button', { name: 'Keep both', exact: true })).toBeVisible();
+  await expect(browser.getByRole('button', { name: 'Keep mine', exact: true })).toBeVisible();
+  expect(mock.bodies.filter((body) => body.includes('"choice":"both"'))).toHaveLength(1);
+});
+
+test('a hand choice that finds its original settled says so and closes the review', async ({ page: browser }) => {
+  const mock = freshMock();
+  mock.combine = { status: 409, code: 'combine_limit', message: 'Factory has already combined these changes twice.' };
+  mock.choose = { status: 409, code: 'result_settled_elsewhere', message: 'You already settled these changes another way.' };
+  await clashed(browser, mock);
+  await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
+  await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
+  await expect(browser.getByText(limitWords, { exact: true })).toBeVisible();
+  await browser.getByRole('button', { name: 'Keep mine', exact: true }).click();
+  await browser.getByRole('button', { name: 'Yes, keep mine', exact: true }).click();
+  await expect(browser.getByRole('alert').filter({ hasText: mock.choose.message })).toBeVisible();
+  await expect(browser.getByRole('button', { name: 'Keep mine', exact: true })).toHaveCount(0);
+  await expect(browser.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
 });
