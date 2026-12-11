@@ -348,6 +348,13 @@ func (f *Folder) ReviewResult(ctx context.Context, name, shortID string) (Review
 	if err != nil {
 		return ReviewResult{}, err
 	}
+	if !kept {
+		// A result a kept combine result replaced is handled, so the review reports it as kept.
+		kept, err = resultSuperseded(ctx, dir, shortID)
+		if err != nil {
+			return ReviewResult{}, err
+		}
+	}
 	return reviewChanges(ctx, dir, base, tip, kept)
 }
 
@@ -397,6 +404,15 @@ func notebookPageSet(ctx context.Context, dir, rev string) (map[string]bool, err
 // exceed the page limit, or when a page it changes also changed in the notebook since the
 // result's base. A clash names the pages and the commits a combine step needs.
 func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) error {
+	return f.KeepCombinedResult(ctx, name, shortID, request, "")
+}
+
+// KeepCombinedResult is KeepResult for a combine result. When supersedes names the result
+// it combined, the kept merge records that, so that result stops being pending.
+func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request, supersedes string) error {
+	if supersedes != "" && !validShortID(supersedes) {
+		return ErrBadInput
+	}
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
@@ -413,7 +429,7 @@ func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) 
 	if tip == "" {
 		return ErrResultMissing
 	}
-	if err := refuseIfKept(ctx, dir, tip); err != nil {
+	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil {
 		return err
 	}
 	if err := commitOutsideEdits(ctx, dir); err != nil {
@@ -460,6 +476,9 @@ func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) 
 		return err
 	}
 	message := keepSubject(request) + "\n\nFactory-Actor: factory\nFactory-Kind: keep"
+	if supersedes != "" {
+		message += "\nFactory-Supersedes: " + supersedes
+	}
 	if err := runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "-m", message, tip); err != nil {
 		if errors.Is(err, ErrConflict) {
 			return &ClashError{Pages: clash, Base: base, Mine: head, Theirs: tip}
@@ -529,7 +548,7 @@ func (f *Folder) DiscardResult(ctx context.Context, name, shortID string) error 
 	if tip == "" {
 		return ErrResultMissing
 	}
-	if err := refuseIfKept(ctx, dir, tip); err != nil {
+	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil {
 		return err
 	}
 	if _, err := git(ctx, dir, "update-ref", "-d", branchRef(shortID), tip); err != nil {
@@ -573,6 +592,17 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 	}
 	if tip == "" {
 		return ErrResultMissing
+	}
+	if kept, err := resultKept(ctx, dir, tip); err != nil {
+		return err
+	} else if !kept {
+		superseded, err := resultSuperseded(ctx, dir, shortID)
+		if err != nil {
+			return err
+		}
+		if superseded {
+			return ErrResultSuperseded
+		}
 	}
 	keep, err := keptMergeOf(ctx, dir, tip)
 	if err != nil {
@@ -667,12 +697,23 @@ func resetRestoredPaths(ctx context.Context, dir string, paths []string) {
 	}
 }
 
-// refuseIfKept refuses a Keep or Discard of a result that is already kept. A kept result that a
-// restore-before has since undone gets its own refusal, because Restore no longer applies.
-func refuseIfKept(ctx context.Context, dir, tip string) error {
+// refuseIfKept refuses a Keep or Discard of a result that is no longer pending. A kept result
+// that a restore-before has since undone gets its own refusal, because Restore no longer
+// applies. A result that a kept combine result replaced is refused as done.
+func refuseIfKept(ctx context.Context, dir, tip, shortID string) error {
 	kept, err := resultKept(ctx, dir, tip)
-	if err != nil || !kept {
+	if err != nil {
 		return err
+	}
+	if !kept {
+		superseded, err := resultSuperseded(ctx, dir, shortID)
+		if err != nil {
+			return err
+		}
+		if superseded {
+			return ErrResultSuperseded
+		}
+		return nil
 	}
 	restored, err := resultRestored(ctx, dir, tip)
 	if err != nil {
