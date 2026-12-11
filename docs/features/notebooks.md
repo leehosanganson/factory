@@ -1,6 +1,6 @@
 # Notebooks
 
-A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. The signed-in operator dashboard has a **Notebooks** screen for creating notebooks and reading and editing pages, described below. That screen does not show page history yet.
+A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, save a page, and list, read, and restore a page's history. The signed-in operator dashboard has a **Notebooks** screen for creating notebooks, reading and editing pages, viewing a page's history and its old versions, and handing a request to an agent, described below.
 
 ## Where notebooks live
 
@@ -44,7 +44,11 @@ A page opens rendered from Markdown. It supports headings, paragraphs, bullet an
 
 Unsaved text is kept in this browser tab's session storage, keyed by notebook, page, and the version it was typed against. Cancel asks "Discard your unsaved text?" first. Following any link, using Back or Notebooks, or choosing Sign out with unsaved text asks "You have unsaved text on this page. Leave without saving?" and stays on the page if the person declines. If the person leaves anyway, reopening the same page offers **Restore it** or **Discard it** for that text. Closing or reloading the browser tab shows the browser's own prompt.
 
-The screen does not yet show history, delegation, or Keep and Discard. Those come in later changes.
+**History** on a page lists its versions, newest first, each in its own card with its description, its time, and who made it (**You** or **Factory**). The newest entry is marked **Current**, because it is the text the page shows now. A list that is cut short says so. Choosing a version opens it read-only, under an "Old version" notice, and rendered like a page. **Restore this version** asks for confirmation first, then sends the hash of the page as it was when the screen opened. Restoring saves that old text as a new save by the person and returns to the page with a notice. When the page changed since the History was opened, the restore is refused, nothing is written, the screen hides **Restore this version**, and it offers **Reload History** as the one primary action. Leaving History or an old version follows the same unsaved-text rules as the page editor.
+
+On a page, **Edit page**, **History** and **Hand to an agent** are one row of buttons of the same size. **Hand to an agent** shows as pressed while its form is open.
+
+**Hand to an agent** on a page opens a short form, "What should the agent do?". Its help text says that the agent may read the whole notebook, that the request and the notebook text are sent to the AI service, and that the result comes back for review before anything is kept. Sending it admits one job on this notebook through the same request path as other projects, and the screen then shows the job's status with a link to Requests, where the result appears. A retry of the same request, such as after a failed send, reuses one `Idempotency-Key`, so a reply that was lost does not queue a second job; changing the text starts a new key. Text in that form that has not been sent is unsaved text. Keep, Discard and Review of the result are later steps, so the screen does not offer them yet.
 
 ## Handing work to an agent
 
@@ -70,6 +74,8 @@ The result is still one commit on the job's clone, stored in the notebook as `fa
 `POST .../results/{job}/restore-before` puts the pages a kept result changed back to their state before the Keep, as a new save by the person. It is refused with 409 `result_not_kept` when the result is not kept. When a page has changed since the Keep, nothing is restored and the answer is 409 `notebook_pages_changed`, with `pages` naming those pages. Open History on each page to choose a version. The restore is made through the same history as any other save, so it appears in History.
 
 Each refusal answers `{"error": {"code": "...", "message": "..."}}`, and `notebook_changes_clash` and `notebook_pages_changed` also carry the fields named above. The Keep and restore-before checks ignore leftover save files and other entries under `pages/`, as saves do, so they do not block the action. The messages use plain words. The dashboard does not offer these actions yet.
+
+The job's request view labels the job's project as **Notebook: <name>** and never shows code-project wording for it. A notebook job's review headline is "Review the changes before you keep them. Factory does not run checks on notebooks." The view hides the project's result line, so it shows no **Apply to project** or **Undo** and no branch name, and it shows no "no tests or checks ran" note, no pull-request note, and no "Ask Factory to check this work" action. The request view still lists **What changed** for the job's changed files. An operator's dashboard recognises a notebook job while it runs, by matching the job's project against the names of the operator's notebooks. A submitter cannot list the operator's notebooks, so a submitter's dashboard recognises a notebook job from the checks limitation the Worker records once the job has finished.
 
 ## Current limits
 
