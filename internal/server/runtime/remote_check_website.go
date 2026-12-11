@@ -265,12 +265,13 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-// sanitizeWebsiteText replaces invalid UTF-8 and control characters, such as
-// tabs and line breaks from a hostile file name, with spaces. The result is
-// safe to store as check evidence.
+// sanitizeWebsiteText replaces invalid UTF-8, control and format characters
+// (such as bidi overrides), and line or paragraph separators, such as tabs and
+// line breaks from a hostile file name, with spaces. The result is safe to
+// store as check evidence.
 func sanitizeWebsiteText(text string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
-		if r == utf8.RuneError || unicode.IsControl(r) {
+		if r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == ' ' || r == ' ' {
 			return ' '
 		}
 		return r

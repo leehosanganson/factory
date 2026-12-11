@@ -267,18 +267,44 @@ func TestWebsiteCheckCapsLinkLookupsAndReportsNotCompleted(t *testing.T) {
 // must still produce valid, bounded evidence the job can store.
 func TestWebsiteCheckDetailIsSanitisedForEvidence(t *testing.T) {
 	root := t.TempDir()
+	// "a\xff.html" sorts before "plain.html", so the hostile page is the first problem reported.
 	writeSiteFiles(t, root, map[string]string{
-		"p\xffq.html": `<html><body><img src="gone	file\x01.png"></body></html>`,
-		"plain.html":  `<html><body><img src="also-gone.png"></body></html>`,
+		"a\xff.html": "<html><body><img src=\"gone\tfile\x01‮ .png\"></body></html>",
+		"plain.html": `<html><body><img src="also-gone.png"></body></html>`,
 	})
 	got := runSiteCheck(t, root)
 	if got.Outcome != restjobs.VerificationFailed {
 		t.Fatalf("outcome = %q, want failed", got.Outcome)
 	}
-	if !utf8.ValidString(got.Detail) || strings.ContainsAny(got.Detail, "\t\n\r\x00\x01") {
-		t.Fatalf("detail is not clean evidence: %q", got.Detail)
+	if want := "a .html links to gone file   .png, which is missing (and 1 more problems)."; got.Detail != want {
+		t.Fatalf("detail = %q, want %q", got.Detail, want)
 	}
 	if !restjobs.ValidVerificationChecks([]restjobs.VerificationCheck{got}) {
 		t.Fatalf("sanitised detail %q is refused as evidence", got.Detail)
+	}
+}
+
+func TestWebsiteCheckDetailStaysWithinEvidenceBoundOnARuneBoundary(t *testing.T) {
+	root := t.TempDir()
+	// "p.html links to dir/" is 20 bytes, so the 239-byte cut falls inside a two-byte rune.
+	longName := "dir/" + strings.Repeat("é", 100) + ".png"
+	writeSiteFiles(t, root, map[string]string{
+		"p.html": `<html><body><img src="` + longName + `"></body></html>`,
+	})
+	got := runSiteCheck(t, root)
+	if got.Outcome != restjobs.VerificationFailed {
+		t.Fatalf("outcome = %q, want failed", got.Outcome)
+	}
+	if len(got.Detail) > restjobs.MaxVerificationDetailBytes {
+		t.Fatalf("detail is %d bytes, want at most %d", len(got.Detail), restjobs.MaxVerificationDetailBytes)
+	}
+	if !utf8.ValidString(got.Detail) {
+		t.Fatalf("detail is not valid UTF-8 after the cut: %q", got.Detail)
+	}
+	if !strings.HasSuffix(got.Detail, ".") {
+		t.Fatalf("cut detail %q does not end as a sentence", got.Detail)
+	}
+	if !restjobs.ValidVerificationChecks([]restjobs.VerificationCheck{got}) {
+		t.Fatalf("cut detail %q is refused as evidence", got.Detail)
 	}
 }
