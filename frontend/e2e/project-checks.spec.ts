@@ -1,0 +1,73 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import type { Runtime } from './runtime.js';
+
+// Project check presets: the operator can tell Factory how to check a project from an unchecked result.
+// The thread, job and preset API are mocked so each state is fixed.
+const threadID = 'project-checks-thread';
+const created = '2026-01-01T12:00:00Z';
+const unchecked = 'Factory found no tests or checks to run in this project.';
+const checkButton = 'Tell Factory how to check this project';
+
+async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> } }, role: 'operator' | 'submitter', job: Record<string, unknown>, preset = 'automatic') {
+  const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
+  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
+  const thread = { id: threadID, status: 'done', created_at: created, updated_at: created };
+  const saved = { current: preset };
+  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs: [{ id: 'project-checks-job', status: 'succeeded', created_at: created, updated_at: created, specification: { repository: 'fixture', task: 'Write notes.' }, reply: 'Done.', ...job }] } }));
+  await page.route('**/ui/api/v1/projects/*/checks', async (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as { preset: string };
+      saved.current = body.preset;
+    }
+    await route.fulfill({ json: { preset: saved.current } });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const card = page.locator(`[data-thread-id="${threadID}"]`);
+  await expect(card).toBeVisible();
+  await card.click();
+  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+}
+
+test('the operator sees the check choice on an unchecked result and saves a preset', async ({ page }, testInfo) => {
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
+  await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
+  const open = page.getByRole('button', { name: checkButton, exact: true });
+  await expect(open).toBeVisible();
+  await open.click();
+  await expect(page.getByRole('radio', { name: /Check the website's pages and links/ })).toBeVisible();
+  await page.getByRole('radio', { name: /Check the website's pages and links/ }).check();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for the next request in this project.');
+});
+
+test('a teammate does not see the check choice on an unchecked result', async ({ page }, testInfo) => {
+  await openResult(page, testInfo, 'submitter', { verification: { checks: [], limitations: [unchecked] } });
+  await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
+  await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
+});
+
+test('a result the operator chose not to check reads as a choice, not a warning', async ({ page }, testInfo) => {
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: ['You chose to check this project yourself.'] } }, 'none');
+  await expect(page.locator('.check-headline')).toHaveText('Finished. You chose to check this project yourself, so Factory ran no checks.');
+  await expect(page.locator('.check-headline')).not.toHaveClass(/unchecked/);
+  await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
+});
+
+test('a website check that failed names the first problem in plain words', async ({ page }, testInfo) => {
+  await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'failed', detail: 'about.html links to images/team.jpg, which is missing' }], limitations: [] } });
+  await expect(page.locator('.check-headline')).toHaveText('Finished, but not every check passed. Look at the checks below before you use this.');
+  await expect(page.getByText('Website pages and links', { exact: false })).toBeVisible();
+  await expect(page.locator('.check-detail')).toHaveText('about.html links to images/team.jpg, which is missing');
+});
+
+test('a website check that passed says so in plain words', async ({ page }, testInfo) => {
+  await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'passed' }], limitations: [] } });
+  await expect(page.locator('.check-headline')).toHaveText('Finished, and its check passed.');
+  await expect(page.getByText('Website pages and links', { exact: false })).toBeVisible();
+});

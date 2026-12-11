@@ -94,8 +94,10 @@ type remoteWorkerClaim struct {
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
 	GitProject    *remoteWorkerGitLinkProject       `json:"git_project,omitempty"`
 	FolderProject *remoteWorkerFolderProject        `json:"folder_project,omitempty"`
-	Job           remoteWorkerJob                   `json:"job"`
-	Attempt       remoteWorkerAttempt               `json:"attempt"`
+	// ChecksPreset is the project's check preset. An empty or unknown value means automatic.
+	ChecksPreset string              `json:"checks_preset,omitempty"`
+	Job          remoteWorkerJob     `json:"job"`
+	Attempt      remoteWorkerAttempt `json:"attempt"`
 }
 type remoteWorkerAttemptRequest struct {
 	Generation int64  `json:"generation"`

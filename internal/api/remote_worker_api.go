@@ -68,8 +68,10 @@ type remoteClaimResponse struct {
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
 	GitProject    *remoteGitLinkProjectDTO          `json:"git_project,omitempty"`
 	FolderProject *remoteFolderProjectDTO           `json:"folder_project,omitempty"`
-	Job           remoteJobDTO                      `json:"job"`
-	Attempt       remoteAttemptDTO                  `json:"attempt"`
+	// ChecksPreset is the project's check preset, sent with the job. A Worker that does not know the field runs automatic checks.
+	ChecksPreset string           `json:"checks_preset,omitempty"`
+	Job          remoteJobDTO     `json:"job"`
+	Attempt      remoteAttemptDTO `json:"attempt"`
 }
 
 // remoteGitHubProjectDTO carries a connected project's clone target and the
@@ -447,6 +449,15 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if project != nil {
 		githubProject = &remoteGitHubProjectDTO{Alias: project.Alias, Repository: project.Repository, BaseBranch: project.BaseBranch, Token: projectToken, CommitName: projectIdentity.Name, CommitEmail: projectIdentity.Email}
 	}
+	checksPreset := restjobs.ProjectChecksAutomatic
+	if presetStore, ok := store.(restjobs.ProjectCheckPresetStore); ok {
+		preset, err := presetStore.ProjectCheckPreset(claim.Job.Request.Repository)
+		if err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		checksPreset = preset
+	}
 	var gitLinkProject *remoteGitLinkProjectDTO
 	if gitProject != nil {
 		gitLinkProject = &remoteGitLinkProjectDTO{Alias: gitProject.Alias, URL: gitProject.URL}
@@ -457,6 +468,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		GitHubProject: githubProject,
 		GitProject:    gitLinkProject,
 		FolderProject: folderProject,
+		ChecksPreset:  checksPreset,
 		Job:           job,
 		Attempt:       remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
