@@ -132,9 +132,10 @@ test.describe('notifications from a secure address that is not this computer', (
     await page.addInitScript(() => { delete (window as unknown as { PushManager?: unknown }).PushManager; });
     const fixture = await runtime();
     await openRequests(page, secureAddress(fixture), fixture.token);
-    await expect(page.getByText("This browser can't show notifications.", { exact: false }).first()).toBeVisible();
+    // Notification exists but push does not, so alerts still work while this tab is open, and the page says so.
+    await expect(page.getByText('Alerts show only while this tab is open in this browser.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
     await expect(page.getByText('This address cannot send notifications', { exact: false })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
     await checkAndShoot(page, testInfo, 'no-push');
   });

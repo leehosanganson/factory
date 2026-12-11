@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
 import { PhoneAlerts } from './phone-alerts';
 import { threadLabel } from './thread-board';
@@ -223,18 +222,18 @@ export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAle
   if (alerts.allowed === 'unsupported') return null;
   if (alerts.enabled && alerts.push === 'on') return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
-    <p className="muted">Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.</p>
+    <p>Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.</p>
     <div className="alerts-actions"><button className="secondary" type="button" onClick={() => void alerts.sendTest()}>Send a test</button><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
     {alerts.pushNote && <p className="alerts-note muted" role="status">{alerts.pushNote}</p>}
   </section>;
   if (alerts.enabled) return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
-    <p className="muted">You will get a notification when a request finishes or needs you, while Factory is open in a tab.{needsHomeScreen() ? ` ${homeScreenHint}` : ''}</p>
+    <p>You will get a notification when a request finishes or needs you, while Factory is open in a tab.{needsHomeScreen() ? ` ${homeScreenHint}` : ''}</p>
     <div className="alerts-actions"><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
     {alerts.push === 'failed' && <p className="alerts-note phone-alerts-failure" role="alert">Notifications when Factory is closed could not be turned on: {alerts.pushNote}</p>}
   </section>;
   // Explain a block only after the person asks, so the page does not open with a warning.
-  if (alerts.allowed === 'denied' && alerts.asked) return <p className="alerts-control muted">This browser blocks notifications from Factory. To get them, allow notifications for this site in the browser's settings.</p>;
+  if (alerts.allowed === 'denied' && alerts.asked) return <p className="alerts-control">This browser blocks notifications from Factory. To get them, allow notifications for this site in the browser's settings.</p>;
   return <p className="alerts-control"><button type="button" onClick={() => void alerts.turnOn()}>Notify me when work finishes</button></p>;
 }
 
@@ -244,61 +243,73 @@ const localLine = 'This address only works on this computer, so a phone cannot r
 const insecureLine = "This page isn't a secure address, so your phone can't show notifications from it.";
 const insecureComputerLine = "This page isn't a secure address, so this browser can't show notifications from it.";
 const noPushLine = "This browser can't show notifications.";
-const phoneAddressHelp = 'Open Factory at an https:// address your phone can open, or use a phone app instead.';
 
-// computerChoice is this computer's browser control. Where the browser cannot
-// show notifications, one line says so in place of a live button.
+// phoneOptions says how to reach a phone with the address this page has. The phone
+// app is named only where the person can set one up: operators, not teammates.
+function phoneOptions(operator: boolean) {
+  return operator
+    ? 'Open Factory at an https:// address your phone can open, or use a phone app instead.'
+    : 'Open Factory at an https:// address your phone can open.';
+}
+
+// computerChoice is this computer's browser control. A browser that has the
+// Notification API but no push still shows alerts while this tab is open, so it
+// keeps the control and says so.
 function computerChoice(alerts: ReturnType<typeof useDoneAlerts>) {
-  const ready = pushSupported() && alerts.allowed !== 'unsupported';
-  if (!ready && !alerts.enabled) return <p className="muted">{window.isSecureContext ? noPushLine : insecureComputerLine}</p>;
+  if (!window.isSecureContext) return <p>{insecureComputerLine}</p>;
+  if (!('Notification' in window) || alerts.allowed === 'unsupported') return <p>{noPushLine}</p>;
+  if (!pushSupported()) return <>
+    <AlertsControl alerts={alerts}/>
+    <p className="muted">Alerts show only while this tab is open in this browser.</p>
+  </>;
   return <AlertsControl alerts={alerts}/>;
 }
 
-// handheldBody is the content of the one card on a phone or tablet. It uses the
-// same states as the phone card, so the reason shown is the one that applies.
-function handheldBody(alerts: ReturnType<typeof useDoneAlerts>, fallback: ReactNode, linked: boolean) {
+// handheldBody is the text of the one card on a phone or tablet. It uses the same
+// states as the phone card, so the reason shown is the one that applies.
+function handheldBody(alerts: ReturnType<typeof useDoneAlerts>, linked: boolean) {
   const apple = appleDevice() && !openedFromHomeScreen();
   const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), apple);
-  if (way === 'ready') return <>{computerChoice(alerts)}{fallback}</>;
+  if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return computerChoice(alerts);
+  if (linked) return null;
   const text = way === 'local' ? localLine : way === 'insecure' ? insecureLine : way === 'no-push' ? noPushLine : homeScreenHint;
-  return <>{!linked && <p className="muted">{text}</p>}{fallback}</>;
+  return <p>{text}</p>;
 }
 
 // PhoneChoice says how a phone gets notifications for the address this page was
-// opened at. The phone app fallback sits below both cards, at full row width.
-function PhoneChoice({ linked }: { linked: boolean }) {
+// opened at. The phone app fallback sits in the row below both cards.
+function PhoneChoice({ linked, operator }: { linked: boolean; operator: boolean }) {
   const [copied, setCopied] = useState(false);
   const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), appleDevice() && !openedFromHomeScreen());
   const address = `${window.location.origin}/ui/`;
   const help = <a href={phoneHelpUrl} target="_blank" rel="noreferrer">How to set this up</a>;
 
-  if (linked) return <p className="muted">Phone alerts are set up below.</p>;
-  if (way === 'local') return <p className="muted">{localLine} {phoneAddressHelp} {help}</p>;
-  if (way === 'insecure') return <p className="muted">{insecureLine} {phoneAddressHelp} {help}</p>;
-  if (way === 'no-push') return <p className="muted">{noPushLine} To get notifications on a phone, open Factory on that phone and use its browser, or use a phone app instead. {help}</p>;
+  if (linked) return <p>Phone alerts are on.</p>;
+  if (way === 'local') return <p>{localLine} {phoneOptions(operator)} {help}</p>;
+  if (way === 'insecure') return <p>{insecureLine} {phoneOptions(operator)} {help}</p>;
+  if (way === 'no-push') return <p>To get notifications on a phone, open Factory on that phone and use its browser{operator ? ', or use a phone app instead' : ''}. {help}</p>;
 
   function copy() {
     void navigator.clipboard?.writeText(address).then(() => setCopied(true), () => { /* the address is on screen to copy by hand */ });
   }
 
   return <>
-    <p className="muted">Open this page on your phone, sign in, then press <strong>Notify me when work finishes</strong>.</p>
+    <p>Open this page on your phone, sign in, then press <strong>Notify me when work finishes</strong>. {help}</p>
     <div className="notify-address"><code>{address}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy address'}</button></div>
-    <p className="muted notify-help">{help}</p>
   </>;
 }
 
-// NotificationChoices puts this computer's browser and the phone side by side,
-// with the phone app fallback below them. On a phone or tablet the person is
-// holding the phone, so there is one card with the same states as the phone card.
+// NotificationChoices puts this computer's browser and the phone side by side, with
+// the phone app fallback in a full-width row below them, on phones and computers alike.
 export function NotificationChoices({ alerts, csrf, operator }: { alerts: ReturnType<typeof useDoneAlerts>; csrf: string; operator: boolean }) {
   const [linked, setLinked] = useState(false);
-  const fallback: ReactNode = operator ? <PhoneAlerts csrf={csrf} onLinked={setLinked}/> : null;
+  const fallback = operator ? <div className="notify-fallback"><PhoneAlerts csrf={csrf} onLinked={setLinked}/></div> : null;
   if (handheld()) return <div className="notify">
     <section className="notify-choice notify-solo" aria-labelledby="notify-phone-device">
       <h3 id="notify-phone-device">Notifications</h3>
-      {handheldBody(alerts, fallback, linked)}
+      {handheldBody(alerts, linked)}
     </section>
+    {fallback}
   </div>;
   return <div className="notify">
     <div className="notify-choices">
@@ -308,10 +319,9 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
       </section>
       <section className="notify-choice" aria-labelledby="notify-phone">
         <h3 id="notify-phone">On your phone</h3>
-        <PhoneChoice linked={linked}/>
+        <PhoneChoice linked={linked} operator={operator}/>
       </section>
     </div>
-    {fallback && <div className="notify-fallback">{fallback}</div>}
+    {fallback}
   </div>;
 }
-

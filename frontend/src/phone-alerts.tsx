@@ -59,7 +59,7 @@ export function PhoneAlerts({ csrf, onLinked }: { csrf: string; onLinked?: (link
 
   return <div className="phone-alerts">
     {status.configured && !open && <>
-      <p className="muted">Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
+      <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
       <div className="phone-alerts-links">
         <button className="ghost" type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
         <button className="ghost" type="button" disabled={busy} onClick={() => { setOpen(true); setNote(''); setError(''); }}>Change link</button>
