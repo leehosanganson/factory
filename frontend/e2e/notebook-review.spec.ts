@@ -353,6 +353,10 @@ test('a submitter sees the review wording on the request, with no review, Keep, 
   await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveCount(0);
   await expect(review.getByRole('button', { name: 'Restore the version before this', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Keep mine', exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: "Use Factory's", exact: true })).toHaveCount(0);
+  await expect(review.getByRole('button', { name: 'Keep both', exact: true })).toHaveCount(0);
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
   await expect(review.getByRole('alert')).toHaveCount(0);
   expect(mock.calls).toEqual([]);

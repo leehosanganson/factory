@@ -22,6 +22,8 @@ const limitWords = 'Factory has tried to combine these twice. Choose one by hand
 const failedWords = "Factory couldn't combine these changes. Choose one by hand:";
 const supersededWords = 'A combined version of this result is already kept, so this result is done.';
 const mineNotice = "Kept your pages. Factory's changes are not in your notebook.";
+const releasedMessage = 'A combined version of this result was restored, so its changes are not in the notebook. Discard this result to remove it.';
+const noClashMessage = 'These changes no longer clash. Keep them instead.';
 
 type Refusal = { status: number; code: string; message: string; pages?: string[] };
 type Mock = {
@@ -33,6 +35,7 @@ type Mock = {
   choose?: Refusal;
   combineStatus: 'queued' | 'running' | 'succeeded' | 'failed';
   delayMs?: number;
+  keep?: Refusal;
 };
 
 function freshMock(): Mock {
@@ -81,6 +84,7 @@ async function serveNotebook(route: Route, mock: Mock) {
   mock.bodies.push(route.request().postData() ?? '');
   if (mock.delayMs) await new Promise((resolve) => setTimeout(resolve, mock.delayMs));
   if (action === 'keep') {
+    if (mock.keep) return route.fulfill({ status: mock.keep.status, json: { error: { code: mock.keep.code, message: mock.keep.message } } });
     if (mock.clash) return route.fulfill({ status: 409, json: { error: { code: 'notebook_changes_clash', message: 'Some pages changed since the agent started.', pages: ['pages/plan.md'] } } });
     return route.fulfill({ json: { done: true } });
   }
@@ -92,6 +96,7 @@ async function serveNotebook(route: Route, mock: Mock) {
     if (mock.choose) return route.fulfill({ status: mock.choose.status, json: { error: { code: mock.choose.code, message: mock.choose.message } } });
     return route.fulfill({ json: { done: true } });
   }
+  if (action === 'discard') return route.fulfill({ json: { done: true } });
   return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
 }
 
@@ -192,9 +197,87 @@ test('a second click on Yes while Combine is starting sends one request', async 
   expect(mock.calls.filter((call) => call === 'combine')).toHaveLength(1);
 });
 
+// atLimit opens the clash and combines, which the mock refuses at the limit, so the hand choices are offered.
+async function atLimit(page: Page, mock: Mock) {
+  mock.combine = { status: 409, code: 'combine_limit', message: 'Factory has already combined these changes twice.' };
+  await clashed(page, mock);
+  await page.getByRole('button', { name: 'Combine the changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
+  await expect(page.getByText(limitWords, { exact: true })).toBeVisible();
+}
+
+test('Use Factory\'s asks first, sends one choose with the factory choice, and says the result is kept', async ({ page: browser }) => {
+  const mock = freshMock();
+  await atLimit(browser, mock);
+  await browser.getByRole('button', { name: "Use Factory's", exact: true }).click();
+  await expect(browser.getByRole('button', { name: "Yes, use Factory's", exact: true })).toBeFocused();
+  await browser.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(browser.getByRole('button', { name: "Use Factory's", exact: true })).toBeFocused();
+  expect(mock.calls.filter((call) => call === 'choose')).toHaveLength(0);
+  await browser.getByRole('button', { name: "Use Factory's", exact: true }).click();
+  await browser.getByRole('button', { name: "Yes, use Factory's", exact: true }).click();
+  await expect(browser.getByRole('status').filter({ hasText: "Kept. Factory's version of the clashing pages is now in your notebook." })).toBeFocused();
+  expect(mock.calls.filter((call) => call === 'choose')).toHaveLength(1);
+  expect(mock.keys.choose).toHaveLength(1);
+  expect(mock.bodies.filter((body) => body === '{"choice":"factory"}')).toHaveLength(1);
+  await expect(browser.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+  await expect(browser.getByRole('button', { name: 'Keep mine', exact: true })).toHaveCount(0);
+});
+
+test('Keep both asks first, sends one choose with the both choice, and says both versions are kept', async ({ page: browser }) => {
+  const mock = freshMock();
+  await atLimit(browser, mock);
+  await browser.getByRole('button', { name: 'Keep both', exact: true }).click();
+  await expect(browser.getByRole('button', { name: 'Yes, keep both', exact: true })).toBeFocused();
+  await browser.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(browser.getByRole('button', { name: 'Keep both', exact: true })).toBeFocused();
+  await browser.getByRole('button', { name: 'Keep both', exact: true }).click();
+  await browser.getByRole('button', { name: 'Yes, keep both', exact: true }).click();
+  await expect(browser.getByRole('status').filter({ hasText: 'Kept both versions. Each clashing page has your text, then Factory' })).toBeFocused();
+  expect(mock.calls.filter((call) => call === 'choose')).toHaveLength(1);
+  expect(mock.bodies.filter((body) => body === '{"choice":"both"}')).toHaveLength(1);
+});
+
+test('Discard from the hand choices asks first, then removes the result and says so', async ({ page: browser }) => {
+  const mock = freshMock();
+  await atLimit(browser, mock);
+  await browser.getByRole('button', { name: 'Discard these changes', exact: true }).click();
+  await expect(browser.getByRole('button', { name: 'Yes, discard these changes', exact: true })).toBeFocused();
+  await browser.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(browser.getByRole('button', { name: 'Discard these changes', exact: true })).toBeFocused();
+  expect(mock.calls.filter((call) => call === 'discard')).toHaveLength(0);
+  await browser.getByRole('button', { name: 'Discard these changes', exact: true }).click();
+  await browser.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
+  await expect(browser.getByRole('status').filter({ hasText: 'Discarded. These changes are not in your notebook.' })).toBeFocused();
+  expect(mock.calls.filter((call) => call === 'discard')).toHaveLength(1);
+});
+
+test('a result that was released says so, and Discard stays available', async ({ page: browser }) => {
+  const mock = freshMock();
+  mock.keep = { status: 409, code: 'result_released', message: releasedMessage };
+  await openReview(browser, mock);
+  await browser.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await browser.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(browser.getByRole('alert').filter({ hasText: releasedMessage })).toBeVisible();
+  await expect(browser.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+  await expect(browser.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);
+  await expect(browser.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
+});
+
+test('Combine refused because the changes no longer clash says so and offers Keep again', async ({ page: browser }) => {
+  const mock = freshMock();
+  mock.combine = { status: 409, code: 'notebook_no_clash', message: noClashMessage };
+  await clashed(browser, mock);
+  await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
+  await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
+  await expect(browser.getByRole('alert').filter({ hasText: noClashMessage })).toBeVisible();
+  await expect(browser.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(browser.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);
+});
+
 test('a combine on a result that is already kept says it is done, with no choices offered', async ({ page: browser }) => {
   const mock = freshMock();
-  mock.combine = { status: 409, code: 'result_kept', message: supersededWords };
+  mock.combine = { status: 409, code: 'result_superseded', message: supersededWords };
   await clashed(browser, mock);
   await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();

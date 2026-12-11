@@ -1093,7 +1093,6 @@ const combinedWords = "This combines your changes with Factory's.";
 const combineLimitWords = 'Factory has tried to combine these twice.';
 const combineFailedWords = "Factory couldn't combine these changes.";
 const choiceWords = 'Choose one by hand:';
-const supersededWords = 'A combined version of this result is already kept, so this result is done.';
 const choiceNotices: Record<ChoiceAction, string> = {
   mine: "Kept your pages. Factory's changes are not in your notebook.",
   factory: "Kept. Factory's version of the clashing pages is now in your notebook.",
@@ -1324,11 +1323,11 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           setLimited(true);
           break;
         case 'result_kept':
-          if (caught.message === supersededWords) {
-            setOutcome('superseded');
-          } else {
-            setReview((current) => current && { ...current, kept: true });
-          }
+          setReview((current) => current && { ...current, kept: true });
+          setError(caught.message);
+          break;
+        case 'result_superseded':
+          setOutcome('superseded');
           setError(caught.message);
           break;
         case 'result_handled':

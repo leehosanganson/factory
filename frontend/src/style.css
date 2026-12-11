@@ -682,6 +682,8 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .review-text > .markdown > :first-child { margin-top: 0; }
 .review-text > .markdown > :last-child { margin-bottom: 0; }
 .review-links { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.review-choice-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.review-choice-list p { margin: 4px 0 0; }
 .review-caption, .review-restore-help { margin: 0; }
 .review-caption { font-weight: 650; }
 .review-submitter { gap: 4px; }

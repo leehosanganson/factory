@@ -321,6 +321,7 @@ func TestNotebookResultCodesUsePlainWordsAndTheWireNames(t *testing.T) {
 		projectsfolder.ErrResultRestored:    "result_restored",
 		projectsfolder.ErrResultKept:        "result_kept",
 		projectsfolder.ErrResultHandled:     "result_handled",
+		projectsfolder.ErrResultSuperseded:  "result_superseded",
 		projectsfolder.ErrChangesClash:      "changes_clash",
 		projectsfolder.ErrPagesChangedSince: "pages_changed",
 	}

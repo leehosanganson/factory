@@ -621,6 +621,8 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusConflict, "result_released", message)
 	case "result_handled":
 		writeError(w, http.StatusConflict, "result_handled", message)
+	case "result_superseded":
+		writeError(w, http.StatusConflict, "result_superseded", message)
 	case "result_not_kept":
 		writeError(w, http.StatusConflict, "result_not_kept", message)
 	case "result_unsupported":

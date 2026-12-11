@@ -107,6 +107,7 @@ func TestNotebookChooseWireRefusals(t *testing.T) {
 	}{
 		{"handled", notebookResultDTO{OK: false, Code: "result_handled", Message: projectsfolder.ErrResultHandled.Error()}, http.StatusConflict, "result_handled"},
 		{"kept", notebookResultDTO{OK: false, Code: "result_kept", Message: projectsfolder.ErrResultKept.Error()}, http.StatusConflict, "result_kept"},
+		{"superseded", notebookResultDTO{OK: false, Code: "result_superseded", Message: projectsfolder.ErrResultSuperseded.Error()}, http.StatusConflict, "result_superseded"},
 		{"restored", notebookResultDTO{OK: false, Code: "result_restored", Message: projectsfolder.ErrResultRestored.Error()}, http.StatusConflict, "result_restored"},
 		{"no clash", notebookResultDTO{OK: false, Code: "no_clash", Message: projectsfolder.ErrNoClash.Error()}, http.StatusConflict, "notebook_no_clash"},
 		{"full", notebookResultDTO{OK: false, Code: "notebook_full", Message: projectsfolder.ErrNotebookFull.Error()}, http.StatusConflict, "notebook_full"},
