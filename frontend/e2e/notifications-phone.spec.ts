@@ -47,13 +47,20 @@ async function checkAndShoot(page: Page, testInfo: TestInfo, state: string) {
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await checkLayout(page, state, width);
-    await page.screenshot({ path: join(dir, `${state}-${width}.png`), fullPage: false });
+    // Full page, so the helper line under the cards is not cut off at the fold.
+    await page.screenshot({ path: join(dir, `${state}-${width}.png`), fullPage: true });
   }
 }
 
 async function checkLayout(page: Page, state: string, width: number) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${state} at ${width}px scrolls sideways`).toBeLessThanOrEqual(0);
+  if (width === 1280) {
+    // The notification row spans the same content column as the board, so their right edges line up.
+    const notify = await page.locator('.notify').boundingBox();
+    const board = await page.locator('.owner-board').boundingBox();
+    expect(Math.abs((notify!.x + notify!.width) - (board!.x + board!.width)), `${state} notification row right edge`).toBeLessThanOrEqual(2);
+  }
   const buttons = page.locator('.notify button');
   const count = await buttons.count();
   for (let i = 0; i < count; i += 1) {
@@ -73,6 +80,41 @@ test.describe('notifications on this computer (localhost)', () => {
     await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
     await checkAndShoot(page, testInfo, 'localhost');
+  });
+
+  test('saving a link shows the saved panel in the phone card, and turning it off brings setup back', async ({ page }) => {
+    const fixture = await runtime();
+    let configured = false;
+    await page.route('**/ui/api/v1/phone-alerts', (route) => {
+      if (route.request().method() !== 'POST') return route.fulfill({ json: { ...phoneAlertsStatus, configured } });
+      const body = JSON.parse(route.request().postData() || '{}');
+      if (body.action === 'save') configured = true;
+      if (body.action === 'remove') configured = false;
+      return route.fulfill({ json: { available: true, configured, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-10T10:00:00Z' } });
+    });
+    await page.goto(fixture.url);
+    await page.getByLabel('Access token').fill(fixture.token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    const phoneCard = page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
+    const setupButton = page.getByRole('button', { name: 'Use a phone app instead' });
+
+    await setupButton.click();
+    await page.getByLabel('Alert link').fill('https://ntfy.sh/shared-state-topic');
+    await page.getByRole('button', { name: 'Save and send a test' }).click();
+    await expect(phoneCard.getByText('Phone alerts are on:', { exact: false })).toBeVisible();
+    await expect(setupButton).toHaveCount(0);
+    await expect(page.locator('.phone-alerts-saved')).toBeFocused();
+    // At a phone width the buttons and the saved status line are at least 8px apart.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const links = await phoneCard.locator('.phone-alerts-links').boundingBox();
+    const status = await phoneCard.getByRole('status').boundingBox();
+    expect(status!.y - (links!.y + links!.height)).toBeGreaterThanOrEqual(8);
+
+    await phoneCard.getByRole('button', { name: 'Turn off' }).click();
+    await expect(setupButton).toBeVisible();
+    await expect(setupButton).toBeFocused();
+    await expect(phoneCard.getByText('Phone alerts are on:', { exact: false })).toHaveCount(0);
   });
 
   test('the phone app fallback opens its form and saves a link as before', async ({ page }, testInfo) => {

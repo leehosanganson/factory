@@ -21,6 +21,9 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const field = useRef<HTMLInputElement | null>(null);
+  const savedPanel = useRef<HTMLDivElement | null>(null);
+  const setupButton = useRef<HTMLButtonElement | null>(null);
+  const moveTo = useRef<'saved' | 'setup' | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -30,6 +33,14 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   }, [csrf, enabled]);
 
   useEffect(() => { if (open) field.current?.focus(); }, [open]);
+
+  // Focus follows the person's action: Save moves it to the saved panel, Turn off to the setup button.
+  useEffect(() => {
+    const target = moveTo.current;
+    moveTo.current = null;
+    if (target === 'saved') savedPanel.current?.focus();
+    if (target === 'setup') setupButton.current?.focus();
+  }, [status?.configured]);
 
   async function act(body: Record<string, string>, done: (value: Status) => string, failedPrefix = '') {
     setBusy(true); setError(''); setNote('');
@@ -49,29 +60,38 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const url = String(new FormData(event.currentTarget).get('url') || '').trim();
-    if (!await act({ action: 'save', url, origin: window.location.origin }, () => '')) return;
+    moveTo.current = 'saved';
+    if (!await act({ action: 'save', url, origin: window.location.origin }, () => '')) {
+      moveTo.current = null;
+      return;
+    }
     setOpen(false);
     await act({ action: 'test' }, () => 'Saved. A test alert was sent. Check your phone or chat.', 'Saved, but the test alert was not sent: ');
+  }
+
+  async function turnOff() {
+    moveTo.current = 'setup';
+    if (!await act({ action: 'remove' }, () => 'Phone alerts are off.')) moveTo.current = null;
   }
 
   function begin() { setOpen(true); setNote(''); setError(''); }
   function cancel() { setOpen(false); setError(''); }
 
-  return { status, linked: Boolean(status?.configured), open, busy, note, error, field, act, save, begin, cancel };
+  return { status, linked: Boolean(status?.configured), open, busy, note, error, field, savedPanel, setupButton, act, save, turnOff, begin, cancel };
 }
 
 export type PhoneAlertsState = ReturnType<typeof usePhoneAlerts>;
 
 // PhoneAlertsSaved is the saved panel, shown inside the phone card once a link is set.
 export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
-  const { status, busy, act, begin, note, error } = s;
+  const { status, busy, act, begin, turnOff, note, error, savedPanel } = s;
   if (!status?.configured) return null;
-  return <div className="phone-alerts phone-alerts-saved">
+  return <div className="phone-alerts phone-alerts-saved" ref={savedPanel} tabIndex={-1}>
     <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
     <div className="phone-alerts-links">
-      <button className="ghost" type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
-      <button className="ghost" type="button" disabled={busy} onClick={begin}>Change link</button>
-      <button className="ghost phone-alerts-off" type="button" disabled={busy} onClick={() => void act({ action: 'remove' }, () => 'Phone alerts are off.')}>Turn off</button>
+      <button className="secondary" type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
+      <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>
+      <button className="secondary phone-alerts-off" type="button" disabled={busy} onClick={() => void turnOff()}>Turn off</button>
     </div>
     {status.last_failure && !s.open && <p className="phone-alerts-failure">The last alert was not sent{status.last_failure_at ? ` (${new Date(status.last_failure_at).toLocaleString()})` : ''}: {status.last_failure} Check the link, then use Send a test.</p>}
     {note && <p className="phone-alerts-note" role="status">{note}</p>}
@@ -81,11 +101,11 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
 
 // PhoneAlertsSetup is the phone app fallback and its form, shown in the row under the cards.
 export function PhoneAlertsSetup({ s }: { s: PhoneAlertsState }) {
-  const { status, open, busy, note, error, field, save, begin, cancel } = s;
+  const { status, open, busy, note, error, field, setupButton, save, begin, cancel } = s;
   if (!status?.available) return null;
   if (status.configured && !open) return null;
   if (!open) return <div className="phone-alerts phone-alerts-fallback">
-    <button className="ghost notify-app" type="button" onClick={begin}>Use a phone app instead</button>
+    <button className="secondary notify-app" type="button" ref={setupButton} onClick={begin}>Use a phone app instead</button>
     <p className="notify-app-helper">Works with ntfy, Slack or Discord.</p>
     {note && <p className="phone-alerts-note" role="status">{note}</p>}
     {error && <p className="phone-alerts-failure" role="alert">{error}</p>}
