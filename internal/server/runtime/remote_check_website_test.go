@@ -269,14 +269,14 @@ func TestWebsiteCheckDetailIsSanitisedForEvidence(t *testing.T) {
 	root := t.TempDir()
 	// "a\xff.html" sorts before "plain.html", so the hostile page is the first problem reported.
 	writeSiteFiles(t, root, map[string]string{
-		"a\xff.html": "<html><body><img src=\"gone\tfile\x01‮ .png\"></body></html>",
+		"a\xff.html": "<html><body><img src=\"gone\tfile\x01\u202e\u2028\u2029.png\"></body></html>",
 		"plain.html": `<html><body><img src="also-gone.png"></body></html>`,
 	})
 	got := runSiteCheck(t, root)
 	if got.Outcome != restjobs.VerificationFailed {
 		t.Fatalf("outcome = %q, want failed", got.Outcome)
 	}
-	if want := "a .html links to gone file   .png, which is missing (and 1 more problems)."; got.Detail != want {
+	if want := "a .html links to gone file    .png, which is missing (and 1 more problem)."; got.Detail != want {
 		t.Fatalf("detail = %q, want %q", got.Detail, want)
 	}
 	if !restjobs.ValidVerificationChecks([]restjobs.VerificationCheck{got}) {
@@ -306,5 +306,18 @@ func TestWebsiteCheckDetailStaysWithinEvidenceBoundOnARuneBoundary(t *testing.T)
 	}
 	if !restjobs.ValidVerificationChecks([]restjobs.VerificationCheck{got}) {
 		t.Fatalf("cut detail %q is refused as evidence", got.Detail)
+	}
+}
+
+func TestWebsiteCheckDetailPluralisesTheCountOfOtherProblems(t *testing.T) {
+	root := t.TempDir()
+	writeSiteFiles(t, root, map[string]string{
+		"a.html": `<html><body><img src="gone-a.png"></body></html>`,
+		"b.html": `<html><body><img src="gone-b.png"></body></html>`,
+		"c.html": `<html><body><img src="gone-c.png"></body></html>`,
+	})
+	got := runSiteCheck(t, root)
+	if want := "a.html links to gone-a.png, which is missing (and 2 more problems)."; got.Detail != want {
+		t.Fatalf("detail = %q, want %q", got.Detail, want)
 	}
 }

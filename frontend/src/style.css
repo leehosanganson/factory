@@ -499,7 +499,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .check-headline.chosen { color: var(--ink, inherit); font-weight: 700; }
 .project-checks-choice-wrap { margin: 8px 0; }
 .project-checks-open { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.project-checks-panel { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 16px; max-width: 100%; box-sizing: border-box; }
+.project-checks-panel { margin-top: 8px; max-width: 100%; box-sizing: border-box; }
 .project-checks-form { display: grid; gap: 8px; min-width: 0; }
 .project-checks-choices { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
 .project-checks-choices legend { font-weight: 700; margin-bottom: 8px; padding: 0; }
@@ -516,10 +516,10 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .project-checks-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .project-checks-save, .workbench .project-checks-save { min-height: 44px; min-width: 96px; }
 .project-checks-settings .project-checks-form { margin: 0; }
-.project-checks-settings .project-checks-panel { border: 0; border-radius: 0; padding: 0; }
+.project-checks-settings .project-checks-choice-wrap { margin: 8px 0 0; }
 @media (forced-colors: active) { .project-checks-choice input[type="radio"]:checked { border-width: 6px; } .project-checks-choice input[type="radio"]::before { forced-color-adjust: none; background: CanvasText; } }
 .project-checks-status { margin: 12px 0 0; font-size: .875rem; color: var(--green-dark); overflow-wrap: anywhere; }
-.project-checks-status:empty { margin: 0; }
+.project-checks-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
 .project-checks-settings .project-checks-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .project-checks-settings .project-checks-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
 .project-checks-settings .project-checks-name { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }

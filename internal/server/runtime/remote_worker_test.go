@@ -1197,3 +1197,47 @@ func TestRemoteWorkerTransportErrorIsRetryableButRejectedRequestIsNot(t *testing
 		t.Fatalf("error exposed secret: %v", err)
 	}
 }
+
+func TestRemoteWorkerClaimFallsBackWhenAnOlderControllerRejectsChecksPresets(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef"
+	const jobID = "00000000-0000-4000-8000-000000000001"
+	claimReply := `{"job":{"id":"` + jobID + `","request":{"repository":"widget","task":"test"}},"attempt":{"job_id":"` + jobID + `","generation":1,"owner_token":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","worker_id":"worker-a","boot_id":"boot-a"}}`
+	var sent []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		sent = append(sent, payload)
+		w.Header().Set("Content-Type", "application/json")
+		// An older Controller decodes claims strictly, so the unknown checks_presets field fails the claim with a 400.
+		if _, ok := payload["checks_presets"]; ok {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"Request body is invalid."}}`))
+			return
+		}
+		_, _ = w.Write([]byte(claimReply))
+	}))
+	defer server.Close()
+	config := restserver.RemoteWorkerConfig{ControllerBaseURL: server.URL, SharedSecretFile: "/run/worker-secret", WorkerID: "worker-a", Repositories: map[string]string{"widget": "/srv/widget"}, HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"profile": {Executable: "pi", Args: []string{"{system_prompt}", "{task}"}, Repositories: []string{"widget"}}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 1024}}
+	client, err := newRemoteWorkerClient(config, []byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.bootID = "boot-a"
+	first, err := client.claim(context.Background(), "claim-first")
+	if err != nil || first == nil || first.Job.ID != jobID {
+		t.Fatalf("claim against an older Controller = %+v, %v; want the job", first, err)
+	}
+	if len(sent) != 2 || sent[0]["checks_presets"] != true || sent[1]["checks_presets"] != nil {
+		t.Fatalf("claim requests = %#v, want one rejected with checks_presets then one without", sent)
+	}
+	sent = nil
+	second, err := client.claim(context.Background(), "claim-second")
+	if err != nil || second == nil || second.Job.ID != jobID {
+		t.Fatalf("second claim = %+v, %v; want the job", second, err)
+	}
+	if len(sent) != 1 || sent[0]["checks_presets"] != nil {
+		t.Fatalf("second claim requests = %#v, want one without checks_presets", sent)
+	}
+}

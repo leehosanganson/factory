@@ -97,12 +97,12 @@ export function ProjectChecksForm({ project, csrf }: { project: string; csrf: st
 
 // ProjectChecksChoice is the "Tell Factory how to check this project" control shown on a
 // finished result that was not checked. Only the operator sees it.
-export function ProjectChecksChoice({ project, csrf, label = 'Tell Factory how to check this project' }: { project: string; csrf: string; label?: string }) {
+export function ProjectChecksChoice({ project, csrf, label = 'Tell Factory how to check this project', hideWhenOpen = false }: { project: string; csrf: string; label?: string; hideWhenOpen?: boolean }) {
   const [open, setOpen] = useState(false);
   const panelID = useId();
   return (
     <div className="project-checks-choice-wrap">
-      <button type="button" className="secondary project-checks-open" aria-expanded={open} aria-controls={panelID} onClick={() => setOpen(!open)}>{label}</button>
+      {!(open && hideWhenOpen) && <button type="button" className="secondary project-checks-open" aria-expanded={open} aria-controls={panelID} onClick={() => setOpen(!open)}>{label}</button>}
       {open && <div className="project-checks-panel" id={panelID}><ProjectChecksForm project={project} csrf={csrf} /></div>}
     </div>
   );
@@ -143,7 +143,7 @@ export function ProjectChecksSettings({ csrf, projects }: { csrf: string; projec
           <li key={project}>
             <span className="project-checks-name">{project}</span>
             <CurrentChoice project={project} csrf={csrf} />
-            <ProjectChecksChoice project={project} csrf={csrf} label={`Change how Factory checks ${project}`} />
+            <ProjectChecksChoice project={project} csrf={csrf} label={`Change how Factory checks ${project}`} hideWhenOpen />
           </li>
         ))}
       </ul>

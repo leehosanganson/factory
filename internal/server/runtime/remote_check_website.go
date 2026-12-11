@@ -271,7 +271,7 @@ func firstNonEmpty(values ...string) string {
 // store as check evidence.
 func sanitizeWebsiteText(text string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
-		if r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == ' ' || r == ' ' {
+		if r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
 			return ' '
 		}
 		return r
@@ -282,7 +282,11 @@ func sanitizeWebsiteText(text string) string {
 func websiteDetail(problems []string) string {
 	detail := sanitizeWebsiteText(problems[0])
 	if len(problems) > 1 {
-		detail = fmt.Sprintf("%s (and %d more problems)", detail, len(problems)-1)
+		more := "problems"
+		if len(problems) == 2 {
+			more = "problem"
+		}
+		detail = fmt.Sprintf("%s (and %d more %s)", detail, len(problems)-1, more)
 	}
 	// Keep one byte for the closing full stop, so a cut detail still ends as a sentence.
 	if len(detail) > restjobs.MaxVerificationDetailBytes-1 {
