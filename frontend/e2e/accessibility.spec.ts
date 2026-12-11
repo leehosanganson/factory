@@ -182,6 +182,24 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'notebook selection form',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await page.locator('.page-body p').first().evaluate((paragraph) => {
+        const range = document.createRange();
+        range.selectNodeContents(paragraph);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+      });
+      await page.getByRole('button', { name: 'Hand this to an agent', exact: true }).click();
+      await expect(page.getByLabel('What should the agent do with this part?')).toBeVisible();
+    },
+  },
+  {
     name: 'notebook review',
     open: async (page, fixture) => {
       await mockNotebooks(page);
