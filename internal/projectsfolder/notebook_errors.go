@@ -26,6 +26,7 @@ var (
 	ErrResultSuperseded  = errors.New("A combined version of this result is already kept, so this result is done.")
 	ErrNoClash           = errors.New("These changes no longer clash. Keep them instead.")
 	ErrResultReleased    = errors.New("A combined version of this result was restored, so its changes are not in the notebook. Discard this result to remove it.")
+	ErrResultHandled     = errors.New("You kept your own pages, so this result is done.")
 )
 
 // NotebookErrors lists every notebook error, so tests can check the wording of each one.
@@ -34,4 +35,5 @@ var NotebookErrors = []error{
 	ErrPageUnsupported, ErrNotebookFull, ErrBadPageName, ErrBadTitle, ErrUnknownTemplate,
 	ErrVersionNotFound, ErrResultKept, ErrResultRestored, ErrResultNotKept, ErrResultMissing, ErrResultUnsupported,
 	ErrChangesClash, ErrPagesChangedSince, ErrResultSuperseded, ErrNoClash, ErrResultReleased,
+	ErrResultHandled,
 }

@@ -95,6 +95,16 @@ When the combined result is kept, its merge commit carries a `Factory-Supersedes
 
 A combine of a combined result is a second generation. Its merge commit records both the combined result it replaced and the root original, so each of them answers 409 `result_kept`. Restoring a kept combined result releases the results its merge replaced, and records that in the restore commit. A released result answers 409 `result_released` to Keep, restore-before and combine, with the message "A combined version of this result was restored, so its changes are not in the notebook. Discard this result to remove it." Discard still works on a released result, which only removes its saved copy and does not change the notebook.
 
+## Choosing by hand
+
+When a combine fails or its limit is reached, the person can settle the result by hand. `POST .../results/{job}/choose` takes `{"choice": "mine"|"factory"|"both"}` and needs one `Idempotency-Key` header. Without it, or with a choice that is not one of the three, the answer is 400 `invalid_request` and nothing is queued. A retry with the same key, result and choice gets the same answer again and queues nothing; reusing the key for another result or choice answers 409 `idempotency_conflict`. The Worker does the change under the notebook's lock.
+
+- `mine` keeps the person's current pages and does not change any page. Factory records an empty commit by You, with the trailer `Factory-Handled: <8-character short id>`, and the result is done. Keep, Discard, Combine and restore-before on it answer 409 `result_handled` with the message "You kept your own pages, so this result is done." This is a marker commit rather than a Discard, so the record stays in the notebook's history and the refusals say why the result is done. Discard alone would only remove the saved copy and leave the later answers as "no longer saved".
+- `factory` applies the result's version of each clashing page, and applies the result's other changes normally. A page the result deletes is removed. It is one merge commit by Factory, with the same trailers as a Keep, plus `Factory-Choice: factory`, so History shows it and restore-before undoes it.
+- `both` writes, for each clashing page, the person's current text, then a line `---`, a blank line, "Factory's version:", a blank line and the result's text. A clashing page the result deletes keeps the person's text. A page the person does not have takes only the result's text. Other changes apply as they do for `factory`. The commit is `Factory-Choice: both`, with the subject "Kept both versions: <request>".
+
+Both `factory` and `both` are refused as a Keep is refused: a result already kept answers 409 `result_kept`, a restored one 409 `result_restored`, a released one 409 `result_released`, and a notebook that would be full answers 409 `notebook_full`. A result with no clash answers 409 `notebook_no_clash`, because Keep applies it cleanly. `mine` works with or without a clash. Each choice reports the same plain errors as Keep otherwise.
+
 ## Current limits
 
 - Listing pages skips entries that are symlinks, folders, names outside the page-name rule, files over 256 KB, or files that are not text, and reports each one with a plain reason. When a notebook has more than 200 valid pages, the first 200 in name order are listed and the list is marked truncated.

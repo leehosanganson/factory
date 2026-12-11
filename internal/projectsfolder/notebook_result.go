@@ -366,10 +366,15 @@ const keepSubjectMax = 72
 // too long for keepSubjectMax is cut at the last word that fits, and ends with an ellipsis. A
 // cut that leaves no whole word after the prefix falls back to the last space in the prefix.
 func keepSubject(request string) string {
+	return resultSubject(keepSubjectPrefix, request)
+}
+
+// resultSubject is a commit subject made of a prefix and the request, cut as keepSubject cuts.
+func resultSubject(prefix, request string) string {
 	text := strings.Join(strings.Fields(request), " ")
-	subject := []rune(keepSubjectPrefix)
+	subject := []rune(prefix)
 	if text != "" {
-		subject = []rune(keepSubjectPrefix + ": " + text)
+		subject = []rune(prefix + ": " + text)
 	}
 	if len(subject) <= keepSubjectMax {
 		return string(subject)
@@ -612,6 +617,9 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 		if released {
 			return ErrResultReleased
 		}
+		if err := refuseIfHandled(ctx, dir, shortID); err != nil {
+			return err
+		}
 	}
 	keep, err := keptMergeOf(ctx, dir, tip)
 	if err != nil {
@@ -735,7 +743,7 @@ func refuseIfKept(ctx context.Context, dir, tip, shortID string) error {
 		if released {
 			return ErrResultReleased
 		}
-		return nil
+		return refuseIfHandled(ctx, dir, shortID)
 	}
 	restored, err := resultRestored(ctx, dir, tip)
 	if err != nil {

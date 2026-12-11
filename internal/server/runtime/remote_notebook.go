@@ -287,6 +287,20 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(map[string]bool{"ok": true})
+	case "choose":
+		var args struct {
+			ShortID    string `json:"short_id"`
+			Choice     string `json:"choice"`
+			Request    string `json:"request"`
+			Supersedes string `json:"supersedes"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		if err := folder.ChooseResult(ctx, call.Notebook, args.ShortID, args.Choice, args.Request, args.Supersedes); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]bool{"done": true})
 	case "keep", "discard", "restore_before":
 		var args struct {
 			ShortID    string `json:"short_id"`
@@ -372,6 +386,8 @@ func notebookMessage(err error) (string, string) {
 		return "result_kept", projectsfolder.ErrResultSuperseded.Error()
 	case errors.Is(err, projectsfolder.ErrResultReleased):
 		return "result_released", projectsfolder.ErrResultReleased.Error()
+	case errors.Is(err, projectsfolder.ErrResultHandled):
+		return "result_handled", projectsfolder.ErrResultHandled.Error()
 	case errors.Is(err, projectsfolder.ErrNoClash):
 		return "no_clash", projectsfolder.ErrNoClash.Error()
 	case errors.Is(err, projectsfolder.ErrResultNotKept):

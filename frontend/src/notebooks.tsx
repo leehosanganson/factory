@@ -179,8 +179,9 @@ export function selectionTask(input: { instruction: string; highlight: Highlight
 }
 
 // notebookCall sends one request to the notebook routes. Changes send the CSRF token.
-async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: unknown): Promise<T> {
+async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: unknown, key?: string): Promise<T> {
   const headers: Record<string, string> = {};
+  if (key) headers['Idempotency-Key'] = key;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
   const response = await fetch(`${base}${path}`, {
@@ -1078,12 +1079,39 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
 // submitter sees one line and no request is sent.
 type ReviewRegion = { before_start: number; before_end: number; after_start: number; after_end: number; before: string; after: string };
 type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: ReviewRegion[] };
-type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string };
-type ReviewAction = 'keep' | 'discard' | 'restore';
-type ReviewOutcome = '' | 'kept' | 'discarded' | 'restored';
+type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string } };
+// Keep, Discard and Restore each send one request. Combine starts an agent job; the three choices settle the result by hand.
+type ReviewAction = 'keep' | 'discard' | 'restore' | 'combine' | 'mine' | 'factory' | 'both';
+type ReviewOutcome = '' | 'kept' | 'discarded' | 'restored' | 'settled' | 'superseded';
 type ReviewLoad = '' | 'missing' | 'failed';
+type ChoiceAction = 'mine' | 'factory' | 'both';
 
-const reviewActionPaths: Record<ReviewAction, string> = { keep: 'keep', discard: 'discard', restore: 'restore-before' };
+const reviewActionPaths: Record<'keep' | 'discard' | 'restore', string> = { keep: 'keep', discard: 'discard', restore: 'restore-before' };
+const combineStarting = "Combining your changes with Factory's…";
+const combineWords = 'An agent reads both versions and what each was trying to do, then writes one page for you to review. Each choice asks first.';
+const combinedWords = "This combines your changes with Factory's.";
+const combineLimitWords = 'Factory has tried to combine these twice.';
+const combineFailedWords = "Factory couldn't combine these changes.";
+const choiceWords = 'Choose one by hand:';
+const supersededWords = 'A combined version of this result is already kept, so this result is done.';
+const choiceNotices: Record<ChoiceAction, string> = {
+  mine: "Kept your pages. Factory's changes are not in your notebook.",
+  factory: "Kept. Factory's version of the clashing pages is now in your notebook.",
+  both: "Kept both versions. Each clashing page has your text, then Factory's.",
+};
+const choiceLines: Record<ChoiceAction | 'discard', string> = {
+  mine: "Keep your pages as they are, and drop Factory's changes.",
+  factory: "Use Factory's version of each clashing page. Your text on those pages is replaced.",
+  both: "Keep your text and Factory's text on each clashing page, one under the other.",
+  discard: "Drop Factory's changes without keeping them. This can't be undone.",
+};
+const choiceLabels: Record<ChoiceAction, string> = { mine: 'Keep mine', factory: "Use Factory's", both: 'Keep both' };
+const choiceAsks: Record<ChoiceAction, string> = {
+  mine: "Keep your pages as they are? Factory's changes will not be kept.",
+  factory: "Use Factory's version of each page that clashes? Your text on those pages is replaced, and it stays in each page's History. Other changes are kept.",
+  both: "Keep both versions on each page that clashes? Your text stays, with Factory's text below a divider. Other changes are kept.",
+};
+const choiceYes: Record<ChoiceAction, string> = { mine: 'Yes, keep mine', factory: "Yes, use Factory's", both: 'Yes, keep both' };
 const reviewStatusWords: Record<string, string> = { added: 'New page', changed: 'Changed', removed: 'Removed' };
 const reviewCannotKeep = "Can't keep";
 const reviewSubmitterWords = 'An operator reviews and keeps notebook changes.';
@@ -1145,8 +1173,13 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const [error, setError] = useState('');
   const [clash, setClash] = useState<string[]>();
   const [stale, setStale] = useState<string[]>();
+  const [released, setReleased] = useState(false);
+  const [limited, setLimited] = useState(false);
+  const [combineJob, setCombineJob] = useState<JobStatus>();
   const [settled, setSettled] = useState(0);
   const inFlight = useRef(false);
+  // An Idempotency-Key is kept until its request is answered, so a retry after a lost reply does not run twice.
+  const keys = useRef<Partial<Record<ReviewAction, string>>>({});
   const sectionRef = useRef<HTMLElement>(null);
   const resultPath = `/${encodeURIComponent(name)}/results/${encodeURIComponent(jobID)}`;
   const headingID = `review-heading-${jobID}`;
@@ -1179,6 +1212,18 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
     if (settled) (sectionRef.current?.querySelector<HTMLElement>('[role="alert"][data-outcome]') ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]'))?.focus();
   }, [settled]);
 
+  // A combine job is checked again while it is queued or running, with the same delay as a hand-off's status.
+  useEffect(() => {
+    if (!combineJob || (combineJob.status !== 'queued' && combineJob.status !== 'running')) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      jobCall<JobStatus>(`/v1/jobs/${encodeURIComponent(combineJob.id)}`)
+        .then((latest) => { if (active) setCombineJob(latest); })
+        .catch(() => undefined);
+    }, 3000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [combineJob]);
+
   const heading = <Heading id={headingID}>Review</Heading>;
   if (!operator) {
     return <section className="review review-submitter" aria-labelledby={headingID}>{heading}<p className="muted">{reviewSubmitterWords}</p></section>;
@@ -1198,13 +1243,22 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   if (!review) {
     return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted" role="status">Loading the review…</p></section>;
   }
-
-  // The outcome of this screen decides what is offered: a result that was discarded or restored has no actions left.
-  const finished = outcome === 'discarded' || outcome === 'restored';
-  const kept = !finished && (outcome === 'kept' || review.kept);
+  // The outcome of this screen decides what is offered: a result that is closed has no actions left.
+  const closed = outcome === 'discarded' || outcome === 'restored' || outcome === 'settled' || outcome === 'superseded';
+  const kept = !closed && (outcome === 'kept' || review.kept);
   const titleOf = (file: string) => review.pages.find((page) => pageFile(page.path) === file)?.title || file;
   const linkedPages = review.pages.filter((page) => page.status !== 'removed');
   const noticeText = notice || (kept ? keptStateWords : '');
+  const combining = combineJob !== undefined && (combineJob.status === 'queued' || combineJob.status === 'running' || combineJob.status === 'succeeded');
+  const combineEnded = combineJob !== undefined && !combining;
+  // Hand choices replace Combine once the combine has failed or has reached its limit.
+  const handChoices = !closed && !kept && !released && !combining && (limited || combineEnded);
+
+  // keyFor reuses the key of a request that is not answered yet, and makes a new one otherwise.
+  function keyFor(action: ReviewAction): string {
+    keys.current[action] ??= crypto.randomUUID();
+    return keys.current[action];
+  }
 
   async function act(action: ReviewAction) {
     if (inFlight.current) return;
@@ -1215,19 +1269,37 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
     setClash(undefined);
     setStale(undefined);
     try {
-      await notebookCall(`${resultPath}/${reviewActionPaths[action]}`, 'POST', csrf);
-      setPending('');
-      if (action === 'keep') {
-        setOutcome('kept');
-        setNotice(keptWords);
-        setReview((current) => current && { ...current, kept: true });
-      } else if (action === 'discard') {
-        setOutcome('discarded');
-        setNotice(discardedWords);
+      if (action === 'combine') {
+        const created = await notebookCall<{ job: JobStatus }>(`${resultPath}/combine`, 'POST', csrf, undefined, keyFor(action));
+        delete keys.current[action];
+        setPending('');
+        setCombineJob(created.job);
+      } else if (action === 'mine' || action === 'factory' || action === 'both') {
+        await notebookCall(`${resultPath}/choose`, 'POST', csrf, { choice: action }, keyFor(action));
+        delete keys.current[action];
+        setPending('');
+        setNotice(choiceNotices[action]);
+        if (action === 'mine') {
+          setOutcome('settled');
+        } else {
+          setOutcome('kept');
+          setReview((current) => current && { ...current, kept: true });
+        }
       } else {
-        setOutcome('restored');
-        setNotice(restoredWords);
-        setReview((current) => current && { ...current, kept: false });
+        await notebookCall(`${resultPath}/${reviewActionPaths[action]}`, 'POST', csrf);
+        setPending('');
+        if (action === 'keep') {
+          setOutcome('kept');
+          setNotice(keptWords);
+          setReview((current) => current && { ...current, kept: true });
+        } else if (action === 'discard') {
+          setOutcome('discarded');
+          setNotice(discardedWords);
+        } else {
+          setOutcome('restored');
+          setNotice(restoredWords);
+          setReview((current) => current && { ...current, kept: false });
+        }
       }
     } catch (caught) {
       setPending('');
@@ -1235,6 +1307,8 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         setError(reviewActionFailure);
         return;
       }
+      // A refusal changed nothing on the server, so the next try sends a new request.
+      delete keys.current[action];
       const pages = caught.pages.map(pageFile);
       switch (caught.code) {
         case 'notebook_changes_clash':
@@ -1243,8 +1317,26 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         case 'notebook_pages_changed':
           setStale(pages);
           break;
+        case 'notebook_no_clash':
+          setError(caught.message);
+          break;
+        case 'combine_limit':
+          setLimited(true);
+          break;
         case 'result_kept':
-          setReview((current) => current && { ...current, kept: true });
+          if (caught.message === supersededWords) {
+            setOutcome('superseded');
+          } else {
+            setReview((current) => current && { ...current, kept: true });
+          }
+          setError(caught.message);
+          break;
+        case 'result_handled':
+          setOutcome('settled');
+          setError(caught.message);
+          break;
+        case 'result_released':
+          setReleased(true);
           setError(caught.message);
           break;
         case 'result_not_kept':
@@ -1265,10 +1357,20 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
     }
   }
 
+  const asks: Record<ReviewAction, string> = { keep: keepWords, discard: discardWords, restore: restoreWords, combine: combineWords, ...choiceAsks };
+  const yes: Record<ReviewAction, string> = { keep: 'Yes, keep these changes', discard: 'Yes, discard these changes', restore: 'Yes, restore it', combine: 'Yes, combine the changes', ...choiceYes };
+  const busyWords: Record<ReviewAction, string> = { keep: 'Keeping…', discard: 'Discarding…', restore: 'Restoring…', combine: 'Starting…', mine: 'Keeping…', factory: 'Applying…', both: 'Keeping…' };
+
   return (
     <section className="review" aria-labelledby={headingID} ref={sectionRef}>
       {heading}
-      {!finished && <p className="review-intro muted">{kept ? reviewKeptHelp : reviewHelp}</p>}
+      {!closed && <p className="review-intro muted">{kept ? reviewKeptHelp : reviewHelp}</p>}
+      {review.combined && (
+        <div className="review-combined">
+          <p>{combinedWords}</p>
+          <p className="muted">Original request: “{review.combined.request}”</p>
+        </div>
+      )}
       {noticeText && <p role="status" tabIndex={-1} data-outcome className="review-notice">{noticeText}</p>}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
       {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
@@ -1295,7 +1397,16 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           </ul>
         </>
       )}
-      {clash && !finished && (
+      {combining && combineJob && (
+        <section className="review-combining" role="status" tabIndex={-1} data-outcome aria-labelledby={`${headingID}-combining`}>
+          <p id={`${headingID}-combining`}><strong>{combineStarting}</strong></p>
+          <p>{jobWords[combineJob.status] ?? 'Factory is working on it.'}</p>
+          {combineJob.status === 'succeeded'
+            ? <p><a href={notebookResultHref(name, combineJob.id)}>Review the combined changes</a></p>
+            : <p className="muted">Its progress also shows under <a className="back-link" href="#threads-title">Requests</a>.</p>}
+        </section>
+      )}
+      {clash && !closed && !combining && (
         <div className="review-confirm" role="alert" tabIndex={-1} data-outcome>
           <p>{clashLead}</p>
           <ul className="review-links">
@@ -1304,7 +1415,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
           <p>{clashEnd}</p>
         </div>
       )}
-      {stale && !finished && (
+      {stale && !closed && (
         <div className="review-confirm" role="alert" tabIndex={-1} data-outcome>
           <p>{staleWords}</p>
           <ul className="review-links">
@@ -1313,40 +1424,40 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         </div>
       )}
       {error && <p role="alert" tabIndex={-1} data-outcome className="notebook-error">{error}</p>}
-      {!finished && pending === 'keep' && (
+      {pending && !closed && (
         <div className="review-confirm">
-          <p>{keepWords}</p>
+          <p>{asks[pending]}</p>
           <div className="actions">
-            <button type="button" data-confirm onClick={() => void act('keep')} disabled={busy}>{busy ? 'Keeping…' : 'Yes, keep these changes'}</button>
+            <button type="button" className={pending === 'discard' ? 'danger' : undefined} data-confirm onClick={() => void act(pending)} disabled={busy}>{busy ? busyWords[pending] : yes[pending]}</button>
             <button type="button" className="secondary" onClick={cancel} disabled={busy}>Cancel</button>
           </div>
         </div>
       )}
-      {!finished && pending === 'discard' && (
-        <div className="review-confirm">
-          <p>{discardWords}</p>
-          <div className="actions">
-            <button type="button" className="danger" data-confirm onClick={() => void act('discard')} disabled={busy}>{busy ? 'Discarding…' : 'Yes, discard these changes'}</button>
-            <button type="button" className="secondary" onClick={cancel} disabled={busy}>Cancel</button>
-          </div>
-        </div>
+      {handChoices && !pending && (
+        <section className="review-choices" aria-labelledby={`${headingID}-choices`}>
+          <p id={`${headingID}-choices`} className="review-caption">{limited ? combineLimitWords : combineFailedWords} {choiceWords}</p>
+          <ul className="review-choice-list">
+            {(['mine', 'factory', 'both'] as const).map((choice) => (
+              <li key={choice}>
+                <button type="button" className="secondary" data-action={choice} aria-describedby={`${headingID}-${choice}`} onClick={() => setPending(choice)} disabled={busy}>{choiceLabels[choice]}</button>
+                <p id={`${headingID}-${choice}`} className="muted">{choiceLines[choice]}</p>
+              </li>
+            ))}
+            <li>
+              <button type="button" className="secondary" data-action="discard" aria-describedby={`${headingID}-discard`} onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>
+              <p id={`${headingID}-discard`} className="muted">{choiceLines.discard}</p>
+            </li>
+          </ul>
+        </section>
       )}
-      {!finished && pending === 'restore' && (
-        <div className="review-confirm">
-          <p>{restoreWords}</p>
-          <div className="actions">
-            <button type="button" data-confirm onClick={() => void act('restore')} disabled={busy}>{busy ? 'Restoring…' : 'Yes, restore it'}</button>
-            <button type="button" className="secondary" onClick={cancel} disabled={busy}>Cancel</button>
-          </div>
-        </div>
-      )}
-      {!finished && pending === '' && (
+      {!closed && !pending && !combining && !handChoices && (
         <>
           {kept && <p className="muted review-restore-help">{reviewRestoreHelp}</p>}
           <div className="review-actions actions">
-            {!kept && !clash && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
+            {!kept && !released && !clash && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
+            {!kept && !released && clash && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
             {!kept && <button type="button" className="secondary" data-action="discard" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
-            {kept && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
+            {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
           </div>
         </>
       )}
