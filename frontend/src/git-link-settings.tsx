@@ -115,7 +115,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
         <input id="git-link-url" type="url" value={link} onChange={(event) => setLink(event.target.value)} placeholder="https://gitlab.com/group/project" autoComplete="off" spellCheck={false} aria-describedby="git-link-help" aria-invalid={errors.link ? true : undefined} disabled={busy}/>
         <p id="git-link-help" className="muted">Use a link that starts with https:// and opens without signing in.</p>
         {errors.link && <p className="github-field-error" role="alert">{errors.link}</p>}
-        <div className="actions"><button type="submit" disabled={busy || link.trim() === ''}>Add link</button></div>
+        <div className="actions"><button type="submit" disabled={busy || link.trim() === ''} aria-describedby={!busy && link.trim() === '' ? 'git-link-add-reason' : undefined}>Add link</button>{!busy && link.trim() === '' && <p className="muted disabled-reason" id="git-link-add-reason">Enter a public https:// link to add it.</p>}</div>
       </form>
     </>}
     <p role="status" className="github-note">{note}</p>

@@ -140,6 +140,13 @@ func (h *Handler) connectGitHub(w http.ResponseWriter, r *http.Request) {
 		writeGitHubFailure(w, err)
 		return
 	}
+	// A token error describes the token that was replaced, so the next intake check decides again.
+	if store, ok := h.manager.(intakeStore); ok {
+		if err := store.ClearIntakeTokenErrors(r.Context()); err != nil {
+			writeError(w, http.StatusInternalServerError, "github_save_failed", "Factory could not save the GitHub connection.")
+			return
+		}
+	}
 	h.github.mu.Lock()
 	err = h.github.saveTokenLocked(token, login, identity, h.now().UTC())
 	h.github.mu.Unlock()
