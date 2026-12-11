@@ -79,6 +79,26 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'notebooks',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook page',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+      await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+    },
+  },
+  {
     name: 'first run',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
@@ -89,6 +109,18 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
 ];
+
+// mockNotebooks answers the notebook routes with one notebook and one page, so those screens have content to scan.
+async function mockNotebooks(page: Page) {
+  const updated = created;
+  const content = '# Renovation plan\n\nA short page for the accessibility check.';
+  await page.route('**/ui/api/v1/folder/notebooks**', (route: Route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/ui/api/v1/folder/notebooks') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
+    if (path.endsWith('/pages')) return route.fulfill({ json: { pages: [{ file: 'plan.md', title: 'Renovation plan', hash: 'a'.repeat(64), size: content.length, updated_at: updated }], truncated: false, skipped: [] } });
+    return route.fulfill({ json: { page: { file: 'plan.md', title: 'Renovation plan', hash: 'a'.repeat(64), size: content.length, updated_at: updated }, content } });
+  });
+}
 
 function describe(violations: Violation[]) {
   return violations.map((violation) => `${violation.impact ?? 'unknown'} ${violation.id}: ${violation.help} (${violation.nodes.map((node) => `${JSON.stringify(node.target)} ${node.failureSummary?.split('\n').pop() ?? ''}`).join('; ')})`);

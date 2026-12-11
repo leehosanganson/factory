@@ -1,0 +1,175 @@
+import { Fragment } from 'react';
+import type { ReactNode } from 'react';
+
+// Markdown renders the small subset notebook pages use: headings, paragraphs, bullet and numbered
+// lists, block quotes, fenced code, emphasis, strong, inline code and links. It builds React
+// elements only, so page text is escaped by React and never parsed as HTML. Every block carries the
+// 1-based source lines it came from, in data-line-start and data-line-end, for later highlighting.
+
+type ListItem = { text: string; start: number; end: number };
+type Block =
+  | { kind: 'heading'; level: number; text: string; start: number; end: number }
+  | { kind: 'paragraph'; text: string; start: number; end: number }
+  | { kind: 'list'; ordered: boolean; items: ListItem[]; start: number; end: number }
+  | { kind: 'quote'; blocks: Block[]; start: number; end: number }
+  | { kind: 'code'; text: string; start: number; end: number };
+
+const headingLine = /^\s{0,3}(#{1,6})\s+(.*?)\s*$/;
+const fenceLine = /^\s{0,3}(`{3,}|~{3,})/;
+const quoteLine = /^\s{0,3}>/;
+const itemLine = /^\s{0,3}([-*+]|\d{1,9}[.)])\s+(.*)$/;
+
+function startsBlock(line: string): boolean {
+  return headingLine.test(line) || fenceLine.test(line) || quoteLine.test(line) || itemLine.test(line);
+}
+
+// parseBlocks reads lines whose first line is numbered first (1-based) and returns the blocks.
+function parseBlocks(lines: string[], first: number): Block[] {
+  const blocks: Block[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const raw = lines[i];
+    const line = first + i;
+    if (raw.trim() === '') {
+      i++;
+      continue;
+    }
+    const fence = fenceLine.exec(raw);
+    if (fence) {
+      const marker = fence[1];
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() !== marker) j++;
+      const close = Math.min(j, lines.length - 1);
+      blocks.push({ kind: 'code', text: lines.slice(i + 1, j).join('\n'), start: line, end: first + close });
+      i = close + 1;
+      continue;
+    }
+    const heading = headingLine.exec(raw);
+    if (heading) {
+      blocks.push({ kind: 'heading', level: heading[1].length, text: heading[2], start: line, end: line });
+      i++;
+      continue;
+    }
+    if (quoteLine.test(raw)) {
+      const inner: string[] = [];
+      let j = i;
+      while (j < lines.length && quoteLine.test(lines[j])) {
+        inner.push(lines[j].replace(/^\s{0,3}>\s?/, ''));
+        j++;
+      }
+      blocks.push({ kind: 'quote', blocks: parseBlocks(inner, line), start: line, end: first + j - 1 });
+      i = j;
+      continue;
+    }
+    const item = itemLine.exec(raw);
+    if (item) {
+      const ordered = /\d/.test(item[1]);
+      const items: ListItem[] = [];
+      let j = i;
+      while (j < lines.length) {
+        const next = itemLine.exec(lines[j]);
+        if (!next || /\d/.test(next[1]) !== ordered) break;
+        const itemStart = first + j;
+        let text = next[2];
+        j++;
+        // An indented line that is not a new item continues the item.
+        while (j < lines.length && /^\s{2,}\S/.test(lines[j]) && !itemLine.test(lines[j].trimStart())) {
+          text += ` ${lines[j].trim()}`;
+          j++;
+        }
+        items.push({ text, start: itemStart, end: first + j - 1 });
+      }
+      blocks.push({ kind: 'list', ordered, items, start: line, end: first + j - 1 });
+      i = j;
+      continue;
+    }
+    const parts = [raw.trim()];
+    let j = i + 1;
+    while (j < lines.length && lines[j].trim() !== '' && !startsBlock(lines[j])) {
+      parts.push(lines[j].trim());
+      j++;
+    }
+    blocks.push({ kind: 'paragraph', text: parts.join(' '), start: line, end: first + j - 1 });
+    i = j;
+  }
+  return blocks;
+}
+
+// The alternatives are: inline code, a link, strong with ** or __, and emphasis with * or _.
+// An underscore pair must not touch a word character, so names such as my_file stay as they are.
+const inlinePattern = /`([^`\n]+)`|\[([^\]\n]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|\*([^*\n]+?)\*|(?<!\w)_([^_\n]+?)_(?!\w)/g;
+
+function safeHref(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function renderInline(text: string, keyPrefix: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let last = 0;
+  let count = 0;
+  for (const match of text.matchAll(inlinePattern)) {
+    const at = match.index ?? 0;
+    if (at > last) nodes.push(text.slice(last, at));
+    const key = `${keyPrefix}-${count++}`;
+    if (match[1] !== undefined) {
+      nodes.push(<code key={key}>{match[1]}</code>);
+    } else if (match[2] !== undefined) {
+      const label = renderInline(match[2], key);
+      // A link whose scheme is not http or https is shown as its text and address, never as a link.
+      nodes.push(safeHref(match[3]) ? (
+        <a key={key} href={match[3]} target="_blank" rel="noopener noreferrer">{label}</a>
+      ) : (
+        <Fragment key={key}>{label} ({match[3]})</Fragment>
+      ));
+    } else if (match[4] !== undefined || match[5] !== undefined) {
+      nodes.push(<strong key={key}>{renderInline(match[4] ?? match[5], key)}</strong>);
+    } else {
+      nodes.push(<em key={key}>{renderInline(match[6] ?? match[7], key)}</em>);
+    }
+    last = at + match[0].length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
+const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
+
+function renderBlock(block: Block, index: number, shift: number): ReactNode {
+  const lines = { 'data-line-start': block.start, 'data-line-end': block.end };
+  const key = `block-${index}`;
+  switch (block.kind) {
+    case 'heading': {
+      const Tag = headingTags[Math.min(block.level + shift, 6) - 1];
+      return <Tag key={key} {...lines}>{renderInline(block.text, key)}</Tag>;
+    }
+    case 'paragraph':
+      return <p key={key} {...lines}>{renderInline(block.text, key)}</p>;
+    case 'list': {
+      const Tag = block.ordered ? 'ol' : 'ul';
+      return (
+        <Tag key={key} {...lines}>
+          {block.items.map((item, itemIndex) => (
+            <li key={`${key}-${itemIndex}`} data-line-start={item.start} data-line-end={item.end}>
+              {renderInline(item.text, `${key}-${itemIndex}`)}
+            </li>
+          ))}
+        </Tag>
+      );
+    }
+    case 'quote':
+      return <blockquote key={key} {...lines}>{block.blocks.map((inner, innerIndex) => renderBlock(inner, innerIndex, shift))}</blockquote>;
+    case 'code':
+      return <pre key={key} {...lines}><code>{block.text}</code></pre>;
+  }
+}
+
+// shift moves every heading down that many levels, so a page with its own title keeps one h1.
+export function Markdown({ source, shift = 0 }: { source: string; shift?: number }) {
+  const lines = source.split('\n').map((line) => line.replace(/\r$/, ''));
+  return <div className="markdown">{parseBlocks(lines, 1).map((block, index) => renderBlock(block, index, shift))}</div>;
+}

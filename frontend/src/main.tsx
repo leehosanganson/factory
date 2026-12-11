@@ -14,6 +14,7 @@ import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, n
 import { RequestTemplatesPanel, SaveAsTemplate, StartFromTemplate } from './request-templates';
 import { GoalPage, GoalsPage, ThreadGoalControl, goalIDFromHash, type GoalRef } from './goals';
 import { WeeklyDigest } from './weekly-digest';
+import { NotebookScreen, NotebooksPage } from './notebooks';
 import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { NotificationChoices, useDoneAlerts } from './alerts';
@@ -214,13 +215,15 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
   return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
 }
 
-type Route = 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal';
+type Route = 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook';
 
 function routeFromHash(hash: string): Route {
   if (hash === '#digest') return 'digest';
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
   if (hash === '#harness') return 'harness';
+  if (hash === '#notebooks') return 'notebooks';
+  if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations') return 'operations';
   return 'workbench';
 }
@@ -717,13 +720,15 @@ function App() {
 
   const current: Route = session.role === 'submitter' && route !== 'digest' && route !== 'goals' && route !== 'goal' ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
-  const navPage: Route = current === 'goal' ? 'goals' : current;
-  const pages: [Route, string][] = [['workbench', 'Workbench'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
+  const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks' : current;
+  const pages: [Route, string][] = [['workbench', 'Workbench'], ['goals', 'Goals'], ['notebooks', 'Notebooks'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const folderNames = session.folder_projects ?? [];
   const frame = (content: ReactNode) => <FolderProjectsContext.Provider value={folderNames}><div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a>{(current === 'workbench' || session.role === 'submitter') && <><p className="rail-caption">Workspace</p><a className={`rail-link${current === 'workbench' ? ' is-current' : ''}`} href="#threads-title" aria-current={current === 'workbench' ? 'page' : undefined}>Requests <span>01</span></a>{session.role === 'submitter' && <a className="rail-link" href="#inbox-title">Inbox <span>02</span></a>}</>}{session.role === 'submitter' && <a className={`rail-link${navPage === 'goals' ? ' is-current' : ''}`} href="#goals" aria-current={navPage === 'goals' ? 'page' : undefined}>Goals</a>}{session.role === 'submitter' && <a className={`rail-link${current === 'digest' ? ' is-current' : ''}`} href="#digest" aria-current={current === 'digest' ? 'page' : undefined}>This week</a>}<div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Describe the work you need, then follow it here.</p></div></aside><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>{pages.find(([key]) => key === navPage)?.[1]}</span></div>{session.role === 'operator' && <nav className="page-nav" aria-label="Pages">{pages.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={navPage === key ? 'page' : undefined}>{label}</a>)}</nav>}{session.sign_in_off ? <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span> : <button className="quiet" type="button" onClick={() => void logout()}>Sign out</button>}</header><main>{setupNotice && <p className="notice success" role="status">{setupNotice}</p>}{content}</main></div></FolderProjectsContext.Provider>;
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
+  if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
+  if (current === 'notebook') return frame(<NotebookScreen key={goalHash} csrf={session.csrf || ''} hash={goalHash}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
     {session.role === 'operator' && !(session.repositories ?? []).some((name) => name !== 'local') && <FirstRunCard/>}

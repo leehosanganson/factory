@@ -1,6 +1,6 @@
 # Notebooks
 
-A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, and save a page. This is the data layer and REST channel only; there is no dashboard screen for notebooks yet.
+A notebook is a project in the projects folder that holds written pages, such as a house renovation plan or a diary. A Worker with `projects_folder` set can create notebooks, list their pages, read a page, and save a page. The signed-in operator dashboard has a **Notebooks** screen for these actions, described below.
 
 ## Where notebooks live
 
@@ -26,9 +26,18 @@ A call is refused with a service-unavailable answer when no Worker has synced in
 
 A timed-out save may still have been applied by the Worker before the timeout, so the person should reload the page to see its state. Messages shown to the person use plain words and do not name version-control terms.
 
+## Dashboard screen
+
+**Notebooks** in the page navigation is shown to signed-in operators only. It lists the notebooks with their titles, and **New notebook** takes a title and a starting template, then opens the new notebook. Each notebook lists its pages by title. Files Factory cannot show appear under **Not shown** as skipped, with the plain reason.
+
+A page opens rendered from Markdown. It supports headings, paragraphs, bullet and numbered lists, block quotes, fenced code, emphasis, strong, inline code, and links. Only `http` and `https` links are clickable and open in a new tab; any other address is shown as text. The renderer builds page content as text, so a page cannot inject HTML.
+
+**Edit page** opens the text in a textarea with **Save** and **Cancel**. Save sends the version the person read. If the page changed since, the screen shows the server's message and a **Reload** action. Reload shows the newest version beside the editor and keeps the person's text in the editor, so nothing typed is lost. Leaving the page, or pressing **Cancel** with unsaved text, asks for confirmation first. Closing or reloading the browser tab shows the browser's own prompt.
+
+The screen does not yet show history, delegation, or Keep and Discard. Those come in later changes.
+
 ## Current limits
 
-- No dashboard screen. The routes are reachable through the REST API and through the signed-in operator dashboard proxy under `/ui/api/`.
 - Listing pages skips entries that are symlinks, folders, names outside the page-name rule, files over 256 KB, or files that are not text, and reports each one with a plain reason. When a notebook has more than 200 valid pages, the first 200 in name order are listed and the list is marked truncated.
 - Every Worker that serves a notebook must use the same projects folder, because the notebook is one folder on disk.
 - A notebook title is not checked against the aliases of GitHub or Git link projects in the same folder.
