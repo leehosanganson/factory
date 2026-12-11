@@ -57,6 +57,39 @@ func TestReadinessParallelBurstOnHealthyServerSucceeds(t *testing.T) {
 	}
 }
 
+func TestReadinessConcurrentChecksNeverRunTwoProbesAtOnce(t *testing.T) {
+	var active, maxActive atomic.Int32
+	handler := newReadinessTestHandler(t, func(context.Context) error {
+		now := active.Add(1)
+		defer active.Add(-1)
+		for {
+			seen := maxActive.Load()
+			if now <= seen || maxActive.CompareAndSwap(seen, now) {
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+		return nil
+	})
+
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			request(handler, http.MethodGet, "/readyz", "", false)
+		}()
+		go func() {
+			defer wg.Done()
+			request(handler, http.MethodGet, "/v1/jobs/unknown", "", true)
+		}()
+	}
+	wg.Wait()
+	if got := maxActive.Load(); got != 1 {
+		t.Fatalf("max concurrent probes=%d, want 1", got)
+	}
+}
+
 func TestReadinessStillReportsRealFailure(t *testing.T) {
 	handler := newReadinessTestHandler(t, func(context.Context) error {
 		return errors.New("store down")

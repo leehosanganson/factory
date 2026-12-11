@@ -496,6 +496,9 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
 
 /* ---- Batch 9: reasons for disabled actions ---- */
-/* A short line under a disabled action names what is missing. It wraps onto its own line in flex rows. */
-.disabled-reason { margin: 6px 0 0; font-size: .875rem; line-height: 1.5; flex-basis: 100%; }
+/* A short line names what is missing. In a wide action row it takes its own line below the buttons, so the buttons stay in one row. On a phone the row is a column and the line sits directly under the primary button. */
+.disabled-reason { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
+.actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .ticket-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
+@media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
 /* ---- end Batch 9 ---- */

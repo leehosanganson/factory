@@ -162,7 +162,7 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
           <label htmlFor={`issue-label-${item.alias}`}>Label to watch</label>
           <input id={`issue-label-${item.alias}`} value={label} onChange={(event) => setLabels((current) => ({ ...current, [item.alias]: event.target.value }))} autoComplete="off" spellCheck={false} disabled={busy === item.alias} aria-invalid={error ? true : undefined}/>
           <p className="muted issue-intake-note">{item.enabled ? <>When the request is created, Factory removes <code>{item.label}</code> from the issue. It does not close the issue or add a comment.</> : <>This label takes effect when you turn intake on.</>}</p>
-          <div className="actions"><button type="submit" className="secondary" disabled={busy === item.alias || label.trim() === ''} aria-describedby={busy !== item.alias && label.trim() === '' ? `issue-label-reason-${item.alias}` : undefined}>Save label</button>{busy !== item.alias && label.trim() === '' && <p className="muted disabled-reason" id={`issue-label-reason-${item.alias}`}>Enter a label to watch.</p>}</div>
+          <div className="actions"><button type="submit" disabled={busy === item.alias || label.trim() === ''} aria-describedby={busy !== item.alias && label.trim() === '' ? `issue-label-reason-${item.alias}` : undefined}>Save label</button>{busy !== item.alias && label.trim() === '' && <p className="muted disabled-reason" id={`issue-label-reason-${item.alias}`}>Enter a label to watch.</p>}</div>
         </form>
         <p role="status" className="muted">{status}</p>
         {problem && <p className="github-field-error" role="alert">{problem}</p>}

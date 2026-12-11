@@ -18,10 +18,21 @@ async function runtime(testInfo: TestInfo): Promise<Runtime> {
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 
+// shot saves the whole form with a margin, so the focus ring and the reason line are never cropped.
 async function shot(page: Page, name: string, locator: Locator) {
   if (!shotDir) return;
   mkdirSync(shotDir, { recursive: true });
-  await locator.screenshot({ path: join(shotDir, `${name}-${page.viewportSize()?.width ?? 0}.png`) });
+  await locator.scrollIntoViewIfNeeded();
+  const box = await locator.boundingBox();
+  if (!box) throw new Error(`no box for ${name}`);
+  const margin = 24;
+  const x = Math.max(0, box.x - margin);
+  const y = Math.max(0, box.y - margin);
+  const viewport = page.viewportSize();
+  await page.screenshot({
+    path: join(shotDir, `${name}-${viewport?.width ?? 0}.png`),
+    clip: { x, y, width: Math.min(box.x + box.width + margin, viewport?.width ?? 0) - x, height: Math.min(box.y + box.height + margin, viewport?.height ?? 0) - y },
+  });
 }
 
 const linkPath = /\/ui\/api\/v1\/git\/projects(\/.*)?$/;
@@ -57,11 +68,24 @@ async function openThread(page: Page, fixture: Runtime, status: string, job: Rec
 }
 
 // expectReason checks the empty state: the button is disabled and its description is the reason.
+// The line must be on screen inside its form and sit below the primary button, at both widths.
 async function expectReason(button: Locator, reason: Locator, text: string) {
   await expect(button).toBeDisabled();
   await expect(reason).toHaveText(text);
   await expect(button).toHaveAttribute('aria-describedby', (await reason.getAttribute('id')) ?? '');
   await expect(button).toHaveAccessibleDescription(text);
+  await expect(reason).toBeVisible();
+  // Panels fade and slide in when they open. Measure only once they have settled.
+  await button.page().waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+  const line = await reason.boundingBox();
+  const form = await reason.locator('xpath=ancestor::form[1]').boundingBox();
+  const primary = await button.boundingBox();
+  if (!line || !form || !primary) throw new Error('reason, form or button has no box');
+  expect(line.height).toBeGreaterThan(0);
+  expect(line.x).toBeGreaterThanOrEqual(form.x - 1);
+  expect(line.x + line.width).toBeLessThanOrEqual(form.x + form.width + 1);
+  expect(line.y).toBeGreaterThanOrEqual(primary.y + primary.height - 1);
+  expect(primary.height).toBeLessThan(80);
 }
 
 const widths = [1280, 390];
@@ -96,6 +120,7 @@ test('Stop and send names what is missing and hides the line once instructions a
   const stopAndSend = form.getByRole('button', { name: 'Stop and send', exact: true });
   const reason = form.locator('.disabled-reason');
   await expectReason(stopAndSend, reason, 'Write new instructions to send them.');
+  await expect(form.getByRole('button', { name: 'Keep going', exact: true })).toBeVisible();
   await shot(page, 'stop-and-send-reason', form);
   await form.getByLabel('New instructions').fill('Use the other file.');
   await expect(reason).toHaveCount(0);
@@ -136,7 +161,9 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     const fixture = await runtime(testInfo);
     await signInAsOperator(page, fixture);
     await withRepositories(page, ['fixture', 'local']);
-    await page.getByRole('link', { name: 'Goals', exact: true }).click();
+    const goalsLink = page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Goals', exact: true });
+    await expect(goalsLink).toBeVisible();
+    await goalsLink.click();
     await page.getByRole('button', { name: 'New goal', exact: true }).first().click();
     const form = page.getByRole('form', { name: 'New goal' });
     const create = form.getByRole('button', { name: 'Create goal', exact: true });

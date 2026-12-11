@@ -82,3 +82,17 @@ test('a write that gets not_ready is not retried', async ({ page }, testInfo) =>
   expect(posts).toBe(1);
   await expect(page.getByText(finalMessage)).toHaveCount(0);
 });
+
+test('the final sentence shows once in project scope too', async ({ page }, testInfo) => {
+  const fixture = await runtime(testInfo);
+  await page.route(threadsURL, (route: Route) => route.fulfill(notReady));
+  // The project list loads fine, so the only error on the board is the one for the request list.
+  await page.route('**/ui/api/v1/threads?scope=project**', (route: Route) => route.fulfill({ json: { threads: [], has_more: false } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
+  await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+  await expect(page.getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
+});
