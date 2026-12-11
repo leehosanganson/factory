@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
@@ -24,7 +25,7 @@ func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 	root := t.TempDir()
 	ctx := context.Background()
 
-	created := runNotebookDelivery(ctx, root, notebookCallFor(t, "c1", "create", "", map[string]string{"title": "Home renovation", "template": "house-renovation"}))
+	created := deliverNow(ctx, root, notebookCallFor(t, "c1", "create", "", map[string]string{"title": "Home renovation", "template": "house-renovation"}))
 	if !created.OK {
 		t.Fatalf("create: %+v", created)
 	}
@@ -35,7 +36,7 @@ func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 		t.Fatalf("create data=%s err=%v", created.Data, err)
 	}
 
-	listed := runNotebookDelivery(ctx, root, notebookCallFor(t, "c2", "list_pages", made.Name, map[string]string{}))
+	listed := deliverNow(ctx, root, notebookCallFor(t, "c2", "list_pages", made.Name, map[string]string{}))
 	if !listed.OK || !strings.Contains(string(listed.Data), `"file":`) {
 		t.Fatalf("list: %+v", listed)
 	}
@@ -48,7 +49,7 @@ func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 	}
 	file := "pages/" + pages.Pages[0].File
 
-	read := runNotebookDelivery(ctx, root, notebookCallFor(t, "c3", "read_page", made.Name, map[string]string{"path": file}))
+	read := deliverNow(ctx, root, notebookCallFor(t, "c3", "read_page", made.Name, map[string]string{"path": file}))
 	if !read.OK {
 		t.Fatalf("read: %+v", read)
 	}
@@ -60,12 +61,12 @@ func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 		t.Fatalf("read data=%s err=%v", read.Data, err)
 	}
 
-	saved := runNotebookDelivery(ctx, root, notebookCallFor(t, "c4", "save_page", made.Name, map[string]string{"path": file, "content": "# Saved\n", "base_hash": page.Page.Hash}))
+	saved := deliverNow(ctx, root, notebookCallFor(t, "c4", "save_page", made.Name, map[string]string{"path": file, "content": "# Saved\n", "base_hash": page.Page.Hash}))
 	if !saved.OK {
 		t.Fatalf("save: %+v", saved)
 	}
 
-	stale := runNotebookDelivery(ctx, root, notebookCallFor(t, "c5", "save_page", made.Name, map[string]string{"path": file, "content": "# Again\n", "base_hash": page.Page.Hash}))
+	stale := deliverNow(ctx, root, notebookCallFor(t, "c5", "save_page", made.Name, map[string]string{"path": file, "content": "# Again\n", "base_hash": page.Page.Hash}))
 	if stale.OK || stale.Code != "page_changed" || stale.Message == "" {
 		t.Fatalf("stale save: %+v", stale)
 	}
@@ -75,7 +76,7 @@ func TestNotebookCallDropsLateCallsWithoutRunningThem(t *testing.T) {
 	root := t.TempDir()
 	call := notebookCallFor(t, "late", "create", "", map[string]string{"title": "Trip"})
 	call.QueuedMS = notebookCallMaxQueued.Milliseconds() + 1
-	result := runNotebookDelivery(context.Background(), root, call)
+	result := deliverNow(context.Background(), root, call)
 	if result.OK || result.Code != "timeout" || result.Message != notebookTimeoutMessage {
 		t.Fatalf("late call: %+v", result)
 	}
@@ -86,7 +87,7 @@ func TestNotebookCallDropsLateCallsWithoutRunningThem(t *testing.T) {
 }
 
 func TestNotebookUnknownKindIsRefused(t *testing.T) {
-	result := runNotebookDelivery(context.Background(), t.TempDir(), notebookCall{ID: "x", Kind: "delete_everything", Args: json.RawMessage("{}")})
+	result := deliverNow(context.Background(), t.TempDir(), notebookCall{ID: "x", Kind: "delete_everything", Args: json.RawMessage("{}")})
 	if result.OK || result.Code != "invalid" || result.Message != errNotebookKindUnknown.Error() {
 		t.Fatalf("unknown kind: %+v", result)
 	}
@@ -109,4 +110,9 @@ func TestNotebookMessagesMapToPlainWords(t *testing.T) {
 			t.Fatalf("%v: message %q uses a banned word", err, message)
 		}
 	}
+}
+
+// deliverNow runs one call as if it had just been received from the Controller.
+func deliverNow(ctx context.Context, root string, call notebookCall) notebookResult {
+	return runNotebookDelivery(ctx, root, call, time.Now())
 }

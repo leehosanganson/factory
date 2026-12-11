@@ -43,7 +43,8 @@ func TestNewNotebookCreatesEachTemplate(t *testing.T) {
 		if meta.Kind != NotebookKind || meta.Title != "Notes for "+id || meta.Template != id || meta.Version != 1 {
 			t.Fatalf("%s: meta = %+v", id, meta)
 		}
-		pages, truncated, err := folder.ListPages(context.Background(), name)
+		list, err := folder.ListPages(context.Background(), name)
+		pages, truncated := list.Pages, list.Truncated
 		if err != nil || truncated || len(pages) == 0 || len(pages) > 4 {
 			t.Fatalf("%s: pages=%d truncated=%v err=%v", id, len(pages), truncated, err)
 		}
@@ -62,7 +63,8 @@ func TestNewNotebookCreatesEachTemplate(t *testing.T) {
 		}
 	}
 	blank := newNotebookForTest(t, folder, "Blank one", "blank")
-	pages, _, _ := folder.ListPages(context.Background(), blank)
+	list, _ := folder.ListPages(context.Background(), blank)
+	pages := list.Pages
 	if len(pages) != 1 || pages[0].Path != "pages/welcome.md" || pages[0].Title != "Welcome" {
 		t.Fatalf("blank pages = %+v", pages)
 	}
@@ -272,11 +274,12 @@ func TestPageLinksAndNonTextFilesAreRefused(t *testing.T) {
 	if _, _, err := folder.ReadPage(ctx, name, "pages/link.md"); !errors.Is(err, ErrPageUnsupported) {
 		t.Fatalf("read symlink: err = %v, want ErrPageUnsupported", err)
 	}
-	if _, _, err := folder.ListPages(ctx, name); !errors.Is(err, ErrPageUnsupported) {
-		t.Fatalf("list with a symlink: err = %v, want ErrPageUnsupported", err)
+	list, err := folder.ListPages(ctx, name)
+	if err != nil || len(list.Skipped) != 1 || list.Skipped[0].File != "link.md" || list.Skipped[0].Problem != problemLink {
+		t.Fatalf("list with a symlink: list=%+v err=%v, want the link skipped", list, err)
 	}
-	if _, err := folder.SavePage(ctx, name, "pages/ideas.md", "# Ideas\n", "", ActorYou, ""); !errors.Is(err, ErrPageUnsupported) {
-		t.Fatalf("save with a symlink: err = %v, want ErrPageUnsupported", err)
+	if _, err := folder.SavePage(ctx, name, "pages/link.md", "# Ideas\n", "", ActorYou, ""); !errors.Is(err, ErrPageUnsupported) {
+		t.Fatalf("save to a symlink target: err = %v, want ErrPageUnsupported", err)
 	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Fatalf("the link target was touched: %v", err)
@@ -298,9 +301,9 @@ func TestNotebookPageLimit(t *testing.T) {
 	for i := range MaxNotebookPages {
 		writeFile(t, filepath.Join(dir, "pages", "p"+pad3(i)+".md"), "# P\n")
 	}
-	pages, truncated, err := folder.ListPages(ctx, name)
-	if err != nil || !truncated || len(pages) != MaxNotebookPages {
-		t.Fatalf("list of 201 pages: len=%d truncated=%v err=%v", len(pages), truncated, err)
+	list, err := folder.ListPages(ctx, name)
+	if err != nil || !list.Truncated || len(list.Pages) != MaxNotebookPages {
+		t.Fatalf("list of 201 pages: len=%d truncated=%v err=%v", len(list.Pages), list.Truncated, err)
 	}
 	if _, err := folder.SavePage(ctx, name, "pages/extra.md", "# Extra\n", "", ActorYou, ""); !errors.Is(err, ErrNotebookFull) {
 		t.Fatalf("create on a full notebook: err = %v, want ErrNotebookFull", err)

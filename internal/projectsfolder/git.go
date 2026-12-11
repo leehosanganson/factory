@@ -84,6 +84,13 @@ func checkProjectConfig(ctx context.Context, dir string) error {
 // not allowed. The check is skipped only for init, which creates the repository, and
 // for config, which the check itself reads.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := gitRaw(ctx, dir, args...)
+	return strings.TrimSpace(out), err
+}
+
+// gitRaw is git without trimming its output. Porcelain output whose first field starts
+// with a space, such as " M pages/x.md", must keep that space.
+func gitRaw(ctx context.Context, dir string, args ...string) (string, error) {
 	if ctx == nil {
 		return "", ErrBadInput
 	}
@@ -92,13 +99,19 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 			return "", err
 		}
 	}
-	return gitRun(ctx, dir, args...)
+	return gitRunRaw(ctx, dir, args...)
 }
 
 // gitRun runs one git command in dir with hooks, system and global configuration,
 // and optional locks disabled. The environment is rebuilt from scratch so that
 // variables such as GIT_DIR cannot redirect it.
 func gitRun(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := gitRunRaw(ctx, dir, args...)
+	return strings.TrimSpace(out), err
+}
+
+// gitRunRaw is gitRun without trimming stdout.
+func gitRunRaw(ctx context.Context, dir string, args ...string) (string, error) {
 	full := append([]string{
 		// The projects folder may be owned by another account inside a container,
 		// so git must trust this exact repository path.
@@ -118,9 +131,9 @@ func gitRun(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return strings.TrimSpace(stdout.String()), fmt.Errorf("git %s failed: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return stdout.String(), fmt.Errorf("git %s failed: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	return stdout.String(), nil
 }
 
 // actorIdentity returns the identity flags for a commit made for a notebook page change.

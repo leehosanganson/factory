@@ -13,11 +13,15 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-const (
+// Intervals are variables so tests can shorten them.
+var (
 	// notebookSyncInterval is how often an idle Worker asks the Controller for notebook calls.
 	notebookSyncInterval = 5 * time.Second
 	// notebookHotInterval is the faster interval the Controller asks for after a browser call.
 	notebookHotInterval = time.Second
+)
+
+const (
 	// notebookCallMaxQueued is the oldest a delivered call may be. An older call is dropped
 	// unrun, so a late request never changes a notebook.
 	notebookCallMaxQueued = 15 * time.Second
@@ -64,10 +68,22 @@ type notebookCall struct {
 func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient) {
 	var pending []notebookResult
 	for {
-		response, err := client.notebookSync(ctx, notebookSyncRequest{WorkerID: client.workerID, BootID: client.bootID, Results: pending})
+		// One result goes per request, so a single refused result never holds back the others.
+		var send []notebookResult
+		if len(pending) > 0 {
+			send = pending[:1]
+		}
+		response, err := client.notebookSync(ctx, notebookSyncRequest{WorkerID: client.workerID, BootID: client.bootID, Results: send})
+		received := time.Now()
 		if err != nil {
 			if ctx.Err() != nil {
 				return
+			}
+			var retryable remoteWorkerRetryableError
+			if len(send) > 0 && !errors.As(err, &retryable) {
+				log.Printf("notebook result %s was refused and dropped", send[0].ID)
+				pending = pending[1:]
+				continue
 			}
 			log.Printf("notebook sync not sent")
 			if !sleepNotebook(ctx, notebookSyncInterval) {
@@ -75,9 +91,11 @@ func runNotebookSync(ctx context.Context, config restserver.RemoteWorkerConfig, 
 			}
 			continue
 		}
-		pending = nil
+		if len(send) > 0 {
+			pending = pending[1:]
+		}
 		for _, call := range response.Ops {
-			pending = append(pending, runNotebookDelivery(ctx, config.ProjectsFolder, call))
+			pending = append(pending, runNotebookDelivery(ctx, config.ProjectsFolder, call, received))
 		}
 		if len(pending) > 0 {
 			continue
@@ -103,10 +121,16 @@ func sleepNotebook(ctx context.Context, wait time.Duration) bool {
 	}
 }
 
-// runNotebookDelivery runs one delivered call, or reports it as timed out when it waited too long.
-func runNotebookDelivery(ctx context.Context, root string, call notebookCall) notebookResult {
+// notebookResultMaxBytes keeps one encoded result under the Controller's result data limit
+// and its sync body limit. A page can grow past both once JSON escapes it, so a result that
+// would be too large is replaced by a page_too_large answer.
+const notebookResultMaxBytes = 900 << 10
+
+// runNotebookDelivery runs one delivered call. The call is refused as timed out when it waited
+// too long on the Controller or on this Worker, measured from when this Worker received it.
+func runNotebookDelivery(ctx context.Context, root string, call notebookCall, received time.Time) notebookResult {
 	result := notebookResult{ID: call.ID}
-	if time.Duration(call.QueuedMS)*time.Millisecond > notebookCallMaxQueued {
+	if time.Duration(call.QueuedMS)*time.Millisecond > notebookCallMaxQueued || time.Since(received) > notebookCallMaxQueued {
 		result.Code = "timeout"
 		result.Message = notebookTimeoutMessage
 		return result
@@ -120,6 +144,9 @@ func runNotebookDelivery(ctx context.Context, root string, call notebookCall) no
 	}
 	result.OK = true
 	result.Data = data
+	if encoded, err := json.Marshal(result); err != nil || len(encoded) > notebookResultMaxBytes {
+		return notebookResult{ID: call.ID, Code: "page_too_large", Message: projectsfolder.ErrPageTooLarge.Error()}
+	}
 	return result
 }
 
@@ -160,15 +187,15 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		}
 		return json.Marshal(map[string]string{"name": name, "title": strings.TrimSpace(args.Title)})
 	case "list_pages":
-		pages, truncated, err := folder.ListPages(ctx, call.Notebook)
+		list, err := folder.ListPages(ctx, call.Notebook)
 		if err != nil {
 			return nil, err
 		}
-		dtos := make([]notebookPageDTO, 0, len(pages))
-		for _, page := range pages {
+		dtos := make([]notebookPageDTO, 0, len(list.Pages))
+		for _, page := range list.Pages {
 			dtos = append(dtos, notebookPageFor(page))
 		}
-		return json.Marshal(map[string]any{"pages": dtos, "truncated": truncated})
+		return json.Marshal(map[string]any{"pages": dtos, "truncated": list.Truncated, "skipped": list.Skipped})
 	case "read_page":
 		var args struct {
 			Path string `json:"path"`

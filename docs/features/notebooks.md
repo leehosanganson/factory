@@ -28,6 +28,7 @@ A timed-out save may still have been applied by the Worker before the timeout, s
 
 ## Current limits
 
-- No dashboard screen. The routes are reachable only through the REST API.
-- Listing pages fails when one page is too large, is a symlink, or is not text.
+- No dashboard screen. The routes are reachable through the REST API and through the signed-in operator dashboard proxy under `/ui/api/`.
+- Listing pages skips entries that are symlinks, folders, names outside the page-name rule, files over 256 KB, or files that are not text, and reports each one with a plain reason. When a notebook has more than 200 valid pages, the first 200 in name order are listed and the list is marked truncated.
+- Every Worker that serves a notebook must use the same projects folder, because the notebook is one folder on disk.
 - A notebook title is not checked against the aliases of GitHub or Git link projects in the same folder.

@@ -109,7 +109,7 @@ func (f *Folder) NewNotebook(ctx context.Context, title, template string) (strin
 		return "", err
 	}
 	base := notebookSlug(title)
-	for n := 1; n <= notebookSlugSuffixes+1; n++ {
+	for n := 1; n <= notebookSlugSuffixes; n++ {
 		candidate := base
 		if n > 1 {
 			suffix := fmt.Sprintf("-%d", n)
@@ -179,7 +179,20 @@ func (f *Folder) createNotebookLocked(ctx context.Context, name, title, template
 	return nil
 }
 
+// notebookCreateFailure lets tests fail one step of creating a notebook. It is nil in production.
+var notebookCreateFailure func(step string) error
+
+func notebookStepFailed(step string) error {
+	if notebookCreateFailure != nil {
+		return notebookCreateFailure(step)
+	}
+	return nil
+}
+
 func (f *Folder) writeNotebookFiles(ctx context.Context, dir, title, template string, pages []notebookPageFile) error {
+	if err := notebookStepFailed("meta"); err != nil {
+		return ErrUnsupportedLayout
+	}
 	if err := os.MkdirAll(filepath.Join(dir, ".factory"), 0o755); err != nil {
 		return ErrUnsupportedLayout
 	}
@@ -194,11 +207,18 @@ func (f *Folder) writeNotebookFiles(ctx context.Context, dir, title, template st
 		return ErrUnsupportedLayout
 	}
 	for _, page := range pages {
+		if err := notebookStepFailed("page"); err != nil {
+			return ErrUnsupportedLayout
+		}
 		if err := os.WriteFile(filepath.Join(dir, page.Path), []byte(page.Content), 0o644); err != nil {
 			return ErrUnsupportedLayout
 		}
 	}
-	return f.initialize(ctx, dir, "Notebook created")
+	if err := notebookStepFailed("commit"); err != nil {
+		return ErrUnsupportedLayout
+	}
+	// The first commit names Factory as its author and records the created kind.
+	return f.initialize(ctx, dir, "Notebook created\n\nFactory-Actor: Factory\nFactory-Kind: created")
 }
 
 // ReadNotebookMeta reports whether a project is a notebook and returns its metadata. A
@@ -268,41 +288,118 @@ func pagesDirExists(dir string) (bool, error) {
 	return true, nil
 }
 
-// ListPages lists a notebook's pages in name order. truncated says whether the notebook
-// holds more pages than the list returns.
-func (f *Folder) ListPages(ctx context.Context, name string) ([]Page, bool, error) {
+// SkippedPage names an entry in pages/ that is not a readable page, with the plain reason.
+type SkippedPage struct {
+	File    string `json:"file"`
+	Problem string `json:"problem"`
+}
+
+// PageList is a notebook's pages in name order. Truncated says whether more valid pages exist
+// than the list returns. Skipped names entries in pages/ that are not readable pages; they stay
+// on disk and are not committed.
+type PageList struct {
+	Pages     []Page
+	Skipped   []SkippedPage
+	Truncated bool
+}
+
+const (
+	problemPageName = "The name must use lowercase letters, numbers, dots, underscores and dashes, and end in .md."
+	problemLink     = "This is a link, not a page."
+	problemFolder   = "This is a folder, not a page."
+	problemLarge    = "This file is larger than 256 KB."
+	problemText     = "This file is not plain text."
+	problemRead     = "This file could not be read."
+	// saveTempMaxAge is how old a leftover save file must be before it is removed.
+	saveTempMaxAge = time.Minute
+)
+
+// isSaveTemp reports whether a name in pages/ is a temporary file from an interrupted save.
+func isSaveTemp(name string) bool {
+	return strings.HasPrefix(name, ".save-") && strings.HasSuffix(name, ".tmp")
+}
+
+// removeStaleSaveFiles deletes leftover temporary save files older than saveTempMaxAge. The
+// caller holds the notebook's lock.
+func removeStaleSaveFiles(dir string) {
+	pagesDir := filepath.Join(dir, notebookPagesDir)
+	entries, err := os.ReadDir(pagesDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !isSaveTemp(entry.Name()) || !entry.Type().IsRegular() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil || time.Since(info.ModTime()) < saveTempMaxAge {
+			continue
+		}
+		_ = os.Remove(filepath.Join(pagesDir, entry.Name()))
+	}
+}
+
+// ListPages lists a notebook's valid pages in name order. Entries that are not valid pages are
+// returned in Skipped with a plain reason, and do not fail the list.
+func (f *Folder) ListPages(ctx context.Context, name string) (PageList, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
 	if err != nil {
-		return nil, false, err
+		return PageList{}, err
 	}
+	list := PageList{Pages: []Page{}, Skipped: []SkippedPage{}}
 	exists, err := pagesDirExists(dir)
 	if err != nil {
-		return nil, false, err
+		return PageList{}, err
 	}
 	if !exists {
-		return []Page{}, false, nil
+		return list, nil
 	}
+	removeStaleSaveFiles(dir)
 	entries, err := os.ReadDir(filepath.Join(dir, notebookPagesDir))
 	if err != nil {
-		return nil, false, ErrUnsupportedLayout
+		return PageList{}, ErrUnsupportedLayout
 	}
-	pages := []Page{}
 	for _, entry := range entries {
-		if len(pages) == MaxNotebookPages {
-			return pages, true, nil
+		if isSaveTemp(entry.Name()) {
+			continue
 		}
-		if !ValidPagePath(notebookPagesDir + "/" + entry.Name()) {
-			return nil, false, ErrPageUnsupported
+		rel := notebookPagesDir + "/" + entry.Name()
+		switch {
+		case entry.Type()&fs.ModeSymlink != 0:
+			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: problemLink})
+			continue
+		case entry.IsDir():
+			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: problemFolder})
+			continue
+		case !ValidPagePath(rel):
+			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: problemPageName})
+			continue
 		}
-		page, _, err := readPageFile(dir, notebookPagesDir+"/"+entry.Name())
+		page, _, err := readPageFile(dir, rel)
 		if err != nil {
-			return nil, false, err
+			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: pageProblem(err)})
+			continue
 		}
-		pages = append(pages, page)
+		if len(list.Pages) == MaxNotebookPages {
+			list.Truncated = true
+			break
+		}
+		list.Pages = append(list.Pages, page)
 	}
-	return pages, false, nil
+	return list, nil
+}
+
+// pageProblem maps a page read failure to a plain reason.
+func pageProblem(err error) string {
+	switch {
+	case errors.Is(err, ErrPageTooLarge):
+		return problemLarge
+	case errors.Is(err, ErrPageUnsupported):
+		return problemText
+	}
+	return problemRead
 }
 
 // ReadPage returns a page and its content.
@@ -385,7 +482,8 @@ func pageTitle(pagePath, content string) string {
 
 // SavePage writes a page and commits it. An empty baseHash creates the page, which must not
 // exist yet. Otherwise baseHash must match the page's current hash, or the save is refused
-// with ErrPageChanged. Saving content identical to the page's current content changes nothing.
+// with ErrPageChanged. Content identical to the page's current content succeeds without a
+// commit, even when baseHash is stale, so a retry after a lost answer is not refused.
 func (f *Folder) SavePage(ctx context.Context, name, pagePath, content, baseHash string, actor Actor, summary string) (Page, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
@@ -405,10 +503,11 @@ func (f *Folder) SavePage(ctx context.Context, name, pagePath, content, baseHash
 	if !utf8.ValidString(content) || strings.IndexByte(content, 0) >= 0 {
 		return Page{}, ErrPageUnsupported
 	}
+	removeStaleSaveFiles(dir)
 	if err := commitOutsideEdits(ctx, dir); err != nil {
 		return Page{}, err
 	}
-	if err := requireClean(ctx, dir); err != nil {
+	if err := requireNotebookClean(ctx, dir); err != nil {
 		return Page{}, err
 	}
 	pagesExist, err := pagesDirExists(dir)
@@ -425,6 +524,9 @@ func (f *Folder) SavePage(ctx context.Context, name, pagePath, content, baseHash
 	if currentErr != nil && !errors.Is(currentErr, ErrPageNotFound) {
 		return Page{}, currentErr
 	}
+	if exists && currentContent == content {
+		return current, nil
+	}
 	if baseHash == "" {
 		if exists {
 			return Page{}, ErrPageExists
@@ -439,9 +541,6 @@ func (f *Folder) SavePage(ctx context.Context, name, pagePath, content, baseHash
 		if current.Hash != baseHash {
 			return Page{}, ErrPageChanged
 		}
-	}
-	if exists && currentContent == content {
-		return current, nil
 	}
 	if err := writePageAtomic(dir, pagePath, content); err != nil {
 		return Page{}, ErrUnsupportedLayout
@@ -489,13 +588,19 @@ func commitAs(ctx context.Context, dir string, actor Actor, subject, kind string
 	return nil
 }
 
-// checkRoomForPage refuses a new page once the notebook holds MaxNotebookPages.
+// checkRoomForPage refuses a new page once the notebook holds MaxNotebookPages valid pages.
 func checkRoomForPage(dir string) error {
 	entries, err := os.ReadDir(filepath.Join(dir, notebookPagesDir))
 	if err != nil {
 		return ErrUnsupportedLayout
 	}
-	if len(entries) >= MaxNotebookPages {
+	count := 0
+	for _, entry := range entries {
+		if !isSaveTemp(entry.Name()) && ValidPagePath(notebookPagesDir+"/"+entry.Name()) {
+			count++
+		}
+	}
+	if count >= MaxNotebookPages {
 		return ErrNotebookFull
 	}
 	return nil
@@ -523,37 +628,83 @@ func writePageAtomic(dir, pagePath, content string) error {
 	return os.Rename(tmpName, filepath.Join(pagesDir, path.Base(pagePath)))
 }
 
-// commitOutsideEdits commits changes made to pages/ or .factory/ outside Factory, as You,
-// so they are kept before Factory's own change. Only plain page files and the metadata file
-// are accepted; anything else refuses the save.
-func commitOutsideEdits(ctx context.Context, dir string) error {
-	out, err := git(ctx, dir, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--", notebookPagesDir, ".factory")
+// statusEntry is one line of git status output: a two-letter status and a path.
+type statusEntry struct {
+	status string
+	path   string
+}
+
+// notebookStatus lists the notebook's changes. The output is read untrimmed, so the
+// leading space of a status such as " M" is kept.
+func notebookStatus(ctx context.Context, dir string) ([]statusEntry, error) {
+	out, err := gitRaw(ctx, dir, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
 	if err != nil {
 		if errors.Is(err, ErrUnsafeGitConfig) {
-			return err
+			return nil, err
 		}
-		return ErrUnsupportedLayout
+		return nil, ErrUnsupportedLayout
 	}
-	if out == "" {
-		return nil
-	}
-	for _, entry := range nulSplit(out) {
-		if len(entry) < 4 {
-			return ErrPageUnsupported
-		}
-		status, changed := entry[:2], entry[3:]
-		if strings.Contains(status, "D") {
+	var entries []statusEntry
+	for _, raw := range strings.Split(out, "\x00") {
+		if raw == "" {
 			continue
 		}
-		if changed != notebookMetaPath && !ValidPagePath(changed) {
-			return ErrPageUnsupported
+		if len(raw) < 4 {
+			return nil, ErrUnsupportedLayout
 		}
-		if info, err := os.Lstat(filepath.Join(dir, changed)); err != nil || !info.Mode().IsRegular() {
-			return ErrPageUnsupported
-		}
+		entries = append(entries, statusEntry{status: raw[:2], path: raw[3:]})
 	}
-	if _, err := git(ctx, dir, "add", "--all", "--", notebookPagesDir, ".factory"); err != nil {
+	return entries, nil
+}
+
+// notebookEntryIsPage reports whether a changed path is one Factory commits: a valid page or
+// the notebook metadata file.
+func notebookEntryIsPage(changed string) bool {
+	return changed == notebookMetaPath || ValidPagePath(changed)
+}
+
+// commitOutsideEdits commits valid page and metadata changes made outside Factory, as You, so
+// they are kept before Factory's own change. Anything that is not a valid page stays on disk
+// uncommitted; ListPages reports it as skipped and the save is not refused for it.
+func commitOutsideEdits(ctx context.Context, dir string) error {
+	entries, err := notebookStatus(ctx, dir)
+	if err != nil {
+		return err
+	}
+	var paths []string
+	for _, entry := range entries {
+		if !notebookEntryIsPage(entry.path) {
+			continue
+		}
+		if !strings.Contains(entry.status, "D") {
+			info, err := os.Lstat(filepath.Join(dir, entry.path))
+			if err != nil || !info.Mode().IsRegular() {
+				continue
+			}
+		}
+		paths = append(paths, entry.path)
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	if _, err := git(ctx, dir, append([]string{"add", "--all", "--"}, paths...)...); err != nil {
 		return ErrUnsupportedLayout
 	}
 	return commitAs(ctx, dir, ActorYou, "Edited outside Factory", "save")
+}
+
+// requireNotebookClean refuses a save when anything outside pages/ has uncommitted changes.
+// Changes under pages/ are ignored: valid ones were committed by commitOutsideEdits, and the
+// rest are skipped entries or leftover save files that must never block a save.
+func requireNotebookClean(ctx context.Context, dir string) error {
+	entries, err := notebookStatus(ctx, dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.path, notebookPagesDir+"/") {
+			return ErrDirty
+		}
+	}
+	return nil
 }

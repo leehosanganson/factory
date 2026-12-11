@@ -403,7 +403,26 @@ func templateListQueryAllowed(query map[string][]string) bool {
 	return true
 }
 
+// notebookProxyAllowed lists the dashboard routes for notebooks in the projects folder. The API
+// checks each name and page; the proxy only shapes the routes.
+func notebookProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/folder/notebooks" {
+		return method == http.MethodGet || method == http.MethodPost
+	}
+	parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/folder/notebooks/"), "/")
+	switch {
+	case len(parts) == 2 && parts[0] != "" && parts[1] == "pages":
+		return method == http.MethodGet
+	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
+		return method == http.MethodGet || method == http.MethodPut
+	}
+	return false
+}
+
 func dashboardProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/folder/notebooks" || strings.HasPrefix(path, "/ui/api/v1/folder/notebooks/") {
+		return notebookProxyAllowed(path, method)
+	}
 	if path == "/ui/api/v1/folder/projects" {
 		return method == http.MethodGet
 	}
