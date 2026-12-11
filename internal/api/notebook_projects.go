@@ -400,9 +400,36 @@ func (h *Handler) notebookCall(w http.ResponseWriter, r *http.Request, status in
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
 	}
+	if kind == "create" {
+		h.noteNotebookCreated(data)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(append(data, '\n'))
+}
+
+// noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves.
+// Without it the list stays empty until the Worker's next folder report. The next report replaces
+// this entry with the Worker's own.
+func (h *Handler) noteNotebookCreated(data json.RawMessage) {
+	var created struct {
+		Name  string `json:"name"`
+		Title string `json:"title"`
+	}
+	if json.Unmarshal(data, &created) != nil || created.Name == "" {
+		return
+	}
+	f := h.folders
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	entry := FolderProject{Name: created.Name, Versioned: true, State: string(projectsfolder.StateReady), Kind: projectsfolder.NotebookKind, Title: created.Title}
+	for i := range f.projects {
+		if f.projects[i].Name == created.Name {
+			f.projects[i] = entry
+			return
+		}
+	}
+	f.projects = append(f.projects, entry)
 }
 
 // writeNotebookFailure maps the Worker's failure code to an HTTP status. The message is
