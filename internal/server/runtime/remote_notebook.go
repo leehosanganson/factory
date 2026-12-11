@@ -370,6 +370,8 @@ func notebookMessage(err error) (string, string) {
 		return "result_kept", projectsfolder.ErrResultKept.Error()
 	case errors.Is(err, projectsfolder.ErrResultSuperseded):
 		return "result_kept", projectsfolder.ErrResultSuperseded.Error()
+	case errors.Is(err, projectsfolder.ErrResultReleased):
+		return "result_released", projectsfolder.ErrResultReleased.Error()
 	case errors.Is(err, projectsfolder.ErrNoClash):
 		return "no_clash", projectsfolder.ErrNoClash.Error()
 	case errors.Is(err, projectsfolder.ErrResultNotKept):

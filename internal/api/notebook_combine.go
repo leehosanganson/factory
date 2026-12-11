@@ -41,6 +41,8 @@ func (h *Handler) combineResult(w http.ResponseWriter, r *http.Request, name str
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	h.combineMu.Lock()
+	defer h.combineMu.Unlock()
 	principal := h.config.DashboardOperatorID
 	identity := combineKey{principal: principal, key: strings.TrimSpace(keys[0])}
 	if replay, ok := h.notebooks.combineReplay(identity); ok {

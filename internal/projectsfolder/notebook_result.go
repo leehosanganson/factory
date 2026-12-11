@@ -350,7 +350,8 @@ func (f *Folder) ReviewResult(ctx context.Context, name, shortID string) (Review
 	}
 	if !kept {
 		// A result a kept combine result replaced is handled, so the review reports it as kept.
-		kept, err = resultSuperseded(ctx, dir, shortID)
+		// A released result is not kept: its changes were restored away.
+		kept, _, err = supersedeState(ctx, dir, shortID)
 		if err != nil {
 			return ReviewResult{}, err
 		}
@@ -407,11 +408,13 @@ func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) 
 	return f.KeepCombinedResult(ctx, name, shortID, request, "")
 }
 
-// KeepCombinedResult is KeepResult for a combine result. When supersedes names the result
-// it combined, the kept merge records that, so that result stops being pending.
+// KeepCombinedResult is KeepResult for a combine result. Supersedes lists, comma separated, the
+// results it replaces: the result it combined and, for a combine of a combine, the root original.
+// The kept merge records each one, so those results stop being pending.
 func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request, supersedes string) error {
-	if supersedes != "" && !validShortID(supersedes) {
-		return ErrBadInput
+	replaced, err := parseSupersedes(supersedes)
+	if err != nil {
+		return err
 	}
 	unlock := f.lockProject(name)
 	defer unlock()
@@ -476,8 +479,8 @@ func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request,
 		return err
 	}
 	message := keepSubject(request) + "\n\nFactory-Actor: factory\nFactory-Kind: keep"
-	if supersedes != "" {
-		message += "\nFactory-Supersedes: " + supersedes
+	for _, id := range replaced {
+		message += "\nFactory-Supersedes: " + id
 	}
 	if err := runStep(ctx, dir, "merge", nil, "--quiet", "--no-ff", "-m", message, tip); err != nil {
 		if errors.Is(err, ErrConflict) {
@@ -548,7 +551,8 @@ func (f *Folder) DiscardResult(ctx context.Context, name, shortID string) error 
 	if tip == "" {
 		return ErrResultMissing
 	}
-	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil {
+	// A released result may be discarded: its changes are not in the notebook, so this only removes the saved copy.
+	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil && !errors.Is(err, ErrResultReleased) {
 		return err
 	}
 	if _, err := git(ctx, dir, "update-ref", "-d", branchRef(shortID), tip); err != nil {
@@ -593,18 +597,27 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 	if tip == "" {
 		return ErrResultMissing
 	}
-	if kept, err := resultKept(ctx, dir, tip); err != nil {
+	kept, err := resultKept(ctx, dir, tip)
+	if err != nil {
 		return err
-	} else if !kept {
-		superseded, err := resultSuperseded(ctx, dir, shortID)
+	}
+	if !kept {
+		superseded, released, err := supersedeState(ctx, dir, shortID)
 		if err != nil {
 			return err
 		}
 		if superseded {
 			return ErrResultSuperseded
 		}
+		if released {
+			return ErrResultReleased
+		}
 	}
 	keep, err := keptMergeOf(ctx, dir, tip)
+	if err != nil {
+		return err
+	}
+	replaced, err := keptSupersedes(ctx, dir, keep)
 	if err != nil {
 		return err
 	}
@@ -647,7 +660,13 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 		resetRestoredPaths(ctx, dir, paths)
 		return ErrUnsupportedLayout
 	}
-	if err := commitAs(ctx, dir, ActorYou, "You restored the version before Factory's result was kept", "restore", "Factory-Restored: "+before); err != nil {
+	// The results this Keep replaced were combined into it, so their changes are removed with it.
+	// Each one is released, which lets it be discarded but not kept again.
+	trailers := []string{"Factory-Restored: " + before}
+	for _, id := range replaced {
+		trailers = append(trailers, "Factory-Released: "+id)
+	}
+	if err := commitAs(ctx, dir, ActorYou, "You restored the version before Factory's result was kept", "restore", trailers...); err != nil {
 		resetRestoredPaths(ctx, dir, paths)
 		return err
 	}
@@ -706,12 +725,15 @@ func refuseIfKept(ctx context.Context, dir, tip, shortID string) error {
 		return err
 	}
 	if !kept {
-		superseded, err := resultSuperseded(ctx, dir, shortID)
+		superseded, released, err := supersedeState(ctx, dir, shortID)
 		if err != nil {
 			return err
 		}
 		if superseded {
 			return ErrResultSuperseded
+		}
+		if released {
+			return ErrResultReleased
 		}
 		return nil
 	}

@@ -147,18 +147,52 @@ func sideOrEmpty(ctx context.Context, dir, rev, pagePath string) (string, error)
 	return pageSideContent(ctx, dir, rev, pagePath)
 }
 
-// resultSuperseded reports whether a kept combine result names this result as the one it
-// replaced. Such a kept merge carries a Factory-Supersedes trailer with the replaced result's
-// short ID, on the notebook's first-parent history.
-func resultSuperseded(ctx context.Context, dir, shortID string) (bool, error) {
-	out, err := git(ctx, dir, "log", "--first-parent", "--format=%B", "HEAD", "--")
+// supersedeState reports whether a combined version replaced this result, and whether that
+// combined version has since been restored away. The newest commit that names the result in a
+// Factory-Supersedes or Factory-Released trailer decides, and git stops at that commit, so the
+// lookup does not read the whole history.
+func supersedeState(ctx context.Context, dir, shortID string) (superseded, released bool, err error) {
+	out, err := git(ctx, dir, "log", "--first-parent", "-n", "1", "-E", "--grep", "^Factory-(Supersedes|Released): "+shortID+"$", "--format=%B", "HEAD", "--")
 	if err != nil {
-		return false, historyFailure(err)
+		return false, false, historyFailure(err)
 	}
 	for _, line := range strings.Split(out, "\n") {
-		if strings.TrimSpace(line) == "Factory-Supersedes: "+shortID {
-			return true, nil
+		switch strings.TrimSpace(line) {
+		case "Factory-Supersedes: " + shortID:
+			superseded = true
+		case "Factory-Released: " + shortID:
+			released = true
 		}
 	}
-	return false, nil
+	return superseded, released, nil
+}
+
+// keptSupersedes returns the results a kept merge replaced, from its Factory-Supersedes trailers.
+func keptSupersedes(ctx context.Context, dir, keep string) ([]string, error) {
+	out, err := git(ctx, dir, "log", "-1", "--format=%B", keep, "--")
+	if err != nil {
+		return nil, historyFailure(err)
+	}
+	var ids []string
+	for _, line := range strings.Split(out, "\n") {
+		if id, ok := strings.CutPrefix(strings.TrimSpace(line), "Factory-Supersedes: "); ok {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+
+// parseSupersedes splits a comma-separated list of short IDs, such as the result a combine
+// result combined and its root original. An empty list names no results.
+func parseSupersedes(list string) ([]string, error) {
+	if list == "" {
+		return nil, nil
+	}
+	ids := strings.Split(list, ",")
+	for _, id := range ids {
+		if !validShortID(id) {
+			return nil, ErrBadInput
+		}
+	}
+	return ids, nil
 }

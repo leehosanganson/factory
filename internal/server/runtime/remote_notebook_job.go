@@ -2,9 +2,12 @@ package runtime
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 // notebookFolderProject reports whether the projects folder holds alias as a
@@ -47,12 +50,17 @@ func notebookCombinePrompt(task string) string {
 
 // prepareNotebookCombine writes the helper files of a combine job into its workspace. The
 // result's short ID names its branch, as the job's result is published.
+// A failure removes whatever helper files were written, so an agent never starts with a partial set.
 func prepareNotebookCombine(ctx context.Context, root, alias, workdir string, combine *remoteWorkerNotebookCombine) error {
 	folder, err := openProjectsFolder(root)
+	if err == nil {
+		err = folder.PrepareCombine(ctx, alias, combine.Result[:8], workdir, combine.Request)
+	}
 	if err != nil {
+		_ = os.RemoveAll(filepath.Join(workdir, projectsfolder.CombineDirName))
 		return err
 	}
-	return folder.PrepareCombine(ctx, alias, combine.Result[:8], workdir, combine.Request)
+	return nil
 }
 
 // notebookCheckPlan runs no checks for a notebook job, and records why, so the

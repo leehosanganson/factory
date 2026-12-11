@@ -363,6 +363,10 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 			// A combine result is kept under the original request, and it replaces the result it combined.
 			args["request"] = combine.Request
 			args["supersedes"] = combine.Result[:8]
+			if combine.Original != combine.Result {
+				// A combine of a combine also replaces the root original it came from.
+				args["supersedes"] += "," + combine.Original[:8]
+			}
 		}
 		h.notebookCall(w, r, http.StatusOK, "keep", route.name, args)
 	case "discard":
@@ -602,6 +606,8 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusConflict, "result_kept", message)
 	case "result_restored":
 		writeError(w, http.StatusConflict, "result_restored", message)
+	case "result_released":
+		writeError(w, http.StatusConflict, "result_released", message)
 	case "result_not_kept":
 		writeError(w, http.StatusConflict, "result_not_kept", message)
 	case "result_unsupported":

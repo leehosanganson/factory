@@ -2281,7 +2281,17 @@
           "repository": { "type": "string" },
           "task": { "type": "string" },
           "issue": { "type": "integer", "format": "int64", "minimum": 1 },
-          "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" }
+          "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" },
+          "combine": {
+            "type": "object",
+            "description": "Set only on a notebook combine job that the Controller admits for a clashing result. Public job admission refuses this field.",
+            "required": [ "result", "original", "request" ],
+            "properties": {
+              "result": { "type": "string" },
+              "original": { "type": "string" },
+              "request": { "type": "string" }
+            }
+          }
         }
       },
       "ProviderRecoveryView": {
