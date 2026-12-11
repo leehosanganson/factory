@@ -500,5 +500,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .disabled-reason { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
 .actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .ticket-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
+/* In a narrow column the buttons wrap, so the line sits directly under the primary button rather than after the secondary one. */
+.actions.reason-after-primary > .disabled-reason { order: 0; }
 @media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason, .ticket-actions > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
 /* ---- end Batch 9 ---- */

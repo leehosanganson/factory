@@ -25,6 +25,8 @@ async function shot(page: Page, name: string, locator: Locator) {
   await locator.scrollIntoViewIfNeeded();
   const box = await locator.boundingBox();
   if (!box) throw new Error(`no box for ${name}`);
+  // Move the pointer off the form so no button shows its hover fill in the capture.
+  await page.mouse.move(0, 0);
   const margin = 24;
   const x = Math.max(0, box.x - margin);
   const y = Math.max(0, box.y - margin);
@@ -103,7 +105,8 @@ test('Send answer names what is missing and hides the line once an answer is wri
   const send = form.getByRole('button', { name: 'Send answer', exact: true });
   const reason = form.locator('.disabled-reason');
   await expectReason(send, reason, 'Write an answer to send it.');
-  await shot(page, 'answer-reason', form);
+  // Capture the whole section so the heading above the form is in the picture.
+  await shot(page, 'answer-reason', page.locator('section.answer-request'));
   await form.getByLabel('Your answer').fill('notes.md');
   await expect(reason).toHaveCount(0);
   await expect(send).toBeEnabled();
@@ -184,6 +187,12 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     const create = form.getByRole('button', { name: 'Create empty project', exact: true });
     const reason = form.locator('.disabled-reason');
     await expectReason(create, reason, 'Enter a project name to create it.');
+    // The reason must sit under the primary button, above the secondary one, at every width.
+    const secondary = form.getByRole('button', { name: 'Check the folder again', exact: true });
+    const reasonBox = await reason.boundingBox();
+    const secondaryBox = await secondary.boundingBox();
+    if (!reasonBox || !secondaryBox) throw new Error('reason or secondary button has no box');
+    expect(reasonBox.y).toBeLessThan(secondaryBox.y);
     await shot(page, 'create-project-reason', form);
     await form.getByLabel('Name for a new empty project').fill('my-notes');
     await expect(reason).toHaveCount(0);
