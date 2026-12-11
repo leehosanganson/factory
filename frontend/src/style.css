@@ -671,6 +671,7 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .review-caption, .review-restore-help { margin: 0; }
 .review-caption { font-weight: 650; }
 .review-submitter { gap: 4px; }
+.review-submitter > * { margin: 0; }
 .review-confirm { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--amber); border-radius: 8px; background: #fff8ec; min-width: 0; }
 .review-confirm p { margin: 0; overflow-wrap: anywhere; }
 .review-confirm .review-links { margin-top: 4px; }
