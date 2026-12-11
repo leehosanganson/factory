@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { threadLabel } from './thread-board';
 import type { Thread } from './thread-board';
 
@@ -31,9 +32,32 @@ function pushSupported() {
 }
 
 // iPhone and iPad offer notifications only to sites added to the Home Screen.
+function appleDevice() {
+  return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+function openedFromHomeScreen() {
+  return Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+}
+
 export function needsHomeScreen() {
-  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  return apple && !(navigator as Navigator & { standalone?: boolean }).standalone && !pushSupported();
+  return appleDevice() && !openedFromHomeScreen() && !pushSupported();
+}
+
+// Loopback addresses reach only the computer that runs Factory, never a phone.
+export function isLoopbackHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1');
+  return host === 'localhost' || host === '::1' || /^127\.\d+\.\d+\.\d+$/.test(host);
+}
+
+// phoneWay says what a phone can do with the address this page was opened at.
+// "local": only this computer can reach it. "ready": the phone can open it and
+// push works there. "home-screen": an iPhone or iPad needs the Home Screen step
+// first. "insecure": the page is not a secure address, so push cannot register.
+export function phoneWay(hostname: string, pushOk: boolean, apple: boolean): 'local' | 'ready' | 'home-screen' | 'insecure' {
+  if (isLoopbackHost(hostname)) return 'local';
+  if (pushOk) return 'ready';
+  return apple ? 'home-screen' : 'insecure';
 }
 
 function keyBytes(key: string) {
@@ -201,6 +225,7 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
 }
 
 const homeScreenHint = 'On iPhone or iPad, add Factory to your Home Screen first: tap Share, then Add to Home Screen. Open Factory from there and turn notifications on.';
+const phoneHelpUrl = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-web-ui.md#notifications-on-your-phone';
 
 export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> }) {
   if (alerts.allowed === 'unsupported') return needsHomeScreen() ? <p className="alerts-control muted">{homeScreenHint}</p> : null;
@@ -219,4 +244,45 @@ export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAle
   // Explain a block only after the person asks, so the page does not open with a warning.
   if (alerts.allowed === 'denied' && alerts.asked) return <p className="alerts-control muted">This browser blocks notifications from Factory. To get them, allow notifications for this site in the browser's settings.</p>;
   return <p className="alerts-control"><button className="secondary" type="button" onClick={() => void alerts.turnOn()}>Notify me when work finishes</button></p>;
+}
+
+// PhoneChoice says how a phone gets notifications, given the address this page
+// was opened at. A phone cannot reach a loopback address, so that case says so.
+function PhoneChoice() {
+  const [copied, setCopied] = useState(false);
+  const apple = appleDevice() && window.isSecureContext && !openedFromHomeScreen();
+  const way = phoneWay(window.location.hostname, pushSupported(), apple);
+  const address = `${window.location.origin}/ui/`;
+
+  if (way === 'local') return <p className="muted">This address only works on this computer. To get notifications on your phone, open Factory from the phone at a secure address your phone trusts, or use a phone app instead. <a href={phoneHelpUrl} target="_blank" rel="noreferrer">How to set this up</a></p>;
+  if (way === 'insecure') return <p className="muted">This address cannot send notifications to a phone. To get them on your phone, open Factory from the phone at a secure address your phone trusts, or use a phone app instead. <a href={phoneHelpUrl} target="_blank" rel="noreferrer">How to set this up</a></p>;
+
+  function copy() {
+    void navigator.clipboard?.writeText(address).then(() => setCopied(true), () => { /* the address is on screen to copy by hand */ });
+  }
+
+  return <>
+    {apple && <p className="muted">{homeScreenHint}</p>}
+    <p>Open this page on your phone, sign in, then press <strong>Notify me when work finishes</strong>.</p>
+    <div className="notify-address"><code>{address}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy address'}</button></div>
+  </>;
+}
+
+// NotificationChoices puts the two ways to get a notification side by side:
+// this computer's browser, and the phone. The phone app fallback follows them.
+export function NotificationChoices({ alerts, fallback }: { alerts: ReturnType<typeof useDoneAlerts>; fallback: ReactNode }) {
+  const unsupported = alerts.allowed === 'unsupported' && !needsHomeScreen();
+  return <div className="notify">
+    <div className="notify-choices">
+      <section className="notify-choice" aria-labelledby="notify-computer">
+        <h3 id="notify-computer">On this computer</h3>
+        {unsupported ? <p className="muted">This browser does not support notifications from Factory.</p> : <AlertsControl alerts={alerts}/>}
+      </section>
+      <section className="notify-choice" aria-labelledby="notify-phone">
+        <h3 id="notify-phone">On your phone</h3>
+        <PhoneChoice/>
+      </section>
+    </div>
+    {fallback}
+  </div>;
 }

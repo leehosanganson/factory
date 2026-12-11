@@ -17,7 +17,7 @@ async function receivedAlerts(page: Page) {
 test("phone alerts are saved and a test alert arrives", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await page.getByRole("button", { name: "Send alerts to my phone" }).click();
+  await page.getByRole("button", { name: "Use a phone app instead (ntfy, Slack or Discord)" }).click();
   // The setup steps, as a person sees them on a phone before saving a link.
   await shot(page, "15-phone-alerts");
   await page.getByLabel("Alert link").fill(alertLink);

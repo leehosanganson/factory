@@ -252,7 +252,7 @@ func (h *Handler) serveBrowserPush(w http.ResponseWriter, r *http.Request, calle
 			writeError(w, http.StatusConflict, "browser_push_not_subscribed", "Turn on notifications in this browser first.")
 			return
 		}
-		err := push.deliver(r.Context(), sub.Subscription, pushPayload{Title: "Factory test notification", Body: "Notifications from Factory reach this browser.", URL: alertLink(sub.Origin), Tag: "factory-test"})
+		err := push.deliver(r.Context(), sub.Subscription, pushPayload{Title: "Factory test notification", Body: "Notifications from Factory reach this browser.", URL: pageLink(sub.Origin), Tag: "factory-test"})
 		if errors.Is(err, webpush.ErrGone) {
 			push.mu.Lock()
 			push.removeLocked(input.Endpoint)
@@ -322,7 +322,7 @@ func (h *Handler) sendBrowserPushTo(ctx context.Context, push *browserPush, sub 
 	}
 	endpoint := sub.Subscription.Endpoint
 	for _, entry := range pending {
-		message := h.alertForThread(sub.Owner, entry.ThreadID, sub.Origin, entry.NeedsAnswer)
+		message := h.alertForThread(sub.Owner, entry.ThreadID, pageLink(sub.Origin), entry.NeedsAnswer)
 		sendErr := push.deliver(ctx, sub.Subscription, pushPayload{Title: message.Title, Body: message.Body, URL: message.Link, Tag: entry.ThreadID})
 		push.mu.Lock()
 		i := push.findLocked(endpoint)

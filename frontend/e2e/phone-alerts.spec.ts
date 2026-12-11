@@ -34,7 +34,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
     if (body.action === 'remove') return { json: { available: true, configured: false } };
     return { json: on };
   });
-  await page.getByRole('button', { name: 'Send alerts to my phone' }).click();
+  await page.getByRole('button', { name: 'Use a phone app instead (ntfy, Slack or Discord)' }).click();
   const form = page.getByRole('form', { name: 'Send alerts to your phone or chat' });
   await expect(form.getByLabel('Alert link')).toBeFocused();
   await expect(form).toContainText('ntfy is a free app that shows Factory\'s messages on your phone.');
@@ -51,7 +51,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
 
   await page.getByRole('button', { name: 'Turn off', exact: true }).last().click();
   await expect(page.getByRole('status').filter({ hasText: 'Phone alerts are off.' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Send alerts to my phone' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use a phone app instead (ntfy, Slack or Discord)' })).toBeVisible();
 });
 
 test('a link that does not work is explained in plain words', async ({ page }) => {
@@ -72,5 +72,5 @@ test('a link that does not work is explained in plain words', async ({ page }) =
 
 test('phone alerts stay hidden when the server cannot store a link', async ({ page }) => {
   await openWorkbench(page, { available: false, configured: false }, () => ({ json: {} }));
-  await expect(page.getByRole('button', { name: 'Send alerts to my phone' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Use a phone app instead (ntfy, Slack or Discord)' })).toHaveCount(0);
 });

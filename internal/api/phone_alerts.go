@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -369,7 +370,7 @@ func (h *Handler) servePhoneAlerts(w http.ResponseWriter, r *http.Request, calle
 			writeError(w, http.StatusConflict, "phone_alerts_not_configured", "Save an alert link first.")
 			return
 		}
-		message := alertMessage{Title: "Factory test alert", Body: "Alerts from Factory reach this place.", Link: alertLink(target.Origin)}
+		message := alertMessage{Title: "Factory test alert", Body: "Alerts from Factory reach this place.", Link: phoneLink(target.Origin)}
 		if err := alerts.send(r.Context(), target.URL, message); err != nil {
 			writeError(w, http.StatusBadGateway, "phone_alert_failed", err.Error())
 			return
@@ -381,11 +382,36 @@ func (h *Handler) servePhoneAlerts(w http.ResponseWriter, r *http.Request, calle
 	writeJSON(w, http.StatusOK, alerts.status())
 }
 
-func alertLink(origin string) string {
+// pageLink is the Factory address for a browser on the same machine. It may be
+// a loopback address, which only that machine can open.
+func pageLink(origin string) string {
 	if origin == "" {
 		return ""
 	}
 	return origin + "/ui/"
+}
+
+// phoneLink is the Factory address put in a message to a phone or chat. A
+// loopback address (localhost, 127.0.0.0/8, ::1) opens only on the computer
+// running Factory, so such a message carries no link.
+func phoneLink(origin string) string {
+	if loopbackOrigin(origin) {
+		return ""
+	}
+	return pageLink(origin)
+}
+
+func loopbackOrigin(origin string) bool {
+	parsed, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // newestNotification is the inbox position a new link starts after, so saving
@@ -407,7 +433,7 @@ func (h *Handler) newestNotification(ctx context.Context, owner string) (int64, 
 
 // alertForThread words a message about one finished request. Only the owner's
 // own request is described, so the title is theirs to see.
-func (h *Handler) alertForThread(owner, threadID, origin string, needsAnswer bool) alertMessage {
+func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer bool) alertMessage {
 	title := "A request"
 	outcome := "finished"
 	if store, ok := h.manager.(interface {
@@ -427,7 +453,7 @@ func (h *Handler) alertForThread(owner, threadID, origin string, needsAnswer boo
 			}
 		}
 	}
-	message := alertMessage{Link: alertLink(origin)}
+	message := alertMessage{Link: link}
 	// The question stays in Factory: alert services are outside the Controller.
 	if needsAnswer {
 		message.Title, message.Body = title+" needs your answer", "Open Factory to read the question and reply."
@@ -480,7 +506,7 @@ func (h *Handler) SendPhoneAlerts(ctx context.Context) error {
 		}
 	}
 	for _, entry := range pending {
-		sendErr := alerts.send(ctx, target.URL, h.alertForThread(target.Owner, entry.ThreadID, target.Origin, entry.NeedsAnswer))
+		sendErr := alerts.send(ctx, target.URL, h.alertForThread(target.Owner, entry.ThreadID, phoneLink(target.Origin), entry.NeedsAnswer))
 		alerts.mu.Lock()
 		if alerts.target == nil || alerts.target.URL != target.URL || alerts.target.SavedAt != target.SavedAt {
 			alerts.mu.Unlock()
