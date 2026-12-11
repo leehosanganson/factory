@@ -59,6 +59,65 @@ function messageOf(caught: unknown): string {
   return caught instanceof Error && caught.message ? caught.message : "Factory couldn't finish this. Try again.";
 }
 
+// A highlight is the text a person selected inside a rendered page, with the source lines of the blocks it
+// touches. Its text is plain text from the DOM and is only ever shown or sent as text.
+export type Highlight = { text: string; start: number; end: number };
+
+const highlightLimit = 4000;
+const excerptLimit = 240;
+const selectionHelp = "The agent may read the whole notebook. The highlighted words, your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
+const highlightShortened = 'The highlight is longer than 4,000 characters, so only the first 4,000 are sent.';
+
+// shortened returns the first limit characters of text, with an ellipsis when anything was left out.
+function shortened(text: string, limit: number): string {
+  const characters = Array.from(text);
+  return characters.length > limit ? `${characters.slice(0, limit).join('')}…` : text;
+}
+
+// readHighlight returns the selection inside the page body as a highlight, or null when there is no
+// usable selection: an empty or collapsed one, or one that starts or ends outside the body.
+export function readHighlight(body: HTMLElement | null): Highlight | null {
+  const selection = window.getSelection();
+  if (!body || !selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+  if (!body.contains(selection.anchorNode) || !body.contains(selection.focusNode)) return null;
+  const text = selection.toString().trim();
+  if (text === '') return null;
+  const range = selection.getRangeAt(0);
+  // The blocks the selection touches, keeping only the innermost ones so a list reports its items, not the whole list.
+  const touched = Array.from(body.querySelectorAll<HTMLElement>('[data-line-start]')).filter((element) => range.intersectsNode(element));
+  const innermost = touched.filter((element) => !touched.some((other) => other !== element && element.contains(other)));
+  const starts = innermost.map((element) => Number(element.dataset.lineStart));
+  const ends = innermost.map((element) => Number(element.dataset.lineEnd));
+  if (starts.length === 0 || !starts.every(Number.isInteger) || !ends.every(Number.isInteger)) return null;
+  return { text, start: Math.min(...starts), end: Math.max(...ends) };
+}
+
+function sameHighlight(left: Highlight | null, right: Highlight | null): boolean {
+  if (left === null || right === null) return left === right;
+  return left.text === right.text && left.start === right.start && left.end === right.end;
+}
+
+// selectionTask builds the request text for a highlight: the person's instruction, where the highlight is, the
+// exact words, and what the agent should start with. The page version lets a reader see which text was meant.
+export function selectionTask(input: { instruction: string; title: string; file: string; hash: string; highlight: Highlight }): string {
+  const characters = Array.from(input.highlight.text);
+  const quote = characters.slice(0, highlightLimit).join('');
+  const lines = [
+    input.instruction,
+    '',
+    `Page: ${input.title.trim()}`,
+    `Path: pages/${input.file}`,
+    `Page version: ${input.hash}`,
+    `Source lines: ${input.highlight.start}-${input.highlight.end}`,
+    '',
+    'Highlighted words, as shown on the page and quoted exactly:',
+    ...quote.split('\n').map((line) => `> ${line}`),
+  ];
+  if (characters.length > highlightLimit) lines.push('', `(${highlightShortened})`);
+  lines.push('', 'Start with the highlighted part. You may read any page in this notebook. Edit other pages only if the work needs it.');
+  return lines.join('\n');
+}
+
 // notebookCall sends one request to the notebook routes. Changes send the CSRF token.
 async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
@@ -512,14 +571,20 @@ function OldVersion({ csrf, name, file, version }: { csrf: string; name: string;
 
 // HandToAgent asks for one job on this notebook. The job goes through the normal request path, with the
 // notebook as its project. Its text stays in the page until it is sent or the person cancels.
-function HandToAgent({ csrf, name, title, text, onText, onCancel, onSent }: {
+// With a highlight, the form is in selection mode: the highlighted words are shown read-only and the request
+// names them. Without one, the form asks for work on the whole page.
+function HandToAgent({ csrf, name, title, file, hash, text, onText, onCancel, onClear, onSent, highlight }: {
   csrf: string;
   name: string;
   title: string;
+  file: string;
+  hash: string;
   text: string;
   onText: (value: string) => void;
   onCancel: () => void;
+  onClear: () => void;
   onSent: (job: JobStatus) => void;
+  highlight: Highlight | null;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -527,9 +592,11 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onSent }: {
   // queue a second job. A changed request gets a new key.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const hint = text.trim() === '' ? 'hand-off-hint' : undefined;
+  const instruction = text.trim();
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const body = { repository: name, task: text.trim() };
+    const task = highlight ? selectionTask({ instruction, title, file, hash, highlight }) : instruction;
+    const body = { repository: name, task };
     const fingerprint = JSON.stringify(body);
     if (!attempt.current || attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
     const key = attempt.current.key;
@@ -545,18 +612,28 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onSent }: {
       setBusy(false);
     }
   }
+  const shownText = highlight ? shortened(highlight.text, excerptLimit) : '';
   return (
     <section className="hand-off" aria-labelledby="hand-off-title">
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
-        <h2 id="hand-off-title">Hand to an agent</h2>
-        <p className="muted">Started from {title}.</p>
-        <label htmlFor="hand-off-task">What should the agent do?</label>
-        <textarea id="hand-off-task" className="page-textarea" rows={5} value={text} disabled={busy} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
-        <p id="hand-off-help" className="muted">{handHelp}</p>
+        <h2 id="hand-off-title">{highlight ? 'Hand this to an agent' : 'Hand to an agent'}</h2>
+        <p className="muted">{highlight ? `Part of ${title}.` : `Started from ${title}.`}</p>
+        {highlight && (
+          <div className="hand-excerpt">
+            <p id="hand-excerpt-label" className="muted">Highlighted words</p>
+            <blockquote aria-labelledby="hand-excerpt-label" className="hand-excerpt-text">{shownText}</blockquote>
+            {shownText !== highlight.text && <p className="muted">Shortened here. The full highlight is sent.</p>}
+            {Array.from(highlight.text).length > highlightLimit && <p className="muted">{highlightShortened}</p>}
+          </div>
+        )}
+        <label htmlFor="hand-off-task">{highlight ? 'What should the agent do with this part?' : 'What should the agent do?'}</label>
+        <textarea id="hand-off-task" className="page-textarea" rows={5} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
+        <p id="hand-off-help" className="muted">{highlight ? selectionHelp : handHelp}</p>
         {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
         {error && <p role="alert" className="notebook-error">{error}</p>}
         <div className="actions">
           <button type="submit" disabled={busy || text.trim() === ''} aria-describedby={hint ? 'hand-off-hint' : undefined}>{busy ? 'Sending…' : 'Send to the agent'}</button>
+          {highlight && <button type="button" className="secondary" onClick={onClear} disabled={busy}>Clear the selection</button>}
           <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
         </div>
       </form>
@@ -602,6 +679,13 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   const [handing, setHanding] = useState(false);
   const [handText, setHandText] = useState('');
   const [handJob, setHandJob] = useState<JobStatus>();
+  // highlight is the text selected on the page now, and handHighlight is the one the open form was started with.
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
+  const [handHighlight, setHandHighlight] = useState<Highlight | null>(null);
+  const bodyRef = useRef<HTMLElement>(null);
+  // holdRef is set while the person presses the selection action. A tap can clear the selection before its click,
+  // so selection changes are ignored until the press ends.
+  const holdRef = useRef(false);
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
   const dirty = editing && !!loaded && draft !== loaded.content;
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
@@ -654,10 +738,59 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
     return () => window.removeEventListener('beforeunload', warnOnClose);
   }, [unsaved]);
 
+  // The selection is read only while the page is shown for reading. The editor, the hand-off form and the
+  // other screens take no highlight, so their text and selection are left alone.
+  useEffect(() => {
+    if (editing || handing) {
+      setHighlight(null);
+      return;
+    }
+    const update = () => {
+      if (holdRef.current) return;
+      const next = readHighlight(bodyRef.current);
+      setHighlight((previous) => (sameHighlight(previous, next) ? previous : next));
+    };
+    update();
+    document.addEventListener('selectionchange', update);
+    return () => document.removeEventListener('selectionchange', update);
+  }, [editing, handing, loaded, pagePath]);
+
   function cancelHanding() {
     if (handText.trim() !== '' && !window.confirm(discardWarning)) return;
     setHanding(false);
     setHandText('');
+    setHandHighlight(null);
+  }
+
+  // holdSelection keeps the selection action mounted while it is pressed. When the press ends, the selection is
+  // read again after a short pause, so a selection that was cleared by the press goes away.
+  function holdSelection() {
+    holdRef.current = true;
+    const release = () => {
+      window.setTimeout(() => {
+        holdRef.current = false;
+        setHighlight((previous) => {
+          const next = readHighlight(bodyRef.current);
+          return sameHighlight(previous, next) ? previous : next;
+        });
+      }, 400);
+    };
+    window.addEventListener('pointerup', release, { once: true });
+    window.addEventListener('pointercancel', release, { once: true });
+  }
+
+  // startHighlightHandOff opens the form for the highlight the person selected, and keeps it for the whole form.
+  function startHighlightHandOff() {
+    if (!highlight) return;
+    holdRef.current = false;
+    setHandHighlight(highlight);
+    setHanding(true);
+  }
+
+  // clearHighlight drops the selection and returns the open form to a whole-page hand-off. Its text is kept.
+  function clearHighlight() {
+    window.getSelection()?.removeAllRanges();
+    setHandHighlight(null);
   }
 
   if (failed) {
@@ -762,19 +895,38 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
             <a className="page-tool" href={historyHref(name, file)}>History</a>
             <button type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
           </div>
+          {highlight && !handing && (
+            // The action sits right after the page tools in the tab order, so a keyboard user reaches it with one Tab.
+            // It is fixed to the bottom of the screen, so it does not move the text when it appears.
+            <div className="selection-action">
+              <p className="selection-words" aria-hidden="true">{shortened(highlight.text, 60)}</p>
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onPointerDown={holdSelection}
+                onClick={startHighlightHandOff}
+              >
+                Hand this to an agent
+              </button>
+            </div>
+          )}
           {handing && (
             <HandToAgent
               csrf={csrf}
               name={name}
               title={loaded.page.title || file}
+              file={file}
+              hash={loaded.page.hash}
               text={handText}
               onText={setHandText}
               onCancel={cancelHanding}
-              onSent={(job) => { setHandJob(job); setHanding(false); setHandText(''); }}
+              onClear={clearHighlight}
+              highlight={handHighlight}
+              onSent={(job) => { setHandJob(job); setHanding(false); setHandText(''); setHandHighlight(null); }}
             />
           )}
           {handJob && <HandStatus key={handJob.id} initial={handJob} />}
-          <article className="page-body" aria-label="Page">
+          <article className="page-body" aria-label="Page" ref={bodyRef}>
             <PageBoundary>
               <Markdown source={loaded.content} shift={1} skipTitle={loaded.page.title} />
             </PageBoundary>

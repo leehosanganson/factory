@@ -631,6 +631,13 @@ select:focus { outline: 3px solid #245ac7; outline-offset: 2px; }
 .hand-off p { margin: 0; }
 .hand-off .notebook-form { max-width: none; gap: 8px; }
 .hand-off .page-textarea { min-height: 140px; }
+.hand-excerpt { display: grid; gap: 6px; min-width: 0; }
+.hand-excerpt p { margin: 0; }
+.hand-excerpt-text { margin: 0; padding: 8px 12px; border-left: 3px solid var(--green); background: #f6f8fc; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notebook-page:has(> .selection-action) { padding-bottom: 96px; }
+.selection-action { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--line); box-shadow: 0 -2px 10px #24272e14; }
+.selection-action .selection-words { flex: 1 1 100%; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 14px; text-align: center; }
+.selection-action button { min-height: 44px; }
 .hand-off button:disabled { background: #e6e9ef; color: #3d4452; border: 1px solid #9aa3b2; opacity: 1; cursor: not-allowed; }
 .markdown { display: grid; gap: 14px; }
 .markdown h2, .markdown h3, .markdown h4 { margin: 4px 0 -4px; line-height: 1.3; }
