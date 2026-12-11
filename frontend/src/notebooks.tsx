@@ -393,7 +393,8 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
     setNotice('');
     try {
       const value = await notebookCall<{ page: PageInfo }>(pagePath, 'PUT', csrf, { content: draft, base_hash: baseHash });
-      clearDraft(key);
+      // Like Cancel, Save clears only the draft this visit wrote. A draft still offered above is kept.
+      if (offer === null) clearDraft(key);
       setLoaded({ page: value.page, content: draft });
       setBaseHash(value.page.hash);
       setEditing(false);
