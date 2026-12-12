@@ -112,9 +112,11 @@ type remoteNotebookFollowupDTO struct {
 	Previous string `json:"previous"`
 }
 
-// notebookFollowupFor names the job a notebook follow-up builds on: the job just before it in the
-// Thread, when that job succeeded with changes. Nothing is named otherwise, so the Worker starts
-// the follow-up from the notebook's current version alone.
+// notebookFollowupFor names the job a notebook follow-up builds on: the most recent job before it in
+// the Thread for the same notebook that succeeded with changes. Earlier jobs with no changes, and jobs
+// for another notebook, are passed over, so a quiet hand-off does not hide an earlier pending change.
+// Nothing is named when no such job exists, so the Worker starts the follow-up from the notebook's
+// current version alone.
 func (h *Handler) notebookFollowupFor(claim restjobs.AttemptClaim) (*remoteNotebookFollowupDTO, error) {
 	threads, ok := h.manager.(restjobs.ThreadStore)
 	if !ok {
@@ -128,11 +130,16 @@ func (h *Handler) notebookFollowupFor(claim restjobs.AttemptClaim) (*remoteNoteb
 	if position < 2 || len(snapshot.Jobs) < position || snapshot.Jobs[position-1].ID != claim.Job.ID {
 		return nil, errors.New("thread position does not match the claim")
 	}
-	previous := snapshot.Jobs[position-2]
-	if previous.Status != restjobs.StatusSucceeded || previous.Verification == nil || len(previous.Verification.Changes) == 0 {
-		return nil, nil
+	for i := position - 2; i >= 0; i-- {
+		earlier := snapshot.Jobs[i]
+		if earlier.Request.Repository != claim.Job.Request.Repository || earlier.Status != restjobs.StatusSucceeded {
+			continue
+		}
+		if earlier.Verification != nil && len(earlier.Verification.Changes) > 0 {
+			return &remoteNotebookFollowupDTO{Previous: earlier.ID}, nil
+		}
 	}
-	return &remoteNotebookFollowupDTO{Previous: previous.ID}, nil
+	return nil, nil
 }
 
 // remoteGitLinkProjectDTO carries a public link project's alias and URL. It has

@@ -115,3 +115,54 @@ func TestNotebookFollowupClaimIsCheckedBeforeItRuns(t *testing.T) {
 		t.Fatal("follow-up without a folder project was accepted")
 	}
 }
+
+// A follow-up whose earlier change was discarded runs as a fresh start: no patch is carried over, and the
+// prompt says the earlier change is no longer waiting, instead of failing the job.
+func TestNotebookFollowupStartsFreshWhenTheEarlierChangeIsDiscarded(t *testing.T) {
+	root, notebook, _ := notebookTestFolder(t)
+	first := &pageRunner{path: "pages/welcome.md", content: "# Welcome\n\nfirst\n"}
+	if finished := runFolderTestJob(t, root, notebook, notebookTestJobID, "", 0, restserver.RemoteWorkerConfig{}, "", first, resolvedTempDir(t)); finished.Status != restjobs.StatusSucceeded {
+		t.Fatalf("first job status = %s", finished.Status)
+	}
+	dir := filepath.Join(root, notebook)
+	gitOutput(t, dir, "update-ref", "-d", "refs/heads/factory/"+notebookTestJobID[:8])
+
+	controller := &folderTestController{}
+	server := httptest.NewServer(controller)
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "folder-worker", bootID: "folder-boot", folderProjects: true}
+	runner := &followupRunner{}
+	const request = "Add a follow-up page"
+	finished := runFolderTestClaim(t, root, client, controller, followupClaim(notebookCombineTestJobID, notebook, notebookTestJobID, request), restserver.RemoteWorkerConfig{}, runner, resolvedTempDir(t))
+	if finished.Status != restjobs.StatusSucceeded {
+		t.Fatalf("follow-up status = %s, want a fresh start to succeed", finished.Status)
+	}
+	if runner.previous != "" {
+		t.Fatalf("a discarded change was carried over: %q", runner.previous)
+	}
+	if !strings.Contains(runner.prompt, request) || !strings.Contains(runner.prompt, "no longer waiting") || strings.Contains(runner.prompt, projectsfolder.FollowupDirName) {
+		t.Fatalf("prompt = %q, want the fresh-start note and the request", runner.prompt)
+	}
+}
+
+// promptRunner records the prompt an agent is given and changes nothing.
+type promptRunner struct{ prompt string }
+
+func (r *promptRunner) Run(_ context.Context, task harness.Task) (harness.Reply, error) {
+	r.prompt = task.Prompt
+	return harness.Reply{Text: "done"}, nil
+}
+
+// A notebook hand-off is a Thread job, but its agent gets no ask instruction: the prompt is only the
+// notebook preamble and the request, so no question marker can be answered into a notebook.
+func TestNotebookHandOffPromptHasNoAskInstruction(t *testing.T) {
+	root, notebook, _ := notebookTestFolder(t)
+	runner := &promptRunner{}
+	finished := runFolderTestJob(t, root, notebook, notebookCombineTestJobID, notebookTestJobID, 1, restserver.RemoteWorkerConfig{}, "", runner, resolvedTempDir(t))
+	if finished.Status != restjobs.StatusSucceeded {
+		t.Fatalf("hand-off status = %s", finished.Status)
+	}
+	if want := notebookTaskPrompt(notebookCombineTestJobID, "Draft the kitchen section"); runner.prompt != want {
+		t.Fatalf("prompt = %q, want the notebook preamble and request only", runner.prompt)
+	}
+}

@@ -516,19 +516,28 @@ func (h *Handler) notebookCall(w http.ResponseWriter, r *http.Request, status in
 // Worker sent. When the call fails, its refusal is written here and ok is false. When the request
 // ends first, nothing is written and ok is false.
 func (h *Handler) awaitNotebookCall(w http.ResponseWriter, r *http.Request, kind, notebook string, args any) (json.RawMessage, bool) {
+	data, ok, refusal := h.answerNotebookCall(r, kind, notebook, args)
+	if refusal != nil {
+		refusal(w)
+	}
+	return data, ok
+}
+
+// answerNotebookCall is awaitNotebookCall without the response. When the call gets no data, refusal
+// writes the response a refusal gets. It is nil when the request ended first, so nothing is written.
+func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, args any) (json.RawMessage, bool, func(http.ResponseWriter)) {
 	raw, err := json.Marshal(args)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		}
 	}
 	op, err := h.notebooks.enqueue(kind, notebook, raw)
 	switch {
 	case errors.Is(err, errNotebookBusy):
-		writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage)
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) }
 	case err != nil:
-		writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) { writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable) }
 	}
 	timer := time.NewTimer(notebookWaitTimeout)
 	defer timer.Stop()
@@ -536,21 +545,19 @@ func (h *Handler) awaitNotebookCall(w http.ResponseWriter, r *http.Request, kind
 	case <-op.done:
 	case <-timer.C:
 		h.notebooks.abandon(op)
-		writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) { writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage) }
 	case <-r.Context().Done():
 		h.notebooks.abandon(op)
-		return nil, false
+		return nil, false, nil
 	}
 	if !op.result.ok {
-		writeNotebookFailure(w, op.result)
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) { writeNotebookFailure(w, op.result) }
 	}
 	data := op.result.data
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
 	}
-	return data, true
+	return data, true, nil
 }
 
 // noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves.

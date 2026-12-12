@@ -72,7 +72,7 @@ func TestWorkingListShowsActiveAndWaitingHandOffsForTheOperator(t *testing.T) {
 	items := workingHandOffs(t, handler, claim.Job.ID[:8])
 	var waitingSeen, queuedSeen bool
 	for _, item := range items {
-		if item.Notebook != "plan" || item.Kept {
+		if item.Notebook != "plan" {
 			t.Fatalf("item = %+v", item)
 		}
 		switch {

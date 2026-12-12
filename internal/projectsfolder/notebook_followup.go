@@ -20,6 +20,8 @@ const followupDiffName = "previous.diff"
 // a patch named previous.diff. The earlier result is not in the notebook yet when it is pending, so
 // the follow-up starts from the notebook's current version and gets its changes this way. A patch
 // longer than ReviewMaxBytes is cut at a character boundary, with a line that says so.
+// A result that is no longer waiting, because it was discarded or already kept, combined, or chosen,
+// returns ErrResultMissing and writes nothing: there is no pending change to carry over.
 func (f *Folder) PrepareFollowup(ctx context.Context, name, shortID, dest string) error {
 	unlock := f.lockProject(name)
 	defer unlock()
@@ -36,6 +38,12 @@ func (f *Folder) PrepareFollowup(ctx context.Context, name, shortID, dest string
 	}
 	if tip == "" {
 		return ErrResultMissing
+	}
+	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil {
+		if isSettledResult(err) {
+			return ErrResultMissing
+		}
+		return err
 	}
 	base, err := resultBase(ctx, dir, tip)
 	if err != nil {

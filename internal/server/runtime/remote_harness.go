@@ -69,16 +69,23 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		task = notebookCombinePrompt(task)
 	case followup && claim.NotebookFollowup != nil:
-		if err := prepareNotebookFollowup(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, claim.NotebookFollowup.Previous); err != nil {
+		missing, err := prepareNotebookFollowup(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, claim.NotebookFollowup.Previous)
+		if err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 		}
-		task = notebookFollowupPrompt(job.ID, task)
+		if missing {
+			task = notebookFreshFollowupPrompt(job.ID, task)
+		} else {
+			task = notebookFollowupPrompt(job.ID, task)
+		}
 	case notebook:
 		task = notebookTaskPrompt(job.ID, task)
 	}
-	// Only Thread Jobs can ask the owner a question, so only they get the ask instruction and marker parsing.
+	// A notebook hand-off is a Thread job, but it gets no ask instruction: an answer would have nowhere to go
+	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
+	askOwner := thread && !notebook
 	prompt, nonce := task, ""
-	if thread {
+	if askOwner {
 		var nonceErr error
 		nonce, nonceErr = harness.NewAskNonce()
 		if nonceErr != nil {
@@ -109,7 +116,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	harnessSucceeded := err == nil
 	var awaitingAnswer *restjobs.AwaitingAnswer
-	if harnessSucceeded && thread {
+	if harnessSucceeded && askOwner {
 		if question, asked := harness.ParseAsk(reply.Text, nonce); asked {
 			awaitingAnswer = &restjobs.AwaitingAnswer{Question: question}
 		}

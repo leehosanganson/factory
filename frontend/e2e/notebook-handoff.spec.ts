@@ -3,7 +3,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
-import { checkScreen } from './notebook-screens.js';
+import { checkScreen, cropScreen } from './notebook-screens.js';
 import { expectNoBannedNotebookWords } from './notebook-wording.js';
 
 // The hand-off form on a notebook page, and a notebook job's request review, against mocked routes.
@@ -71,6 +71,7 @@ async function openPage(page: Page) {
 }
 
 async function openHandOff(page: Page) {
+  await cropScreen(page, page.locator('.page-tools'), 'hand-to-agent', { dark: true });
   await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Hand to an agent', exact: true, level: 2 })).toBeVisible();
 }
@@ -267,17 +268,18 @@ test('a finished hand-off takes more instructions in the same thread, and the fo
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });
   await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
-  const more_form = status.getByRole('form', { name: 'Send more instructions', exact: true });
+  const more_form = status.getByRole('form', { name: 'Send more instructions on this hand-off', exact: true });
   await expect(more_form).toBeVisible();
   await checkScreen(page, 'follow-up-form', { tap: false, dark: true });
+  await cropScreen(page, more_form, 'follow-up-form', { dark: true });
   await more_form.getByLabel('What should the agent do next?').fill(more);
   await more_form.getByRole('button', { name: 'Send more instructions', exact: true }).click();
   expect(follow).toHaveLength(1);
   expect(follow[0].body).toEqual({ repository: 'house-plan', task: more });
   expect(follow[0].key).toMatch(/^[0-9a-f-]{36}$/);
   await expect(status).toContainText('Waiting for an agent to pick it up.');
-  await expect(status.getByRole('form', { name: 'Send more instructions', exact: true })).toHaveCount(0);
+  await expect(status.getByRole('form', { name: 'Send more instructions on this hand-off', exact: true })).toHaveCount(0);
   followJob = 'succeeded';
   await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
-  await expect(status.getByRole('form', { name: 'Send more instructions', exact: true })).toBeVisible();
+  await expect(status.getByRole('form', { name: 'Send more instructions on this hand-off', exact: true })).toBeVisible();
 });

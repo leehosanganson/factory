@@ -15,20 +15,19 @@ import (
 const workingScanTimeout = 2 * time.Second
 
 // workingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes
-// wait for review. Kept is true only for a hand-off whose changes are in the notebook; such a
-// hand-off is settled and is not listed, so the list always answers false for it.
+// wait for review. A settled hand-off, whose changes are kept or discarded, is not listed.
 type workingHandOff struct {
 	Notebook       string          `json:"notebook"`
 	JobID          string          `json:"job_id"`
 	ThreadID       string          `json:"thread_id"`
 	Status         restjobs.Status `json:"status"`
 	ChangesWaiting bool            `json:"changes_waiting"`
-	Kept           bool            `json:"kept"`
 }
 
 // listWorkingHandOffs answers the operator's hand-offs to notebooks that are queued or running, or
 // succeeded with changes that no one has settled. It reads the Threads the operator submitted, so a
 // hand-off is listed only for its own operator, and asks each notebook's Worker which results still wait.
+// A notebook whose Worker does not answer keeps its queued and running hand-offs; only its waiting changes are left out.
 func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 	notebooks := h.readyNotebookNames()
 	if notebooks == nil {
@@ -73,16 +72,15 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 	}
 	waiting := map[string]map[string]bool{}
 	for _, name := range asked {
-		data, ok := h.awaitNotebookCall(w, r, "working", name, map[string]string{})
+		data, ok, _ := h.answerNotebookCall(r, "working", name, map[string]string{})
 		if !ok {
-			return
+			continue
 		}
 		var answer struct {
 			ShortIDs []string `json:"short_ids"`
 		}
 		if err := json.Unmarshal(data, &answer); err != nil {
-			writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookFailedMessage)
-			return
+			continue
 		}
 		set := map[string]bool{}
 		for _, shortID := range answer.ShortIDs {

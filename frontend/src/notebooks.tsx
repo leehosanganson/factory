@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Markdown } from './markdown';
 
@@ -351,7 +351,7 @@ class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 }
 
 // WorkingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes wait for review.
-type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; status: string; changes_waiting: boolean; kept: boolean };
+type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; status: string; changes_waiting: boolean };
 
 // NotebooksPage lists the notebooks and offers New notebook.
 export function NotebooksPage({ csrf }: { csrf: string }) {
@@ -362,6 +362,15 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   const [pending, setPending] = useState(false);
   const [working, setWorking] = useState<WorkingHandOff[]>();
   const [workingFailed, setWorkingFailed] = useState(false);
+  const loadWorking = useCallback(() => {
+    setWorkingFailed(false);
+    notebookCall<{ hand_offs: WorkingHandOff[] }>('/working')
+      .then((value) => setWorking(value.hand_offs))
+      .catch(() => setWorkingFailed(true));
+  }, []);
+  useEffect(() => {
+    loadWorking();
+  }, [loadWorking]);
   useEffect(() => {
     let active = true;
     setPending(true);
@@ -369,9 +378,6 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
       .then((value) => { if (active) { setNotebooks(value.notebooks); setFailed(''); } })
       .catch((caught) => { if (active) setFailed(caught instanceof NotebookError && caught.message ? caught.message : listFailure); })
       .finally(() => { if (active) setPending(false); });
-    notebookCall<{ hand_offs: WorkingHandOff[] }>('/working')
-      .then((value) => { if (active) setWorking(value.hand_offs); })
-      .catch(() => { if (active) setWorkingFailed(true); });
     return () => { active = false; };
   }, [attempt]);
   return (
@@ -393,18 +399,24 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
       )}
       <section className="working-on" aria-labelledby="working-on-title">
         <h2 id="working-on-title">Working on</h2>
-        {workingFailed && <p role="alert" className="notebook-error">Could not load what is being worked on.</p>}
+        {workingFailed && (
+          <div className="working-error">
+            <p role="alert" className="notebook-error">Could not load what is being worked on.</p>
+            <button type="button" className="secondary" onClick={loadWorking}>Try again</button>
+          </div>
+        )}
         {!workingFailed && !working && <p className="muted" role="status">Loading…</p>}
         {working && working.length === 0 && <p className="muted">Nothing is being worked on right now.</p>}
         {working && working.length > 0 && (
           <ul className="working-list" aria-label="Working on">
             {working.map((item) => {
               const title = notebooks?.find((notebook) => notebook.name === item.notebook)?.title || item.notebook;
+              const label = item.changes_waiting ? 'Ready to review' : item.status === 'queued' ? 'Waiting to start' : 'Working on it';
+              const href = item.changes_waiting ? notebookResultHref(item.notebook, item.job_id) : notebookHref(item.notebook);
               return (
                 <li key={item.job_id}>
-                  {item.changes_waiting
-                    ? <a href={notebookResultHref(item.notebook, item.job_id)}>{title}: changes ready to review</a>
-                    : <><a href={notebookHref(item.notebook)}>{title}</a> <span className="muted">{jobWords[item.status] ?? 'Factory is working on it.'}</span></>}
+                  <a href={href}>{title}</a>
+                  <span className={`status ${item.changes_waiting ? 'succeeded' : item.status}`}>{label}</span>
                 </li>
               );
             })}
@@ -804,11 +816,13 @@ function HandStatus({ initial, quote, csrf, name, threadID }: { initial: JobStat
       <h2 id="hand-status-title" ref={heading} tabIndex={-1}>Sent to the agent</h2>
       {quote !== null && !sentMore && <p className="hand-status-quote">“{quote}”</p>}
       <p>{jobWords[job.status] ?? 'Factory is working on it.'}</p>
-      <p className="muted">When it is done, its changes wait under <a className="back-link" href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>
+      {settled
+        ? <p className="muted">Your new instructions start a new run. Its changes will wait under <a className="hand-status-link" href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>
+        : <p className="muted">When it is done, its changes wait under <a className="hand-status-link" href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>}
       {settled && (
         <form className="notebook-form hand-more" onSubmit={sendMore} aria-labelledby="hand-more-title">
-          <h3 id="hand-more-title">Send more instructions</h3>
-          <p className="muted">The agent starts again from the notebook as it is now. Its earlier change is passed along as a patch, and nothing is kept until you review it.</p>
+          <h3 id="hand-more-title">Send more instructions on this hand-off</h3>
+          <p className="muted">This continues the earlier hand-off. The agent starts from the notebook as it is now and sees what it changed last time. Nothing is kept until you review it.</p>
           <label htmlFor="hand-more-task">What should the agent do next?</label>
           <textarea id="hand-more-task" className="page-textarea" rows={4} value={more} disabled={sending} aria-invalid={moreError ? true : undefined} onChange={(event) => setMore(event.target.value)} />
           {moreError && <p role="alert" className="notebook-error">{moreError}</p>}

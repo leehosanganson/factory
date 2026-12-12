@@ -594,6 +594,12 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .notebook-page button, .notebook-page .back-link { min-height: 44px; }
 .notebook-page .back-link { display: inline-flex; align-items: center; padding: 8px 0; color: var(--accent); font-weight: 650; }
 .notebook-list, .page-list, .skipped-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.working-on { display: grid; gap: 10px; min-width: 0; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
+.working-on h2 { margin: 0; font-size: 1.1rem; }
+.working-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.working-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--line); min-width: 0; }
+.working-list a { color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
+.working-error { display: grid; gap: 8px; justify-items: start; }
 .notebook-link, .page-link { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
 .page-list li { display: grid; gap: 2px; }
 .skipped-list li { padding: 8px 12px; border-left: 3px solid var(--warn); background: var(--warn-tint); overflow-wrap: anywhere; }
@@ -616,6 +622,8 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .page-tools { align-items: center; }
 .page-tools .page-tool { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 16px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--sunk); color: var(--ink-soft); font: inherit; font-weight: 650; text-decoration: none; cursor: pointer; }
 .page-tools .page-tool:hover { background: var(--hover); }
+.page-tools button.page-tool:not(.primary-tool) { background: var(--panel); color: var(--ink); border-color: var(--line-strong); }
+.page-tools button.page-tool:not(.primary-tool):hover { background: var(--hover); }
 .page-tools .page-tool.primary-tool { background: var(--action); border-color: var(--action); color: var(--on-action); }
 .page-tools .page-tool.primary-tool:hover { background: var(--action-strong); }
 .page-tools .page-tool[aria-expanded="true"] { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -644,8 +652,11 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (min-width: 761px) { .selection-action { left: 184px; } }
 .hand-off .quiet { color: var(--accent); text-decoration: underline; border: 0; padding: 11px 8px; }
 .hand-off .quiet:hover { background: transparent; color: var(--accent-strong); }
-.hand-status { margin: 16px 0 38px; }
+.hand-status { margin: 16px 0 38px; gap: 12px; }
 .hand-status p { margin: 0; }
+.hand-status-link { color: var(--accent); font-weight: 650; }
+.hand-status .hand-more { max-width: none; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
+.hand-status button:disabled { background: var(--hover); color: var(--ink-soft); border: 1px solid var(--line-strong); opacity: 1; cursor: not-allowed; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .hand-status-quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .hand-off button:disabled { background: var(--hover); color: var(--ink-soft); border: 1px solid var(--line-strong); opacity: 1; cursor: not-allowed; }

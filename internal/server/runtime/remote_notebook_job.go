@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,15 +81,27 @@ func notebookFollowupPrompt(jobID, task string) string {
 	return note.String() + notebookTaskPrompt(jobID, task)
 }
 
-// prepareNotebookFollowup writes the earlier result's patch into the follow-up's workspace. A failure
-// removes whatever it wrote, so the agent never starts with a partial helper.
-func prepareNotebookFollowup(ctx context.Context, root, alias, workdir string, previous string) error {
+// notebookFreshFollowupPrompt puts the follow-up note before the request when the earlier change is no
+// longer waiting. The follow-up then starts from the notebook as it is now, with no patch to apply.
+func notebookFreshFollowupPrompt(jobID, task string) string {
+	note := "This is a follow-up on an earlier hand-off to this notebook. That change is no longer waiting, because it was kept, combined, or discarded, so there is no earlier change to apply. Start from the notebook as it is now.\n\n"
+	return note + notebookTaskPrompt(jobID, task)
+}
+
+// prepareNotebookFollowup writes the earlier result's patch into the follow-up's workspace. When that
+// result is no longer waiting, nothing is written and missing is true, so the follow-up starts fresh.
+// Any other failure removes whatever it wrote, so the agent never starts with a partial helper.
+func prepareNotebookFollowup(ctx context.Context, root, alias, workdir string, previous string) (missing bool, err error) {
 	folder, err := openProjectsFolder(root)
 	if err == nil {
 		err = folder.PrepareFollowup(ctx, alias, previous[:8], workdir)
 	}
+	if errors.Is(err, projectsfolder.ErrResultMissing) {
+		return true, nil
+	}
 	if err != nil {
 		_ = os.RemoveAll(filepath.Join(workdir, projectsfolder.FollowupDirName))
+		return false, err
 	}
-	return err
+	return false, nil
 }

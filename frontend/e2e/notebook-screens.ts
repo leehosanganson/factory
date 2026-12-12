@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expectNoBannedNotebookWords } from './notebook-wording.js';
@@ -45,6 +45,24 @@ export async function checkScreen(page: Page, state: string, options: { tap?: bo
         mkdirSync(dir, { recursive: true });
         await page.screenshot({ path: `${dir}/${state}-${label}${size.name}.png`, fullPage: true });
       }
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
+// cropScreen saves a screenshot of one region at each width, in light and, with dark, in the dark color scheme.
+// It is named <state>-crop-<width>.png, or <state>-crop-dark-<width>.png, in the same directory as checkScreen.
+export async function cropScreen(page: Page, region: Locator, state: string, options: { dir?: string; dark?: boolean } = {}) {
+  const { dir = screenshotDir, dark = false } = options;
+  const schemes: { label: string; scheme: 'light' | 'dark' }[] = [{ label: '', scheme: 'light' }];
+  if (dark) schemes.push({ label: 'dark-', scheme: 'dark' });
+  for (const { label, scheme } of schemes) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const size of widths) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await region.scrollIntoViewIfNeeded();
+      mkdirSync(dir, { recursive: true });
+      await region.screenshot({ path: `${dir}/${state}-crop-${label}${size.name}.png` });
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
