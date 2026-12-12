@@ -19,19 +19,19 @@ const handOffs = [
   { notebook: 'house-plan', job_id: 'job-review-1', thread_id: 'thread-2', status: 'succeeded', changes_waiting: true, request: 'Compare two roofers' },
 ];
 
-async function serveFolder(route: Route, hand_offs: unknown[], failWorking: () => boolean = () => false) {
+async function serveFolder(route: Route, hand_offs: unknown[], failWorking: () => boolean = () => false, more = false) {
   const path = new URL(route.request().url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
   if (path === '') return route.fulfill({ json: { notebooks } });
   if (path === '/working') {
     if (failWorking()) return route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Unavailable.' } } });
-    return route.fulfill({ json: { hand_offs } });
+    return route.fulfill({ json: { hand_offs, more } });
   }
   return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
 }
 
-async function openNotebooks(page: import('@playwright/test').Page, hand_offs: unknown[], failWorking: () => boolean = () => false) {
+async function openNotebooks(page: import('@playwright/test').Page, hand_offs: unknown[], failWorking: () => boolean = () => false, more = false) {
   const runtime = await fixture();
-  await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveFolder(route, hand_offs, failWorking));
+  await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveFolder(route, hand_offs, failWorking, more));
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -43,31 +43,91 @@ async function openNotebooks(page: import('@playwright/test').Page, hand_offs: u
 test('the Working on list shows active hand-offs and the changes that wait for review', async ({ page }) => {
   await openNotebooks(page, handOffs);
   const list = page.getByRole('list', { name: 'Working on', exact: true });
-  await expect(page.getByRole('heading', { name: 'Working on', exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Working on (3)', exact: true, level: 2 })).toBeVisible();
   const running = list.locator('li').filter({ hasText: 'Working on it' });
   await expect(running.getByRole('link', { name: 'Price the kitchen tiles', exact: true })).toHaveAttribute('href', '#notebook/house-plan');
   await expect(running.locator('.working-notebook')).toHaveText('House renovation plan');
-  await expect(list.locator('li').filter({ hasText: 'Waiting to start' }).getByRole('link', { name: 'Draft the bathroom list', exact: true })).toBeVisible();
+  const queued = list.locator('li').filter({ hasText: 'Waiting for a helper to pick it up.' });
+  await expect(queued.getByRole('link', { name: 'Draft the bathroom list', exact: true })).toBeVisible();
   const review = list.locator('li').filter({ hasText: 'Ready to review' }).getByRole('link', { name: 'Compare two roofers', exact: true });
   await expect(review).toHaveAttribute('href', /house-plan.*job-review-1|job-review-1/);
   // Each hand-off names its own request, so rows for one notebook can be told apart.
   await expect(list.getByRole('link')).toHaveCount(3);
   await expect(list.locator('.working-notebook')).toHaveCount(3);
   await checkScreen(page, 'working-on', { dark: true });
-  await cropScreen(page, list, 'working-on', { dark: true });
+  await cropScreen(page, page.locator('.working-on'), 'working-on', { dark: true });
 });
 
-test('the Working on list can be tried again after it fails to load', async ({ page }) => {
-  let failing = true;
+test('the Working on heading counts the hand-offs, and marks a list that is cut short', async ({ page }) => {
+  await openNotebooks(page, handOffs.slice(0, 2), () => false, true);
+  await expect(page.getByRole('heading', { name: 'Working on (2+)', exact: true, level: 2 })).toBeVisible();
+});
+
+test('the Working on list refreshes while the page is open', async ({ page }) => {
+  await openNotebooks(page, handOffs.slice(0, 1));
+  // A later read adds the queued hand-off and drops the finished one, without a reload.
+  await page.route('**/ui/api/v1/folder/notebooks/working**', (route) => route.fulfill({ json: { hand_offs: handOffs.slice(1, 2), more: false } }));
+  await expect(page.getByRole('heading', { name: 'Working on (1)', exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Working on', exact: true }).getByRole('link', { name: 'Draft the bathroom list', exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole('link', { name: 'Price the kitchen tiles', exact: true })).toHaveCount(0);
+});
+
+test('a failed refresh keeps the last list and says so until Try again works', async ({ page }) => {
+  let failing = false;
   await openNotebooks(page, handOffs, () => failing);
-  await expect(page.getByRole('alert')).toContainText('Could not load what is being worked on.');
+  const list = page.getByRole('list', { name: 'Working on', exact: true });
+  await expect(page.getByRole('heading', { name: 'Working on (3)', exact: true, level: 2 })).toBeVisible();
+  failing = true;
+  await expect(page.getByRole('alert')).toContainText('Could not load what is being worked on.', { timeout: 15000 });
+  await expect(list.locator('li')).toHaveCount(3);
   failing = false;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(page.getByRole('list', { name: 'Working on', exact: true })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(list.locator('li')).toHaveCount(3);
+});
+
+test('the Working on list does not read while the tab is hidden', async ({ page }) => {
+  await page.addInitScript(`
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    window.__setHidden = (value) => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
+  `);
+  await openNotebooks(page, handOffs);
+  let reads = 0;
+  await page.route('**/ui/api/v1/folder/notebooks/working**', (route) => {
+    reads += 1;
+    return route.fulfill({ json: { hand_offs: handOffs, more: false } });
+  });
+  await page.evaluate('window.__setHidden(true)');
+  // Two refresh ticks pass while the tab is hidden.
+  await page.waitForTimeout(11000);
+  expect(reads).toBe(0);
+  await page.evaluate('window.__setHidden(false)');
+  await expect.poll(() => reads, { timeout: 12000 }).toBeGreaterThan(0);
+});
+
+test('the Working on list never has two reads in flight', async ({ page }) => {
+  await openNotebooks(page, handOffs);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let reads = 0;
+  await page.route('**/ui/api/v1/folder/notebooks/working**', async (route) => {
+    reads += 1;
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    // Slower than two refresh ticks, so a tick that does not wait for this read would overlap it.
+    await new Promise((resolve) => setTimeout(resolve, 7000));
+    inFlight -= 1;
+    await route.fulfill({ json: { hand_offs: handOffs, more: false } });
+  });
+  await expect.poll(() => reads, { timeout: 15000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(8000);
+  expect(maxInFlight).toBe(1);
 });
 
 test('the Working on list says so when nothing is being worked on', async ({ page }) => {
   await openNotebooks(page, []);
+  await expect(page.getByRole('heading', { name: 'Working on (0)', exact: true, level: 2 })).toBeVisible();
   await expect(page.getByText('Nothing is being worked on right now.', { exact: true })).toBeVisible();
 });
 
