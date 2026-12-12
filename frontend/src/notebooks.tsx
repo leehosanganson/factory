@@ -1079,7 +1079,7 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
 // submitter sees one line and no request is sent.
 type ReviewRegion = { before_start: number; before_end: number; after_start: number; after_end: number; before: string; after: string };
 type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: ReviewRegion[] };
-type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string } };
+type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string }; combine_job?: string };
 // Keep, Discard and Restore each send one request. Combine starts an agent job; the three choices settle the result by hand.
 type ReviewAction = 'keep' | 'discard' | 'restore' | 'combine' | 'mine' | 'factory' | 'both';
 type ReviewOutcome = '' | 'kept' | 'discarded' | 'restored' | 'settled' | 'superseded';
@@ -1190,7 +1190,16 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
     if (!operator) return;
     let active = true;
     notebookCall<ReviewResult>(resultPath)
-      .then((value) => { if (active) setReview({ ...value, pages: value.pages ?? [] }); })
+      .then((value) => {
+        if (!active) return;
+        setReview({ ...value, pages: value.pages ?? [] });
+        // A combine still running from an earlier visit is shown again, so a reload does not offer the clash afresh.
+        if (value.combine_job) {
+          jobCall<JobStatus>(`/v1/jobs/${encodeURIComponent(value.combine_job)}`)
+            .then((job) => { if (active) setCombineJob(job); })
+            .catch(() => undefined);
+        }
+      })
       .catch((caught) => {
         if (!active) return;
         setLoadError(caught instanceof NotebookError && caught.code === 'not_found' ? 'missing' : 'failed');
