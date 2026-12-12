@@ -90,6 +90,37 @@ test('an address that is not a plain server address gets a plain error and nothi
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
 });
 
+test('the own-server form open state, empty and with each error, at both widths and both colour schemes', async ({ page }, testInfo) => {
+  const dir = process.env.PHONE_SHOTS_DIR || join(testInfo.outputDir, 'phone');
+  await mkdir(dir, { recursive: true });
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  const form = card.getByRole('form', { name: 'Use my own ntfy server' });
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await card.screenshot({ path: join(dir, `own-server-form-${scheme}-${width}.png`) });
+    }
+  }
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await form.getByLabel('Server address').fill('ftp://ntfy.example.com');
+      await form.getByRole('button', { name: 'Save and send a test' }).click();
+      await expect(form.getByRole('alert')).toHaveText('Enter the address of your ntfy server. It starts with https://, like https://ntfy.example.com.');
+      await card.screenshot({ path: join(dir, `own-server-error-scheme-${scheme}-${width}.png`) });
+      await form.getByLabel('Server address').fill('https://ntfy.example.com/my-topic');
+      await form.getByRole('button', { name: 'Save and send a test' }).click();
+      await expect(form.getByRole('alert')).toHaveText('Enter only the server address, like https://ntfy.example.com. Leave out anything after the address.');
+      await card.screenshot({ path: join(dir, `own-server-error-path-${scheme}-${width}.png`) });
+    }
+  }
+  expect(posted).toEqual([]);
+});
+
 test('the one-tap card and the own-server saved panel, at both widths and both colour schemes', async ({ page }, testInfo) => {
   const dir = process.env.PHONE_SHOTS_DIR || join(testInfo.outputDir, 'phone');
   await mkdir(dir, { recursive: true });
