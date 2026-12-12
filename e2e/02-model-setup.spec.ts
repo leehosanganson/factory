@@ -11,10 +11,18 @@ async function openAiModelSettings(page: Page) {
 // way the fake model answers.
 const harness = process.env.E2E_HARNESS ?? "claude";
 const keyProvider = { codex: "openai", gemini: "google" }[harness] ?? "anthropic";
-const workerModel = { pi: "fake / scripted", codex: "openai / gpt-6.2-sol", opencode: "anthropic / claude-sonnet-5", gemini: "google / gemini-3.8-flash" }[harness] ?? "anthropic / sonnet";
+// The Model list shows model names only once their service is chosen, so these are the names alone.
+const workerModel = { pi: "scripted", codex: "gpt-6.2-sol", opencode: "claude-sonnet-5", gemini: "gemini-3.8-flash" }[harness] ?? "sonnet";
 const noKeySaved = harness === "codex"
   ? "No key saved. Factory's helper needs one: create a key at platform.openai.com."
   : "No key saved. Without one, Factory's helper uses its own sign-in, if it has one.";
+
+// An earlier test may leave a typed service saved; then the list is unfiltered and labels read "Service — model".
+async function pickWorkerModel(page: Page) {
+  const select = page.getByLabel("Model", { exact: true });
+  const option = select.locator("option").filter({ hasText: new RegExp(`(^|— )${workerModel}$`) }).first();
+  await select.selectOption({ label: (await option.textContent()) ?? workerModel });
+}
 
 const readiness = (page: Page) => page.getByRole("region", { name: "AI model settings", exact: true }).getByRole("status");
 
@@ -47,7 +55,7 @@ test("a model the Worker cannot use fails with a specific reason and is not used
 test("an API key saved in the browser reaches the Worker and can be removed", async ({ page }) => {
   test.skip(harness === "pi", "Pi does not use keys saved in the browser yet");
   await openAiModelSettings(page);
-  await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
+  await pickWorkerModel(page);
   await page.getByLabel(`API key for ${keyProvider}`).fill("sk-e2e-not-the-fake-key");
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
@@ -62,7 +70,7 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
 
 test("the operator picks an installed model and one press saves, tests and uses it for new work", async ({ page }) => {
   await openAiModelSettings(page);
-  await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
+  await pickWorkerModel(page);
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
   await expect(readiness(page)).toHaveText(/^Ready\. New tasks use .+ \/ .+\.$/, { timeout: 30_000 });
   await shot(page, "06-model-confirmed");

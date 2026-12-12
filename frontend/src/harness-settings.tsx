@@ -94,6 +94,11 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
 
 type AgentProps = { csrf: string; snapshot: Snapshot; agentName: string | undefined; agents: AgentView[]; setSnapshot: Dispatch<SetStateAction<Snapshot | undefined>> };
 
+// Services the helper's agents use, named from their provider constants (Claude Code, Codex, OpenCode and Gemini CLI). Shown only when the helper has not reported its own list yet.
+const knownServices = ['anthropic', 'openai', 'google'];
+const serviceNames: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google' };
+const serviceLabel = (name: string) => serviceNames[name] ?? name;
+
 // One agent's form. It is keyed by agent name, so each agent keeps its own unsaved edits and test state.
 function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnapshot }: AgentProps) {
   const snapshot = scopeView(full, agentName);
@@ -135,9 +140,10 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     : '';
   const checkReason = pending ? 'Saving or testing. Please wait.' : !settings ? 'Loading settings.' : 'Choose an AI service and a model to test.';
   const providerNames = [...new Set(workerModels.map((item) => item.provider))];
-  // Without reported names the service is always typed. With names, a typed service is one picked as Other or one the Worker does not report.
+  // With reported names the helper's list is the choice. Until it reports, the known services are offered. A typed service is one picked as Other or one not in that list.
   const pickList = providerNames.length > 0;
-  const typedProvider = !pickList || otherService || !providerNames.includes(provider);
+  const services = pickList ? providerNames : knownServices;
+  const typedProvider = otherService || (provider !== '' && !services.includes(provider));
   // A typo is common, so an unlisted service gets a hint. It is still allowed: local or self-hosted services are valid.
   const unlistedProvider = typedProvider && pickList && provider.trim() !== '' && !providerNames.includes(provider.trim());
   // The Model list shows the chosen service's models. A service the Worker does not report, or none yet, gets every model, so a saved name never hides the list.
@@ -245,28 +251,28 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     : 'Not in use yet. Press the button to save, test and use this model.';
   return <>
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
-      {pickList && <>
-        <label htmlFor="harness-provider-choice">AI service name</label>
-        <select id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
-          {providerNames.map((name) => <option key={name} value={name}>{name}</option>)}
-          <option value="other">Other (type a name)</option>
-        </select>
-      </>}
+      <label htmlFor="harness-provider-choice">AI service name</label>
+      <select id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
+        {!provider && <option value="" disabled>Choose a service</option>}
+        {services.map((name) => <option key={name} value={name}>{serviceLabel(name)}</option>)}
+        <option value="other">Other (type a name)</option>
+      </select>
       {typedProvider && <>
-        <label htmlFor="harness-provider">{pickList ? 'Other AI service name' : 'AI service name'}</label>
+        <label htmlFor="harness-provider">Other AI service name</label>
         <input id="harness-provider" list="harness-provider-names" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" aria-describedby={unlistedProvider ? 'harness-provider-hint' : undefined} />
-        <datalist id="harness-provider-names">{providerNames.map((name) => <option key={name} value={name} />)}</datalist>
+        <datalist id="harness-provider-names">{services.map((name) => <option key={name} value={name} />)}</datalist>
         {unlistedProvider && <p id="harness-provider-hint" className="muted">Factory&apos;s helper does not list an AI service named &quot;{provider.trim()}&quot;. It lists: {providerNames.join(', ')}. Check the spelling, or keep this name only for a local or self-hosted service.</p>}
       </>}
       {showModelSelect && <>
         <label htmlFor="harness-choice">Model</label>
         <select id="harness-choice" value={manual || modelIndex < 0 ? 'other' : String(modelIndex)} onChange={(event) => chooseModel(event.target.value)}>
-          {listedModels.map(({ item, index }) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{`${item.provider} / ${item.model}`}</option>)}
+          {listedModels.map(({ item, index }) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{serviceReported ? item.model : `${serviceLabel(item.provider)} — ${item.model}`}</option>)}
           <option value="other">Type a different model…</option>
         </select>
       </>}
       {showModelInput && <>
-        <label htmlFor="harness-model">Model name</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="For example: safe-model" />
+        <label htmlFor="harness-model">Model name</label><input id="harness-model" value={model} onChange={(event) => setModel(event.target.value)} required maxLength={128} placeholder="Paste the model's name" aria-describedby="harness-model-help" />
+        <p id="harness-model-help" className="muted">A model is the AI that does the work. Its name is in your AI service&apos;s list of models or in its documentation.</p>
       </>}
       {keyOffered && <>
         <label htmlFor="harness-api-key">API key for {provider}</label>
