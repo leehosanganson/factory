@@ -5,7 +5,7 @@ import { Markdown } from './markdown';
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
 // They use the operator's folder routes under /ui/api/v1/folder/notebooks.
 
-type NotebookSummary = { name: string; title: string };
+export type NotebookSummary = { name: string; title: string };
 type PageInfo = { file: string; title: string; hash: string; size: number; updated_at: string };
 type PageList = { pages: PageInfo[]; truncated: boolean; skipped: { file: string; problem: string }[] };
 type PageRead = { page: PageInfo; content: string };
@@ -17,6 +17,9 @@ type JobStatus = { id: string; status: string };
 // notebookChecksSkippedLimitation is the fixed limitation the Worker records on a notebook job. It is how the
 // dashboard knows a job ran in a notebook, because a job snapshot names only its project.
 export const notebookChecksSkippedLimitation = 'Factory did not run checks because this is a notebook.';
+// notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are files in the projects
+// folder, and a hand-off sends the request and the notebook text to the AI service the operator chose in Settings.
+export const notebookPrivacyWords = "Pages are saved as files in Factory's projects folder. When you hand a request to an agent, the request and the notebook text go to the AI service set in Settings.";
 export const notebookReviewWords = 'Review the changes before you keep them. Factory does not run checks on notebooks.';
 
 export const notebookTemplates = [
@@ -217,7 +220,7 @@ export function notebookRoute(hash: string): { name: string; file: string; histo
   return { name, file, history: section === 'history', version, result: '' };
 }
 
-function notebookHref(name: string): string {
+export function notebookHref(name: string): string {
   return `#notebook/${encodeURIComponent(name)}`;
 }
 
@@ -260,6 +263,12 @@ let notebookRepositories = new Set<string>();
 
 export function isNotebookRepository(name: string): boolean {
   return notebookRepositories.has(name);
+}
+
+// loadNotebooks reads the operator's notebooks. It rejects when the list cannot be read.
+export async function loadNotebooks(): Promise<NotebookSummary[]> {
+  const value = await notebookCall<{ notebooks: NotebookSummary[] }>('');
+  return value.notebooks;
 }
 
 // refreshNotebookRepositories reads the notebook names. A failed read keeps the names already known.
@@ -357,7 +366,8 @@ type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; sta
 export function NotebooksPage({ csrf }: { csrf: string }) {
   const [notebooks, setNotebooks] = useState<NotebookSummary[]>();
   const [failed, setFailed] = useState('');
-  const [creating, setCreating] = useState(false);
+  // The Requests page links to #notebooks/new to open the New notebook form straight away.
+  const [creating, setCreating] = useState(() => window.location.hash === '#notebooks/new');
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [working, setWorking] = useState<WorkingHandOff[]>();
@@ -494,6 +504,7 @@ function NotebookPages({ name }: { name: string }) {
     <section className="notebook-page" aria-labelledby="notebook-title">
       <p><a className="back-link" href="#notebooks">Back to notebooks</a></p>
       <h1 id="notebook-title">{title}</h1>
+      <p className="muted">{notebookPrivacyWords}</p>
       {failed && <p role="alert" className="notebook-error">{failed}</p>}
       {!failed && !list && <p className="muted" role="status">Loading pages…</p>}
       {list && list.pages.length === 0 && <p className="empty">No pages yet.</p>}
@@ -739,6 +750,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
         <h2 id="hand-off-title">{highlight ? 'Hand this to an agent' : 'Hand to an agent'}</h2>
         <p className="muted">{highlight ? `Part of ${title}.` : `Started from ${title}.`}</p>
+        <p className="muted">{notebookPrivacyWords}</p>
         {highlight && (
           <div className="hand-excerpt">
             <p id="hand-excerpt-label" className="muted">Highlighted words</p>

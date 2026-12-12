@@ -61,6 +61,11 @@ async function keepOnlyPracticeProject(page: Page) {
   await page.reload();
 }
 
+// With no notebook list the start choice is not offered on Requests, so the setup block with the link option is shown.
+async function stubNoNotebooks(page: Page) {
+  await page.route('**/ui/api/v1/folder/notebooks**', (route: Route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'No Worker is connected.' } } }));
+}
+
 async function shot(page: Page, name: string) {
   if (!screenshotDir) return;
   await mkdir(screenshotDir, { recursive: true });
@@ -99,6 +104,7 @@ test('a refused link is explained under the field in plain words, and the typed 
 test('first run: the Requests page offers the two ways to connect, and the picker names the practice project', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await stubLinks(page, []);
+  await stubNoNotebooks(page);
   await signInAsOperator(page, fixture);
   await keepOnlyPracticeProject(page);
   const card = page.getByRole('region', { name: 'Work on your own website', exact: true });
@@ -112,6 +118,7 @@ async function captureLinkStates(page: Page, name: string, width: number, height
   const fixture = await runtime();
   await page.setViewportSize({ width, height });
   await stubLinks(page, []);
+  await stubNoNotebooks(page);
   await signInAsOperator(page, fixture);
   await keepOnlyPracticeProject(page);
   await shot(page, `${name}-requests-first-run`);
@@ -149,6 +156,7 @@ test('screenshots of the link states at 390 px', async ({ page }) => {
 test('repro: slow sign-in does not lose the first-run card', async ({ page }) => {
   const fixture = await runtime();
   await stubLinks(page, []);
+  await stubNoNotebooks(page);
   await page.route('**/ui/login', async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1500));
     await route.continue();

@@ -82,6 +82,8 @@ In either browser view, selecting a Thread moves keyboard focus to its detail he
 
 **Notebooks** in the operator's page navigation lists the notebooks in the projects folder. **New notebook** creates one from a title and a starting template. A notebook's page list shows skipped files with their reason, and a page opens rendered from Markdown with **Edit page** to change its text. The behaviour is described in [Notebooks](notebooks.md#dashboard-screen). If the notebook list cannot be loaded, the page says so and offers **Try again**, which loads it again.
 
+An operator with no projects and no notebooks sees a start choice on Requests that leads to Notebooks or to Settings, and an operator with only notebooks sees their list there. The behaviour is described in [Notebooks](notebooks.md#dashboard-screen).
+
 ## Weekly digest ("This week")
 
 **This week** opens a digest of what got done in one calendar week. Submitters reach it from **This week** in the workspace rail; operators reach it from the top bar, where it sits between **Workbench** and **Tasks and schedules**. The page starts on the current week and has **Previous week**, **This week**, and **Next week** controls. **Next week** stops at the current week, and **This week** is disabled while the current week is shown, so the page never offers a week that has not started. A week runs Monday to the next Monday at midnight in the browser's own time zone, and the browser sends that zone to the server.
@@ -120,7 +122,7 @@ The operator dashboard can also reach an operator-only link-project API at `/v1/
 
 On the Settings page, operators see "Your projects folder": the folder's path, with a Copy button, and each project in it with a plain state: Ready, Needs version control, Too large, Rename this folder, Not available, or Secrets to remove. Actions are "Set up version control for <name>", "Create empty project" (a lowercase name), and "Check the folder again". Each action waits in the Worker's queue, one at a time, and the card reports the result in plain words. The card is hidden when the Controller has no folder.
 
-The first-run card on Requests offers a third option, "Use a folder in your projects folder". The project picker labels a folder project "(projects folder)". A finished request in a folder project shows "Your changes are saved in <project> on branch factory/<first 8 characters of the request ID>." Operators also get "Apply to project" and "Undo". A refusal is shown as a plain sentence, such as uncommitted changes in the project. Teammates see the saved-in line only. A zip download appears only when the request has one.
+The first-run card on Requests, shown only when the start choice is not offered, offers a third option, "Use a folder in your projects folder". The project picker labels a folder project "(projects folder)". A finished request in a folder project shows "Your changes are saved in <project> on branch factory/<first 8 characters of the request ID>." Operators also get "Apply to project" and "Undo". A refusal is shown as a plain sentence, such as uncommitted changes in the project. Teammates see the saved-in line only. A zip download appears only when the request has one.
 
 ## How Factory checks projects (operators)
 
