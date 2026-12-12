@@ -27,6 +27,7 @@ func chooseRequest(handler *Handler, path, key, body string) *httptest.ResponseR
 func chooseAnswer(t *testing.T, handler *Handler, path, key, body string, result notebookResultDTO) (*httptest.ResponseRecorder, notebookOpDeliver) {
 	t.Helper()
 	answered := make(chan *httptest.ResponseRecorder, 1)
+	notebookWorkerSync(handler)
 	go func() {
 		answered <- chooseRequest(handler, path, key, body)
 	}()
