@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { threadLabel } from './thread-board';
+import { notebookResultHref } from './notebooks';
 
-// DigestItem is one request in the server's weekly digest. Title, project and pull_request appear only for the signed-in owner.
-export type DigestItem = { id: string; status: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number } };
+// DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
+// A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
+export type DigestItem = { id: string; status: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string };
 export type Digest = {
   truncated: boolean;
   week_start: string;
@@ -80,13 +82,15 @@ export function digestText(digest: Digest) {
   };
   section('Finished', digest.finished, (item) => {
     const parts = [threadLabel(item)];
-    if (item.project) parts.push(`project ${item.project}`);
+    if (item.notebook) parts.push(`notebook ${item.notebook}`);
+    else if (item.project) parts.push(`project ${item.project}`);
+    if (item.review_job_id) parts.push('waiting for your review');
     if (item.finished_at) parts.push(`finished ${finishedWords(item.finished_at)}`);
     if (item.pull_request) parts.push(`PR #${item.pull_request.number} ${item.pull_request.url}`);
     return parts.join(' · ');
   });
-  section('Needs attention', digest.needs_attention, (item) => `${threadLabel(item)} · ${item.needs_answer ? 'needs your answer' : 'needs your attention'}`);
-  section('In progress', digest.in_progress, (item) => threadLabel(item));
+  section('Needs attention', digest.needs_attention, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''} · ${item.needs_answer ? 'needs your answer' : 'needs your attention'}`);
+  section('In progress', digest.in_progress, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''}`);
   section('Waiting to start', digest.waiting, (item) => threadLabel(item));
   return lines.join('\n').trimEnd() + '\n';
 }
@@ -176,12 +180,14 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
         ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
         : <><h2>{`Nothing happened ${weekPhrase(digest)}`}</h2><p className="muted">No requests finished, needed you, were in progress, or were waiting to start {weekPhrase(digest)}. Use Previous week to look back.</p></>}</div> : <>
         <DigestRows items={digest.finished} heading="Finished" empty={`Nothing finished ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[
-          item.project && `Project ${item.project}`,
+          item.notebook && `Notebook ${item.notebook}`,
+          !item.notebook && item.project && `Project ${item.project}`,
+          item.review_job_id && item.notebook && <>Waiting for your review: <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a></>,
           item.finished_at && <span className="digest-date">Finished {finishedWords(item.finished_at)}</span>,
           item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">PR #{item.pull_request.number}</a>,
         ]} />}/>
-        <DigestRows items={digest.needs_attention} heading="Needs attention" empty={`Nothing needs you ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
-        <DigestRows items={digest.in_progress} heading="In progress" empty={`Nothing was being worked on ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={['Working']} />}/>
+        <DigestRows items={digest.needs_attention} heading="Needs attention" empty={`Nothing needs you ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
+        <DigestRows items={digest.in_progress} heading="In progress" empty={`Nothing was being worked on ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, 'Working']} />}/>
         <DigestRows items={digest.waiting} heading="Waiting to start" empty={`Nothing was waiting to start ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={['Waiting to start']} />}/>
       </>}
     </>}

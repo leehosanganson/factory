@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 	_ "time/tzdata"
 
@@ -36,6 +37,21 @@ type digestItem struct {
 	PullRequest *digestPullRequest    `json:"pull_request,omitempty"`
 	// NeedsAnswer is true when the agent is waiting for the owner's answer.
 	NeedsAnswer bool `json:"needs_answer,omitempty"`
+	// Notebook names the notebook of a hand-off to a notebook. Operator-owned only, and Project is then empty.
+	Notebook string `json:"notebook,omitempty"`
+	// ReviewJobID is the hand-off whose changes wait for the operator's review. Operator-owned only.
+	ReviewJobID string `json:"review_job_id,omitempty"`
+}
+
+// digestNotebooks is the operator's notebook view for the digest. Names are the ready notebooks.
+// Waiting holds, per notebook, the 8-character short IDs of the results that wait for review.
+type digestNotebooks struct {
+	Names   []string
+	Waiting map[string]map[string]bool
+}
+
+func (n *digestNotebooks) has(name string) bool {
+	return n != nil && slices.Contains(n.Names, name)
 }
 
 type digestCounts struct {
@@ -118,7 +134,8 @@ func (w digestWindow) contains(at time.Time) bool {
 
 // buildDigest groups the Threads visible to caller. Summaries are the caller's listing, so visibility
 // is already applied; snapshot loads a Thread's Jobs and is called only for Threads finished in the window.
-func buildDigest(caller restserver.Principal, window digestWindow, summaries []restjobs.ThreadSummary, snapshot func(id string) (restjobs.ThreadSnapshot, error)) (digestResponse, error) {
+// notebooks is nil unless the caller is the operator, so notebook fields never reach a submitter.
+func buildDigest(caller restserver.Principal, window digestWindow, summaries []restjobs.ThreadSummary, notebooks *digestNotebooks, snapshot func(id string) (restjobs.ThreadSnapshot, error)) (digestResponse, error) {
 	response := digestResponse{
 		WeekStart:      window.start.Format(digestDateLayout),
 		WeekEnd:        window.end.Format(digestDateLayout),
@@ -134,10 +151,7 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 		owner := caller.ID != "" && summary.Submitter == caller.ID
 		switch summary.Status {
 		case restjobs.ThreadStatusDone:
-			finishedAt := summary.UpdatedAt
-			if summary.CompletedAt != nil {
-				finishedAt = *summary.CompletedAt
-			}
+			finishedAt := digestFinishedAt(summary)
 			if !window.contains(finishedAt) {
 				continue
 			}
@@ -148,17 +162,22 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 					return digestResponse{}, err
 				}
 				item.Project, item.PullRequest = digestProjectAndPullRequest(thread.Jobs, caller.ID)
+				if notebooks.has(summary.Repository) {
+					digestNotebookReview(&item, summary.Repository, thread.Jobs, notebooks)
+				}
 			}
 			response.Finished = append(response.Finished, item)
 		case restjobs.ThreadStatusNeedAttention, restjobs.ThreadStatusNeedsAnswer:
 			if summary.CreatedAt.Before(window.end) {
 				item := digestItemFor(summary, owner, nil)
 				item.NeedsAnswer = summary.Status == restjobs.ThreadStatusNeedsAnswer
+				digestNotebookName(&item, summary.Repository, owner, notebooks)
 				response.NeedsAttention = append(response.NeedsAttention, item)
 			}
 		case restjobs.ThreadStatusInProgress:
 			if summary.CreatedAt.Before(window.end) {
 				item := digestItemFor(summary, owner, nil)
+				digestNotebookName(&item, summary.Repository, owner, notebooks)
 				// Queued is shown only to the owner, as on the board.
 				if owner && summary.Queued {
 					response.Waiting = append(response.Waiting, item)
@@ -170,6 +189,57 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 	}
 	response.Counts = digestCounts{Finished: len(response.Finished), NeedsAttention: len(response.NeedsAttention), InProgress: len(response.InProgress), Waiting: len(response.Waiting)}
 	return response, nil
+}
+
+// digestFinishedAt is when a Done Thread finished: its completion time, or else its last update.
+func digestFinishedAt(summary restjobs.ThreadSummary) time.Time {
+	if summary.CompletedAt != nil {
+		return *summary.CompletedAt
+	}
+	return summary.UpdatedAt
+}
+
+// digestNotebookName labels an owner's Thread that is a hand-off to a notebook.
+func digestNotebookName(item *digestItem, repository string, owner bool, notebooks *digestNotebooks) {
+	if owner && notebooks.has(repository) {
+		item.Notebook = repository
+	}
+}
+
+// digestNotebookReview labels a finished hand-off to a notebook, and names the hand-off whose changes still wait for review.
+// It replaces the project label, because the project is the notebook.
+func digestNotebookReview(item *digestItem, name string, jobs []restjobs.Snapshot, notebooks *digestNotebooks) {
+	item.Notebook, item.Project = name, ""
+	for _, job := range jobs {
+		if job.Status == restjobs.StatusSucceeded && job.Request.Repository == name && len(job.ID) >= 8 && notebooks.Waiting[name][job.ID[:8]] {
+			item.ReviewJobID = job.ID
+		}
+	}
+}
+
+// digestNotebooksFor is the operator's notebook view. It asks each notebook that has a hand-off finished
+// in the window which of its results still wait for review. A notebook whose Worker does not answer has no
+// waiting results in the view, and its hand-offs are labelled without a review link.
+func (h *Handler) digestNotebooksFor(r *http.Request, caller restserver.Principal, summaries []restjobs.ThreadSummary, window digestWindow) *digestNotebooks {
+	if caller.Role != "operator" {
+		return nil
+	}
+	names := h.readyNotebookNames()
+	if names == nil {
+		return nil
+	}
+	view := &digestNotebooks{Names: names, Waiting: map[string]map[string]bool{}}
+	asked := map[string]bool{}
+	for _, summary := range summaries {
+		if summary.Status != restjobs.ThreadStatusDone || summary.Submitter != caller.ID || asked[summary.Repository] || !view.has(summary.Repository) || !window.contains(digestFinishedAt(summary)) {
+			continue
+		}
+		asked[summary.Repository] = true
+		if set, ok := h.notebookWaitingShortIDs(r, summary.Repository); ok {
+			view.Waiting[summary.Repository] = set
+		}
+	}
+	return view
 }
 
 // digestItemFor returns the fields every viewer may see. The title is added only for the owner.
@@ -250,7 +320,8 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 		h.writeManagerError(w, err)
 		return
 	}
-	digest, err := buildDigest(caller, window, summaries, func(id string) (restjobs.ThreadSnapshot, error) {
+	notebooks := h.digestNotebooksFor(r, caller, summaries, window)
+	digest, err := buildDigest(caller, window, summaries, notebooks, func(id string) (restjobs.ThreadSnapshot, error) {
 		if caller.Role == "submitter" {
 			return threadStore.GetThreadForPrincipal(id, caller.ID)
 		}
