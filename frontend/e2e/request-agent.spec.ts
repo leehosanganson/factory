@@ -28,11 +28,14 @@ type Submitted = { body: Record<string, unknown> | null };
 
 async function openDashboard(page: Page, sessionAgents: typeof agents, submitted: Submitted) {
   const runtime = await fixture();
-  await page.route('**/ui/session', async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    await route.fulfill({ response, json: { ...body, agents: sessionAgents } });
-  });
+  // Sign-in reads its session from the login response, so both reads carry the agent list.
+  for (const path of ['**/ui/session', '**/ui/login']) {
+    await page.route(path, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, agents: sessionAgents } });
+    });
+  }
   await page.route('**/ui/api/v1/jobs**', (route: Route) => {
     if (route.request().method() !== 'POST') return route.fulfill({ json: { jobs: [], has_more: false } });
     submitted.body = JSON.parse(route.request().postData() || '{}');
@@ -118,10 +121,10 @@ test('a finished request says which agent did the work', async ({ page }) => {
   await shot(page, 'job-done-by-desktop');
 });
 
-test('a queued request says which agent it is waiting for', async ({ page }) => {
-  const queued = { id: 'agent-job-waiting', status: 'queued', waiting: 'Waiting for a Worker with Claude Code ready', requested_agent: 'claude', created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: 'Tidy the fixture notes.' } };
+test('a queued request says it is waiting to start', async ({ page }) => {
+  const queued = { id: 'agent-job-waiting', status: 'queued', requested_agent: 'claude', created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: 'Tidy the fixture notes.' } };
   await openAgentThread(page, [queued], { body: null });
-  await expect(page.getByRole('status').filter({ hasText: 'Waiting for a Worker with Claude Code ready' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Waiting to start. Factory will pick this up shortly.' })).toBeVisible();
   await shot(page, 'job-waiting-desktop');
 });
 

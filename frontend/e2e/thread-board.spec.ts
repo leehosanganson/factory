@@ -334,9 +334,9 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await signIn(page, submitterToken);
   await page.locator(`[data-thread-id="recorded-activity"]`).click();
   const jobs = page.locator('.thread-job');
-  await expect(jobs.nth(0)).toContainText('A Worker is working on this now. The result appears here when it finishes. Last recorded step: making the change, started.');
-  await expect(jobs.nth(1)).toContainText('Waiting for a Worker to start this.');
-  await expect(jobs.nth(2)).toContainText('A Worker is working on this now. The result appears here when it finishes.');
+  await expect(jobs.nth(0)).toContainText('Factory is working on this now. The result appears here when it finishes. Last recorded step: making the change, started.');
+  await expect(jobs.nth(1)).toContainText('Waiting to start. Factory will pick this up shortly.');
+  await expect(jobs.nth(2)).toContainText('Factory is working on this now. The result appears here when it finishes.');
   await expect(jobs.nth(2)).not.toContainText('Last recorded step');
   await expect(jobs.nth(3)).not.toContainText('Worker');
   await expect(jobs.nth(3)).not.toContainText('writing up');
@@ -745,7 +745,7 @@ test('the Queued notice clears once that request leaves Work', async ({ page }) 
   await lane(page, 'Drafts').getByRole('button', { name: 'Queue', exact: true }).click();
   const notice = page.getByText(`Queued: ${task}`);
   await expect(notice).toBeVisible();
-  await expect(page.locator('.thread-review [role="status"]', { hasText: 'Waiting for a Worker' })).toHaveText('Waiting for a Worker to start this.');
+  await expect(page.locator('.thread-review [role="status"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
   await page.clock.runFor(5000);
   await expect(notice).toBeVisible();
   status = 'done';

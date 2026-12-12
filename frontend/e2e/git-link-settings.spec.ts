@@ -25,6 +25,8 @@ async function signInAsOperator(page: Page, fixture: Runtime) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  // Wait for the signed-in dashboard so a later reload cannot race the login request.
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
 
 // stubLinks answers the link-project calls from a mutable list. A refusal, when given, answers only POST so the form still loads.
@@ -142,4 +144,16 @@ test('screenshots of the link states at 1280 px', async ({ page }) => {
 test('screenshots of the link states at 390 px', async ({ page }) => {
   test.skip(!screenshotDir, 'GIT_LINK_UI_SHOT_DIR is not set');
   await captureLinkStates(page, '390', 390, 2400);
+});
+
+test('repro: slow sign-in does not lose the first-run card', async ({ page }) => {
+  const fixture = await runtime();
+  await stubLinks(page, []);
+  await page.route('**/ui/login', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  await signInAsOperator(page, fixture);
+  await keepOnlyPracticeProject(page);
+  await expect(page.getByRole('region', { name: 'Work on your own website', exact: true })).toBeVisible();
 });

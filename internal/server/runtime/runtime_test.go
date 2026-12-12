@@ -1322,7 +1322,7 @@ func submitRuntimeJob(t *testing.T, baseURL, key string) {
 	request.Header.Set("Authorization", "Bearer "+key)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Idempotency-Key", "drain-runtime")
-	response, err := http.DefaultClient.Do(request)
+	response, err := runtimeTestClient.Do(request)
 	if err != nil {
 		t.Fatalf("submit job: %v", err)
 	}
@@ -2018,7 +2018,7 @@ func waitForStatus(t *testing.T, url string, status int) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		response, err := http.Get(url)
+		response, err := runtimeTestClient.Get(url)
 		if err == nil {
 			response.Body.Close()
 			if response.StatusCode == status {
@@ -2029,6 +2029,11 @@ func waitForStatus(t *testing.T, url string, status int) {
 	}
 	t.Fatalf("server did not return status %d at %s", status, url)
 }
+
+// runtimeTestClient sends the test's own requests without keep-alive. A pooled client can dial a
+// second connection that never sends a request, and http.Server.Shutdown waits on that connection
+// for up to five seconds, so a shutdown deadline shorter than that would fail at random.
+var runtimeTestClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 
 // serverWait bounds how long a test waits for a server to start or stop.
 // http.Server.Shutdown may wait up to five seconds for a keep-alive

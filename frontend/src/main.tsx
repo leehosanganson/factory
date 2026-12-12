@@ -30,7 +30,7 @@ import { FolderProjectsContext } from './repository-field';
 import './style.css';
 
 type Session = { repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
-type Job = { agent?: string; agent_name?: string; requested_agent?: string; waiting?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string }[]; limitations?: string[] } };
+type Job = { agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const limitationWords: Record<string, string> = {
   'Agent-reported completion is not an independent correctness verdict.': 'The agent says it finished, but nobody has checked its work yet. Review the change before you use it.',
@@ -48,11 +48,11 @@ const stateWords: Record<string, string> = { started: 'started', completed: 'don
 function progressLine(job: Job) {
   // While a stop is being applied, the stop status is the only progress to show.
   if (job.stopping) return null;
-  if (job.status === 'queued') return `${job.waiting ?? 'Waiting for a Worker'} to start this.`;
+  if (job.status === 'queued') return 'Waiting to start. Factory will pick this up shortly.';
   if (job.status !== 'running') return null;
   const step = job.recorded_progress;
   const recorded = step ? ` Last recorded step: ${stageWords[step.stage] ?? step.stage}, ${stateWords[step.state] ?? step.state}.` : '';
-  return `A Worker is working on this now. The result appears here when it finishes.${recorded}`;
+  return `Factory is working on this now. The result appears here when it finishes.${recorded}`;
 }
 const checkWords: Record<string, string> = { passed: 'passed', failed: 'failed', not_completed: 'did not finish', canceled: 'was canceled' };
 // Named project checks the Worker detected get plain labels. Generated check names (check-01) become "Check 1"; the commands themselves are listed in the pull request.
