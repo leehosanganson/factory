@@ -5,14 +5,18 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 const (
-	maxTitleRunes   = 100
-	maxTitleBytes   = 256 // validateRequest's limit
-	maxTaskBytes    = 2000
-	maxReplyBytes   = 8000
-	maxSummaryBytes = 16384
+	maxTitleRunes = 100
+	maxTitleBytes = 256 // validateRequest's limit
+	// minTitleWordCutRunes is the shortest title a word-boundary cut may leave, in runes.
+	minTitleWordCutRunes = 25
+	maxTaskBytes         = 2000
+	maxReplyBytes        = 8000
+	maxSummaryBytes      = 16384
 )
 
 // Check is one verification check and its outcome, as shown to reviewers.
@@ -21,22 +25,14 @@ type Check struct {
 	Outcome string
 }
 
-// ChangedFile is one path the job changed, with the line counts the result page shows.
-type ChangedFile struct {
-	Path    string
-	Added   int
-	Deleted int
-	Binary  bool
-}
-
 // Change is what a reviewer needs to judge a job's pull request.
 type Change struct {
 	JobID string
 	Task  string
 	// Reply is the harness's own account of the change. It may be empty.
 	Reply string
-	// Files is the bounded list of changed paths. FilesTruncated says more changed.
-	Files          []ChangedFile
+	// Files is the bounded list of changed paths, as the result page shows them. FilesTruncated says more changed.
+	Files          []restjobs.ChangedFile
 	FilesTruncated bool
 	Checks         []Check
 	// NoChecksReason is a plain sentence saying why no checks ran. It is shown
@@ -65,9 +61,12 @@ func (c Change) Title() string {
 	for len(string(runes))+len("…") > maxTitleBytes {
 		runes = runes[:len(runes)-1]
 	}
-	// Cut at the last space in the window, however early: a long word after it must not be split.
+	// Keep a word-boundary cut only when it leaves enough of the title; otherwise
+	// a short first word would be the whole title and the long word is cut inside.
 	if cut := strings.LastIndexByte(string(runes), ' '); cut > 0 {
-		return strings.TrimRight(string(runes)[:cut], ".:;, ") + "…"
+		if words := strings.TrimRight(string(runes)[:cut], ".:;, "); utf8.RuneCountInString(words) >= minTitleWordCutRunes {
+			return words + "…"
+		}
 	}
 	return string(runes) + "…"
 }
@@ -106,7 +105,7 @@ func (c Change) Summary() string {
 }
 
 // changedSentence says what changed in the words the result page uses, so the pull request matches it.
-func changedSentence(files []ChangedFile, truncated bool) string {
+func changedSentence(files []restjobs.ChangedFile, truncated bool) string {
 	parts := make([]string, 0, len(files))
 	for _, file := range files {
 		path := "`" + oneLine(neutralize(strings.ReplaceAll(file.Path, "`", "'")), 200) + "`"

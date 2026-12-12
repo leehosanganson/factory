@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 func TestChangeTitleIsShortAndReadable(t *testing.T) {
@@ -31,6 +33,21 @@ func TestChangeTitleCutsAtAWordBoundary(t *testing.T) {
 	} {
 		if got := (Change{JobID: testJobID, Task: tc.task}).Title(); got != tc.want {
 			t.Errorf("Title() = %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestChangeTitleDoesNotCutToAShortPrefixOrInsideALongWord(t *testing.T) {
+	for _, tc := range []struct{ name, task, want string }{
+		// "a" alone would be the whole title; the long word is cut at its own window instead.
+		{"short first word", "a " + strings.Repeat("x", 120), "A " + strings.Repeat("x", 97) + "…"},
+		// The window keeps "Fix " and then cuts inside the path, which has no word boundary to keep.
+		{"short prefix before a path", "Fix " + strings.Repeat("p", 150), "Fix " + strings.Repeat("p", 95) + "…"},
+		// Trimming the punctuation leaves nothing, so the title must not become a bare ellipsis.
+		{"empty prefix after trim", ". " + strings.Repeat("x", 150), ". " + strings.Repeat("x", 97) + "…"},
+	} {
+		if got := (Change{JobID: testJobID, Task: tc.task}).Title(); got != tc.want {
+			t.Errorf("%s: Title() = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }
@@ -88,7 +105,7 @@ func TestChangeSummaryShowsWhatChangedBeforeChecks(t *testing.T) {
 	summary := Change{
 		JobID:  testJobID,
 		Task:   "add a greeting and a logo",
-		Files:  []ChangedFile{{Path: "hello.txt", Added: 3}, {Path: "README.md", Added: 1, Deleted: 1}, {Path: "logo.png", Binary: true}},
+		Files:  []restjobs.ChangedFile{{Path: "hello.txt", Added: 3}, {Path: "README.md", Added: 1, Deleted: 1}, {Path: "logo.png", Binary: true}},
 		Checks: []Check{{Name: "check-01", Outcome: "passed"}},
 	}.Summary()
 	want := "## What changed\n\nChanged 3 files: added 3 lines to `hello.txt`, added 1 line and removed 1 line from `README.md`, changed the binary file `logo.png`.\n\n## Checks\n\n"
@@ -97,8 +114,23 @@ func TestChangeSummaryShowsWhatChangedBeforeChecks(t *testing.T) {
 	}
 }
 
+func TestChangeSummaryWhatChangedNamesFilesLikeTheResultPage(t *testing.T) {
+	summary := Change{
+		JobID: testJobID,
+		Task:  "rename a file",
+		Files: []restjobs.ChangedFile{{Path: "we`ird\nname <!-- x.go", Added: 1}},
+	}.Summary()
+	want := "Changed 1 file: added 1 line to `we'ird name &lt;!-- x.go`.\n"
+	if !strings.Contains(summary, want) || strings.Count(summary, "`we'ird") != 1 {
+		t.Fatalf("summary does not name the file safely:\n%s", summary)
+	}
+	if strings.Contains(summary, "<!--") {
+		t.Fatalf("summary keeps an HTML comment from a file name:\n%s", summary)
+	}
+}
+
 func TestChangeSummaryWhatChangedSaysAtLeastWhenTruncated(t *testing.T) {
-	summary := Change{JobID: testJobID, Task: "tidy", Files: []ChangedFile{{Path: "a.go", Added: 1}}, FilesTruncated: true}.Summary()
+	summary := Change{JobID: testJobID, Task: "tidy", Files: []restjobs.ChangedFile{{Path: "a.go", Added: 1}}, FilesTruncated: true}.Summary()
 	if !strings.Contains(summary, "## What changed\n\nChanged at least 1 file: added 1 line to `a.go`.\n") {
 		t.Fatalf("summary does not say the list is cut short:\n%s", summary)
 	}
