@@ -60,12 +60,18 @@ async function signInAs(page: Page, fixture: Runtime, token: string) {
 async function shot(page: Page, name: string) {
   if (!screenshotDir) return;
   await mkdir(screenshotDir, { recursive: true });
-  const block = page.locator('.job-changes').first();
+  // Two crops: the What changed block alone, and the whole request result, which carries the delivery line and any Apply control.
+  const crops = [
+    ['', page.locator('.job-changes').first()],
+    ['result-', page.locator('.thread-result')],
+  ] as const;
   for (const [label, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
     await page.setViewportSize(viewport);
     for (const scheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme: scheme });
-      await block.screenshot({ path: join(screenshotDir, `${name}-${label}-${scheme}.png`) });
+      for (const [prefix, block] of crops) {
+        await block.screenshot({ path: join(screenshotDir, `${name}-${prefix}${label}-${scheme}.png`) });
+      }
     }
   }
   await page.emulateMedia({ colorScheme: 'light' });
@@ -142,7 +148,12 @@ test('operator: a projects-folder change points to Apply to project, not to GitH
   const job = page.locator('.thread-job').first();
   await expect(note(job)).toContainText('No pull request was opened, because this project is in your projects folder. Use Apply to project above to copy the change into the project.');
   await expect(note(job).getByRole('link')).toHaveCount(0);
-  await expect(job.getByRole('button', { name: 'Apply to project' })).toBeVisible();
+  // The Apply control is shown above the note, so the note's "above" is true on the page.
+  const apply = job.getByRole('button', { name: 'Apply to project' });
+  await expect(apply).toBeVisible();
+  const applyBox = await apply.boundingBox();
+  const noteBox = await note(job).boundingBox();
+  expect(applyBox && noteBox && applyBox.y < noteBox.y).toBe(true);
   await expect(page.locator('.delivery-line').first()).toHaveText('Saved in your projects folder. Use Apply to project to copy it into the project.');
   await shot(page, 'operator-folder');
 });
