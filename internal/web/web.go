@@ -423,7 +423,7 @@ func notebookProxyAllowed(path, method string) bool {
 		return method == http.MethodPost
 	case len(parts) == 3 && parts[0] != "" && parts[1] == "results" && parts[2] != "":
 		return method == http.MethodGet
-	case len(parts) == 4 && parts[0] != "" && parts[1] == "results" && parts[2] != "" && (parts[3] == "keep" || parts[3] == "discard" || parts[3] == "restore-before"):
+	case len(parts) == 4 && parts[0] != "" && parts[1] == "results" && parts[2] != "" && (parts[3] == "keep" || parts[3] == "discard" || parts[3] == "restore-before" || parts[3] == "combine" || parts[3] == "choose"):
 		return method == http.MethodPost
 	}
 	return false

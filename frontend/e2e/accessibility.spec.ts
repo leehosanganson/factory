@@ -219,7 +219,52 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
       await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
       await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-      await expect(page.getByRole('alert').filter({ hasText: 'Some pages changed since the agent started' })).toBeVisible();
+      await expect(page.getByRole('alert').filter({ hasText: 'Your pages changed while Factory was working' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Combine the changes', exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook review combining',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await mockCombine(page, 'running');
+      await signIn(page, fixture, fixture.token);
+      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
+      await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
+      await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+      await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+      await page.getByRole('button', { name: 'Combine the changes', exact: true }).click();
+      await page.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
+      await expect(page.getByRole('status').filter({ hasText: "Combining your changes with Factory's" })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook combined review',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await mockCombine(page, 'running');
+      await signIn(page, fixture, fixture.token);
+      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/combine-job-1'; });
+      await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
+      await expect(page.getByText("This combines your changes with Factory's.", { exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: 'notebook hand choices',
+    open: async (page, fixture) => {
+      await mockNotebooks(page);
+      await mockCombine(page, 'limit');
+      await signIn(page, fixture, fixture.token);
+      await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+      await page.evaluate(() => { window.location.hash = '#notebook/house-plan/result/review-job-1'; });
+      await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
+      await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+      await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+      await page.getByRole('button', { name: 'Combine the changes', exact: true }).click();
+      await page.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Keep mine', exact: true })).toBeVisible();
     },
   },
   {
@@ -255,6 +300,25 @@ async function mockNotebooks(page: Page) {
     if (path.includes('/history/')) return route.fulfill({ json: { version: { id: 'c'.repeat(40), time: updated, who: 'You', description: 'You edited Renovation plan' }, content: '# Renovation plan\n\nAn old version for the accessibility check.' } });
     return route.fulfill({ json: { page: info, content } });
   });
+}
+
+// mockCombine answers the combine route: 'running' starts a combine job that stays running, and 'limit' refuses
+// with the server's combine limit. The combined job's review carries the original request. Other routes fall through
+// to mockNotebooks, which is registered first.
+async function mockCombine(page: Page, answer: 'running' | 'limit') {
+  await page.route('**/ui/api/v1/folder/notebooks/house-plan/results/**', (route: Route) => {
+    const request = route.request();
+    const action = new URL(request.url()).pathname.split('/').pop();
+    if (request.method() === 'POST' && action === 'combine') {
+      if (answer === 'limit') return route.fulfill({ status: 409, json: { error: { code: 'combine_limit', message: 'Factory has already combined these changes twice. Keep one of the results, or discard them.' } } });
+      return route.fulfill({ status: 202, json: { job: { id: 'combine-job-1', status: 'queued' }, replayed: false, links: {} } });
+    }
+    if (request.method() === 'GET' && action === 'combine-job-1') {
+      return route.fulfill({ json: { kept: false, pages: [], truncated: false, combined: { request: 'Add the builder questions and the kitchen sink to the plan.' } } });
+    }
+    return route.fallback();
+  });
+  await page.route('**/ui/api/v1/jobs/combine-job-1', (route: Route) => route.fulfill({ json: { id: 'combine-job-1', status: 'running' } }));
 }
 
 function describe(violations: Violation[]) {

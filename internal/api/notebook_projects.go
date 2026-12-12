@@ -81,6 +81,8 @@ type notebookRegistry struct {
 	// combines maps a combine request's idempotency key to the job it admitted, so a retry
 	// returns that job without running the Worker's checks again. It is kept in memory only.
 	combines map[combineKey]combineReplay
+	// chooses maps a hand choice's idempotency key to the answer it got, so a retry gets it again.
+	chooses map[combineKey]chooseReplay
 }
 
 func newNotebookRegistry(now func() time.Time) *notebookRegistry {
@@ -242,7 +244,7 @@ type notebookRoute struct {
 }
 
 // notebookResultActions are the actions on a result, after its review route.
-var notebookResultActions = []string{"keep", "discard", "restore-before", "combine"}
+var notebookResultActions = []string{"keep", "discard", "restore-before", "combine", "choose"}
 
 func isNotebookPath(path string) bool {
 	return path == "/v1/folder/notebooks" || strings.HasPrefix(path, "/v1/folder/notebooks/")
@@ -356,18 +358,9 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	args := map[string]string{"short_id": route.result[:8]}
 	switch route.resultAction {
 	case "":
-		h.notebookCall(w, r, http.StatusOK, "review", route.name, args)
+		h.reviewResult(w, r, route.name, job, args)
 	case "keep":
-		args["request"] = job.Request.Task
-		if combine := job.Request.Combine; combine != nil {
-			// A combine result is kept under the original request, and it replaces the result it combined.
-			args["request"] = combine.Request
-			args["supersedes"] = combine.Result[:8]
-			if combine.Original != combine.Result {
-				// A combine of a combine also replaces the root original it came from.
-				args["supersedes"] += "," + combine.Original[:8]
-			}
-		}
+		keepArgs(job, args)
 		h.notebookCall(w, r, http.StatusOK, "keep", route.name, args)
 	case "discard":
 		h.notebookCall(w, r, http.StatusOK, "discard", route.name, args)
@@ -375,6 +368,24 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		h.notebookCall(w, r, http.StatusOK, "restore_before", route.name, args)
 	case "combine":
 		h.combineResult(w, r, route.name, job)
+	case "choose":
+		h.chooseResult(w, r, route.name, job, args)
+	}
+}
+
+// keepArgs adds the request and the superseded results that a Keep of this job sends to the
+// Worker. A combine result is kept under the original request, and it replaces the result it
+// combined; a combine of a combine also replaces the root original it came from.
+func keepArgs(job restjobs.Snapshot, args map[string]string) {
+	args["request"] = job.Request.Task
+	combine := job.Request.Combine
+	if combine == nil {
+		return
+	}
+	args["request"] = combine.Request
+	args["supersedes"] = combine.Result[:8]
+	if combine.Original != combine.Result {
+		args["supersedes"] += "," + combine.Original[:8]
 	}
 }
 
@@ -608,6 +619,14 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusConflict, "result_restored", message)
 	case "result_released":
 		writeError(w, http.StatusConflict, "result_released", message)
+	case "result_handled":
+		writeError(w, http.StatusConflict, "result_handled", message)
+	case "keep_both_too_long":
+		writeError(w, http.StatusConflict, "keep_both_too_long", message)
+	case "result_settled_elsewhere":
+		writeError(w, http.StatusConflict, "result_settled_elsewhere", message)
+	case "result_superseded":
+		writeError(w, http.StatusConflict, "result_superseded", message)
 	case "result_not_kept":
 		writeError(w, http.StatusConflict, "result_not_kept", message)
 	case "result_unsupported":

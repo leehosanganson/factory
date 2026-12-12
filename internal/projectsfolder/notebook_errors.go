@@ -26,7 +26,24 @@ var (
 	ErrResultSuperseded  = errors.New("A combined version of this result is already kept, so this result is done.")
 	ErrNoClash           = errors.New("These changes no longer clash. Keep them instead.")
 	ErrResultReleased    = errors.New("A combined version of this result was restored, so its changes are not in the notebook. Discard this result to remove it.")
+	ErrResultHandled     = errors.New("You kept your own pages, so this result is done.")
+	ErrSettledElsewhere  = errors.New("You already settled these changes another way.")
+	ErrKeepBothTooLong   = errors.New("Keeping both versions would make a page too long. Choose one version instead.")
 )
+
+// BothTooLongError is ErrKeepBothTooLong for a named page, so the person can see which one is too long.
+type BothTooLongError struct {
+	Page string
+}
+
+func (e *BothTooLongError) Error() string {
+	return "Keeping both versions would make " + e.Page + " too long. Choose one version instead."
+}
+
+// Is makes the named error match ErrKeepBothTooLong, which is the code the API reports.
+func (e *BothTooLongError) Is(target error) bool {
+	return target == ErrKeepBothTooLong
+}
 
 // NotebookErrors lists every notebook error, so tests can check the wording of each one.
 var NotebookErrors = []error{
@@ -34,4 +51,5 @@ var NotebookErrors = []error{
 	ErrPageUnsupported, ErrNotebookFull, ErrBadPageName, ErrBadTitle, ErrUnknownTemplate,
 	ErrVersionNotFound, ErrResultKept, ErrResultRestored, ErrResultNotKept, ErrResultMissing, ErrResultUnsupported,
 	ErrChangesClash, ErrPagesChangedSince, ErrResultSuperseded, ErrNoClash, ErrResultReleased,
+	ErrResultHandled, ErrSettledElsewhere, ErrKeepBothTooLong,
 }
