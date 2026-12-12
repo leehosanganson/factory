@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { QrCode } from './qr-code';
 
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
@@ -8,6 +9,15 @@ async function call(csrf: string, body?: Record<string, string>): Promise<Status
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data?.error?.message || `Request failed (${response.status}).`);
   return data as Status;
+}
+
+// newAlertLink makes a public ntfy link with a random topic: 18 bytes (144 bits) in
+// base64url, so no one can guess it. The browser makes it, and the server stores it.
+function newAlertLink() {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return `https://ntfy.sh/factory-${token}`;
 }
 
 // usePhoneAlerts holds an operator's phone alert link (an ntfy topic, or a Slack or
@@ -20,6 +30,9 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  // setupLink is the link made by the one-tap setup, kept in memory only so its code
+  // shows right after setup. It is never stored in the browser or shown again.
+  const [setupLink, setSetupLink] = useState('');
   const field = useRef<HTMLInputElement | null>(null);
   const savedPanel = useRef<HTMLDivElement | null>(null);
   const setupButton = useRef<HTMLButtonElement | null>(null);
@@ -57,9 +70,22 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
     }
   }
 
+  // oneTap saves a new random ntfy link and sends the test, so the person only scans the code.
+  async function oneTap() {
+    const url = newAlertLink();
+    moveTo.current = 'saved';
+    if (!await act({ action: 'save', url, origin: window.location.origin }, () => '')) {
+      moveTo.current = null;
+      return;
+    }
+    setSetupLink(url);
+    await act({ action: 'test' }, () => 'Saved. A test alert was sent. Check your phone or chat.', 'Saved, but the test alert was not sent: ');
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const url = String(new FormData(event.currentTarget).get('url') || '').trim();
+    setSetupLink('');
     moveTo.current = 'saved';
     if (!await act({ action: 'save', url, origin: window.location.origin }, () => '')) {
       moveTo.current = null;
@@ -70,6 +96,7 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   }
 
   async function turnOff() {
+    setSetupLink('');
     moveTo.current = 'setup';
     if (!await act({ action: 'remove' }, () => 'Phone alerts are off.')) moveTo.current = null;
   }
@@ -77,10 +104,25 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   function begin() { setOpen(true); setNote(''); setError(''); }
   function cancel() { setOpen(false); setError(''); }
 
-  return { status, linked: Boolean(status?.configured), open, busy, note, error, field, savedPanel, setupButton, act, save, turnOff, begin, cancel };
+  return { status, linked: Boolean(status?.configured), open, busy, note, error, setupLink, hideSetupLink: () => setSetupLink(''), field, savedPanel, setupButton, act, oneTap, save, turnOff, begin, cancel };
 }
 
 export type PhoneAlertsState = ReturnType<typeof usePhoneAlerts>;
+
+// PhoneAlertsSetupCode shows the code right after the one-tap setup, so a phone can
+// subscribe by scanning it. It disappears on reload, Turn off, or Hide code.
+export function PhoneAlertsSetupCode({ s, link }: { s: PhoneAlertsState; link: string }) {
+  const [copied, setCopied] = useState(false);
+  function copy() {
+    void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => { /* the link is on screen to copy by hand */ });
+  }
+  return <div className="phone-alerts phone-alerts-code">
+    <p>Install the free ntfy app on your phone. Scan this code with your phone's camera, or copy the link, then subscribe to it in the app. A test message is waiting.</p>
+    <QrCode text={link} label="QR code for the ntfy app"/>
+    <div className="notify-address"><code>{link}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
+    <div className="notify-actions"><button className="secondary" type="button" onClick={s.hideSetupLink}>Hide code</button></div>
+  </div>;
+}
 
 // PhoneAlertsSaved is the saved panel, shown inside the phone card once a link is set.
 export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
