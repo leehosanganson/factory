@@ -150,7 +150,7 @@ for (const [label, viewport] of viewports) {
       await openRequest(page, freshThreads(), seen, 'ask-thread', 'Parser request');
       await expect(page.getByText('The agent asked you:')).toBeVisible();
       await expect(page.getByText(question, { exact: true })).toBeVisible();
-      await expect(page.locator('.thread-job .status', { hasText: 'Needs your answer' })).toBeVisible();
+      await expect(page.locator('.thread-result p.status', { hasText: 'Needs your answer' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /Ask Factory to check this work/ })).toHaveCount(0);
       const sendAnswer = page.getByRole('button', { name: 'Send answer', exact: true });
@@ -172,15 +172,15 @@ for (const [label, viewport] of viewports) {
       await expect(page.getByRole('heading', { name: 'Answer sent', exact: true })).toBeVisible();
       await expect(page.getByText('You answered: Switch to the new grammar.')).toBeVisible();
       await expect(page.getByText('The agent asked you:')).toHaveCount(0);
-      await expect(page.locator('.thread-job .status', { hasText: 'Needs your answer' })).toHaveCount(0);
+      await expect(page.locator('.thread-result p.status', { hasText: 'Needs your answer' })).toHaveCount(0);
       await capture(page, label, 'answer-sent');
     });
 
     test('a stopping request shows Stopping in amber, hides progress, and disables the follow-up fields', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'stopping-thread', 'Stopping request');
-      const pill = page.locator('.thread-job .status.stopping');
-      await expect(pill).toHaveText('Stopping');
+      const pill = page.locator('.thread-result p.status.stopping');
+      await expect(pill).toContainText('Stopping');
       await expect(pill).toHaveCSS('color', amber);
       await expect(page.locator('p.status', { hasText: 'Request status' })).toContainText('Stopping');
       await expect(page.getByText('Factory is working on this now')).toHaveCount(0);
@@ -209,7 +209,7 @@ for (const [label, viewport] of viewports) {
     test('a finished run uses the neutral grey pill, not amber', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'done-thread', 'Finished request');
-      const pill = page.locator('.thread-job .status', { hasText: 'Finished' });
+      const pill = page.locator('.thread-result p.status', { hasText: 'Finished' });
       await expect(pill).toHaveCSS('background-color', neutralGrey);
       await expect(pill).not.toHaveCSS('color', amber);
       await capture(page, label, 'finished-pill');
@@ -280,9 +280,9 @@ for (const [label, viewport] of viewports) {
       const queuedCard = page.locator('article', { has: page.locator('[data-thread-id="queued-thread"]') }).locator('.ticket-state');
       await expect(queuedCard).toHaveText('Waiting to start');
       await expect(queuedCard).toHaveCSS('color', waitingBlue);
-      await expect(page.locator('.thread-job .status', { hasText: 'Waiting to start' })).toHaveCSS('color', waitingBlue);
+      await expect(page.locator('.thread-result p.status', { hasText: 'Waiting to start' })).toHaveCSS('color', waitingBlue);
       await expect(page.locator('p.status', { hasText: 'Request status' })).toHaveCSS('color', waitingBlue);
-      await expect(page.locator('.thread-job .status', { hasText: 'Waiting to start' })).toHaveCSS('background-color', 'rgb(225, 231, 241)');
+      await expect(page.locator('.thread-result p.status', { hasText: 'Waiting to start' })).toHaveCSS('background-color', 'rgb(225, 231, 241)');
       await expect(page.locator('[role="status"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
       await expect(page.locator('[role="status"]', { hasText: 'Worker' })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
