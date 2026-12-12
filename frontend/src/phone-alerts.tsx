@@ -117,7 +117,7 @@ export function PhoneAlertsSetupCode({ s, link }: { s: PhoneAlertsState; link: s
     void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => { /* the link is on screen to copy by hand */ });
   }
   return <div className="phone-alerts phone-alerts-code">
-    <p>Install the free ntfy app on your phone, scan this code, and you will get a test message.</p>
+    <p>Install the free ntfy app on your phone. Scan this code with your phone's camera, or copy the link, then subscribe to it in the app. A test message is waiting.</p>
     <QrCode text={link} label="QR code for the ntfy app"/>
     <div className="notify-address"><code>{link}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
     <div className="notify-actions"><button className="secondary" type="button" onClick={s.hideSetupLink}>Hide code</button></div>
