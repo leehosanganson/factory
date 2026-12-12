@@ -144,13 +144,13 @@ test('AI model settings picks the AI service and model from the Worker list', { 
   await expect(service).toHaveValue('litellm');
   await expect(service.locator('option')).toHaveText(['local', 'litellm', 'Other (type a name)']);
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('1');
-  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['litellm / chatgpt/gpt-6-astra', 'Type a different model…']);
+  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['litellm — chatgpt/gpt-6-astra', 'Type a different model…']);
   await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
 
   // Picking a service starts from its first model, so the operator only has to choose the service.
   await service.selectOption('local');
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('0');
-  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['local / safe-model', 'Type a different model…']);
+  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['local — safe-model', 'Type a different model…']);
 
   // Other reveals a typed name for a local or self-hosted service, and an unlisted spelling gets a hint.
   await service.selectOption('other');
@@ -175,13 +175,50 @@ test('a saved AI service the Worker does not report keeps every model in the Mod
   // The saved name is typed, so the Model list still offers every reported model and a different one can be picked.
   await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('other');
   await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveValue('openia');
-  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['local / safe-model', 'litellm / chatgpt/gpt-6-astra', 'Type a different model…']);
-  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'litellm / chatgpt/gpt-6-astra' });
+  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['local — safe-model', 'litellm — chatgpt/gpt-6-astra', 'Type a different model…']);
+  await page.getByLabel('Model', { exact: true }).selectOption({ label: 'litellm — chatgpt/gpt-6-astra' });
   await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('litellm');
   await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
 });
 
-test('a newer test started elsewhere stops this check without confirming', { tag: '@core' }, async ({ page }) => {
+test('AI model settings offers known services and explains a model name until the helper reports its list', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const settings = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
+  const saves: Record<string, unknown>[] = [];
+  await page.route('**/ui/api/v1/harness', async (route) => {
+    if (route.request().method() === 'POST') {
+      const input = route.request().postDataJSON();
+      if (input.action === 'save') saves.push(input);
+      await route.fulfill({ json: settings });
+    } else {
+      await route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: [] } });
+    }
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  const service = page.getByLabel('AI service name', { exact: true });
+  await expect(service.locator('option')).toHaveText(['Choose a service', 'Anthropic', 'OpenAI', 'Google', 'Other (type a name)']);
+  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('A model is the AI that does the work.')).toBeVisible();
+  await service.selectOption('openai');
+  await page.getByLabel('Model name', { exact: true }).fill('gpt-6.2-sol');
+  await page.getByRole('button', { name: 'Save, test and use this model', exact: true }).click();
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0]).toMatchObject({ provider: 'openai', model: 'gpt-6.2-sol' });
+  await expect(page.getByRole('button', { name: 'Save, test and use this model', exact: true })).toBeEnabled();
+
+  // Other still takes a typed name for a local or self-hosted service.
+  await service.selectOption('other');
+  await page.getByLabel('Other AI service name', { exact: true }).fill('local');
+  await page.getByLabel('Model name', { exact: true }).fill('safe-model');
+  await page.getByRole('button', { name: 'Save, test and use this model', exact: true }).click();
+  await expect.poll(() => saves.length).toBe(2);
+  expect(saves[1]).toMatchObject({ provider: 'local', model: 'safe-model' });
+});
+
+test('a newer test started elsewhere stops this check without confirming',{ tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   let settings = { revision: 1, validation: 0, provider: 'local', model: 'safe-model', status: '', confirmed: false };
   const actions: string[] = [];
@@ -291,7 +328,8 @@ test('AI model settings labels every field and says why actions are off', { tag:
   await expect(page.getByText('Choose an AI service and a model to test.', { exact: true })).toBeVisible();
   await expect(page.getByText('Not in use yet. Press the button to save, test and use this model.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use this model for new work', exact: true })).toHaveCount(0);
-  await page.getByLabel('AI service name', { exact: true }).fill('local');
+  await page.getByLabel('AI service name', { exact: true }).selectOption('other');
+  await page.getByLabel('Other AI service name', { exact: true }).fill('local');
   await page.getByLabel('Model name', { exact: true }).fill('safe-model');
   await expect(save).toBeEnabled();
   await expect(page.getByText('You have unsaved changes. Save and test them to check this model.', { exact: true })).toBeVisible();
