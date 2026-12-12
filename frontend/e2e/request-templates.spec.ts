@@ -184,6 +184,26 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   expect(writes[0].body).toMatchObject({ project: 'fixture', name: 'Opening hours', task: hours.task, agent: 'codex' });
 });
 
+test('a failed saved requests load says so, and Try again loads them', async ({ page }) => {
+  await mockTemplates(page, []);
+  await mockJobs(page);
+  let failing = true;
+  await page.route('**/ui/api/v1/templates**', (route) => (failing && route.request().method() === 'GET'
+    ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } })
+    : route.fallback()));
+  await openWorkbench(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByText('Saved requests', { exact: true }).click();
+  const panel = page.locator('.request-templates-panel');
+  await expect(panel.getByRole('status').filter({ hasText: 'Factory could not load your saved requests.' })).toBeVisible();
+  await expect(panel.getByText('Not loaded', { exact: true })).toBeVisible();
+  failing = false;
+  await panel.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(panel.getByText('Save a finished request to reuse its wording.', { exact: true })).toBeVisible();
+  await expect(panel.getByText('0 saved', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+});
+
 test('an empty saved requests panel says how to save one', async ({ page }) => {
   await mockTemplates(page, []);
   await mockJobs(page);

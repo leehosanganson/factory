@@ -448,3 +448,23 @@ test('the notebook screens pass the wording and layout checks at both widths', a
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await expectNoBannedNotebookWords(page);
 });
+
+test('a notebook list that cannot load says so, and Try again loads it', async ({ page }) => {
+  const mock = freshMock();
+  const runtime = await fixture();
+  let failing = true;
+  await page.route('**/ui/api/v1/folder/notebooks**', (route) => (failing && route.request().method() === 'GET'
+    ? route.fulfill({ status: 500, body: 'unreadable' })
+    : serveNotebooks(route, mock)));
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  const alert = page.getByRole('alert').filter({ has: page.getByRole('button', { name: 'Try again', exact: true }) });
+  await expect(alert).toBeVisible();
+  failing = false;
+  await alert.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
