@@ -60,6 +60,8 @@ func configuredCheckPlan(checks [][]string) remoteCheckPlan {
 // planRemoteChecks chooses operator-configured checks first. Otherwise the
 // project's chosen preset decides; automatic (or a missing or unknown preset)
 // uses advisory project checks detected in worktree, unless auto_checks is disabled.
+// Automatic falls back to the website check only when no project checks are
+// detected and the worktree has HTML pages; detected checks never run with it.
 func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree, preset string) remoteCheckPlan {
 	if len(config.VerificationChecks) > 0 {
 		return configuredCheckPlan(config.VerificationChecks)
@@ -78,7 +80,10 @@ func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree, preset str
 		plan.checks = append(plan.checks, remoteCheck{Name: detected.ID, Argv: detected.Argv, Advisory: true})
 	}
 	if len(plan.checks) > 0 {
-		plan.limitation = ""
+		return remoteCheckPlan{checks: plan.checks}
+	}
+	if website := websiteCheckPlan(worktree); len(website.checks) > 0 {
+		return website
 	}
 	return plan
 }

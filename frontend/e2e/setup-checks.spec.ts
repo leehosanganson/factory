@@ -79,7 +79,7 @@ test('adding a project offers the check choice, and saving it sets the first req
   const setup = page.locator('.project-setup-checks');
   await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeVisible();
   await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeFocused();
-  await expect(setup.getByText('Automatic runs the tests and checks the project already has', { exact: false })).toBeVisible();
+  await expect(setup.getByText("Automatic runs the project's own tests, or checks the pages and links of a website that has none.", { exact: false })).toBeVisible();
   await expect(setup.getByRole('radio', { name: /Automatic/ })).toBeChecked();
   await setup.getByRole('radio', { name: /Check the website's pages and links/ }).check();
   await setup.getByRole('button', { name: 'Save', exact: true }).click();

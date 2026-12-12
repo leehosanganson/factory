@@ -248,3 +248,51 @@ func TestAdvisoryEnvironmentKeysAreExactAndGOPATHIsRemoved(t *testing.T) {
 		t.Fatalf("per-run GOPATH remains after the run: %v", err)
 	}
 }
+
+func TestAutomaticChecksFallBackToWebsiteOnlyWithoutProjectChecks(t *testing.T) {
+	fakeToolPath(t, "make")
+	off := false
+	site := map[string]string{"index.html": `<html></html>`}
+	tests := []struct {
+		name      string
+		config    restserver.RemoteWorkerConfig
+		files     map[string]string
+		wantNames []string
+		wantLimit string
+	}{
+		{name: "pages without tests run the website check", config: configRemoteWithChecks(nil, nil), files: site, wantNames: []string{restjobs.VerificationCheckWebsite}},
+		{name: "tests with pages run only the tests", config: configRemoteWithChecks(nil, nil), files: map[string]string{"index.html": `<html></html>`, "Makefile": "test:\n\ttrue\n"}, wantNames: []string{restjobs.VerificationCheckTests}},
+		{name: "nothing to check keeps the no-checks limitation", config: configRemoteWithChecks(nil, nil), files: map[string]string{"README.md": "hi"}, wantLimit: restjobs.LimitationNoProjectChecksFound},
+		{name: "auto checks disabled does not fall back to the website", config: configRemoteWithChecks(nil, &off), files: site, wantLimit: restjobs.LimitationNoChecksConfigured},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeSiteFiles(t, dir, tt.files)
+			plan := planRemoteChecks(tt.config, dir, restjobs.ProjectChecksAutomatic)
+			var names []string
+			for _, check := range plan.checks {
+				names = append(names, check.Name)
+			}
+			if strings.Join(names, ",") != strings.Join(tt.wantNames, ",") {
+				t.Fatalf("checks = %v, want %v", names, tt.wantNames)
+			}
+			if plan.limitation != tt.wantLimit {
+				t.Fatalf("limitation = %q, want %q", plan.limitation, tt.wantLimit)
+			}
+		})
+	}
+}
+
+func TestAutomaticWebsiteFallbackRunsAndNeverFailsTheJob(t *testing.T) {
+	dir := t.TempDir()
+	writeSiteFiles(t, dir, map[string]string{"index.html": `<a href="missing.html">gone</a>`})
+	plan := planRemoteChecks(configRemoteWithChecks(nil, nil), dir, restjobs.ProjectChecksAutomatic)
+	evidence, err := runRemoteCheckPlan(context.Background(), dir, plan, "")
+	if err != nil {
+		t.Fatalf("website fallback failed the job: %v", err)
+	}
+	if len(evidence.Checks) != 1 || evidence.Checks[0].Name != restjobs.VerificationCheckWebsite || evidence.Checks[0].Outcome != restjobs.VerificationFailed {
+		t.Fatalf("evidence = %+v, want a failed website check", evidence.Checks)
+	}
+}
