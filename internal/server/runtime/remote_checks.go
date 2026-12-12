@@ -90,6 +90,39 @@ func websiteCheckPlan(worktree string) remoteCheckPlan {
 	return remoteCheckPlan{checks: []remoteCheck{{Name: restjobs.VerificationCheckWebsite, Website: true, Pages: pages.pages, PagesCapped: pages.capped}}}
 }
 
+// pullRequestCheckName names a planned check in the pull request. A command
+// check shows its command; the website check runs no command, so it gets a plain name.
+func pullRequestCheckName(check remoteCheck) string {
+	if check.Website {
+		return websiteCheckName(len(check.Pages), check.PagesCapped)
+	}
+	return strings.Join(check.Argv, " ")
+}
+
+func websiteCheckName(pages int, capped bool) string {
+	if capped {
+		return fmt.Sprintf("Website pages and links (%d+ pages)", pages)
+	}
+	if pages == 1 {
+		return "Website pages and links (1 page)"
+	}
+	return fmt.Sprintf("Website pages and links (%d pages)", pages)
+}
+
+// noChecksReason is the plain sentence the pull request gives when no checks
+// ran. It returns "" when no check is set up, so the pull request says so.
+func noChecksReason(limitation string) string {
+	switch limitation {
+	case restjobs.LimitationChecksChosenNone:
+		return "The project owner chose to check this change themselves."
+	case restjobs.LimitationNoWebPagesFound:
+		return "Factory found no web pages (.html files) to check."
+	case restjobs.LimitationNotebookChecksSkipped:
+		return "Factory did not run checks because this is a notebook."
+	}
+	return ""
+}
+
 func (p remoteCheckPlan) evidence() restjobs.VerificationEvidence {
 	evidence := restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(p.checks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}}
 	if p.limitation != "" {

@@ -6,7 +6,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
@@ -162,13 +161,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var publication *restjobs.RemotePublicationResult
 	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {
 		var commit string
-		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
-		// The Worker names checks by their command in the pull request only;
-		// Controller evidence keeps the check-NN or detected-ID names.
+		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text, NoChecksReason: noChecksReason(plan.limitation)}
+		// The Worker names checks in the pull request only; Controller evidence
+		// keeps the check-NN or detected-ID names.
 		for i, check := range evidence.Checks {
 			name := check.Name
 			if i < len(plan.checks) {
-				name = strings.Join(plan.checks[i].Argv, " ")
+				name = pullRequestCheckName(plan.checks[i])
 			}
 			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
 		}

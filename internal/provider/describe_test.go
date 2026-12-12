@@ -51,8 +51,36 @@ func TestChangeSummaryShowsWhatChangedAndHowItWasChecked(t *testing.T) {
 
 func TestChangeSummaryWithoutReplyOrChecks(t *testing.T) {
 	summary := Change{JobID: testJobID, Task: "tidy"}.Summary()
-	if strings.Contains(summary, "## Summary") || !strings.Contains(summary, "No checks are configured") {
+	if strings.Contains(summary, "## Summary") || !strings.Contains(summary, "No checks are set up for this project. Test the change yourself before merging.") {
 		t.Fatalf("summary:\n%s", summary)
+	}
+}
+
+func TestChangeSummaryExplainsWhyNoChecksRan(t *testing.T) {
+	for _, tc := range []struct{ reason, want string }{
+		{"The project owner chose to check this change themselves.", "The project owner chose to check this change themselves. Test the change yourself before merging.\n"},
+		{"Factory found no web pages (.html files) to check.", "Factory found no web pages (.html files) to check. Test the change yourself before merging.\n"},
+		{"", "No checks are set up for this project. Test the change yourself before merging.\n"},
+	} {
+		summary := Change{JobID: testJobID, Task: "tidy", NoChecksReason: tc.reason}.Summary()
+		if !strings.Contains(summary, "## Checks\n\n"+tc.want) || strings.Contains(summary, "configured for this Worker") {
+			t.Errorf("reason %q: summary does not say why no checks ran:\n%s", tc.reason, summary)
+		}
+	}
+}
+
+func TestChangeSummaryNamesTheWebsiteCheckAndIgnoresTheReasonWhenChecksRan(t *testing.T) {
+	summary := Change{
+		JobID:          testJobID,
+		Task:           "publish the pages",
+		NoChecksReason: "The project owner chose to check this change themselves.",
+		Checks:         []Check{{Name: "Website pages and links (3 pages)", Outcome: "passed"}},
+	}.Summary()
+	if !strings.Contains(summary, "- ✅ `Website pages and links (3 pages)` passed\n") {
+		t.Fatalf("summary does not name the website check:\n%s", summary)
+	}
+	if strings.Contains(summary, "chose to check") || strings.Contains(summary, "Test the change yourself") {
+		t.Fatalf("summary gives a no-check reason although checks ran:\n%s", summary)
 	}
 }
 
