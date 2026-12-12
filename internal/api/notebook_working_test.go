@@ -16,6 +16,9 @@ import (
 // "working" call with the short IDs that still wait for review.
 func workingHandOffs(t *testing.T, handler *Handler, waiting ...string) []workingHandOff {
 	t.Helper()
+	// The list asks the Worker only after a Worker has synced, so report one before the
+	// request starts. Otherwise the request can race ahead and be refused as "no Worker".
+	notebookWorkerSync(handler)
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
@@ -130,6 +133,7 @@ func TestWorkingListSurvivesOneNotebookCallFailing(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	notebookWorkerSync(handler)
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
