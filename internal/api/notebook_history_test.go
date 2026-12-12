@@ -14,6 +14,7 @@ import (
 func historyAnswer(t *testing.T, handler *Handler, method, path, body string, result notebookResultDTO) (*httptest.ResponseRecorder, notebookOpDeliver) {
 	t.Helper()
 	answered := make(chan *httptest.ResponseRecorder, 1)
+	notebookWorkerSync(handler)
 	go func() {
 		answered <- operatorRequest(handler, method, path, body)
 	}()

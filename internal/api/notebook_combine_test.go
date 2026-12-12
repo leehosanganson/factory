@@ -29,6 +29,7 @@ func operatorRequestWithKey(handler *Handler, method, path, key string) *httptes
 func combineAnswer(t *testing.T, handler *Handler, path, key string, result notebookResultDTO) (*httptest.ResponseRecorder, notebookOpDeliver) {
 	t.Helper()
 	answered := make(chan *httptest.ResponseRecorder, 1)
+	notebookWorkerSync(handler)
 	go func() {
 		answered <- operatorRequestWithKey(handler, http.MethodPost, path, key)
 	}()

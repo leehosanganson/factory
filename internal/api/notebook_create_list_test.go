@@ -16,6 +16,7 @@ func TestNotebookCreatedThroughTheAPIIsListedBeforeTheNextFolderReport(t *testin
 	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{}})
 
 	answered := make(chan *httptest.ResponseRecorder, 1)
+	notebookWorkerSync(handler)
 	go func() {
 		answered <- operatorRequest(handler, http.MethodPost, "/v1/folder/notebooks", `{"title":"House renovation","template":"house-renovation"}`)
 	}()

@@ -33,6 +33,7 @@ func TestDigestAsksTheNotebookWhichResultsWaitForReview(t *testing.T) {
 	}
 
 	answered := make(chan *httptest.ResponseRecorder, 1)
+	notebookWorkerSync(handler)
 	go func() {
 		answered <- operatorRequest(handler, http.MethodGet, "/v1/digest", "")
 	}()
