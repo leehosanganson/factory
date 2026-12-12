@@ -83,7 +83,7 @@ test('each setup gets a new random topic that is not reused', async ({ page }) =
 
 test('the topic is shown only after setup, not after a reload', async ({ page }) => {
   const status = { available: true, configured: false };
-  const { posted, token } = await openRequests(page, (body) => {
+  const { posted } = await openRequests(page, (body) => {
     if (body.action === 'save') Object.assign(status, linkStatus);
     return { json: { ...status } };
   }, status);
@@ -92,8 +92,9 @@ test('the topic is shown only after setup, not after a reload', async ({ page })
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   const url = posted[0]!.url!;
 
+  // The session cookie keeps the operator signed in across the reload. The sign-in form
+  // shows only until that session is read, so wait for the dashboard rather than typing into it.
   await page.reload();
-  // The session cookie survives a reload, so the dashboard opens signed in without a second sign-in.
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(phoneCard(page).getByText('Phone alerts are on:', { exact: false })).toBeVisible();
   await expect(page.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);

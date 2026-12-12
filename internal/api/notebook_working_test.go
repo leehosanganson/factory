@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +17,9 @@ import (
 // "working" call with the short IDs that still wait for review.
 func workingHandOffs(t *testing.T, handler *Handler, waiting ...string) []workingHandOff {
 	t.Helper()
+	// The list asks the Worker only after a Worker has synced, so report one before the
+	// request starts. Otherwise the request can race ahead and be refused as "no Worker".
+	notebookWorkerSync(handler)
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
@@ -130,6 +134,7 @@ func TestWorkingListSurvivesOneNotebookCallFailing(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	notebookWorkerSync(handler)
 	answered := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
 		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
@@ -175,6 +180,83 @@ func TestWorkingListSurvivesOneNotebookCallFailing(t *testing.T) {
 	for _, item := range body.HandOffs {
 		if item.Status == restjobs.StatusQueued && item.ChangesWaiting {
 			t.Fatalf("queued hand-off marked as waiting: %+v", item)
+		}
+	}
+}
+
+// The Working on list reads every page of the operator's Threads, so a hand-off in a Thread past the first
+// page is still listed. The oldest Thread is the last one on the list's final page.
+func TestWorkingListReadsEveryThreadPage(t *testing.T) {
+	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	manager := newTestManager(t, restjobs.Config{QueueCapacity: 128, MaxConcurrentJobs: 1, MaxRecords: 256, MaxEventsPerJob: 10, MaxTaskBytes: 128})
+	handler := newPrincipalTestHandler(t, manager, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true})
+	handler.config.DashboardOperatorID = "admin"
+	handler.notebooks = newNotebookRegistry(func() time.Time { return clock })
+	handler.folders = newFolderRegistry(func() time.Time { return clock })
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
+		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
+	}})
+	for i := range restjobs.MaxThreadListLimit + 1 {
+		if _, _, err := manager.AdmitThreadAs(fmt.Sprintf("paged-%03d", i), "admin", restjobs.Request{Repository: "plan", Task: fmt.Sprintf("task %03d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("working status = %d body = %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		HandOffs []workingHandOff `json:"hand_offs"`
+		More     bool             `json:"more"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.HandOffs) != restjobs.MaxThreadListLimit+1 || body.More {
+		t.Fatalf("hand-offs = %d more = %t, want %d and false", len(body.HandOffs), body.More, restjobs.MaxThreadListLimit+1)
+	}
+	oldest := body.HandOffs[len(body.HandOffs)-1]
+	if oldest.Request != "task 000" || oldest.Status != restjobs.StatusQueued {
+		t.Fatalf("oldest hand-off = %+v, want the first queued task", oldest)
+	}
+}
+
+// A list that reads only the first Thread pages says so with more, and leaves out the Threads beyond them.
+func TestWorkingListReportsMoreWhenThreadPagesAreCut(t *testing.T) {
+	previous := workingMaxThreadPages
+	workingMaxThreadPages = 1
+	t.Cleanup(func() { workingMaxThreadPages = previous })
+	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	manager := newTestManager(t, restjobs.Config{QueueCapacity: 128, MaxConcurrentJobs: 1, MaxRecords: 256, MaxEventsPerJob: 10, MaxTaskBytes: 128})
+	handler := newPrincipalTestHandler(t, manager, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true})
+	handler.config.DashboardOperatorID = "admin"
+	handler.notebooks = newNotebookRegistry(func() time.Time { return clock })
+	handler.folders = newFolderRegistry(func() time.Time { return clock })
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
+		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
+	}})
+	for i := range restjobs.MaxThreadListLimit + 1 {
+		if _, _, err := manager.AdmitThreadAs(fmt.Sprintf("cut-%03d", i), "admin", restjobs.Request{Repository: "plan", Task: fmt.Sprintf("task %03d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("working status = %d body = %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		HandOffs []workingHandOff `json:"hand_offs"`
+		More     bool             `json:"more"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !body.More || len(body.HandOffs) != restjobs.MaxThreadListLimit {
+		t.Fatalf("hand-offs = %d more = %t, want %d and true", len(body.HandOffs), body.More, restjobs.MaxThreadListLimit)
+	}
+	for _, item := range body.HandOffs {
+		if item.Request == "task 000" {
+			t.Fatalf("oldest Thread beyond the cut pages is listed: %+v", item)
 		}
 	}
 }
