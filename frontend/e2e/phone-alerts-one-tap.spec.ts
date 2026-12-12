@@ -93,8 +93,8 @@ test('the topic is shown only after setup, not after a reload', async ({ page })
   const url = posted[0]!.url!;
 
   await page.reload();
-  await page.getByLabel('Access token').fill(token);
-  await page.getByRole('button', { name: 'Sign in' }).click();
+  // The session cookie survives a reload, so the dashboard opens signed in without a second sign-in.
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(phoneCard(page).getByText('Phone alerts are on:', { exact: false })).toBeVisible();
   await expect(page.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
   await expect(page.getByText(url, { exact: false })).toHaveCount(0);
