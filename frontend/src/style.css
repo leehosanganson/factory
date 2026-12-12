@@ -813,3 +813,10 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .start-choice .start-choice-card:hover { background: var(--action-strong); color: var(--on-action); }
 .start-choice .start-choice-title { font-family: var(--font-serif); font-size: 1.3rem; font-weight: 500; line-height: 1.25; }
 .start-choice .start-choice-text { font-size: .95rem; font-weight: 400; line-height: 1.4; opacity: .92; }
+
+.helper-status { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 14px; }
+.helper-status p { margin: 0; font-size: 14px; }
+.helper-status a { color: var(--accent); font-weight: 600; }
+.helper-dot { width: 9px; height: 9px; margin-top: .4em; border-radius: 50%; background: var(--muted); flex: none; }
+.helper-status-ok .helper-dot { background: var(--ok); }
+.helper-status-warn .helper-dot { background: var(--warn); }

@@ -243,3 +243,89 @@ func TestExpiredPendingHarnessValidationCanRetry(t *testing.T) {
 		t.Fatal("replacement could not complete")
 	}
 }
+
+func TestHarnessSnapshotReportsWhenHelperLastCheckedIn(t *testing.T) {
+	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
+	h.config.DashboardOperatorID = "operator"
+	snapshot := func() map[string]any {
+		r := httptest.NewRequest("GET", "/v1/harness", nil)
+		w := httptest.NewRecorder()
+		h.ServeAsDashboardOperator(w, r)
+		if w.Code != 200 {
+			t.Fatalf("snapshot status %d %s", w.Code, w.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	if got := snapshot(); got["helper_checked_at"] != nil {
+		t.Fatalf("never-reported helper_checked_at = %v, want null", got["helper_checked_at"])
+	}
+	seen := h.now().UTC().Truncate(time.Microsecond)
+	h.harness.contact = seen
+	value, ok := snapshot()["helper_checked_at"].(string)
+	if !ok {
+		t.Fatal("helper_checked_at missing after a helper check-in")
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil || !parsed.Equal(seen) {
+		t.Fatalf("helper_checked_at = %q, want %s", value, seen.Format(time.RFC3339Nano))
+	}
+}
+
+func TestHarnessSnapshotNamesInProcessHelperAndSeparateMode(t *testing.T) {
+	get := func(h *Handler) map[string]any {
+		r := httptest.NewRequest("GET", "/v1/harness", nil)
+		w := httptest.NewRecorder()
+		h.ServeAsDashboardOperator(w, r)
+		if w.Code != 200 {
+			t.Fatalf("snapshot status %d %s", w.Code, w.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
+	h.config.DashboardOperatorID = "operator"
+	if got := get(h)["helper_mode"]; got != "separate" {
+		t.Fatalf("default helper_mode = %v, want separate", got)
+	}
+	h.config.HelperInProcess = true
+	if got := get(h)["helper_mode"]; got != "in_process" {
+		t.Fatalf("in-process helper_mode = %v, want in_process", got)
+	}
+}
+
+func TestHelperContactUpdatesWithoutSettingsAgreement(t *testing.T) {
+	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
+	h.config.DashboardOperatorID = "operator"
+	testAgentFor(h).settings = HarnessSettings{Revision: 2, Validation: 3, Status: "passed", Confirmed: true}
+	readyBefore, seenBefore := h.CanExecute(), h.harness.seen
+	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 1, Validation: 1, Result: "idle"})
+	if h.harness.contact.IsZero() || h.now().Sub(h.harness.contact) >= 15*time.Second {
+		t.Fatalf("mismatched authenticated report did not record contact: %v", h.harness.contact)
+	}
+	if !h.harness.seen.Equal(seenBefore) || h.CanExecute() != readyBefore {
+		t.Fatalf("mismatched report changed readiness: seen %v ready %v -> %v", h.harness.seen, readyBefore, h.CanExecute())
+	}
+	if testAgentFor(h).settings.Revision != 2 || testAgentFor(h).settings.Status != "passed" {
+		t.Fatalf("mismatched report changed settings: %+v", testAgentFor(h).settings)
+	}
+	if h.harness.worker != "" || h.harness.boot != "" {
+		t.Fatalf("mismatched report claimed worker identity: %q %q", h.harness.worker, h.harness.boot)
+	}
+	r := httptest.NewRequest("GET", "/v1/harness", nil)
+	w := httptest.NewRecorder()
+	h.ServeAsDashboardOperator(w, r)
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["helper_checked_at"] == nil || body["worker_online"] != false || body["execution_ready"] != readyBefore {
+		t.Fatalf("snapshot after mismatched report: checked_at=%v online=%v ready=%v", body["helper_checked_at"], body["worker_online"], body["execution_ready"])
+	}
+}

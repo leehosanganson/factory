@@ -503,7 +503,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
   const count = panel.getByRole('status');
   await expect(count).toHaveText('0');
-  await expect(panel.getByText("This count does not show whether Factory's helper has stopped.")).toBeVisible();
+  await expect(panel.locator('.helper-status')).toBeVisible();
 
   const operationsURL = '**/ui/api/v1/operations';
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
