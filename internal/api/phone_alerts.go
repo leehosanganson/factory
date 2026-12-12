@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -437,6 +438,7 @@ func (h *Handler) newestNotification(ctx context.Context, owner string) (int64, 
 func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer bool) alertMessage {
 	title := "A request"
 	outcome := "finished"
+	review := ""
 	if store, ok := h.manager.(interface {
 		GetThreadForPrincipal(id, principalID string) (restjobs.ThreadSnapshot, error)
 	}); ok {
@@ -452,12 +454,19 @@ func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer bool)
 					outcome = "canceled"
 				}
 			}
+			if !needsAnswer {
+				review = h.notebookReviewLink(owner, link, snapshot.Jobs)
+			}
 		}
 	}
 	message := alertMessage{Link: link}
 	// The question stays in Factory: alert services are outside the Controller.
 	if needsAnswer {
 		message.Title, message.Body = title+" needs your answer", "Open Factory to read the question and reply."
+		return message
+	}
+	if review != "" {
+		message.Title, message.Body, message.Link = title+" is ready for review", "Open Factory to review the changes. Nothing is kept until you choose.", review
 		return message
 	}
 	switch outcome {
@@ -469,6 +478,25 @@ func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer bool)
 		message.Title, message.Body = title+" is finished", "Check the result before you use it."
 	}
 	return message
+}
+
+// notebookReviewLink is the link to the review of the operator's latest hand-off to a notebook when it
+// succeeded. It is empty for anyone else, for a Thread that is not a notebook hand-off, and when the
+// message has no link to build on. The link opens the review only; the result is not in the message.
+func (h *Handler) notebookReviewLink(owner, link string, jobs []restjobs.Snapshot) string {
+	if link == "" || h.config.DashboardOperatorID == "" || owner != h.config.DashboardOperatorID || len(jobs) == 0 {
+		return ""
+	}
+	latest := jobs[len(jobs)-1]
+	if latest.Status != restjobs.StatusSucceeded || !slices.Contains(h.readyNotebookNames(), latest.Request.Repository) {
+		return ""
+	}
+	return link + notebookReviewHash(latest.Request.Repository, latest.ID)
+}
+
+// notebookReviewHash is the part of a Factory link that opens one hand-off's review.
+func notebookReviewHash(name, jobID string) string {
+	return "#notebook/" + url.PathEscape(name) + "/result/" + url.PathEscape(jobID)
 }
 
 // SendPhoneAlerts posts a message for each of the owner's requests that
