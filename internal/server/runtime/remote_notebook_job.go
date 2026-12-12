@@ -68,3 +68,27 @@ func prepareNotebookCombine(ctx context.Context, root, alias, workdir string, co
 func notebookCheckPlan() remoteCheckPlan {
 	return remoteCheckPlan{limitation: restjobs.LimitationNotebookChecksSkipped}
 }
+
+// notebookFollowupPrompt puts the follow-up note before the notebook preamble and the person's request.
+// The earlier change is a patch in the workspace, because a pending result is not in the notebook yet.
+func notebookFollowupPrompt(jobID, task string) string {
+	var note strings.Builder
+	note.WriteString("This is a follow-up on an earlier change to this notebook. The earlier change is not in the notebook yet. ")
+	note.WriteString("Its patch is in .factory-followup/previous.diff, against the notebook's pages as they are now. ")
+	note.WriteString("Apply what that patch does where this request needs it, so the pages read as the earlier work plus this request, and keep the earlier change's new pages. ")
+	note.WriteString("Do not edit .factory-followup/; the Worker removes it.\n\n")
+	return note.String() + notebookTaskPrompt(jobID, task)
+}
+
+// prepareNotebookFollowup writes the earlier result's patch into the follow-up's workspace. A failure
+// removes whatever it wrote, so the agent never starts with a partial helper.
+func prepareNotebookFollowup(ctx context.Context, root, alias, workdir string, previous string) error {
+	folder, err := openProjectsFolder(root)
+	if err == nil {
+		err = folder.PrepareFollowup(ctx, alias, previous[:8], workdir)
+	}
+	if err != nil {
+		_ = os.RemoveAll(filepath.Join(workdir, projectsfolder.FollowupDirName))
+	}
+	return err
+}

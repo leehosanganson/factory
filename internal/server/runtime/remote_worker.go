@@ -100,6 +100,9 @@ type remoteWorkerClaim struct {
 	// NotebookCombine is set by the Controller only for a combine job it admitted. It names the
 	// result to combine, and the Worker prepares the helper files from it.
 	NotebookCombine *remoteWorkerNotebookCombine `json:"notebook_combine,omitempty"`
+	// NotebookFollowup is set by the Controller only for a follow-up in a notebook thread. It names the
+	// earlier job whose changes the follow-up builds on; the follow-up never resumes the thread workspace.
+	NotebookFollowup *remoteWorkerNotebookFollowup `json:"notebook_followup,omitempty"`
 	// ChecksPreset is the project's check preset. An empty or unknown value means automatic.
 	ChecksPreset string              `json:"checks_preset,omitempty"`
 	Job          remoteWorkerJob     `json:"job"`
@@ -302,6 +305,11 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 	if combine := claim.NotebookCombine; combine != nil {
 		if claim.FolderProject == nil || !remoteWorkerJobIDPattern.MatchString(combine.Result) || !validRemoteWorkerTask(combine.Request) {
 			return nil, errors.New("remote Worker combine claim is invalid")
+		}
+	}
+	if followup := claim.NotebookFollowup; followup != nil {
+		if claim.FolderProject == nil || !remoteWorkerJobIDPattern.MatchString(followup.Previous) {
+			return nil, errors.New("remote Worker follow-up claim is invalid")
 		}
 	}
 	if claim.GitHubProject != nil {

@@ -72,6 +72,8 @@ type remoteClaimResponse struct {
 	FolderProject *remoteFolderProjectDTO           `json:"folder_project,omitempty"`
 	// NotebookCombine is set only for a combine job, and names the result the job combines.
 	NotebookCombine *remoteNotebookCombineDTO `json:"notebook_combine,omitempty"`
+	// NotebookFollowup is set only for a follow-up in a notebook thread whose earlier job made changes.
+	NotebookFollowup *remoteNotebookFollowupDTO `json:"notebook_followup,omitempty"`
 	// ChecksPreset is the project's check preset, sent with the job. A Worker that does not know the field runs automatic checks.
 	ChecksPreset string           `json:"checks_preset,omitempty"`
 	Job          remoteJobDTO     `json:"job"`
@@ -102,6 +104,35 @@ type remoteFolderProjectDTO struct {
 type remoteNotebookCombineDTO struct {
 	Result  string `json:"result"`
 	Request string `json:"request"`
+}
+
+// remoteNotebookFollowupDTO names the earlier job in a notebook thread whose changes a follow-up
+// builds on. The Controller reads it from the Thread, never from the claim request.
+type remoteNotebookFollowupDTO struct {
+	Previous string `json:"previous"`
+}
+
+// notebookFollowupFor names the job a notebook follow-up builds on: the job just before it in the
+// Thread, when that job succeeded with changes. Nothing is named otherwise, so the Worker starts
+// the follow-up from the notebook's current version alone.
+func (h *Handler) notebookFollowupFor(claim restjobs.AttemptClaim) (*remoteNotebookFollowupDTO, error) {
+	threads, ok := h.manager.(restjobs.ThreadStore)
+	if !ok {
+		return nil, errors.New("thread store unavailable")
+	}
+	snapshot, err := threads.GetThread(claim.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	position := claim.ThreadPosition
+	if position < 2 || len(snapshot.Jobs) < position || snapshot.Jobs[position-1].ID != claim.Job.ID {
+		return nil, errors.New("thread position does not match the claim")
+	}
+	previous := snapshot.Jobs[position-2]
+	if previous.Status != restjobs.StatusSucceeded || previous.Verification == nil || len(previous.Verification.Changes) == 0 {
+		return nil, nil
+	}
+	return &remoteNotebookFollowupDTO{Previous: previous.ID}, nil
 }
 
 // remoteGitLinkProjectDTO carries a public link project's alias and URL. It has
@@ -484,20 +515,30 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 		checksPreset = preset
 	}
+	var notebookFollowup *remoteNotebookFollowupDTO
+	if folderProject != nil && claim.ThreadID != "" && claim.ThreadPosition > 1 {
+		followup, followupErr := h.notebookFollowupFor(claim)
+		if followupErr != nil {
+			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
+			return
+		}
+		notebookFollowup = followup
+	}
 	var gitLinkProject *remoteGitLinkProjectDTO
 	if gitProject != nil {
 		gitLinkProject = &remoteGitLinkProjectDTO{Alias: gitProject.Alias, URL: gitProject.URL}
 	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
-		Harness:         harnessSettings,
-		Publication:     publication,
-		GitHubProject:   githubProject,
-		GitProject:      gitLinkProject,
-		FolderProject:   folderProject,
-		NotebookCombine: notebookCombine,
-		ChecksPreset:    checksPreset,
-		Job:             job,
-		Attempt:         remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
+		Harness:          harnessSettings,
+		Publication:      publication,
+		GitHubProject:    githubProject,
+		GitProject:       gitLinkProject,
+		FolderProject:    folderProject,
+		NotebookCombine:  notebookCombine,
+		NotebookFollowup: notebookFollowup,
+		ChecksPreset:     checksPreset,
+		Job:              job,
+		Attempt:          remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
 }
 

@@ -47,10 +47,10 @@ type Posted = { body: { repository: string; task: string }; key: string };
 
 // The admission the hand-off makes is recorded. The job is queued at first, then reports finished on the next check.
 async function mockJobs(page: Page, posted: Posted[]) {
-  await page.route('**/ui/api/v1/jobs', async (route: Route) => {
+  await page.route('**/ui/api/v1/threads', async (route: Route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     posted.push({ body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] ?? '' });
-    return route.fulfill({ status: 201, json: { job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } } } });
+    return route.fulfill({ status: 201, json: { thread: { id: 'hand-thread-1' }, job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } } } });
   });
   await page.route('**/ui/api/v1/jobs/hand-job-1', (route) => route.fulfill({
     json: { id: 'hand-job-1', status: 'succeeded', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } },
@@ -124,7 +124,7 @@ test('unsent hand-off text asks before leaving the page, and Cancel asks before 
 });
 
 test('a failed hand-off says so in plain words and keeps the text', async ({ page }) => {
-  await page.route('**/ui/api/v1/jobs', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory is not ready to start work yet.' } } }));
+  await page.route('**/ui/api/v1/threads', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory is not ready to start work yet.' } } }));
   await openPage(page);
   await openHandOff(page);
   await page.getByLabel('What should the agent do?').fill(task);
@@ -219,11 +219,11 @@ test('a notebook job keeps More details with its job ID, so a failed job can sti
 
 test('a retried hand-off sends the same idempotency key, so a lost reply cannot queue a second job', async ({ page }) => {
   const posted: Posted[] = [];
-  await page.route('**/ui/api/v1/jobs', async (route: Route) => {
+  await page.route('**/ui/api/v1/threads', async (route: Route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     posted.push({ body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] ?? '' });
     if (posted.length === 1) return route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Factory is not ready to start work yet.' } } });
-    return route.fulfill({ status: 201, json: { job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } } } });
+    return route.fulfill({ status: 201, json: { thread: { id: 'hand-thread-1' }, job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } } } });
   });
   await page.route('**/ui/api/v1/jobs/hand-job-1', (route) => route.fulfill({ json: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created } }));
   await openPage(page);
@@ -237,4 +237,47 @@ test('a retried hand-off sends the same idempotency key, so a lost reply cannot 
   expect(posted).toHaveLength(2);
   expect(posted[1].key).toBe(posted[0].key);
   expect(posted[0].key).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+// A finished hand-off takes more instructions in the same Thread. The follow-up is queued on its own job, and the
+// form goes away while that job is queued, so no second send can be made against an unsettled hand-off.
+test('a finished hand-off takes more instructions in the same thread, and the follow-up is checked again', async ({ page }) => {
+  const follow: Posted[] = [];
+  const more = 'Add a page with the builder questions.';
+  let followJob = 'queued';
+  await page.route('**/ui/api/v1/threads', async (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    return route.fulfill({ status: 201, json: { thread: { id: 'hand-thread-1' }, job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } } } });
+  });
+  await page.route('**/ui/api/v1/jobs/hand-job-1', (route) => route.fulfill({
+    json: { id: 'hand-job-1', status: 'succeeded', created_at: created, updated_at: created, specification: { repository: 'house-plan', task } },
+  }));
+  await page.route('**/ui/api/v1/threads/hand-thread-1/jobs', async (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    follow.push({ body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] ?? '' });
+    return route.fulfill({ status: 202, json: { thread: { id: 'hand-thread-1' }, job: { id: 'hand-job-2', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task: more } }, replayed: false } });
+  });
+  await page.route('**/ui/api/v1/jobs/hand-job-2', (route) => route.fulfill({
+    json: { id: 'hand-job-2', status: followJob, created_at: created, updated_at: created, specification: { repository: 'house-plan', task: more } },
+  }));
+  await openPage(page);
+  await openHandOff(page);
+  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  await form.getByLabel('What should the agent do?').fill(task);
+  await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
+  const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });
+  await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
+  const more_form = status.getByRole('form', { name: 'Send more instructions', exact: true });
+  await expect(more_form).toBeVisible();
+  await checkScreen(page, 'follow-up-form', { tap: false, dark: true });
+  await more_form.getByLabel('What should the agent do next?').fill(more);
+  await more_form.getByRole('button', { name: 'Send more instructions', exact: true }).click();
+  expect(follow).toHaveLength(1);
+  expect(follow[0].body).toEqual({ repository: 'house-plan', task: more });
+  expect(follow[0].key).toMatch(/^[0-9a-f-]{36}$/);
+  await expect(status).toContainText('Waiting for an agent to pick it up.');
+  await expect(status.getByRole('form', { name: 'Send more instructions', exact: true })).toHaveCount(0);
+  followJob = 'succeeded';
+  await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
+  await expect(status.getByRole('form', { name: 'Send more instructions', exact: true })).toBeVisible();
 });

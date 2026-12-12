@@ -1,0 +1,117 @@
+package runtime
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/leehosanganson/factory/internal/harness"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+// followupRunner records what a follow-up's agent sees in its workspace and prompt.
+type followupRunner struct {
+	prompt, welcome, previous string
+	resume                    bool
+}
+
+func (r *followupRunner) Run(_ context.Context, task harness.Task) (harness.Reply, error) {
+	r.prompt, r.resume = task.Prompt, task.Resume
+	welcome, err := os.ReadFile(filepath.Join(task.WorkDir, "pages", "welcome.md"))
+	if err != nil {
+		return harness.Reply{}, err
+	}
+	r.welcome = string(welcome)
+	if patch, err := os.ReadFile(filepath.Join(task.WorkDir, projectsfolder.FollowupDirName, "previous.diff")); err == nil {
+		r.previous = string(patch)
+	}
+	if err := os.WriteFile(filepath.Join(task.WorkDir, "pages", "followup.md"), []byte("# Follow-up\n"), 0o600); err != nil {
+		return harness.Reply{}, err
+	}
+	return harness.Reply{Text: "done"}, nil
+}
+
+// followupClaim is a follow-up in a notebook thread, second in its Thread, that builds on previous.
+func followupClaim(jobID, notebook, previous, request string) remoteWorkerClaim {
+	claim := remoteWorkerClaim{FolderProject: &remoteWorkerFolderProject{Alias: notebook}, NotebookFollowup: &remoteWorkerNotebookFollowup{Previous: previous}, Job: remoteWorkerJob{ID: jobID, ThreadID: notebookTestJobID, ThreadPosition: 2}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("bb", 32), WorkerID: "folder-worker", BootID: "folder-boot"}}
+	claim.Job.Request.Repository = notebook
+	claim.Job.Request.Task = request
+	return claim
+}
+
+// A follow-up starts from the notebook's current version in its own workspace, never from the
+// retained thread workspace, and gets the earlier change as a patch.
+func TestNotebookFollowupStartsFromTheCurrentNotebookInItsOwnWorkspace(t *testing.T) {
+	root, notebook, _ := notebookTestFolder(t)
+	first := &pageRunner{path: "pages/welcome.md", content: "# Welcome\n\nfirst\n"}
+	if finished := runFolderTestJob(t, root, notebook, notebookTestJobID, "", 0, restserver.RemoteWorkerConfig{}, "", first, resolvedTempDir(t)); finished.Status != restjobs.StatusSucceeded {
+		t.Fatalf("first job status = %s", finished.Status)
+	}
+	ctx := context.Background()
+	folder, err := projectsfolder.Open(root, projectsfolder.DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	welcome, _, err := folder.ReadPage(ctx, notebook, "pages/welcome.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := folder.SavePage(ctx, notebook, "pages/welcome.md", "# Welcome\n\nfrom you\n", welcome.Hash, projectsfolder.ActorYou, "Edit welcome"); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, notebook)
+	head := gitOutput(t, dir, "rev-parse", "HEAD")
+
+	controller := &folderTestController{}
+	server := httptest.NewServer(controller)
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "folder-worker", bootID: "folder-boot", folderProjects: true}
+	runner := &followupRunner{}
+	const request = "Add a follow-up page"
+	finished := runFolderTestClaim(t, root, client, controller, followupClaim(notebookCombineTestJobID, notebook, notebookTestJobID, request), restserver.RemoteWorkerConfig{}, runner, resolvedTempDir(t))
+	if finished.Status != restjobs.StatusSucceeded {
+		t.Fatalf("follow-up status = %s", finished.Status)
+	}
+	if runner.resume {
+		t.Fatal("follow-up resumed the retained thread workspace")
+	}
+	if runner.welcome != "# Welcome\n\nfrom you\n" {
+		t.Fatalf("follow-up started from welcome = %q, want the notebook's current version", runner.welcome)
+	}
+	if !strings.Contains(runner.previous, "+first") {
+		t.Fatalf("earlier change patch = %q", runner.previous)
+	}
+	if !strings.Contains(runner.prompt, ".factory-followup/previous.diff") || !strings.Contains(runner.prompt, request) {
+		t.Fatalf("prompt = %q", runner.prompt)
+	}
+	branch := "refs/heads/factory/" + notebookCombineTestJobID[:8]
+	if parent := gitOutput(t, dir, "rev-parse", branch+"^"); parent != head {
+		t.Fatalf("follow-up result is based on %s, want the notebook's current version %s", parent, head)
+	}
+	if tree := gitOutput(t, dir, "ls-tree", "-r", "--name-only", branch); strings.Contains(tree, projectsfolder.FollowupDirName) {
+		t.Fatalf("helper file was committed: %s", tree)
+	}
+}
+
+// A follow-up claim that names no valid earlier job, or no folder project, is refused before it runs.
+func TestNotebookFollowupClaimIsCheckedBeforeItRuns(t *testing.T) {
+	client := &remoteWorkerClient{folderProjects: true, workerID: "folder-worker", bootID: "folder-boot"}
+	valid := followupClaim(notebookCombineTestJobID, "renovation-plan", notebookTestJobID, "Add more")
+	if _, err := client.validateClaim(&valid); err != nil {
+		t.Fatalf("valid follow-up refused: %v", err)
+	}
+	badPrevious := followupClaim(notebookCombineTestJobID, "renovation-plan", "not-a-job", "Add more")
+	if _, err := client.validateClaim(&badPrevious); err == nil {
+		t.Fatal("follow-up naming a bad earlier job was accepted")
+	}
+	noFolder := followupClaim(notebookCombineTestJobID, "renovation-plan", notebookTestJobID, "Add more")
+	noFolder.FolderProject = nil
+	if _, err := client.validateClaim(&noFolder); err == nil {
+		t.Fatal("follow-up without a folder project was accepted")
+	}
+}

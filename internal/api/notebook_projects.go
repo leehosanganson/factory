@@ -241,6 +241,8 @@ type notebookRoute struct {
 	// review, and otherwise one of keep, discard or restore-before.
 	result       string
 	resultAction string
+	// working is set for the list of hand-offs an agent is working on or that wait for review.
+	working bool
 }
 
 // notebookResultActions are the actions on a result, after its review route.
@@ -256,6 +258,8 @@ func parseNotebookRoute(path string) (notebookRoute, bool) {
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/v1/folder/notebooks/"), "/")
 	switch {
+	case len(parts) == 1 && parts[0] == "working":
+		return notebookRoute{working: true}, true
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "pages":
 		return notebookRoute{name: parts[0]}, true
 	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
@@ -281,6 +285,8 @@ func notebookRouteAllowed(path, method string) bool {
 		return false
 	case route.root:
 		return method == http.MethodGet || method == http.MethodPost
+	case route.working:
+		return method == http.MethodGet
 	case route.result != "" && route.resultAction == "":
 		return method == http.MethodGet
 	case route.result != "":
@@ -300,6 +306,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 	route, ok := parseNotebookRoute(r.URL.Path)
 	if !ok || !notebookRouteAllowed(r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	if route.working {
+		h.listWorkingHandOffs(w, r)
 		return
 	}
 	if route.root {
