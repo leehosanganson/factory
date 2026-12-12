@@ -41,6 +41,8 @@ const (
 // Config bounds requests and exposes only operator-approved repository aliases.
 type Config struct {
 	HarnessSettingsFile string
+	// HelperInProcess is true when this server runs its own workers, which send no harness reports.
+	HelperInProcess bool
 	// ModelKeysFile stores browser-entered API keys sealed with ModelKeySecret.
 	ModelKeysFile  string
 	ModelKeySecret restserver.ModelKeySecret
