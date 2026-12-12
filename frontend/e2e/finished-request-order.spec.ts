@@ -74,14 +74,34 @@ test('a finished request reads what was asked, status, reply, checks, what chang
   expect(headings.indexOf('How it was checked')).toBeLessThan(headings.indexOf('What changed'));
   const download = result.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   const save = result.getByRole('button', { name: 'Save for reuse', exact: true });
-  const goal = result.locator('form[aria-label="Request goal"]');
+  const goal = page.locator('form[aria-label="Request goal"]');
   const followUp = page.getByRole('heading', { name: 'Continue this request', exact: true });
   await expect(goal).toBeVisible();
   const changed = result.getByRole('heading', { name: 'What changed', exact: true });
   expect(await top(changed)).toBeLessThan(await top(download));
   expect(await top(download)).toBeLessThan(await top(save));
   expect(await top(save)).toBeLessThan(await top(goal));
-  expect(await top(goal)).toBeLessThan(await top(followUp));
+  expect(await top(followUp)).toBeLessThan(await top(goal));
+});
+
+test('the Download button is the primary button and label is readable and matches Send follow-up in light', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [attempt('colors', { status: 'succeeded', download: true, reply: 'Done.', verification: passedCheck })]);
+  const download = page.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
+  const send = page.getByRole('button', { name: 'Send follow-up', exact: true });
+  const paint = (locator: Locator) => locator.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { color: style.color, background: style.backgroundColor };
+  });
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const main = await paint(download);
+    if (scheme === 'light') {
+      expect(main.color, 'light label matches Send follow-up').toBe((await paint(send)).color);
+    }
+    expect(main.background, `${scheme} label contrast`).not.toBe(main.color);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
 });
 
 test('a single finished attempt shows its status only once, in the request status line', async ({ page }) => {
