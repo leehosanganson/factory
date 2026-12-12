@@ -264,7 +264,7 @@ func TestHarnessSnapshotReportsWhenHelperLastCheckedIn(t *testing.T) {
 		t.Fatalf("never-reported helper_checked_at = %v, want null", got["helper_checked_at"])
 	}
 	seen := h.now().UTC().Truncate(time.Microsecond)
-	h.harness.seen = seen
+	h.harness.contact = seen
 	value, ok := snapshot()["helper_checked_at"].(string)
 	if !ok {
 		t.Fatal("helper_checked_at missing after a helper check-in")
@@ -302,15 +302,30 @@ func TestHarnessSnapshotNamesInProcessHelperAndSeparateMode(t *testing.T) {
 
 func TestHelperContactUpdatesWithoutSettingsAgreement(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
+	h.config.DashboardOperatorID = "operator"
 	testAgentFor(h).settings = HarnessSettings{Revision: 2, Validation: 3, Status: "passed", Confirmed: true}
+	readyBefore, seenBefore := h.CanExecute(), h.harness.seen
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Revision: 1, Validation: 1, Result: "idle"})
-	if h.harness.seen.IsZero() || h.now().Sub(h.harness.seen) >= 15*time.Second {
-		t.Fatalf("mismatched authenticated report did not record contact: %v", h.harness.seen)
+	if h.harness.contact.IsZero() || h.now().Sub(h.harness.contact) >= 15*time.Second {
+		t.Fatalf("mismatched authenticated report did not record contact: %v", h.harness.contact)
+	}
+	if !h.harness.seen.Equal(seenBefore) || h.CanExecute() != readyBefore {
+		t.Fatalf("mismatched report changed readiness: seen %v ready %v -> %v", h.harness.seen, readyBefore, h.CanExecute())
 	}
 	if testAgentFor(h).settings.Revision != 2 || testAgentFor(h).settings.Status != "passed" {
 		t.Fatalf("mismatched report changed settings: %+v", testAgentFor(h).settings)
 	}
 	if h.harness.worker != "" || h.harness.boot != "" {
 		t.Fatalf("mismatched report claimed worker identity: %q %q", h.harness.worker, h.harness.boot)
+	}
+	r := httptest.NewRequest("GET", "/v1/harness", nil)
+	w := httptest.NewRecorder()
+	h.ServeAsDashboardOperator(w, r)
+	var body map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["helper_checked_at"] == nil || body["worker_online"] != false || body["execution_ready"] != readyBefore {
+		t.Fatalf("snapshot after mismatched report: checked_at=%v online=%v ready=%v", body["helper_checked_at"], body["worker_online"], body["execution_ready"])
 	}
 }

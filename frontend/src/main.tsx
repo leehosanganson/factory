@@ -199,7 +199,7 @@ const threadListTimeoutMs = 10_000;
 type Notification = { id: number; thread_id: string; status: string; created_at: string };
 type WorkerSession = { id: string; principal_id: string; status: string; created_at: string; retired_at: string | null; heartbeat_at: string | null };
 type WorkerSessionPage = { sessions?: WorkerSession[]; has_more?: boolean; next_created_at?: string; next_id?: string };
-type ApiError = Error & { code?: string };
+type ApiError = Error & { code?: string; status?: number };
 // A not_ready answer means the server refused before running the request, so nothing was changed.
 // Reads retry with these delays; writes never retry, because the person decides whether to send again.
 const readRetryDelaysMs = [1000, 2000, 4000];
@@ -232,6 +232,7 @@ const api = async <T,>(path: string, options: RequestInit = {}, csrf = '', onRes
     }
     const error = new Error(message) as ApiError;
     error.code = code;
+    error.status = response.status;
     throw error;
   }
 };
@@ -913,45 +914,85 @@ function RecoveryCount({ refresh, csrf }: { refresh: number; csrf: string }) {
 
   return <section className="panel" aria-labelledby="recovery-count-title">
     <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span role="status">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Not loaded' : count}</span></div>
+    <HelperStatus csrf={csrf} refresh={refresh} />
     {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={() => { setRetrying(true); setAttempt((value) => value + 1); }}>Try again</button></p>}
     <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. If the count is above 0, open each request under Recent requests and check what it did before choosing a recovery action.</p>
-    <HelperStatus csrf={csrf} refresh={refresh} />
   </section>;
 }
 
-type HelperCheck = { worker_online?: boolean; helper_checked_at?: string | null; helper_mode?: 'in_process' | 'separate' };
+type HelperCheck = { worker_online?: boolean; helper_checked_at?: string | null; helper_mode?: 'in_process' | 'separate'; execution_ready?: boolean };
+type HelperLine = { tone: 'ok' | 'warn' | 'neutral'; text: string; link?: { label: string; href: string } };
 
-// helperStatusLine words the helper's last contact. worker_online is the server's own freshness rule; the age is read from the browser clock.
-// An in-process helper sends no reports, so its line describes the server instead of a check-in.
-function helperStatusLine(check: HelperCheck | 'unavailable', now: number): string {
-  if (check === 'unavailable') return "Factory could not read whether its helper is running. Try Refresh.";
-  if (check.helper_mode === 'in_process') return "Factory's helper runs inside this server, so it takes requests whenever Factory is running.";
-  if (!check.helper_checked_at) return "Factory has not had a report from a separate helper since this server started. Requests may wait until one checks in.";
+const helperName = "Factory's helper, the program that carries out requests,";
+const helperRetryLimit = 3;
+
+// helperStatusLine words the helper state from the server snapshot; the age is read from the browser clock.
+// worker_online is the server's own freshness rule. An in-process helper sends no reports, so its line describes whether the server can take requests.
+function helperStatusLine(check: HelperCheck, now: number): HelperLine {
+  if (check.helper_mode === 'in_process') {
+    if (check.execution_ready) return { tone: 'ok', text: `${helperName} is part of this server and takes requests while Factory is running.` };
+    return { tone: 'warn', text: `${helperName} is part of this server, but AI model setup is not finished, so requests cannot be sent yet.`, link: { label: 'Finish setup in AI model settings', href: '#harness' } };
+  }
+  if (!check.helper_checked_at) return { tone: 'neutral', text: "Factory has no check-in from a separate helper since this server started. Some helpers don't check in here; open a request under Recent requests to see whether it ran." };
   const seconds = Math.max(0, Math.floor((now - Date.parse(check.helper_checked_at)) / 1000));
-  if (check.worker_online) return `Factory's helper is running. It last checked in ${plural(seconds, 'second')} ago.`;
+  if (check.worker_online) return { tone: 'ok', text: `${helperName} is running. It checked in ${plural(seconds, 'second')} ago.` };
   const since = seconds < 120 ? plural(seconds, 'second') : plural(Math.floor(seconds / 60), 'minute');
-  return `Factory's helper has not checked in for ${since}. Requests may wait until it checks in again.`;
+  return { tone: 'warn', text: `${helperName} has not checked in for ${since}. Check that its process is still running.` };
 }
 
+// HelperStatus polls the snapshot while the page is visible, keeps the last good answer through brief failures, and ignores responses that arrive out of order.
 function HelperStatus({ csrf, refresh }: { csrf: string; refresh: number }) {
-  const [check, setCheck] = useState<HelperCheck | 'unavailable' | null>(null);
+  const [state, setState] = useState<{ check?: HelperCheck; failures: number }>({ failures: 0 });
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     let active = true;
+    let timer: number | undefined;
+    let latest = 0;
+    let applied = 0;
+    let inFlight: AbortController | null = null;
+    const stop = () => { if (timer !== undefined) window.clearInterval(timer); timer = undefined; };
     const load = () => {
-      api<HelperCheck>('/v1/harness', {}, csrf)
-        .then((value) => { if (active) setCheck(value); })
-        .catch(() => { if (active) setCheck('unavailable'); });
+      if (!active || document.hidden) return;
+      const id = ++latest;
+      inFlight?.abort();
+      const controller = new AbortController();
+      inFlight = controller;
+      api<HelperCheck>('/v1/harness', { signal: controller.signal }, csrf)
+        .then((value) => {
+          if (!active || id < applied) return;
+          applied = id;
+          setState({ check: value, failures: 0 });
+        })
+        .catch((error: ApiError) => {
+          if (!active || controller.signal.aborted || id < applied) return;
+          if (error.status === 401 || error.status === 403) { stop(); setState((prev) => ({ ...prev, failures: helperRetryLimit })); return; }
+          setState((prev) => ({ ...prev, failures: prev.failures + 1 }));
+        });
     };
+    const start = () => { if (timer === undefined && active) timer = window.setInterval(() => { setNow(Date.now()); load(); }, 5000); };
+    const onVisibility = () => { if (document.hidden) { stop(); inFlight?.abort(); } else { load(); start(); } };
+    setState((prev) => ({ ...prev, failures: 0 }));
     load();
-    const timer = window.setInterval(() => { setNow(Date.now()); load(); }, 5000);
-    return () => { active = false; window.clearInterval(timer); };
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => { active = false; stop(); inFlight?.abort(); document.removeEventListener('visibilitychange', onVisibility); };
   }, [csrf, refresh]);
 
-  // A plain live region, not role=status: the section's count is the panel's only status.
-  if (check === null) return <p className="muted helper-status" aria-live="polite">Checking whether Factory's helper is running.</p>;
-  return <p className="muted helper-status" aria-live="polite">{helperStatusLine(check, now)}</p>;
+  if (state.check === undefined && state.failures === 0) return <StatusRow tone="neutral" text="Checking whether Factory's helper is running." />;
+  if (state.check === undefined || state.failures >= helperRetryLimit) {
+    return <StatusRow tone="warn" text="Factory could not read whether its helper is running. Try Refresh." />;
+  }
+  const line = helperStatusLine(state.check, now);
+  return <StatusRow tone={line.tone} text={line.text} link={line.link} />;
+}
+
+// StatusRow is a plain live region beside the count; the dot carries the state, and the text stays the muted body colour for contrast.
+function StatusRow({ tone, text, link }: HelperLine & { tone: HelperLine['tone'] }) {
+  return <div className={`helper-status helper-status-${tone}`} aria-live="polite">
+    <span className="helper-dot" aria-hidden="true" />
+    <p className="muted">{text}{link && <> <a href={link.href}>{link.label}</a>.</>}</p>
+  </div>;
 }
 
 function WorkerSessions({ csrf }: { csrf: string }) {

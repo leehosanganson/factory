@@ -84,6 +84,8 @@ type harnessState struct {
 	legacy       bool
 	worker, boot string
 	seen         time.Time
+	// contact is the last accepted Worker report of any settings revision; it feeds only helper_checked_at.
+	contact time.Time
 	// keyStore is nil when this server cannot store API keys.
 	keyStore *modelKeyStore
 	keys     map[string]modelKey
@@ -532,9 +534,10 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 	}
 	if matched {
 		h.harness.worker, h.harness.boot = report.WorkerID, report.BootID
+		h.harness.seen = now
 	}
-	// Any accepted, authenticated report is contact. Readiness still needs the settings to agree with the current revision.
-	h.harness.seen = now
+	// Every accepted report is contact for the helper line only; readiness keeps requiring agreement through seen.
+	h.harness.contact = now
 }
 
 // resetAgentForBootLocked re-checks an agent after a new Worker boot, restoring a confirmation that was held.
@@ -709,10 +712,10 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			first = views[0]
 		}
 		fresh := h.now().Sub(h.harness.seen) < 15*time.Second
-		// helper_checked_at is the last accepted Worker harness report; null until one arrives after this server started.
+		// helper_checked_at is the last accepted Worker report of any revision; null until one arrives after this server started.
 		var helperCheckedAt *string
-		if !h.harness.seen.IsZero() {
-			value := h.harness.seen.UTC().Format(time.RFC3339Nano)
+		if !h.harness.contact.IsZero() {
+			value := h.harness.contact.UTC().Format(time.RFC3339Nano)
 			helperCheckedAt = &value
 		}
 		helperMode := "separate"
