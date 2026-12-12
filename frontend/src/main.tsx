@@ -9,6 +9,7 @@ import { GitHubSettings } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { FirstRunCard } from './first-run-card';
+import { StartChoice } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { RequestTemplatesPanel, SaveAsTemplate, StartFromTemplate } from './request-templates';
@@ -236,8 +237,8 @@ function routeFromHash(hash: string): Route {
   if (hash === '#digest') return 'digest';
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
-  if (hash === '#harness') return 'harness';
-  if (hash === '#notebooks') return 'notebooks';
+  if (hash === '#harness' || hash === '#add-project') return 'harness';
+  if (hash === '#notebooks' || hash === '#notebooks/new') return 'notebooks';
   if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations') return 'operations';
   return 'workbench';
@@ -289,6 +290,10 @@ function App() {
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
   }, [refreshReadiness]);
+  // The add-project link opens Settings lower down, so the page scrolls to its project sections once they are drawn.
+  useEffect(() => {
+    if (route === 'harness' && window.location.hash === '#add-project') document.getElementById('add-project')?.scrollIntoView({ block: 'start' });
+  }, [route, goalHash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
@@ -768,6 +773,7 @@ function App() {
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={goalHash}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
+    {session.role === 'operator' && <StartChoice repositories={session.repositories ?? []} folders={session.folder_projects ?? []}/>}
     {session.role === 'operator' && !(session.repositories ?? []).some((name) => name !== 'local') && <FirstRunCard/>}
     <div className="welcome requests-welcome"><div><h1>Requests</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p></div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
     <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'}/>
@@ -803,9 +809,11 @@ function App() {
 
   if (route === 'harness') return frame(<>
     <HarnessSettings key={session.csrf} csrf={session.csrf || ''} />
+    <div id="add-project">
     {session.role === 'operator' && <GitLinkSettings key={session.csrf} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
     {session.role === 'operator' && <FolderSettings key={session.csrf} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
     {session.role === 'operator' && <GitHubSettings key={session.csrf} csrf={session.csrf || ''} onRepositoriesChanged={() => void refreshReadiness()} />}
+    </div>
     {session.role === 'operator' && <IssueIntakeSettings key={session.csrf} csrf={session.csrf || ''} />}
     {session.role === 'operator' && <ProjectChecksSettings key={session.csrf} csrf={session.csrf || ''} projects={session.repositories ?? []}/>}
   </>);
