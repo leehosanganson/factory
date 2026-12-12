@@ -28,7 +28,7 @@ func notebookWorkerSync(handler *Handler, results ...notebookResultDTO) notebook
 // awaitNotebookCall polls the Worker's sync until a call is delivered, then returns it.
 func awaitNotebookCall(t *testing.T, handler *Handler) notebookOpDeliver {
 	t.Helper()
-	for range 500 {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 		if response := notebookWorkerSync(handler); len(response.Ops) > 0 {
 			return response.Ops[0]
 		}
