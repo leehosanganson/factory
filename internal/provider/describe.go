@@ -21,13 +21,24 @@ type Check struct {
 	Outcome string
 }
 
+// ChangedFile is one path the job changed, with the line counts the result page shows.
+type ChangedFile struct {
+	Path    string
+	Added   int
+	Deleted int
+	Binary  bool
+}
+
 // Change is what a reviewer needs to judge a job's pull request.
 type Change struct {
 	JobID string
 	Task  string
 	// Reply is the harness's own account of the change. It may be empty.
-	Reply  string
-	Checks []Check
+	Reply string
+	// Files is the bounded list of changed paths. FilesTruncated says more changed.
+	Files          []ChangedFile
+	FilesTruncated bool
+	Checks         []Check
 	// NoChecksReason is a plain sentence saying why no checks ran. It is shown
 	// only when Checks is empty; when empty, the pull request says no checks are set up.
 	NoChecksReason string
@@ -54,7 +65,8 @@ func (c Change) Title() string {
 	for len(string(runes))+len("…") > maxTitleBytes {
 		runes = runes[:len(runes)-1]
 	}
-	if cut := strings.LastIndexByte(string(runes), ' '); cut > maxTitleRunes/2 {
+	// Cut at the last space in the window, however early: a long word after it must not be split.
+	if cut := strings.LastIndexByte(string(runes), ' '); cut > 0 {
 		return strings.TrimRight(string(runes)[:cut], ".:;, ") + "…"
 	}
 	return string(runes) + "…"
@@ -75,6 +87,9 @@ func (c Change) Summary() string {
 	for _, line := range strings.Split(clip(neutralize(strings.TrimSpace(c.Task)), maxTaskBytes), "\n") {
 		body.WriteString(strings.TrimRight("> "+line, " ") + "\n")
 	}
+	if len(c.Files) > 0 {
+		body.WriteString("\n## What changed\n\n" + changedSentence(c.Files, c.FilesTruncated) + "\n")
+	}
 	body.WriteString("\n## Checks\n\n")
 	if len(c.Checks) == 0 {
 		reason := c.NoChecksReason
@@ -88,6 +103,38 @@ func (c Change) Summary() string {
 	}
 	body.WriteString("\n---\n\nOpened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge.")
 	return clip(body.String(), maxSummaryBytes)
+}
+
+// changedSentence says what changed in the words the result page uses, so the pull request matches it.
+func changedSentence(files []ChangedFile, truncated bool) string {
+	parts := make([]string, 0, len(files))
+	for _, file := range files {
+		path := "`" + oneLine(neutralize(strings.ReplaceAll(file.Path, "`", "'")), 200) + "`"
+		switch {
+		case file.Binary:
+			parts = append(parts, "changed the binary file "+path)
+		case file.Added > 0 && file.Deleted > 0:
+			parts = append(parts, fmt.Sprintf("added %s and removed %s from %s", plural(file.Added, "line"), plural(file.Deleted, "line"), path))
+		case file.Added > 0:
+			parts = append(parts, fmt.Sprintf("added %s to %s", plural(file.Added, "line"), path))
+		case file.Deleted > 0:
+			parts = append(parts, fmt.Sprintf("removed %s from %s", plural(file.Deleted, "line"), path))
+		default:
+			parts = append(parts, "changed "+path)
+		}
+	}
+	lead := "Changed"
+	if truncated {
+		lead = "Changed at least"
+	}
+	return fmt.Sprintf("%s %s: %s.", lead, plural(len(files), "file"), strings.Join(parts, ", "))
+}
+
+func plural(count int, word string) string {
+	if count == 1 {
+		return fmt.Sprintf("%d %s", count, word)
+	}
+	return fmt.Sprintf("%d %ss", count, word)
 }
 
 func checkMark(outcome string) string {

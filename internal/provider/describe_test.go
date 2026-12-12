@@ -23,6 +23,41 @@ func TestChangeTitleIsShortAndReadable(t *testing.T) {
 	}
 }
 
+func TestChangeTitleCutsAtAWordBoundary(t *testing.T) {
+	for _, tc := range []struct{ task, want string }{
+		// The title window's last space is early, before the long word. The cut must stop at that space, not inside the word.
+		{"abcdefghi abcdefghi abcdefghi " + strings.Repeat("y", 150), "Abcdefghi abcdefghi abcdefghi…"},
+		{"Improve the pull request title and body Factory opens. Factory is a Go stdlib CLI + local REST job server (React frontend in frontend/). Read AGENTS.md, README.md, and docs/features/ first.", "Improve the pull request title and body Factory opens. Factory is a Go stdlib CLI + local REST job…"},
+	} {
+		if got := (Change{JobID: testJobID, Task: tc.task}).Title(); got != tc.want {
+			t.Errorf("Title() = %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestChangeTitleKeepsRunesWholeAndWithinLimits(t *testing.T) {
+	for _, tc := range []struct{ task, want string }{
+		// One long word with no space has no word boundary, so it is cut at a whole rune.
+		{"Z" + strings.Repeat("x", 300), "Z" + strings.Repeat("x", 98) + "…"},
+		{"Ü" + strings.Repeat("ü", 300), "Ü" + strings.Repeat("ü", 98) + "…"},
+	} {
+		got := (Change{JobID: testJobID, Task: tc.task}).Title()
+		if got != tc.want || !utf8.ValidString(got) || utf8.RuneCountInString(got) > maxTitleRunes || len(got) > maxTitleBytes {
+			t.Errorf("Title() = %q, want %q", got, tc.want)
+		}
+	}
+	// Multibyte words separated by spaces are cut only between words.
+	got := (Change{JobID: testJobID, Task: "Fix " + strings.Repeat("é ", 80)}).Title()
+	if !utf8.ValidString(got) || utf8.RuneCountInString(got) > maxTitleRunes || len(got) > maxTitleBytes || !strings.HasSuffix(got, "…") {
+		t.Fatalf("Title() = %q breaks the limits or a rune", got)
+	}
+	for _, word := range strings.Fields(strings.TrimSuffix(got, "…")) {
+		if word != "Fix" && word != "é" {
+			t.Fatalf("Title() = %q cuts inside the word %q", got, word)
+		}
+	}
+}
+
 func TestChangeCommitMessageNamesTheJob(t *testing.T) {
 	got := Change{JobID: testJobID, Task: "fix the login button"}.CommitMessage()
 	if got != "Fix the login button\n\nFactory-Job: "+testJobID+"\n" {
@@ -46,6 +81,32 @@ func TestChangeSummaryShowsWhatChangedAndHowItWasChecked(t *testing.T) {
 		if !strings.Contains(summary, want) {
 			t.Errorf("summary is missing %q:\n%s", want, summary)
 		}
+	}
+}
+
+func TestChangeSummaryShowsWhatChangedBeforeChecks(t *testing.T) {
+	summary := Change{
+		JobID:  testJobID,
+		Task:   "add a greeting and a logo",
+		Files:  []ChangedFile{{Path: "hello.txt", Added: 3}, {Path: "README.md", Added: 1, Deleted: 1}, {Path: "logo.png", Binary: true}},
+		Checks: []Check{{Name: "check-01", Outcome: "passed"}},
+	}.Summary()
+	want := "## What changed\n\nChanged 3 files: added 3 lines to `hello.txt`, added 1 line and removed 1 line from `README.md`, changed the binary file `logo.png`.\n\n## Checks\n\n"
+	if !strings.Contains(summary, want) {
+		t.Fatalf("summary does not show what changed before the checks:\n%s", summary)
+	}
+}
+
+func TestChangeSummaryWhatChangedSaysAtLeastWhenTruncated(t *testing.T) {
+	summary := Change{JobID: testJobID, Task: "tidy", Files: []ChangedFile{{Path: "a.go", Added: 1}}, FilesTruncated: true}.Summary()
+	if !strings.Contains(summary, "## What changed\n\nChanged at least 1 file: added 1 line to `a.go`.\n") {
+		t.Fatalf("summary does not say the list is cut short:\n%s", summary)
+	}
+}
+
+func TestChangeSummaryOmitsWhatChangedWithoutFiles(t *testing.T) {
+	if summary := (Change{JobID: testJobID, Task: "tidy"}).Summary(); strings.Contains(summary, "## What changed") {
+		t.Fatalf("summary has a What changed section with no changed files:\n%s", summary)
 	}
 }
 
