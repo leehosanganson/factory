@@ -9,6 +9,7 @@ import { GitHubSettings } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { FirstRunCard } from './first-run-card';
+import { DraftSetup } from './draft-setup';
 import { StartChoice } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
@@ -826,7 +827,7 @@ function App() {
     <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
       <div className="section-heading"><h2 id="threads-title">{boardScope === 'project' ? 'Requests on this project' : 'Your requests'}</h2></div>
       <div className={`board-review-layout${thread ? ' has-selection' : ''}`}><div className="board-surface">
-      <ThreadBoard key={session.csrf} threads={boardScope === 'project' ? projectThreads : threads} scope={boardScope} onScope={session.role === 'submitter' ? chooseScope : undefined} agents={session.agents} selectedID={thread?.id} onSelect={selectThread} onQueue={queueDraft} queueBlocked={session.role === 'operator' && session.execution_ready === false} repositories={session.repositories}/>
+      <ThreadBoard key={session.csrf} threads={boardScope === 'project' ? projectThreads : threads} scope={boardScope} onScope={session.role === 'submitter' ? chooseScope : undefined} agents={session.agents} selectedID={thread?.id} onSelect={selectThread} onQueue={queueDraft} queueBlocked={session.execution_ready === false} queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={() => void refreshReadiness()}/>} repositories={session.repositories}/>
       {boardScope === 'mine' && <div className="thread-pagination">
         {(threadPagination.page.has_more || threadPagination.extended) && <button className="secondary" type="button"
           aria-disabled={Boolean(threadLoading || threadPagination.expired || !threadPagination.page.has_more)}

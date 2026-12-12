@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
@@ -40,12 +40,14 @@ const submittedLanes = [
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
 
-export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false, repositories, agents, scope = 'mine', onScope }: {
+export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope }: {
   threads: Thread[];
   selectedID?: string;
   onSelect: (id: string) => void;
   onQueue: (request: ThreadRequest, key: string, goalID?: string) => Promise<void>;
   queueBlocked?: boolean;
+  // queueSetup is shown under the drafts while queueBlocked is set; it says how to finish AI model setup.
+  queueSetup?: ReactNode;
   repositories?: string[];
   agents?: AgentChoice[];
   // scope is which requests the board lists; onScope is set only for submitters, who can switch it.
@@ -185,11 +187,12 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
           {editing !== draft.key && <div className="ticket-actions">
             <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }}>Edit</button>
             <button type="button" aria-disabled={pending !== null} disabled={queueBlocked} aria-describedby={queueBlocked ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
-            {queueBlocked && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>Set up an AI model first. Then you can send this request.</p>}
+            {queueBlocked && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>AI model setup is not finished, so this request cannot be sent yet.</p>}
             <button type="button" className="secondary" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}>Discard</button>
           </div>}
         </article>)}
       </div>
+      {queueBlocked && drafts.length > 0 && queueSetup}
     </section>}
     {submittedLanes.map(({ id, title, status, description }) => {
       // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner.

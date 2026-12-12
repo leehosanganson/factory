@@ -50,10 +50,13 @@ function mergeView(snapshot: Snapshot, agentName: string | undefined, view: Snap
   return { ...snapshot, saved_keys: view.saved_keys, agents: snapshot.agents.map((item) => item.name === agentName ? { ...item, settings: view.settings, worker_models: view.worker_models, api_key_providers: view.api_key_providers, ready: view.execution_ready } : item) };
 }
 
-export function HarnessSettings({ csrf }: { csrf: string }) {
+export function HarnessSettings({ csrf, onReady }: { csrf: string; onReady?: () => void }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [chosen, setChosen] = useState('');
   const [pollError, setPollError] = useState('');
+  // onReady tells a caller that shows this form inline that the helper can now take requests, so it can re-read readiness.
+  const ready = snapshot?.execution_ready === true;
+  useEffect(() => { if (ready) onReady?.(); }, [ready, onReady]);
   useEffect(() => {
     const controller = new AbortController();
     const refresh = async () => {
