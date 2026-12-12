@@ -82,7 +82,7 @@ export function digestText(digest: Digest) {
     const parts = [threadLabel(item)];
     if (item.project) parts.push(`project ${item.project}`);
     if (item.finished_at) parts.push(`finished ${finishedWords(item.finished_at)}`);
-    if (item.pull_request) parts.push(`pull request #${item.pull_request.number} ${item.pull_request.url}`);
+    if (item.pull_request) parts.push(`PR #${item.pull_request.number} ${item.pull_request.url}`);
     return parts.join(' · ');
   });
   section('Needs attention', digest.needs_attention, (item) => `${threadLabel(item)} · ${item.needs_answer ? 'needs your answer' : 'needs your attention'}`);
@@ -178,7 +178,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
         <DigestRows items={digest.finished} heading="Finished" empty={`Nothing finished ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[
           item.project && `Project ${item.project}`,
           item.finished_at && <span className="digest-date">Finished {finishedWords(item.finished_at)}</span>,
-          item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">Pull request #{item.pull_request.number}</a>,
+          item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">PR #{item.pull_request.number}</a>,
         ]} />}/>
         <DigestRows items={digest.needs_attention} heading="Needs attention" empty={`Nothing needs you ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
         <DigestRows items={digest.in_progress} heading="In progress" empty={`Nothing was being worked on ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={['Working']} />}/>

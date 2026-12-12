@@ -1,0 +1,155 @@
+import { expect, test } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Runtime } from './runtime.js';
+
+// These specs mock the thread listing, one request and the digest so each state is fixed:
+// a delivered pull request, a zip without GitHub, and a change with no delivery at all.
+// DELIVERY_SHOT_DIR, when set, receives element screenshots for the review at both widths and both colour schemes.
+const threadsPage = '**/ui/api/v1/threads?limit=50';
+const shotDir = process.env.DELIVERY_SHOT_DIR;
+const now = '2026-12-09T10:00:00Z';
+const changes = [{ path: 'footer.html', added: 1, deleted: 1 }];
+const prLink = 'https://github.com/example/site/pull/3';
+
+async function fixture(): Promise<Runtime> {
+  const path = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+async function signIn(page: Page, token: string) {
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+async function shoot(locator: Locator, name: string) {
+  if (shotDir) await locator.screenshot({ path: join(shotDir, name) });
+}
+
+// The review shots: the result header, a Finished card and the digest's Finished section, at phone and desktop width.
+for (const width of [1280, 390]) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test.describe(`review screenshots ${width} ${scheme}`, () => {
+      test.skip(!shotDir, 'DELIVERY_SHOT_DIR is not set');
+      test.use({ viewport: { width, height: 900 }, colorScheme: scheme, locale: 'en-US', timezoneId: 'UTC', permissions: ['clipboard-read', 'clipboard-write'] });
+
+      test('saves the result header, a Finished card and the digest Finished section', async ({ page }) => {
+        const { url, submitterToken } = await fixture();
+        const suffix = `${width}-${scheme}`;
+        const card = { id: 'shot-card', title: 'Ship the footer', status: 'done', created_at: now, updated_at: now, completed_at: now, pull_request: { url: prLink, number: 3 } };
+        const result = { ...card, id: 'shot-result' };
+        await page.route(threadsPage, (route: Route) => route.fulfill({ json: { threads: [card, result] } }));
+        await page.route('**/ui/api/v1/threads/shot-result', (route: Route) => route.fulfill({ json: { thread: result, jobs: [job('with-pr', { changes, pull_request: { url: prLink, number: 3 } })] } }));
+        await page.route('**/ui/api/v1/digest**', (route: Route) => route.fulfill({ json: {
+          truncated: false, week_start: '2026-12-07', week_end: '2026-12-14', previous_week_start: '2026-11-30',
+          next_week_start: '2026-12-14', current_week_start: '2026-12-07', timezone: 'UTC',
+          counts: { finished: 1, needs_attention: 0, in_progress: 0, waiting: 0 },
+          finished: [{ id: 'shot-card', status: 'done', created_at: now, finished_at: now, title: 'Ship the footer', project: 'site', pull_request: { url: prLink, number: 3 } }],
+          needs_attention: [], in_progress: [], waiting: [],
+        } }));
+        await page.goto(url);
+        await signIn(page, submitterToken);
+        await shoot(page.locator('section[data-lane="finished"] article.ticket').first(), `card-${suffix}.png`);
+        await page.locator('[data-thread-id="shot-result"]').click();
+        const heading = page.locator('.thread-result h2');
+        const line = page.locator('.thread-result .delivery-line');
+        await expect(line).toBeVisible();
+        const top = (await heading.boundingBox())!;
+        const bottom = (await line.boundingBox())!;
+        await page.screenshot({ path: join(shotDir!, `result-header-${suffix}.png`), clip: { x: 0, y: top.y - 8, width, height: bottom.y + bottom.height - top.y + 16 } });
+        await page.getByRole('link', { name: 'This week', exact: true }).click();
+        await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
+        await shoot(page.locator('#digest-finished').locator('..'), `digest-finished-${suffix}.png`);
+      });
+    });
+  }
+}
+
+// mockRequest serves one finished request whose jobs are given, and lists it on the board.
+async function mockRequest(page: Page, id: string, jobs: object[]) {
+  const thread = { id, title: 'Fix the footer', status: 'done', created_at: now, updated_at: now, completed_at: now };
+  await page.route(threadsPage, (route: Route) => route.fulfill({ json: { threads: [thread] } }));
+  await page.route(`**/ui/api/v1/threads/${id}`, (route: Route) => route.fulfill({ json: { thread, jobs } }));
+}
+
+const job = (id: string, extra: object) => ({ id, status: 'succeeded', created_at: now, updated_at: now, ...extra });
+
+test.describe('pull request state on results', () => {
+  test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+  test('a result names its pull request near the top, and links to it', async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    await mockRequest(page, 'pr-result', [job('with-pr', { changes, pull_request: { url: prLink, number: 3 } })]);
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    await page.locator('[data-thread-id="pr-result"]').click();
+    const line = page.locator('.thread-result .delivery-line');
+    await expect(line).toHaveCount(1);
+    await expect(line.getByRole('link', { name: 'Pull request #3 opened' })).toHaveAttribute('href', prLink);
+  });
+
+  test('a result without GitHub says the change is a zip to download', async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    await mockRequest(page, 'zip-result', [job('zip', { changes, download: true })]);
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    await page.locator('[data-thread-id="zip-result"]').click();
+    await expect(page.locator('.thread-result .delivery-line')).toHaveText('Ready to download as a zip (GitHub is not set up)');
+    await expect(page.locator('.thread-result .delivery-line a')).toHaveCount(0);
+  });
+
+  test('a result with no change says nothing about delivery', async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    await mockRequest(page, 'no-change', [job('none', { reply: 'Nothing needed to change.' })]);
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    await page.locator('[data-thread-id="no-change"]').click();
+    await expect(page.locator('.thread-result').getByRole('heading', { level: 2 })).toBeVisible();
+    await expect(page.locator('.thread-result .delivery-line')).toHaveCount(0);
+  });
+
+  test('a finished card on the board shows a PR badge only when a pull request exists', async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    const finished = (id: string, title: string, extra: object) => ({ id, title, status: 'done', created_at: now, updated_at: now, completed_at: now, ...extra });
+    await page.route(threadsPage, (route: Route) => route.fulfill({ json: { threads: [
+      finished('badge-pr', 'Ship the footer', { pull_request: { url: prLink, number: 3 } }),
+      finished('badge-none', 'Tidy the notes', {}),
+    ] } }));
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    const lane = page.locator('section[data-lane="finished"]');
+    const withPR = lane.locator('article.ticket', { has: page.locator('[data-thread-id="badge-pr"]') });
+    await expect(withPR.locator('.ticket-badge-pr')).toHaveText('PR #3');
+    const withoutPR = lane.locator('article.ticket', { has: page.locator('[data-thread-id="badge-none"]') });
+    await expect(withoutPR).toBeVisible();
+    await expect(withoutPR.locator('.ticket-badge-pr')).toHaveCount(0);
+  });
+
+  test('the weekly digest says PR #N on a finished request, and Copy as text keeps it', async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    const week = {
+      truncated: false, week_start: '2026-12-07', week_end: '2026-12-14', previous_week_start: '2026-11-30',
+      next_week_start: '2026-12-14', current_week_start: '2026-12-07', timezone: 'UTC',
+      counts: { finished: 2, needs_attention: 0, in_progress: 0, waiting: 0 },
+      finished: [
+        { id: 'digest-pr', status: 'done', created_at: now, finished_at: now, title: 'Ship the footer', project: 'site', pull_request: { url: prLink, number: 3 } },
+        { id: 'digest-none', status: 'done', created_at: now, finished_at: now, title: 'Tidy the notes', project: 'site' },
+      ],
+      needs_attention: [], in_progress: [], waiting: [],
+    };
+    await page.route('**/ui/api/v1/digest**', (route: Route) => route.fulfill({ json: week }));
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    await page.getByRole('link', { name: 'This week', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
+    const finished = page.locator('#digest-finished').locator('..');
+    await expect(finished.getByRole('link', { name: 'PR #3' })).toHaveAttribute('href', prLink);
+    await expect(finished.getByRole('link', { name: /^PR #/ })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Copy as text', exact: true }).click();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toContain(`PR #3 ${prLink}`);
+    expect(copied.split('\n').find((line) => line.includes('Tidy the notes'))).not.toContain('PR #');
+  });
+});
