@@ -743,7 +743,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const job = page.locator('.thread-job').first();
   await expect(job.locator('.status')).toHaveText('Finished', { timeout: 30_000 });
   await expect(job.getByRole('heading', { name: 'How it was checked', exact: true })).toBeVisible();
-  const passedCheck = job.locator('.safe-outcome').getByText('Check 1 passed.', { exact: true });
+  const passedCheck = job.locator('.safe-outcome').getByText('Project check 1 passed.', { exact: true });
   await expect(passedCheck).toBeVisible();
   await expect(job.locator('.check-headline')).toHaveText('Finished, and its check passed.');
   await expect(page.locator('.notification-list').getByRole('button', { name: sourceEditTask })).toBeVisible({ timeout: 10_000 });

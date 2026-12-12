@@ -44,7 +44,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
 
   await expect(detail.getByRole('heading', { level: 2 })).toBeVisible();
   await expect(detail.getByText('Finished', { exact: true })).toBeVisible();
-  await expect(detail.getByText('Check 1: passed', { exact: true })).toBeVisible();
+  await expect(detail.getByText('Project check 1: passed', { exact: true })).toBeVisible();
 });
 
 test('operator runs a schedule now once and sees the new run under Recent runs', async ({ page }) => {

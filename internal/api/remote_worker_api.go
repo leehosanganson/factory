@@ -205,6 +205,8 @@ type remoteVerificationCheckDTO struct {
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
 	Detail  string `json:"detail,omitempty"`
+	// Description is optional; Workers that predate it omit it.
+	Description string `json:"description,omitempty"`
 }
 
 func isRemoteWorkerPath(path string) bool {
@@ -633,7 +635,7 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 	}
 	evidence := restjobs.VerificationEvidence{Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated, AwaitingAnswer: request.Evidence.AwaitingAnswer}
 	for index, check := range request.Evidence.Checks {
-		evidence.Checks[index] = restjobs.VerificationCheck{Name: check.Name, Outcome: check.Outcome, Detail: check.Detail}
+		evidence.Checks[index] = restjobs.VerificationCheck{Name: check.Name, Outcome: check.Outcome, Detail: check.Detail, Description: check.Description}
 	}
 	if !validRemoteEvidence(evidence) || (evidence.Reply != "" || evidence.AwaitingAnswer != nil) && request.Status != restjobs.StatusSucceeded {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
