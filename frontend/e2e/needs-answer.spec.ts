@@ -12,12 +12,12 @@ type Seen = { followups: { thread: string; task: string }[] };
 
 const baseTime = '2026-12-09T10:00:00Z';
 const question = 'Keep the old grammar, or switch to the new one?';
-const amber = 'rgb(154, 90, 17)';
-const redTint = 'rgb(255, 240, 237)';
-const neutralGrey = 'rgb(238, 240, 243)';
-const waitingBlue = 'rgb(32, 79, 174)';
-const primaryGreen = 'rgb(36, 90, 199)';
-const stopRed = 'rgb(166, 47, 50)';
+const amber = 'rgb(116, 74, 14)';
+const redTint = 'rgb(244, 220, 213)';
+const neutralGrey = 'rgb(227, 218, 198)';
+const waitingBlue = 'rgb(31, 63, 115)';
+const primaryGreen = 'rgb(31, 63, 115)';
+const stopRed = 'rgb(150, 48, 34)';
 
 function freshThreads(): ThreadState[] {
   return [
@@ -157,7 +157,7 @@ for (const [label, viewport] of viewports) {
       await capture(page, label, 'answer-box-disabled');
       await page.getByLabel('Your answer', { exact: true }).fill('Switch to the new grammar.');
       await expect(sendAnswer).toHaveCSS('background-color', primaryGreen);
-      await expect(sendAnswer).toHaveCSS('color', 'rgb(255, 255, 255)');
+      await expect(sendAnswer).toHaveCSS('color', 'rgb(251, 248, 241)');
       const card = await page.locator('.answer-request').boundingBox();
       const field = await page.getByLabel('Your answer', { exact: true }).boundingBox();
       const send = await sendAnswer.boundingBox();
@@ -282,7 +282,7 @@ for (const [label, viewport] of viewports) {
       await expect(queuedCard).toHaveCSS('color', waitingBlue);
       await expect(page.locator('.thread-job .status', { hasText: 'Waiting to start' })).toHaveCSS('color', waitingBlue);
       await expect(page.locator('p.status', { hasText: 'Request status' })).toHaveCSS('color', waitingBlue);
-      await expect(page.locator('.thread-job .status', { hasText: 'Waiting to start' })).toHaveCSS('background-color', 'rgb(237, 242, 255)');
+      await expect(page.locator('.thread-job .status', { hasText: 'Waiting to start' })).toHaveCSS('background-color', 'rgb(225, 231, 241)');
       await expect(page.locator('[role="status"]', { hasText: 'Waiting for a Worker' })).toHaveText('Waiting for a Worker with Claude Code ready to start this.');
       await expect(page.getByText('Waiting for a Worker to start this.')).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
