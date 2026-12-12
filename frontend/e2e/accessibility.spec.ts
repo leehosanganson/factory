@@ -299,7 +299,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
 // refused as stale, so the stale state can be scanned.
 async function mockNotebooks(page: Page) {
   const updated = created;
-  const content = '# Renovation plan\n\nA short page for the accessibility check.';
+  const content = '# Renovation plan\n\nThe kitchen needs new cabinets, and the hallway can wait until the spring.\n\n## Budget\n\n- Cabinets: quotes from two builders, about 6,000 each\n- Sink and tap: choose by next month\n- Contingency: 10 percent\n\n## Decisions\n\n> Keep the original window. The builder says it is still sound.\n\nWe will check the boiler with `gas-safe` before any work starts. See [the builder notes](https://example.com/notes).\n\n### Open questions\n\n#### Who is the builder?\n\n1. When can work start?';
   const info = { file: 'plan.md', title: 'Renovation plan', hash: 'a'.repeat(64), size: content.length, updated_at: updated };
   await page.route('**/ui/api/v1/folder/notebooks**', (route: Route) => {
     const request = route.request();
