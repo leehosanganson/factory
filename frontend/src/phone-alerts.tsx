@@ -11,13 +11,33 @@ async function call(csrf: string, body?: Record<string, string>): Promise<Status
   return data as Status;
 }
 
-// newAlertLink makes a public ntfy link with a random topic: 18 bytes (144 bits) in
-// base64url, so no one can guess it. The browser makes it, and the server stores it.
-function newAlertLink() {
+// newAlertLink makes an ntfy link with a random topic on the given server: 18 bytes
+// (144 bits) in base64url, so no one can guess it. The browser makes it, and the server stores it.
+function newAlertLink(base: string) {
   const bytes = new Uint8Array(18);
   crypto.getRandomValues(bytes);
   const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return `https://ntfy.sh/factory-${token}`;
+  return `${base}/factory-${token}`;
+}
+
+const ownServerProblem = 'Enter the address of your ntfy server. It starts with https://, like https://ntfy.example.com.';
+
+// ownServerBase checks the address an operator types for their own ntfy server. It must be
+// an http or https address with a host name and nothing after it. The server checks the
+// saved link again.
+export function ownServerBase(raw: string): { base?: string; problem?: string } {
+  const text = raw.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(text);
+  } catch {
+    return { problem: ownServerProblem };
+  }
+  if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || !parsed.hostname) return { problem: ownServerProblem };
+  if (text.includes('?') || text.includes('#') || parsed.username || parsed.password || (parsed.pathname !== '/' && parsed.pathname !== '')) {
+    return { problem: 'Enter only the server address, like https://ntfy.example.com. Leave out anything after the address.' };
+  }
+  return { base: parsed.origin };
 }
 
 // usePhoneAlerts holds an operator's phone alert link (an ntfy topic, or a Slack or
@@ -70,9 +90,10 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
     }
   }
 
-  // oneTap saves a new random ntfy link and sends the test, so the person only scans the code.
-  async function oneTap() {
-    const url = newAlertLink();
+  // oneTap saves a new random ntfy link on ntfy.sh, or on the given server, and sends the
+  // test, so the person only scans the code.
+  async function oneTap(base = 'https://ntfy.sh') {
+    const url = newAlertLink(base);
     moveTo.current = 'saved';
     if (!await act({ action: 'save', url, origin: window.location.origin }, () => '')) {
       moveTo.current = null;
@@ -124,12 +145,46 @@ export function PhoneAlertsSetupCode({ s, link }: { s: PhoneAlertsState; link: s
   </div>;
 }
 
+// PhoneAlertsOwnServer is the operator's own ntfy server option, shown beside the one-tap
+// button. It makes a random topic on that server and saves it, as the one-tap setup does.
+export function PhoneAlertsOwnServer({ s }: { s: PhoneAlertsState }) {
+  const [open, setOpen] = useState(false);
+  const [server, setServer] = useState('');
+  const [problem, setProblem] = useState('');
+  const field = useRef<HTMLInputElement | null>(null);
+  if (!open) return <button className="secondary" type="button" disabled={s.busy} onClick={() => setOpen(true)}>Use my own ntfy server</button>;
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const checked = ownServerBase(server);
+    if (!checked.base) {
+      setProblem(checked.problem || ownServerProblem);
+      field.current?.focus();
+      return;
+    }
+    setProblem('');
+    void s.oneTap(checked.base);
+  }
+  return <form className="phone-alerts-form phone-alerts-own" onSubmit={submit} aria-labelledby="own-ntfy-title">
+    <h3 id="own-ntfy-title">Use my own ntfy server</h3>
+    <p>Your own ntfy server is one you or your IT team run, instead of the public ntfy.sh service. Most people do not need one.</p>
+    <p className="phone-alerts-privacy">Messages go through your server, not ntfy.sh. Anyone who knows the link can read the messages.</p>
+    <label htmlFor="own-ntfy-server">Server address</label>
+    <input ref={field} id="own-ntfy-server" name="server" type="text" inputMode="url" value={server} onChange={(event) => setServer(event.currentTarget.value)} placeholder="https://ntfy.example.com" autoComplete="off" spellCheck={false} maxLength={512} autoFocus/>
+    {problem && <p className="phone-alerts-failure" role="alert">{problem}</p>}
+    <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setOpen(false); setProblem(''); }}>Cancel</button></div>
+  </form>;
+}
+
 // PhoneAlertsSaved is the saved panel, shown inside the phone card once a link is set.
+// The privacy line follows the host that was saved, so it never names ntfy.sh for another server.
 export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   const { status, busy, act, begin, turnOff, note, error, savedPanel } = s;
   if (!status?.configured) return null;
+  const onPublicNtfy = status.host === 'ntfy.sh';
   return <div className="phone-alerts phone-alerts-saved" ref={savedPanel} tabIndex={-1}>
     <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
+    {onPublicNtfy && <p className="phone-alerts-privacy">Alerts go through the public ntfy.sh service. Anyone who knows the link can read the messages.</p>}
+    {!onPublicNtfy && status.host && <p className="phone-alerts-privacy">Messages go through {status.host}, not the public ntfy.sh service. Keep the link private.</p>}
     <div className="phone-alerts-links">
       <button className="secondary" type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
       <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>

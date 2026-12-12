@@ -1,0 +1,118 @@
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Runtime } from './runtime.js';
+
+// The server is mocked: this checks the words, the requests the page sends, and the
+// layout. The mocked status reports the host of the link that was saved, as the server does.
+type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string };
+
+async function openRequests(page: Page) {
+  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
+  const posted: Record<string, string>[] = [];
+  let saved: Status = { available: true, configured: false };
+  await page.route('**/ui/api/v1/phone-alerts', (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: saved });
+    const body = JSON.parse(route.request().postData() || '{}') as Record<string, string>;
+    posted.push(body);
+    if (body.action === 'remove') saved = { available: true, configured: false };
+    if (body.action === 'save') {
+      const host = new URL(body.url!).hostname;
+      saved = { available: true, configured: true, service: 'ntfy', host, saved_at: '2026-12-12T10:00:00Z' };
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  return posted;
+}
+
+function phoneCard(page: Page): Locator {
+  return page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
+}
+
+const ownServerLink = /^https:\/\/ntfy\.example\.com\/factory-[A-Za-z0-9_-]{22,}$/;
+
+test('one tap with the public ntfy.sh default keeps the public warning in the card and the saved panel', async ({ page }) => {
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  await expect(card.getByText('Alerts go through the public ntfy.sh service, and anyone who knows the link can read the messages.')).toBeVisible();
+  await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+  await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
+  expect(posted[0]?.url).toMatch(/^https:\/\/ntfy\.sh\/factory-[A-Za-z0-9_-]{22,}$/);
+  await expect(card.getByText('Alerts go through the public ntfy.sh service. Anyone who knows the link can read the messages.')).toBeVisible();
+  await expect(card.getByText('Messages go through', { exact: false })).toHaveCount(0);
+});
+
+test('own server saves a random link on that host and says messages go through it', async ({ page }) => {
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  const form = card.getByRole('form', { name: 'Use my own ntfy server' });
+  await expect(form.getByLabel('Server address')).toBeFocused();
+  await expect(form).toContainText('Your own ntfy server is one you or your IT team run, instead of the public ntfy.sh service. Most people do not need one.');
+  await form.getByLabel('Server address').fill('https://ntfy.example.com');
+  await form.getByRole('button', { name: 'Save and send a test' }).click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+  await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
+  expect(posted[0]?.action).toBe('save');
+  expect(posted[0]?.url).toMatch(ownServerLink);
+  expect(posted[1]).toEqual({ action: 'test' });
+  await expect(card.getByText('Messages go through ntfy.example.com, not the public ntfy.sh service. Keep the link private.')).toBeVisible();
+  await expect(card.getByText('Alerts go through the public ntfy.sh service', { exact: false })).toHaveCount(0);
+});
+
+test('an address that is not a plain server address gets a plain error and nothing is saved', async ({ page }) => {
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  const form = card.getByRole('form', { name: 'Use my own ntfy server' });
+  const needsServer = 'Enter the address of your ntfy server. It starts with https://, like https://ntfy.example.com.';
+  const onlyServer = 'Enter only the server address, like https://ntfy.example.com. Leave out anything after the address.';
+  const cases: [string, string][] = [
+    ['ntfy.example.com', needsServer],
+    ['ftp://ntfy.example.com', needsServer],
+    ['https://ntfy.example.com/my-topic', onlyServer],
+    ['https://ntfy.example.com/?x=1', onlyServer],
+  ];
+  for (const [address, message] of cases) {
+    await form.getByLabel('Server address').fill(address);
+    await form.getByRole('button', { name: 'Save and send a test' }).click();
+    await expect(form.getByRole('alert')).toHaveText(message);
+  }
+  expect(posted).toEqual([]);
+  await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
+});
+
+test('the one-tap card and the own-server saved panel, at both widths and both colour schemes', async ({ page }, testInfo) => {
+  const dir = process.env.PHONE_SHOTS_DIR || join(testInfo.outputDir, 'phone');
+  await mkdir(dir, { recursive: true });
+  await openRequests(page);
+  const card = phoneCard(page);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await card.screenshot({ path: join(dir, `own-server-before-${scheme}-${width}.png`) });
+    }
+  }
+  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByLabel('Server address').fill('https://ntfy.example.com');
+  await card.getByRole('button', { name: 'Save and send a test' }).click();
+  await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `after own-server save at ${width}px`).toBeLessThanOrEqual(0);
+      await card.screenshot({ path: join(dir, `own-server-after-${scheme}-${width}.png`) });
+    }
+  }
+});
