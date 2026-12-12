@@ -483,6 +483,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			}
 			return ""
 		}(),
+		HelperInProcess: workersEnabled,
 		HarnessSettingsFile: func() string {
 			if config.WebUI.SetupDirectory != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "harness-settings.json")
