@@ -46,7 +46,7 @@ async function openDashboard(page: Page, sessionAgents: typeof agents, submitted
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Queue a request' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
 }
 
 test('the agent choice appears with two agents and sends the picked agent', async ({ page }) => {
@@ -61,7 +61,7 @@ test('the agent choice appears with two agents and sends the picked agent', asyn
   await shot(page, 'agent-select-desktop');
   await select.selectOption('codex');
   await page.getByLabel('Task', { exact: true }).first().fill('Tidy the notes.');
-  await page.getByRole('button', { name: 'Queue request' }).click();
+  await page.getByRole('button', { name: 'Send request' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
   expect(submitted.body).toMatchObject({ task: 'Tidy the notes.', agent: 'codex' });
 });
@@ -70,7 +70,7 @@ test('an automatic request sends no agent field', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openDashboard(page, agents, submitted);
   await page.getByLabel('Task', { exact: true }).first().fill('Use whichever agent is free.');
-  await page.getByRole('button', { name: 'Queue request' }).click();
+  await page.getByRole('button', { name: 'Send request' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
   expect(submitted.body).not.toHaveProperty('agent');
 });

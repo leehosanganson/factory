@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import { ProjectSetupChecks } from './project-checks';
 
 type FolderProject = { name: string; versioned: boolean; state: string; reason: string };
 type FolderView = { path: string; available: boolean; projects: FolderProject[]; truncated: boolean; refresh_pending: boolean; message?: string };
@@ -65,6 +66,8 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
+  // The project just added or set up, so its check choice can be offered before its first request.
+  const [checksFor, setChecksFor] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -84,12 +87,14 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
     return () => controller.abort();
   }, [csrf, reload]);
 
-  const run = async (task: () => Promise<FolderAction>) => {
+  const run = async (task: () => Promise<FolderAction>, added = '') => {
     setBusy(true); setNote(''); setError('');
     try {
       const finished = await waitForAction(csrf, await task());
-      if (finished.status === 'done') setNote(finished.message);
-      else setError(finished.message || 'Factory could not finish that. Check the project, then try again.');
+      if (finished.status === 'done') {
+        setNote(finished.message);
+        if (added) setChecksFor(added);
+      } else setError(finished.message || 'Factory could not finish that. Check the project, then try again.');
       setReload((value) => value + 1);
       onProjectsChanged();
     } catch (cause) {
@@ -106,10 +111,10 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
       const action = await call<FolderAction>(csrf, `${base}/new`, 'POST', { name: value });
       setName('');
       return action;
-    });
+    }, value);
   };
 
-  const setUp = (project: string) => void run(() => call<FolderAction>(csrf, `${base}/${encodeURIComponent(project)}/setup`, 'POST', {}));
+  const setUp = (project: string) => void run(() => call<FolderAction>(csrf, `${base}/${encodeURIComponent(project)}/setup`, 'POST', {}), project);
 
   const refresh = () => void run(async () => {
     await call<unknown>(csrf, `${base}/refresh`, 'POST', {});
@@ -142,6 +147,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
         <div className="actions reason-after-primary"><button type="submit" disabled={busy || name.trim() === ''} aria-describedby={!busy && name.trim() === '' ? 'folder-create-reason' : undefined}>Create empty project</button>{!busy && name.trim() === '' && <p className="muted disabled-reason" id="folder-create-reason">Enter a project name to create it.</p>}<button type="button" className="secondary" disabled={busy} onClick={refresh}>Check the folder again</button></div>
       </form>
     </>}
+    {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}
     <p role="status" className="github-note">{note}</p>
     {error && <p className="error" role="alert">{error}</p>}
   </section>;

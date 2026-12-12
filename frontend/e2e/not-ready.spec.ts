@@ -73,9 +73,9 @@ test('a write that gets not_ready is not retried', async ({ page }, testInfo) =>
 
   await signInAsOperator(page, fixture);
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Queue a request' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
   await page.getByLabel('Task', { exact: true }).first().fill('Tidy the notes.');
-  await page.getByRole('button', { name: 'Queue request' }).click();
+  await page.getByRole('button', { name: 'Send request' }).click();
 
   await expect(page.getByText(writeMessage)).toBeVisible();
   await page.waitForTimeout(4_500);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { githubTokenLink, tokenPage } from './github-token-link';
+import { ProjectSetupChecks } from './project-checks';
 
 type Repository = { alias: string; repository: string; base_branch: string };
 type GitHubStatus = { available: boolean; connected: boolean; login?: string; token_last_four?: string; projects: Repository[] };
@@ -133,6 +134,8 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
+  // The repository just added, so its check choice can be offered before its first request.
+  const [checksFor, setChecksFor] = useState('');
   const [errors, setErrors] = useState<Errors>({});
   const [codes, setCodes] = useState<Partial<Record<Field, string>>>({});
   const rejected = codes.token === 'github_token_rejected';
@@ -206,6 +209,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       const added = await call<Repository>(csrf, '/projects', 'POST', { repository: value });
       setStatus((previous) => previous && { ...previous, projects: [...previous.projects.filter((item) => item.alias !== added.alias), added] });
       setRepository('');
+      setChecksFor(added.alias);
       onRepositoriesChanged();
       return `${added.repository} was added. It now appears in the Project list when you ask for work. The first request copies the repository, so it can take a little longer.`;
     });
@@ -299,6 +303,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         {repository.trim() === '' && <p id="github-add-help" className="muted">Enter a repository name to add it.</p>}
       </form>
     </>}
+    {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}
     <p role="status" className="github-note">{note}</p>
     {errors.general && <p className="error" role="alert">{errors.general}</p>}
   </section>;

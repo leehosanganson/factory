@@ -56,7 +56,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await poll;
   await oldest.press('Enter');
   await expect(board.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
-  await board.locator('.thread-job').filter({ hasText: 'ID retained-job-1' }).getByText('Technical details', { exact: true }).click();
+  await board.locator('.thread-job').filter({ hasText: 'ID retained-job-1' }).getByText('More details', { exact: true }).click();
   await expect(board.getByText('ID retained-job-1')).toBeVisible();
   await expect(board.getByText('Request status: Finished')).toBeVisible();
   await checkPrivacy();
@@ -87,7 +87,7 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
   const otherTask = 'Keep this task in this tab only.';
   const drafts = lane(page, 'Drafts');
   const ticket = drafts.getByRole('article').filter({ hasText: task });
-  const queue = ticket.getByRole('button', { name: /^Queue(?:ing…)?$/ });
+  const queue = ticket.getByRole('button', { name: /^(?:Send|Sending…)$/ });
   try {
     await addDraft(page, task);
     await addDraft(page, otherTask);
@@ -104,7 +104,7 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
     // Start on the card header, not an interactive control in the card body.
     await ticket.dragTo(lane(page, 'Work drop zone'), { sourcePosition: { x: 12, y: 12 } });
     await expect(queue).toBeDisabled();
-    await expect(drafts.getByRole('button', { name: 'Queue', exact: true })).toBeDisabled();
+    await expect(drafts.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await expect(ticket).not.toHaveAttribute('draggable', 'true');
     expect(writes).toHaveLength(1);
   } finally { release(); }
@@ -146,8 +146,8 @@ test('a draft moves to Work from its card with the keyboard alone, the same way 
   await addDraft(page, task);
   const drafts = lane(page, 'Drafts');
   const ticket = drafts.getByRole('article').filter({ hasText: task });
-  await expect(lane(page, 'Work drop zone')).toContainText('press Queue on its card');
-  const queue = ticket.getByRole('button', { name: 'Queue', exact: true });
+  await expect(lane(page, 'Work drop zone')).toContainText('press Send on its card');
+  const queue = ticket.getByRole('button', { name: 'Send', exact: true });
   await queue.focus();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
@@ -179,7 +179,7 @@ test('Queue keeps keyboard focus through a failed admission and can be retried i
   const task = 'Retry this draft without moving keyboard focus.';
   await addDraft(page, task);
   const ticket = lane(page, 'Drafts').getByRole('article').filter({ hasText: task });
-  const queue = ticket.getByRole('button', { name: /^Queue(?:ing…)?$/ });
+  const queue = ticket.getByRole('button', { name: /^(?:Send|Sending…)$/ });
   await queue.focus();
   try {
     await page.keyboard.press('Enter');
@@ -251,7 +251,7 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await page.goto(url);
   await signIn(page, submitterToken);
   await addDraft(page, 'First request for a follow-up');
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Second request in the same Thread');
   await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
@@ -265,7 +265,7 @@ test('follow-up field borders contrast with the field and surrounding panel', as
   await page.goto(url);
   await signIn(page, submitterToken);
   await addDraft(page, 'Inspect follow-up field boundaries');
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   for (const name of ['Follow-up project', 'Follow-up task']) {
     const ratio = await page.getByLabel(name, { exact: true }).evaluate((field) => {
@@ -597,20 +597,20 @@ for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
     await addDraft(page, 'Original task');
     const card = page.locator('.draft-ticket').first();
     await card.evaluate((node) => node.setAttribute('data-original-card', 'true'));
-    await card.getByRole('button', { name: 'Queue', exact: true }).click();
+    await card.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(card.getByRole('alert')).toBeVisible();
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
     if (change === 'task' || change === 'cancel') await card.getByLabel('Edit specification').fill('Changed task');
     if (change === 'repository') await card.getByLabel('Edit project').selectOption('other');
     await card.getByRole('button', { name: change === 'cancel' ? 'Cancel edit' : 'Save changes' }).click();
     await expect(card).toHaveAttribute('data-original-card', 'true');
-    await card.getByRole('button', { name: 'Queue', exact: true }).click();
+    await card.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => writes.length).toBe(2);
     await expect(card.getByRole('alert')).toBeVisible();
     expect(writes[1].body).toEqual({ repository: change === 'repository' ? 'other' : 'fixture', task: change === 'task' ? 'Changed task' : 'Original task' });
     if (change === 'task' || change === 'repository') expect(writes[1].key).not.toBe(writes[0].key);
     else expect(writes[1].key).toBe(writes[0].key);
-    await card.getByRole('button', { name: 'Queue', exact: true }).click();
+    await card.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => writes.length).toBe(3);
     expect(writes[2]).toEqual(writes[1]);
   });
@@ -633,8 +633,8 @@ test('a draft can be saved while another draft admission is pending', async ({ p
   await editing.getByRole('button', { name: 'Edit', exact: true }).click();
   await editing.getByLabel('Edit specification').fill('Saved while pending');
   try {
-    await page.locator('.draft-ticket').nth(1).getByRole('button', { name: 'Queue', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Queueing…' })).toBeVisible();
+    await page.locator('.draft-ticket').nth(1).getByRole('button', { name: 'Send', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Sending…' })).toBeVisible();
     await editing.getByRole('button', { name: 'Save changes' }).click();
     await expect(editing).toContainText('Saved while pending');
     await expect(editing.getByLabel('Edit specification')).toHaveCount(0);
@@ -647,7 +647,7 @@ test('owner can read the retained specification after reloading', async ({ page 
   await page.goto(url);
   await signIn(page, submitterToken);
   await addDraft(page, 'Retained specification <script>not executable</script>');
-  await page.locator('.draft-ticket').getByRole('button', { name: 'Queue', exact: true }).click();
+  await page.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
   const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeVisible();
   const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
@@ -742,8 +742,8 @@ test('the Queued notice clears once that request leaves Work', async ({ page }) 
   await page.goto(url);
   await signIn(page, submitterToken);
   await addDraft(page, task);
-  await lane(page, 'Drafts').getByRole('button', { name: 'Queue', exact: true }).click();
-  const notice = page.getByText(`Queued: ${task}`);
+  await lane(page, 'Drafts').getByRole('button', { name: 'Send', exact: true }).click();
+  const notice = page.getByText(`Sent: ${task}`);
   await expect(notice).toBeVisible();
   await expect(page.locator('.thread-review [role="status"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
   await page.clock.runFor(5000);

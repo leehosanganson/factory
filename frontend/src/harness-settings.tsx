@@ -17,18 +17,18 @@ function withLinks(text: string) {
 }
 
 const failureMessages: Record<string, (provider: string, model: string) => string> = {
-  credentials_unavailable: (provider) => provider === 'openai' ? 'The Worker has no OpenAI key. Create a key at platform.openai.com, paste it in the API key box, and save.' : `The Worker has no login or key for ${provider}. If this page shows an API key box, paste your key there and save. Otherwise, for Claude Code, sign in with claude on this computer, then restart the Worker with make up. For Pi, add the key to the Worker's Pi models.json or auth.json file, then restart the Worker with make up.`,
-  authentication_rejected: (provider) => `${provider} did not accept the Worker's login or key. Replace the API key, or ask whoever runs Factory to sign the Worker in again. Then test this model again.`,
+  credentials_unavailable: (provider) => provider === 'openai' ? "Factory's helper has no OpenAI key. Create a key at platform.openai.com, paste it in the API key box, and save." : `Factory's helper has no login or key for ${provider}. If this page shows an API key box, paste your key there and save. Otherwise, for Claude Code, sign in with claude on this computer, then restart Factory's helper with make up. For Pi, add the key to the helper's Pi models.json or auth.json file, then restart Factory's helper with make up.`,
+  authentication_rejected: (provider) => `${provider} did not accept the login or key that Factory's helper uses. Replace the API key, or ask whoever runs Factory to sign the helper in again. Then test this model again.`,
   model_unavailable: (provider, model) => `${provider} does not offer ${model}. Pick a different model from the list, then test it.`,
-  provider_unreachable: (provider) => `The Worker could not connect to ${provider}. Check the Worker's internet connection and the AI service address, then test again.`,
+  provider_unreachable: (provider) => `Factory's helper could not connect to ${provider}. Check the helper's internet connection and the AI service address, then test again.`,
   timeout: (provider) => `${provider} took too long to answer. Wait a few minutes, then test again.`,
-  unknown_provider: (provider) => `The Worker does not know an AI service named ${provider}. Choose one of its models in the Model list, or correct the AI service name.`,
+  unknown_provider: (provider) => `Factory's helper does not know an AI service named ${provider}. Choose one of its models in the Model list, or correct the AI service name.`,
 };
-const unknownFailure = 'The test failed for an unknown reason. Run make logs, look at the worker lines, then test again.';
+const unknownFailure = "The test failed for an unknown reason. Run make logs, look for lines about Factory's helper, then test again.";
 
 // Turns a failed API response into a sentence that says what to do next.
 function explainFailure(status: number, code: string | undefined, message: string | undefined): string {
-  if (status === 409 && code === 'not_ready') return 'Test this model first. It can be used only after a passing test, with the Worker connected.';
+  if (status === 409 && code === 'not_ready') return "Test this model first. It can be used only after a passing test, with Factory's helper connected.";
   if (status === 409) return 'These settings changed in another window. Reload this page, then try again.';
   if (status === 400 && message?.includes('API key')) return message;
   if (status === 400) return 'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.';
@@ -77,7 +77,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   return <section className="panel narrow" aria-labelledby="harness-title">
     <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
     {/* One agent keeps the single-agent wording; the per-agent wording appears only when there are several. */}
-    <p>{agents.length > 1 ? 'Choose the AI model each agent uses to carry out your requests.' : "Choose the AI model that Factory's Worker uses to carry out your tasks."}</p>
+    <p>Factory's helper is the program on this computer that carries out your requests. {agents.length > 1 ? 'Choose the AI model each agent uses.' : 'Choose the AI model it uses.'}</p>
     {!snapshot && !pollError && <p role="status">Loading settings...</p>}
     {agents.length > 1 && <div className="harness-form">
       <label htmlFor="harness-agent">Agent</label>
@@ -130,7 +130,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const sharedWith = keyOffered ? agents.filter((item) => item.name !== agentName && (item.api_key_providers ?? []).includes(provider)).map((item) => item.label) : [];
   const dirty = provider !== (settings?.provider || '') || model !== (settings?.model || '') || (keyOffered && apiKey !== '');
   const canCheck = !pending && Boolean(settings) && provider.trim() !== '' && model.trim() !== '';
-  const confirmReason = pending ? 'Saving or testing. Please wait.' : !snapshot.worker_online ? 'The Worker is not connected, so this model cannot be used yet. Check that the Worker is running.'
+  const confirmReason = pending ? 'Saving or testing. Please wait.' : !snapshot.worker_online ? "Factory's helper is not connected, so this model cannot be used yet. Check that the helper is running."
     : dirty ? 'You have unsaved changes. Press the button above to save, test and use them.'
     : '';
   const checkReason = pending ? 'Saving or testing. Please wait.' : !settings ? 'Loading settings.' : 'Choose an AI service and a model to test.';
@@ -238,7 +238,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
   const status = dirty ? 'You have unsaved changes. Save and test them to check this model.'
     : settings?.confirmed && snapshot.execution_ready ? `Ready. New tasks use ${settings.provider} / ${settings.model}.`
-    : settings?.confirmed ? 'Confirmed, but new tasks are still blocked. The Worker may be stopped, or not ready yet (for example, its login or key is missing). Check that it is running; this page updates on its own.'
+    : settings?.confirmed ? "Confirmed, but new requests are still blocked. Factory's helper may be stopped, or not ready yet (for example, its login or key is missing). Check that it is running; this page updates on its own."
     : settings?.status === 'passed' ? 'The test passed, but this model is not in use yet. Use the button below to confirm it.'
     : settings?.status === 'pending' ? 'Testing this model now. This page updates when the test finishes.'
     : settings?.status === 'failed' ? 'The test failed. Read the reason below, fix it, then test again.'
@@ -256,7 +256,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
         <label htmlFor="harness-provider">{pickList ? 'Other AI service name' : 'AI service name'}</label>
         <input id="harness-provider" list="harness-provider-names" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" aria-describedby={unlistedProvider ? 'harness-provider-hint' : undefined} />
         <datalist id="harness-provider-names">{providerNames.map((name) => <option key={name} value={name} />)}</datalist>
-        {unlistedProvider && <p id="harness-provider-hint" className="muted">The Worker does not report an AI service named &quot;{provider.trim()}&quot;. It reports: {providerNames.join(', ')}. Check the spelling, or keep this name only for a local or self-hosted service.</p>}
+        {unlistedProvider && <p id="harness-provider-hint" className="muted">Factory&apos;s helper does not list an AI service named &quot;{provider.trim()}&quot;. It lists: {providerNames.join(', ')}. Check the spelling, or keep this name only for a local or self-hosted service.</p>}
       </>}
       {showModelSelect && <>
         <label htmlFor="harness-choice">Model</label>
@@ -271,10 +271,10 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       {keyOffered && <>
         <label htmlFor="harness-api-key">API key for {provider}</label>
         <input id="harness-api-key" type="password" autoComplete="off" spellCheck={false} value={apiKey} onChange={(event) => setApiKey(event.target.value.trim())} maxLength={512} placeholder={savedKey ? 'Paste a new key to replace the saved one' : 'Paste your API key'} aria-describedby="harness-api-key-help" />
-        <p className="muted">An API key is a password-like code from your AI service. Factory stores it encrypted and gives it only to the Worker.</p>
+        <p className="muted">An API key is a password-like code from your AI service. Factory stores it encrypted and gives it only to Factory&apos;s helper.</p>
         <p id="harness-api-key-help" className="muted">{withLinks(savedKey
           ? `A key is saved (since ${new Date(savedKey.saved_at).toLocaleDateString()}). It is never shown again. Leave this box empty to keep it.`
-          : provider === 'openai' ? 'No key saved. The Worker needs one: create a key at platform.openai.com.' : 'No key saved. Without one, the Worker uses its own sign-in, if it has one.')}</p>
+          : provider === 'openai' ? "No key saved. Factory's helper needs one: create a key at platform.openai.com." : "No key saved. Without one, Factory's helper uses its own sign-in, if it has one.")}</p>
         {sharedWith.length > 0 && <p className="muted">This key is also used by {sharedWith.join(', ')}. Removing or replacing this key also affects {sharedWith.join(', ')}.</p>}
         {savedKey && provider === settings?.provider && <div className="actions"><button type="button" className="secondary" disabled={pending} onClick={removeKey}>Remove saved key</button></div>}
       </>}
@@ -288,7 +288,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     {noneReady && <p className="error">Factory cannot take new tasks yet. Choose an AI model for at least one agent, then test and use it.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}
     {failure && <p className="muted">{wasInUse ? 'The model that was in use before this test is paused too. New tasks wait until a model passes its test and is in use again.' : 'New tasks wait until a model passes its test and is in use.'}</p>}
-    <p>Worker: {snapshot.worker_online ? 'connected' : 'not connected'}. {settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
+    <p>Factory&apos;s helper: {snapshot.worker_online ? 'connected' : 'not connected'}.{' '}{settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
     <p className="muted">A test sends the model one short message and allows no tools. It may use a small amount of your AI account's usage. It does not run a task or change any files. A passing test shows the model answered at that moment; it does not guarantee that later tasks will succeed.</p>
     {settings?.status === 'passed' && !settings.confirmed && <>
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>

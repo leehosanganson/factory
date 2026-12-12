@@ -79,7 +79,7 @@ async function openTasks(page: Page) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Queue a request' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
 }
 
 // openWorkbench signs in as a submitter, who sees saved requests on the Requests page.
@@ -115,7 +115,7 @@ test('starting from a saved request fills the task and agent, and both stay edit
   await expect(task).toHaveValue('Update the opening hours on the contact page.');
   await expect(page.getByLabel('Agent', { exact: true }).first()).toHaveValue('codex');
   await task.fill('Update the opening hours on the contact page and the footer.');
-  await page.getByRole('button', { name: 'Queue request' }).click();
+  await page.getByRole('button', { name: 'Send request' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
   expect(submitted.body).toMatchObject({ task: 'Update the opening hours on the contact page and the footer.', agent: 'codex' });
   expect(writes).toHaveLength(0);

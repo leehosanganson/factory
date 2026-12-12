@@ -77,7 +77,7 @@ test('the operator sees the link card and can add a public link', { tag: '@core'
   await expect(region.getByText('Finished work comes back as a download', { exact: false })).toBeVisible();
   await region.getByLabel('Public link').fill('https://gitlab.com/group/website.git');
   await region.getByRole('button', { name: 'Add link' }).click();
-  await expect(region.getByRole('status')).toContainText('website was added');
+  await expect(region.getByRole('status').filter({ hasText: 'website was added' })).toContainText('website was added');
   await expect(region.getByText('Download only (no pull request)')).toBeVisible();
   const post = stub.sent.find((item) => item.method === 'POST');
   expect(post?.body).toContain('https://gitlab.com/group/website.git');
