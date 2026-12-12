@@ -830,6 +830,7 @@ function TeammateJobs({ jobs }: { jobs: Job[] }) {
 
 function RecoveryCount({ refresh }: { refresh: number }) {
   const [count, setCount] = useState<number | 'loading' | 'unavailable'>('loading');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -846,10 +847,11 @@ function RecoveryCount({ refresh }: { refresh: number }) {
     }
     void load();
     return () => controller.abort();
-  }, [refresh]);
+  }, [refresh, attempt]);
 
   return <section className="panel" aria-labelledby="recovery-count-title">
-    <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span role="status">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Unavailable' : count}</span></div>
+    <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span role="status">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Not loaded' : count}</span></div>
+    {count === 'unavailable' && <p className="muted">Factory could not load this count. <button type="button" className="secondary" onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
     <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. If the count is above 0, open each request under Recent requests and check what it did before choosing a recovery action. This count does not show whether a Worker has stopped.</p>
   </section>;
 }

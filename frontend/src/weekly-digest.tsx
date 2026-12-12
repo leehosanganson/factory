@@ -130,7 +130,8 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
-        setError(failure instanceof Error && failure.message === '404' ? 'This view is not available for your account.' : 'Could not load this week. Try again.');
+        // The digest answers 404 when a request it reads was removed while the page loaded, or when the server rejects the request's route. Neither depends on the account.
+        setError(failure instanceof Error && failure.message === '404' ? 'Factory could not find this week\'s summary. Try again. If it keeps happening, reload the page.' : 'Factory could not load this week\'s summary. Try again.');
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
