@@ -24,7 +24,7 @@ function freshThreads(): ThreadState[] {
     { id: 'ask-thread', title: 'Parser request', status: 'needs_answer', stopping: false, history: [], job: { id: 'ask-job', status: 'succeeded', stopping: false, awaiting_answer: { question } } },
     { id: 'stopping-thread', title: 'Stopping request', status: 'in_progress', stopping: true, history: [], job: { id: 'stopping-job', status: 'running', stopping: true } },
     { id: 'running-thread', title: 'Running request', status: 'in_progress', stopping: false, history: [], job: { id: 'running-job', status: 'running', stopping: false } },
-    { id: 'queued-thread', title: 'Queued request', status: 'in_progress', stopping: false, history: [], job: { id: 'queued-job', status: 'queued', stopping: false, waiting: 'Waiting for a Worker with Claude Code ready' } },
+    { id: 'queued-thread', title: 'Queued request', status: 'in_progress', stopping: false, history: [], job: { id: 'queued-job', status: 'queued', stopping: false } },
     { id: 'done-thread', title: 'Finished request', status: 'done', stopping: false, history: [], job: { id: 'done-job', status: 'succeeded', stopping: false } },
   ];
 }
@@ -183,7 +183,7 @@ for (const [label, viewport] of viewports) {
       await expect(pill).toHaveText('Stopping');
       await expect(pill).toHaveCSS('color', amber);
       await expect(page.locator('p.status', { hasText: 'Request status' })).toContainText('Stopping');
-      await expect(page.getByText('A Worker is working on this now')).toHaveCount(0);
+      await expect(page.getByText('Factory is working on this now')).toHaveCount(0);
       await expect(page.getByLabel('Follow-up project', { exact: true })).toBeDisabled();
       await expect(page.getByLabel('Follow-up task', { exact: true })).toBeDisabled();
       await expect(page.getByRole('button', { name: 'Send follow-up', exact: true })).toBeDisabled();
@@ -223,7 +223,7 @@ for (const [label, viewport] of viewports) {
       await page.getByLabel('Follow-up task', { exact: true }).fill('Keep this draft for later.');
       const row = threads.find((item) => item.id === 'running-thread')!;
       row.status = 'in_progress';
-      row.job = { id: 'running-job-queued', status: 'queued', stopping: false, waiting: 'Waiting for a Worker with Claude Code ready' };
+      row.job = { id: 'running-job-queued', status: 'queued', stopping: false };
       await page.getByRole('button', { name: 'Close request review', exact: true }).click();
       await page.locator('[data-thread-id="running-thread"]').click();
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
@@ -283,8 +283,8 @@ for (const [label, viewport] of viewports) {
       await expect(page.locator('.thread-job .status', { hasText: 'Waiting to start' })).toHaveCSS('color', waitingBlue);
       await expect(page.locator('p.status', { hasText: 'Request status' })).toHaveCSS('color', waitingBlue);
       await expect(page.locator('.thread-job .status', { hasText: 'Waiting to start' })).toHaveCSS('background-color', 'rgb(237, 242, 255)');
-      await expect(page.locator('[role="status"]', { hasText: 'Waiting for a Worker' })).toHaveText('Waiting for a Worker with Claude Code ready to start this.');
-      await expect(page.getByText('Waiting for a Worker to start this.')).toHaveCount(0);
+      await expect(page.locator('[role="status"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
+      await expect(page.locator('[role="status"]', { hasText: 'Worker' })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
       await capture(page, label, 'queued-followup-folded');
       await page.getByRole('button', { name: 'Send more instructions', exact: true }).click();

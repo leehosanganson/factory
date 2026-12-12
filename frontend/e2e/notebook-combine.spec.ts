@@ -34,6 +34,8 @@ type Mock = {
   combine?: Refusal;
   choose?: Refusal;
   combineStatus: 'queued' | 'running' | 'succeeded' | 'failed';
+  // combining is set once a combine request is accepted, as the server then names the pending job on the review.
+  combining?: boolean;
   delayMs?: number;
   keep?: Refusal;
 };
@@ -78,7 +80,8 @@ async function serveNotebook(route: Route, mock: Mock) {
   const action = parts[3] ?? '';
   if (action === '') {
     mock.calls.push('review');
-    return route.fulfill({ json: reviewFor(id) });
+    const pending = mock.combining && id === jobID && (mock.combineStatus === 'queued' || mock.combineStatus === 'running');
+    return route.fulfill({ json: pending ? { ...reviewFor(id), combine_job: combineJobID } : reviewFor(id) });
   }
   record(mock, action, route);
   mock.bodies.push(route.request().postData() ?? '');
@@ -90,6 +93,7 @@ async function serveNotebook(route: Route, mock: Mock) {
   }
   if (action === 'combine') {
     if (mock.combine) return route.fulfill({ status: mock.combine.status, json: { error: { code: mock.combine.code, message: mock.combine.message } } });
+    mock.combining = true;
     return route.fulfill({ status: 202, json: { job: { id: combineJobID, status: 'queued' }, replayed: false, links: { self: `/v1/jobs/${combineJobID}` } } });
   }
   if (action === 'choose') {
@@ -147,6 +151,22 @@ test('Combine the changes asks first, sends one combine with a key, and then lin
   await expect(browser.getByText(`Original request: “${task}”`, { exact: true })).toBeVisible();
   await checkScreen(browser, 'combined-review', { dir: shots });
   await expectAxeClean(browser);
+});
+
+test('a reload during a combine keeps the combining state and does not offer the clash again', async ({ page: browser }) => {
+  const mock = freshMock();
+  await clashed(browser, mock);
+  await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
+  await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
+  await expect(browser.getByRole('status').filter({ hasText: combineStarting })).toBeVisible();
+  await browser.reload();
+  await expect(browser.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
+  await expect(browser.getByRole('status').filter({ hasText: combineStarting })).toBeVisible();
+  await expect(browser.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);
+  expect(mock.keys.combine).toHaveLength(1);
+  mock.combineStatus = 'succeeded';
+  const link = browser.getByRole('link', { name: 'Review the combined changes', exact: true });
+  await expect(link).toHaveAttribute('href', combinedHash, { timeout: 10000 });
 });
 
 test('a combine that Factory refuses at its limit offers the hand choices, and Keep mine settles the result', async ({ page: browser }) => {

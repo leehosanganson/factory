@@ -15,6 +15,9 @@ const (
 	notebookCombineLimit = 2
 	// notebookCombinePageSize is the page size used when counting a notebook's combine runs.
 	notebookCombinePageSize = restjobs.MaxJobListLimit
+	// notebookReplayTTL is how long a combine or choose answer is kept for a retry with the same key.
+	// It matches the submitter cursor TTL, so a retry within that window gets the same answer.
+	notebookReplayTTL       = 15 * time.Minute
 	notebookCombineTask     = "Combine these changes with the notebook's current pages."
 	notebookCombineLimitMsg = "Factory has already combined these changes twice. Keep one of the results, or discard them."
 )
@@ -29,6 +32,8 @@ type combineKey struct {
 type combineReplay struct {
 	result string
 	job    string
+	// at is when the job was admitted; it is kept for notebookReplayTTL.
+	at time.Time
 }
 
 // combineResult admits a combine job for an agent result that clashes with the notebook. The
@@ -139,10 +144,44 @@ func (h *Handler) combineRuns(ctx context.Context, name, original string, since 
 	}
 }
 
+// pendingCombine returns the newest combine job of one notebook that combines this result and is
+// still queued or running, or "" when there is none. Only jobs admitted at or after the result are
+// read, and only the pending ones are read in full, because a summary does not name the result.
+func (h *Handler) pendingCombine(ctx context.Context, name string, result restjobs.Snapshot) (string, error) {
+	pending := ""
+	var after, snapshot uint64
+	for {
+		page, err := h.manager.ListJobs(ctx, after, snapshot, notebookCombinePageSize)
+		if err != nil {
+			return "", err
+		}
+		for _, summary := range page.Jobs {
+			if summary.CreatedAt.Before(result.CreatedAt) || (summary.Status != restjobs.StatusQueued && summary.Status != restjobs.StatusRunning) {
+				continue
+			}
+			job, err := h.manager.Get(summary.ID)
+			if errors.Is(err, restjobs.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return "", err
+			}
+			if combine := job.Request.Combine; combine != nil && combine.Result == result.ID && job.Request.Repository == name {
+				pending = job.ID
+			}
+		}
+		if !page.HasMore {
+			return pending, nil
+		}
+		after, snapshot = page.NextSequence, page.SnapshotSequence
+	}
+}
+
 // combineReplay returns the job an earlier request with this key admitted, if one did.
 func (n *notebookRegistry) combineReplay(identity combineKey) (combineReplay, bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.purgeReplaysLocked(n.now())
 	replay, ok := n.combines[identity]
 	return replay, ok
 }
@@ -151,8 +190,26 @@ func (n *notebookRegistry) combineReplay(identity combineKey) (combineReplay, bo
 func (n *notebookRegistry) rememberCombine(identity combineKey, replay combineReplay) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	now := n.now()
+	n.purgeReplaysLocked(now)
 	if n.combines == nil {
 		n.combines = make(map[combineKey]combineReplay)
 	}
+	replay.at = now
 	n.combines[identity] = replay
+}
+
+// purgeReplaysLocked drops the combine and choose replays recorded more than notebookReplayTTL
+// ago. Both maps are purged on every write, so neither grows past the requests of one TTL window.
+func (n *notebookRegistry) purgeReplaysLocked(now time.Time) {
+	for identity, replay := range n.combines {
+		if now.Sub(replay.at) > notebookReplayTTL {
+			delete(n.combines, identity)
+		}
+	}
+	for identity, replay := range n.chooses {
+		if now.Sub(replay.at) > notebookReplayTTL {
+			delete(n.chooses, identity)
+		}
+	}
 }
