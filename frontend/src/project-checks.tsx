@@ -10,7 +10,7 @@ export const noWebPagesLimitation = 'Factory found no web pages (.html files) in
 export const chosenNoChecksLimitation = 'You chose to check this project yourself.';
 
 const presetChoices: { value: ProjectCheckPreset; title: string; detail: string }[] = [
-  { value: 'automatic', title: 'Automatic', detail: 'Run the tests and checks the project already has, if Factory can find them.' },
+  { value: 'automatic', title: 'Automatic', detail: 'Run the project\'s own tests and checks; if it has none but has web pages, check the pages and links instead.' },
   { value: 'website', title: "Check the website's pages and links", detail: 'Make sure every page opens and every link to a file in the project points to a file that exists.' },
   { value: 'none', title: "I'll check it myself", detail: 'Factory runs no checks for this project. Results say that you chose this.' },
 ];
@@ -117,7 +117,7 @@ export function ProjectSetupChecks({ project, csrf, onDone }: { project: string;
   return (
     <section className="project-setup-checks" aria-labelledby={headingID}>
       <h3 id={headingID} ref={headingRef} tabIndex={-1}>Check {project} before its first request</h3>
-      <p className="muted">Factory checks each finished request. Automatic runs the tests and checks the project already has, if Factory can find them. You can skip this and change it later under How Factory checks projects.</p>
+      <p className="muted">Factory checks each finished request. Automatic runs the project's own tests, or checks the pages and links of a website that has none. You can skip this and change it later under How Factory checks projects.</p>
       <ProjectChecksForm project={project} csrf={csrf} onCancel={onDone} cancelLabel="Done" savedMessage="Saved. Factory will check this project's requests this way." />
     </section>
   );
