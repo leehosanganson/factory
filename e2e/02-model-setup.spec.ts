@@ -11,7 +11,8 @@ async function openAiModelSettings(page: Page) {
 // way the fake model answers.
 const harness = process.env.E2E_HARNESS ?? "claude";
 const keyProvider = { codex: "openai", gemini: "google" }[harness] ?? "anthropic";
-const workerModel = { pi: "fake — scripted", codex: "OpenAI — gpt-6.2-sol", opencode: "Anthropic — claude-sonnet-5", gemini: "Google — gemini-3.8-flash" }[harness] ?? "Anthropic — sonnet";
+// The Model list shows model names only once their service is chosen, so these are the names alone.
+const workerModel = { pi: "scripted", codex: "gpt-6.2-sol", opencode: "claude-sonnet-5", gemini: "gemini-3.8-flash" }[harness] ?? "sonnet";
 const noKeySaved = harness === "codex"
   ? "No key saved. Factory's helper needs one: create a key at platform.openai.com."
   : "No key saved. Without one, Factory's helper uses its own sign-in, if it has one.";

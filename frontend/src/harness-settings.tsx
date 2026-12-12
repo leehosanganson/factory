@@ -266,7 +266,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       {showModelSelect && <>
         <label htmlFor="harness-choice">Model</label>
         <select id="harness-choice" value={manual || modelIndex < 0 ? 'other' : String(modelIndex)} onChange={(event) => chooseModel(event.target.value)}>
-          {listedModels.map(({ item, index }) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{`${serviceLabel(item.provider)} — ${item.model}`}</option>)}
+          {listedModels.map(({ item, index }) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{serviceReported ? item.model : `${serviceLabel(item.provider)} — ${item.model}`}</option>)}
           <option value="other">Type a different model…</option>
         </select>
       </>}

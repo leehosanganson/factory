@@ -144,13 +144,13 @@ test('AI model settings picks the AI service and model from the Worker list', { 
   await expect(service).toHaveValue('litellm');
   await expect(service.locator('option')).toHaveText(['local', 'litellm', 'Other (type a name)']);
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('1');
-  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['litellm — chatgpt/gpt-6-astra', 'Type a different model…']);
+  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['chatgpt/gpt-6-astra', 'Type a different model…']);
   await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
 
   // Picking a service starts from its first model, so the operator only has to choose the service.
   await service.selectOption('local');
   await expect(page.getByLabel('Model', { exact: true })).toHaveValue('0');
-  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['local — safe-model', 'Type a different model…']);
+  await expect(page.getByLabel('Model', { exact: true }).locator('option')).toHaveText(['safe-model', 'Type a different model…']);
 
   // Other reveals a typed name for a local or self-hosted service, and an unlisted spelling gets a hint.
   await service.selectOption('other');
