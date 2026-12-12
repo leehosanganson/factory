@@ -144,7 +144,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
     {scope !== 'project' && <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
-      <p className="lane-caption">Kept in this tab until you queue or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you queue a draft.</p>
+      <p className="lane-caption">Kept in this tab until you send or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you send a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
         <RepositoryField id="draft-repository" label="Project" repositories={repositories} onChange={(value) => { setComposeRepository(value); setComposeGoal(''); }}/>
         <GoalSelect id="draft-goal" repository={composeRepository} value={composeGoal} onChange={setComposeGoal} hideWhenEmpty help="Optional. Adds this request to a goal so you can track it with others."/>
@@ -181,11 +181,11 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
           </form> : <p className="draft-task">{draft.request.task}</p>}
           <span className="ticket-meta">Project: {draft.request.repository}</span>
           {draft.request.agent && <span className="ticket-meta">Agent: {agents?.find((agent) => agent.name === draft.request.agent)?.label ?? draft.request.agent}</span>}
-          {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Queue.</p>}
+          {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Send.</p>}
           {editing !== draft.key && <div className="ticket-actions">
             <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }}>Edit</button>
-            <button type="button" aria-disabled={pending !== null} disabled={queueBlocked} aria-describedby={queueBlocked ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Queueing…' : 'Queue'}</button>
-            {queueBlocked && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>Set up an AI model first. Then you can queue this request.</p>}
+            <button type="button" aria-disabled={pending !== null} disabled={queueBlocked} aria-describedby={queueBlocked ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
+            {queueBlocked && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>Set up an AI model first. Then you can send this request.</p>}
             <button type="button" className="secondary" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}>Discard</button>
           </div>}
         </article>)}
@@ -212,7 +212,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             event.preventDefault();
             void queue(draggedKey.current);
           }}>
-          <span aria-hidden="true">+</span> Drag a draft here, or press Queue on its card, to queue it
+          <span aria-hidden="true">+</span> Drag a draft here, or press Send on its card, to send it
         </div>}
         <div className="ticket-stack">
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}${thread.mine === false ? ' is-teammate' : ''}`} key={thread.id}>

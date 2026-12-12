@@ -186,7 +186,7 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   await picker.scrollIntoViewIfNeeded();
   await shot(page, `new-request-goal-${suffix}`);
   await page.getByRole('button', { name: 'Add draft', exact: true }).click();
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => attached).toEqual({ goal_id: 'goal_launch' });
   const control = page.getByRole('form', { name: 'Request goal' });
   await expect(control).toBeVisible();
@@ -253,9 +253,9 @@ test('a failed goal attach keeps the request and says so', async ({ page }) => {
   await picker.selectOption('goal_launch');
   await page.getByLabel('Task', { exact: true }).fill('Update the spring menu page.');
   await page.getByRole('button', { name: 'Add draft', exact: true }).click();
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Your request was sent, but it could not be added to the goal. Try again from the request page.')).toBeVisible();
-  await expect(page.getByText('Queued: Update the spring menu page.')).toHaveCount(0);
+  await expect(page.getByText('Sent: Update the spring menu page.')).toHaveCount(0);
 });
 
 test('closing a goal hides it until closed goals are shown, and reopening brings it back', async ({ page }) => {

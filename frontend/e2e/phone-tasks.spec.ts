@@ -27,7 +27,7 @@ async function openTasks(page: Page, width: number) {
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Worker sessions' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Helper sessions' })).toBeVisible();
 }
 
 test('the Tasks and schedules selects are at least 44px tall on a phone', async ({ page }) => {
@@ -41,9 +41,9 @@ test('the Tasks and schedules selects are at least 44px tall on a phone', async 
   await page.locator('form', { has: page.locator('select') }).first().screenshot({ path: `${shots()}/tasks-selects-phone.png` });
 });
 
-test('Worker sessions on a phone stack into labelled cards with no clipped cells', async ({ page }) => {
+test('Helper sessions on a phone stack into labelled cards with no clipped cells', async ({ page }) => {
   await openTasks(page, 390);
-  const panel = page.getByRole('region', { name: 'Worker sessions' });
+  const panel = page.getByRole('region', { name: 'Helper sessions' });
   const wrap = panel.locator('.worker-session-table-wrap');
   await expect(panel.getByText('session-latest')).toBeVisible();
   const card = await wrap.boundingBox();
@@ -71,6 +71,6 @@ test('Worker sessions on a phone stack into labelled cards with no clipped cells
 
 test('Tasks and schedules on a desktop is captured for the polish record', async ({ page }) => {
   await openTasks(page, 1280);
-  await page.getByRole('region', { name: 'Worker sessions' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  await page.getByRole('region', { name: 'Worker sessions' }).screenshot({ path: `${shots()}/tasks-worker-sessions-desktop.png` });
+  await page.getByRole('region', { name: 'Helper sessions' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await page.getByRole('region', { name: 'Helper sessions' }).screenshot({ path: `${shots()}/tasks-worker-sessions-desktop.png` });
 });
