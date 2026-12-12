@@ -122,15 +122,16 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     const params = new URLSearchParams({ tz: timeZone });
     if (weekStart) params.set('week_start', weekStart);
     setLoading(true);
-    setError('');
     fetch(`/ui/api/v1/digest?${params}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) throw new Error(String(response.status));
         setDigest(await response.json() as Digest);
+        setError('');
       })
       .catch((failure: unknown) => {
         if (controller.signal.aborted) return;
-        setError(failure instanceof Error && failure.message === '404' ? 'This view is not available for your account.' : 'Could not load this week. Try again.');
+        // A 404 here does not mean the account lacks access: the digest handler never answers 404 for the account, only for a missing request or a refused route.
+        setError(failure instanceof Error && failure.message === '404' ? 'Factory could not find this week\'s summary. Try again. If it keeps happening, reload the page.' : 'Factory could not load this week\'s summary. Try again.');
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
@@ -167,7 +168,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     </div>
     {copied && <p className="digest-copied" role="status">{copied}</p>}
     {loading && !digest && <p className="muted" role="status">Loading this week…</p>}
-    {error && <p className="error" role="alert">{error} <button type="button" className="secondary" onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+    {error && <p className="error" role="alert">{error} <button type="button" className="secondary" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
     {digest && <>
       <p className="digest-counts" aria-live="polite">{countSentence(digest.counts)}</p>
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
