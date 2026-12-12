@@ -34,7 +34,7 @@ async function projectChecksCall(csrf: string, method: 'GET' | 'PUT', project: s
 
 // ProjectChecksForm shows the three choices as radio buttons and saves the one picked.
 // It applies to future requests only. Nothing is run again.
-export function ProjectChecksForm({ project, csrf, onCancel }: { project: string; csrf: string; onCancel?: () => void }) {
+export function ProjectChecksForm({ project, csrf, onCancel, cancelLabel = 'Cancel', savedMessage = 'Saved. Factory will use this for future requests in this project. This result stays as it is.' }: { project: string; csrf: string; onCancel?: () => void; cancelLabel?: string; savedMessage?: string }) {
   const groupID = useId();
   const [loaded, setLoaded] = useState<ProjectCheckPreset | null>(null);
   const [choice, setChoice] = useState<ProjectCheckPreset>('automatic');
@@ -64,7 +64,7 @@ export function ProjectChecksForm({ project, csrf, onCancel }: { project: string
     try {
       const saved = await projectChecksCall(csrf, 'PUT', project, { preset: choice });
       setLoaded(saved);
-      setMessage('Saved. Factory will use this for future requests in this project. This result stays as it is.');
+      setMessage(savedMessage);
     } catch (cause) {
       setFailed(true);
       setMessage(cause instanceof ProjectChecksFailure ? cause.message : 'Factory could not save that choice. Try again.');
@@ -89,10 +89,27 @@ export function ProjectChecksForm({ project, csrf, onCancel }: { project: string
       {failed && loaded === null && <p className="notice error" role="alert">Factory could not read the current choice. Try again later.</p>}
       <div className="project-checks-actions">
         <button type="submit" className="project-checks-save" disabled={busy || loaded === null}>{busy ? 'Saving…' : 'Save'}</button>
-        {onCancel && <button type="button" className="secondary project-checks-cancel" disabled={busy} onClick={onCancel}>Cancel</button>}
+        {onCancel && <button type="button" className="secondary project-checks-cancel" disabled={busy} onClick={onCancel}>{cancelLabel}</button>}
       </div>
       <p className={failed ? 'notice error' : 'project-checks-status'} role="status" aria-live="polite">{message}</p>
     </form>
+  );
+}
+
+// ProjectSetupChecks offers the check choice right after a project is added or first set up,
+// so its first request can be checked. Automatic is the default, and nothing is saved until Save.
+// Done closes the offer; the project then keeps whatever choice it has, Automatic if none.
+export function ProjectSetupChecks({ project, csrf, onDone }: { project: string; csrf: string; onDone: () => void }) {
+  const headingID = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Moves focus to the offer when it appears, so keyboard and screen-reader users notice it.
+  useEffect(() => { headingRef.current?.focus(); }, []);
+  return (
+    <section className="project-setup-checks" aria-labelledby={headingID}>
+      <h3 id={headingID} ref={headingRef} tabIndex={-1}>Check {project} before its first request</h3>
+      <p className="muted">Factory checks each finished request. Automatic runs the tests and checks the project already has, if Factory can find them. You can skip this and change it later under How Factory checks projects.</p>
+      <ProjectChecksForm project={project} csrf={csrf} onCancel={onDone} cancelLabel="Done" savedMessage="Saved. Factory will check this project's requests this way." />
+    </section>
   );
 }
 

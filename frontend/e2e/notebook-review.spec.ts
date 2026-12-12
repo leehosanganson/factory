@@ -371,7 +371,7 @@ test('an operator sees the review on the request, and can open it on its own pag
   await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
   await expect(review.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li')).toHaveCount(4);
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
-  await expect(review.getByText('Technical details')).toHaveCount(1);
+  await expect(review.getByText('More details')).toHaveCount(1);
   await expect(review.getByRole('heading', { name: 'How it was checked', exact: true })).toHaveCount(0);
   await review.getByRole('link', { name: 'Open this review on its own page', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`#notebook/house-plan/result/${jobID}$`));

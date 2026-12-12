@@ -2,6 +2,8 @@
 
 Factory runs as four containers: `controller` (API, accounts, scheduling, PostgreSQL state), `worker` (runs a coding agent, Claude Code, Pi, Codex, OpenCode, or Gemini CLI, against a Git checkout), `ui` (HTTPS browser interface), and `postgres`. See the [service layout](three-service-compose.md) for how they fit together.
 
+In the browser, Factory's helper is the name for the `worker` container, the program that carries out requests. The commands and configuration in this guide keep the name Worker.
+
 ## Requirements
 
 - Docker with the Compose plugin (`docker compose`), and `make`.
@@ -31,11 +33,11 @@ When the stack is healthy, `make up` prints the address (default `https://localh
 
 ## First task
 
-1. Open **AI model settings** and choose the AI service and model the Worker should use. Select **Save, test and use this model**: Factory saves your choice, the Worker tests it with one short request, and Factory starts using it for new work only if the test passes; a failed test leaves new work blocked. With Claude Code, the page also has an **API key** box: paste an Anthropic API key there if the Worker has no Claude login. The Controller stores the key encrypted in `setup/model-keys.json`, with a secret from `controller/model-key-secret` that `factory compose init` creates. The page never shows a saved key again; you can replace or remove it. The Controller sends the key to the Worker only with its model settings and its tasks, over the Compose network, where it replaces the Worker's own Claude login. Older setups get the secret and the setting the next time `make up` runs.
-2. Create a ticket for the `local` repository, for example "Add a Hello section to README.md", and queue it.
+1. Open **AI model settings** and choose the AI service and model Factory's helper should use. Select **Save, test and use this model**: Factory saves your choice, Factory's helper tests it with one short request, and Factory starts using it for new work only if the test passes; a failed test leaves new work blocked. With Claude Code, the page also has an **API key** box: paste an Anthropic API key there if the Worker has no Claude login. The Controller stores the key encrypted in `setup/model-keys.json`, with a secret from `controller/model-key-secret` that `factory compose init` creates. The page never shows a saved key again; you can replace or remove it. The Controller sends the key to the Worker only with its model settings and its tasks, over the Compose network, where it replaces the Worker's own Claude login. Older setups get the secret and the setting the next time `make up` runs.
+2. Create a ticket for the `local` repository, for example "Add a Hello section to README.md", and send it.
 3. Follow its progress on the board. When it finishes, open it to read the reply and recorded changes. You can send a follow-up in the same Thread.
 
-The Worker changes the repository in `.local/factory-runtime/checkout`. That starts as an empty Git repository with one commit. To work on your own project, stop the stack and replace the checkout with a clone, keeping its path. Each task runs in a private copy and is limited to five minutes.
+Factory's helper changes the repository in `.local/factory-runtime/checkout`. That starts as an empty Git repository with one commit. To work on your own project, stop the stack and replace the checkout with a clone, keeping its path. Each task runs in a private copy and is limited to five minutes.
 
 Settings can also add a public `https` repository link without a GitHub connection, when the stack offers it. Factory copies the repository and returns finished work as a download, without pushing. See [Embedded REST operator dashboard](rest-web-ui.md#public-git-link-projects-controller-api).
 
