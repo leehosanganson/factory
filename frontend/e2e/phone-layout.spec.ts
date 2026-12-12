@@ -45,3 +45,28 @@ test('the Requests page fits a phone without sideways scrolling and its key butt
   await expectNoSidewaysScroll(page);
   await expectTapSized(page.getByRole('button', { name: 'Refresh', exact: true }));
 });
+
+// The top navigation wraps onto more rows at a phone width, so every label stays whole and inside the screen.
+const pageLinks = ['Workbench', 'Goals', 'Notebooks', 'This week', 'Tasks and schedules', 'Settings'];
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the top navigation fits a phone with whole labels on every page, ${scheme}`, async ({ page }) => {
+    const fixture = await runtime();
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(fixture.url);
+    await page.getByLabel('Access token').fill(fixture.token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    const nav = page.locator('nav[aria-label="Pages"]');
+    for (const label of pageLinks) {
+      await nav.getByRole('link', { name: label, exact: true }).click();
+      await expect(nav.locator('a[aria-current="page"]')).toHaveText(label);
+      await expectNoSidewaysScroll(page);
+      expect(await nav.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      for (const link of await nav.getByRole('link').all()) {
+        const box = await link.boundingBox();
+        expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+    }
+  });
+}
