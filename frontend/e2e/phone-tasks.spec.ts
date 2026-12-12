@@ -79,6 +79,8 @@ test('Helper sessions start folded away, below the schedules', async ({ page }) 
   await expect(panel.locator('.worker-session-table')).toBeHidden();
   const box = await summary.boundingBox();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // The chevron marker is drawn with a border, so a visible border width shows it is there.
+  expect(await summary.evaluate((el) => getComputedStyle(el, '::after').borderBottomWidth)).toBe('2px');
   const schedules = await page.getByRole('region', { name: 'Schedules', exact: true }).boundingBox();
   expect(schedules?.y ?? 0).toBeLessThan(box?.y ?? 0);
   await summary.click();
