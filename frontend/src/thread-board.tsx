@@ -46,7 +46,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   onSelect: (id: string) => void;
   onQueue: (request: ThreadRequest, key: string, goalID?: string) => Promise<void>;
   queueBlocked?: boolean;
-  // queueSetup is shown under the drafts while queueBlocked is set; it says how to finish AI model setup.
+  // queueSetup is shown above the drafts while queueBlocked is set; it says how to finish AI model setup.
   queueSetup?: ReactNode;
   repositories?: string[];
   agents?: AgentChoice[];
@@ -143,7 +143,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   const awaitingAnswer = threads.filter(answerPending);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}<div className="ticket-board">
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}<div className="ticket-board">
     {scope !== 'project' && <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Kept in this tab until you send or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you send a draft.</p>
@@ -192,7 +192,6 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
           </div>}
         </article>)}
       </div>
-      {queueBlocked && drafts.length > 0 && queueSetup}
     </section>}
     {submittedLanes.map(({ id, title, status, description }) => {
       // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner.

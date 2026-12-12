@@ -63,6 +63,21 @@ test('a submitter reads that the operator must finish setup, with no settings fo
   await expect(page.getByLabel('AI service name', { exact: true })).toHaveCount(0);
 });
 
+test('a submitter whose draft was blocked can send it once the operator finishes setup, without reloading', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const setup = await mockAISetup(page);
+  await signIn(page, submitterToken, url);
+  await addDraft(page, 'Confirm the opening hours');
+  const send = draft(page, 'Confirm the opening hours').getByRole('button', { name: 'Send', exact: true });
+  await expect(send).toBeDisabled();
+
+  setup.makeReady();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(send).toBeEnabled({ timeout: 15000 });
+  await expect(page.getByText('Your operator needs to finish AI model setup before requests can be sent.')).toHaveCount(0);
+  await expect(page.locator('.draft-task', { hasText: 'Confirm the opening hours' })).toBeVisible();
+});
+
 test('when AI model setup is already done, the draft sends with no setup panel', async ({ page }) => {
   const { url, token } = await fixture();
   await mockAISetup(page, { ready: true });

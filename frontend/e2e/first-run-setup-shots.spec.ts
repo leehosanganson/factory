@@ -23,7 +23,8 @@ async function fixture(): Promise<Runtime> {
 
 async function shoot(page: Page, name: string) {
   mkdirSync(folder!, { recursive: true });
-  await page.locator('section[data-lane="drafts"]').screenshot({ path: `${folder}/${name}.png` });
+  // The whole request board, so the setup card is judged at its real width beside the other lanes.
+  await page.locator('section.threads-panel').screenshot({ path: `${folder}/${name}.png` });
 }
 
 for (const scheme of schemes) {

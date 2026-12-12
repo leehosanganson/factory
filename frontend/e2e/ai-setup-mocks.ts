@@ -5,7 +5,8 @@ import type { Page, Route } from '@playwright/test';
 const unsaved = { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false };
 export const reportedModels = [{ provider: 'anthropic', model: 'sonnet' }];
 
-export async function mockAISetup(page: Page, options: { ready?: boolean } = {}) {
+// The returned control makes the helper ready from outside, as another operator's setup would.
+export async function mockAISetup(page: Page, options: { ready?: boolean } = {}): Promise<{ makeReady: () => void }> {
   const state = { ready: options.ready ?? false, settings: { ...unsaved } };
   // Sign-in returns the session too, so it is answered the same way as the session read.
   const withReadiness = async (route: Route) => {
@@ -25,4 +26,5 @@ export async function mockAISetup(page: Page, options: { ready?: boolean } = {})
     }
     return route.fulfill({ json: { settings: state.settings, worker_online: true, execution_ready: state.ready, worker_models: reportedModels } });
   });
+  return { makeReady: () => { state.ready = true; } };
 }

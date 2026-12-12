@@ -50,7 +50,8 @@ function mergeView(snapshot: Snapshot, agentName: string | undefined, view: Snap
   return { ...snapshot, saved_keys: view.saved_keys, agents: snapshot.agents.map((item) => item.name === agentName ? { ...item, settings: view.settings, worker_models: view.worker_models, api_key_providers: view.api_key_providers, ready: view.execution_ready } : item) };
 }
 
-export function HarnessSettings({ csrf, onReady }: { csrf: string; onReady?: () => void }) {
+// embedded shows the form inside another page's card, with a section heading instead of the page heading and eyebrow.
+export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: string; onReady?: () => void; embedded?: boolean }) {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [chosen, setChosen] = useState('');
   const [pollError, setPollError] = useState('');
@@ -77,8 +78,8 @@ export function HarnessSettings({ csrf, onReady }: { csrf: string; onReady?: () 
   }, [csrf]);
   const agents = snapshot?.agents ?? [];
   const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
-  return <section className="panel narrow" aria-labelledby="harness-title">
-    <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
+  return <section className={embedded ? 'harness-embedded' : 'panel narrow'} aria-labelledby="harness-title">
+    {embedded ? <h3 id="harness-title">AI model settings</h3> : <><p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1></>}
     {/* One agent keeps the single-agent wording; the per-agent wording appears only when there are several. */}
     <p>Factory's helper is the program on this computer that carries out your requests. {agents.length > 1 ? 'Choose the AI model each agent uses.' : 'Choose the AI model it uses.'}</p>
     {!snapshot && !pollError && <p role="status">Loading settings...</p>}
@@ -115,6 +116,8 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const [pending, setPending] = useState(false);
   const [wasInUse, setWasInUse] = useState(false);
   const preselected = useRef(false);
+  // The model the form started from when the helper's first model was preselected; it is not an edit by the operator.
+  const [preset, setPreset] = useState<WorkerModel>();
   // Aborted on unmount, so a running check stops polling and never confirms.
   const lifetime = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -128,6 +131,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     if (preselected.current || snapshot.settings.provider || !first) return;
     preselected.current = true;
     setProvider((current) => current || first.provider); setModel((current) => current || first.model);
+    setPreset(first);
   }, [snapshot]);
 
   const settings = snapshot.settings;
@@ -137,6 +141,8 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   // Keys are stored per provider, so another agent that uses the same provider shares this key.
   const sharedWith = keyOffered ? agents.filter((item) => item.name !== agentName && (item.api_key_providers ?? []).includes(provider)).map((item) => item.label) : [];
   const dirty = provider !== (settings?.provider || '') || model !== (settings?.model || '') || (keyOffered && apiKey !== '');
+  // A first-time form that still shows only the preselected model has nothing for the operator to save yet.
+  const untouched = !settings?.provider && apiKey === '' && preset !== undefined && provider === preset.provider && model === preset.model;
   const canCheck = !pending && Boolean(settings) && provider.trim() !== '' && model.trim() !== '';
   const confirmReason = pending ? 'Saving or testing. Please wait.' : !snapshot.worker_online ? "Factory's helper is not connected, so this model cannot be used yet. Check that the helper is running."
     : dirty ? 'You have unsaved changes. Press the button above to save, test and use them.'
@@ -245,7 +251,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   };
   const agentLabel = agents.length > 1 ? agents.find((item) => item.name === agentName)?.label : undefined;
   const failure = settings?.status === 'failed' && !dirty ? (failureMessages[settings.failure_reason ?? '']?.(settings.provider, settings.model) ?? unknownFailure) : '';
-  const status = dirty ? 'You have unsaved changes. Save and test them to check this model.'
+  const status = dirty && !untouched ? 'You have unsaved changes. Save and test them to check this model.'
     : settings?.confirmed && snapshot.execution_ready ? `Ready. New tasks use ${settings.provider} / ${settings.model}.`
     : settings?.confirmed ? "Confirmed, but new requests are still blocked. Factory's helper may be stopped, or not ready yet (for example, its login or key is missing). Check that it is running; this page updates on its own."
     : settings?.status === 'passed' ? 'The test passed, but this model is not in use yet. Use the button below to confirm it.'
