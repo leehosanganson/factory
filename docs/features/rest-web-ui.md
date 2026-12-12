@@ -54,7 +54,7 @@ With `FACTORY_SIGN_IN=off` (the Compose default), a browser on the same computer
 - Every signed-in submitter can submit to every configured project, so "same project" means every submitter sees every request in those projects. A teammate's request opens read-only: its pull request link (**Open pull request #N**), **What changed** with its file list and the change lines, and **How it was checked** are shown; its task text is shown only as its title, which is withheld when the title would be the whole task. A request whose owner's agent is waiting on an answer reads **In progress** to a teammate, and the question is never shown. Its agent, reply, question, progress, follow-up, answer, stop, check, recovery and download controls, and its specification are not shown. Every write to such a request is refused by the server for a non-owner, whatever the page shows.
 - Trust note: a request's changes are diffs the agent wrote, and they can contain secrets the agent copied into the project. Teammates on the same project can already read the repository, so the read-only view adds no new trust boundary, but the diffs are still shown to them as they are.
 
-The operator dashboard shows the `recovery_needed` count from the existing [aggregate operations endpoint](rest-server-operations.md#aggregate-operational-status). The count loads on sign-in and updates when the operator selects **Refresh**. A reported zero is distinct from **Unavailable**. The count does not show whether a Worker has stopped and does not trigger any recovery action.
+The operator dashboard shows the `recovery_needed` count from the existing [aggregate operations endpoint](rest-server-operations.md#aggregate-operational-status). The count loads on sign-in and updates when the operator selects **Refresh**. A reported zero is distinct from **Not loaded**, which means the count could not be read; **Try again** under the count reads it again. The count does not show whether a Worker has stopped and does not trigger any recovery action.
 
 The operator Job inspection shows **Recovery** separately from lifecycle status. **Needs operator attention** means SQLite found the job running at startup, or PostgreSQL shows a running job with no current lease or an expired lease (checked against the database clock). **Not needed** means this check did not flag the job; memory storage has no durable startup state. **Unavailable** means the check could not establish a result or observed a different job status than the detail read. This read does not prove that a process stopped, settle provider effects, or make a retry safe. It does not take any recovery action or change the job. The field is only in the dashboard operator Job detail response, not in the submitter or bearer-token REST responses.
 
@@ -66,6 +66,7 @@ In either browser view, selecting a Thread moves keyboard focus to its detail he
 - In a finished request's review, a submitter or operator selects **Save for reuse**, types a name, and selects **Save**. The saved request copies that request's task and the agent it asked for; if the agent is no longer offered, the saved request uses Automatic. The original request is not changed.
 - **Start from a saved request** appears in the Drafts form and in the **Queue a request** form on **Tasks and schedules**, only after a project with saved requests is chosen. Picking one fills in the task and the agent. Both stay editable before you add the draft or queue the request.
 - The **Saved requests** panel on the Requests page (the workbench, for submitters and operators alike) lists saved requests by project. Only the person who saved one, or an operator, sees **Rename**, **Edit**, and **Delete**; anyone else sees who saved it and that they cannot change it. Renaming keeps the task and agent. Editing changes the name, task, and agent. Deleting asks for confirmation and does not change requests already queued from it.
+- If the **Saved requests** list cannot be loaded, the panel shows **Not loaded** and says "Factory could not load your saved requests. Try again in a moment." with **Try again**, which reads the list again. The button is disabled while that read is in flight.
 - Saved requests are durable in the memory, SQLite, and PostgreSQL stores. The REST endpoints are `GET /v1/templates` (optionally `?project=`), `POST /v1/templates`, `GET /v1/templates/{id}`, `PUT /v1/templates/{id}`, and `DELETE /v1/templates/{id}`, mirrored under `/ui/api/v1/templates` for the browser. The legacy shared credential cannot create, change, or delete saved requests.
 
 ## Goals
@@ -78,7 +79,7 @@ In either browser view, selecting a Thread moves keyboard focus to its detail he
 
 ## Notebooks
 
-**Notebooks** in the operator's page navigation lists the notebooks in the projects folder. **New notebook** creates one from a title and a starting template. A notebook's page list shows skipped files with their reason, and a page opens rendered from Markdown with **Edit page** to change its text. The behaviour is described in [Notebooks](notebooks.md#dashboard-screen).
+**Notebooks** in the operator's page navigation lists the notebooks in the projects folder. **New notebook** creates one from a title and a starting template. A notebook's page list shows skipped files with their reason, and a page opens rendered from Markdown with **Edit page** to change its text. The behaviour is described in [Notebooks](notebooks.md#dashboard-screen). If the notebook list cannot be loaded, the page says so and offers **Try again**, which loads it again.
 
 ## Weekly digest ("This week")
 
@@ -89,6 +90,8 @@ The page opens with plain counts, for example "6 finished, 2 need you, 1 in prog
 Visibility matches the board exactly. A submitter sees only their own requests. An operator sees what the operator board shows, with other people's titles, projects, and pull request links withheld. **Copy as text** copies a plain-text summary with the same counts, titles, and pull request links, for pasting into chat or email. Sending the digest automatically through the alert channels is not implemented yet.
 
 The page reads `GET /v1/digest?week_start=YYYY-MM-DD&tz=Zone/Name` through the dashboard proxy at `/ui/api/v1/digest`. The server computes the digest from existing Thread records, so no new storage exists. Factory records that a pull request was opened but not its later state, so the digest never says whether a pull request is open or merged. The server reads at most 50 pages of 100 Threads per request, newest admission first, because Threads are not listed by update time and a week cannot end the scan early. When that cap is reached the response sets `truncated`, and the page and **Copy as text** say that older requests may be missing. The REST contract is in the [OpenAPI specification](../openapi/rest-api-v1.json) under `getDigest`.
+
+If the digest cannot be read, the page shows an alert with **Try again**; the button is disabled while the request runs. A server or network failure says "Factory could not load this week's summary. Try again." A 404 says "Factory could not find this week's summary. Try again. If it keeps happening, reload the page." A 404 means a request the digest reads was not found, or the request's path was refused by the dashboard proxy; it does not mean the account lacks access.
 
 ## Local read-only preview
 
@@ -121,6 +124,8 @@ The first-run card on Requests offers a third option, "Use a folder in your proj
 ## How Factory checks projects (operators)
 
 On a finished request that Factory did not check, the operator sees "Tell Factory how to check this project". It opens three choices: Automatic, "Check the website's pages and links", and "I'll check it myself". Save applies to the next request in that project only; nothing is run again. Teammates do not see this control. The Settings page lists each project with the same choice under "How Factory checks projects". A result the owner chose not to check reads as a choice, not a warning. A failed website check shows its first problem in plain words.
+
+If the current choice cannot be read, the check panel and the Settings line say "Factory could not read the current choice." with **Try again**, which reads it again. The button is disabled while the read is in flight.
 
 ## Notifications on your phone
 

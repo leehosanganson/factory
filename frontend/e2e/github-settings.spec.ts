@@ -360,7 +360,7 @@ test('a Factory that is starting is not called unconfigured, and Try again loads
   await expect(githubRegion(page)).not.toContainText('started without GitHub support');
   await elementShot(page, 'github-starting');
   github.answer(connected);
-  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await githubRegion(page).getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(githubRegion(page).getByText('octo-user', { exact: true })).toBeVisible();
   await expect(githubRegion(page).getByRole('status').filter({ hasText: 'Factory is starting or busy' })).toHaveCount(0);
 });

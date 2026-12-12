@@ -57,8 +57,8 @@ const weeks: Record<string, object> = { '2026-12-07': thisWeek, '2026-11-30': la
 const currentWeek = (weekStart: string | null) => (weekStart ? weeks[weekStart] ?? emptyWeek : thisWeek);
 
 // openDigest signs in with the fixture token and opens This week. respond maps week_start (null for the current week) to a digest.
-// failFirst makes the first digest request fail with a 500.
-async function openDigest(page: Page, respond: (weekStart: string | null) => object, failFirst = false) {
+// failFirst makes the first digest request fail with that status.
+async function openDigest(page: Page, respond: (weekStart: string | null) => object, failFirst: number | false = false) {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
@@ -66,7 +66,7 @@ async function openDigest(page: Page, respond: (weekStart: string | null) => obj
   await page.route('**/ui/api/v1/digest**', (route: Route) => {
     const weekStart = new URL(route.request().url()).searchParams.get('week_start');
     requests.push(weekStart);
-    if (failFirst && requests.length === 1) return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } });
+    if (failFirst && requests.length === 1) return route.fulfill({ status: failFirst, json: { error: { code: failFirst === 404 ? 'not_found' : 'internal', message: 'Failed.' } } });
     return route.fulfill({ json: respond(weekStart) });
   });
   await page.goto(fixture.url);
@@ -180,8 +180,16 @@ test.describe('weekly digest', () => {
   });
 
   test('a failed load offers a retry', async ({ page }) => {
-    await openDigest(page, () => thisWeek, true);
-    await expect(page.getByRole('alert')).toContainText('Could not load this week');
+    await openDigest(page, () => thisWeek, 500);
+    await expect(page.getByRole('alert')).toContainText("Factory could not load this week's summary.");
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.locator('.digest-counts')).toHaveText('1 finished, 1 need you, 1 in progress, 1 waiting to start');
+  });
+
+  test('a week the server cannot find says so, not that the account is barred, and Try again loads it', async ({ page }) => {
+    await openDigest(page, () => thisWeek, 404);
+    await expect(page.getByRole('alert')).toContainText("Factory could not find this week's summary.");
+    await expect(page.getByRole('alert')).not.toContainText('account');
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.locator('.digest-counts')).toHaveText('1 finished, 1 need you, 1 in progress, 1 waiting to start');
   });
