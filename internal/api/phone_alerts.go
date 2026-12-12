@@ -194,13 +194,14 @@ func validAlertOrigin(raw string) bool {
 	return err == nil && len(raw) <= 512 && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != "" && parsed.Path == "" && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.User == nil
 }
 
-// alertService names the message format a link expects.
+// alertService names the message format a link expects. The host is lowercase
+// and has no trailing dot, so NTFY.SH. and ntfy.sh name the same server.
 func alertService(raw string) (service, host string) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return "", ""
 	}
-	host = parsed.Hostname()
+	host = strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
 	switch {
 	case host == "hooks.slack.com":
 		return "slack", host

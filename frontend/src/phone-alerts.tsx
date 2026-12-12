@@ -37,7 +37,8 @@ export function ownServerBase(raw: string): { base?: string; problem?: string } 
   if (text.includes('?') || text.includes('#') || parsed.username || parsed.password || (parsed.pathname !== '/' && parsed.pathname !== '')) {
     return { problem: 'Enter only the server address, like https://ntfy.example.com. Leave out anything after the address.' };
   }
-  return { base: parsed.origin };
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  return { base: `${parsed.protocol}//${host}${parsed.port ? `:${parsed.port}` : ''}` };
 }
 
 // usePhoneAlerts holds an operator's phone alert link (an ntfy topic, or a Slack or
@@ -180,11 +181,15 @@ export function PhoneAlertsOwnServer({ s }: { s: PhoneAlertsState }) {
 export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   const { status, busy, act, begin, turnOff, note, error, savedPanel } = s;
   if (!status?.configured) return null;
-  const onPublicNtfy = status.host === 'ntfy.sh';
+  const host = (status.host || '').toLowerCase().replace(/\.$/, '');
+  const privacy = status.service === 'ntfy' && host === 'ntfy.sh' ? 'Alerts go through the public ntfy.sh service. Anyone who knows the link can read the messages.'
+    : status.service === 'ntfy' && host ? `Messages go through ${host}, not the public ntfy.sh service. Keep the link private.`
+    : status.service === 'slack' ? 'Messages go through Slack. Keep the link private.'
+    : status.service === 'discord' ? 'Messages go through Discord. Keep the link private.'
+    : '';
   return <div className="phone-alerts phone-alerts-saved" ref={savedPanel} tabIndex={-1}>
     <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
-    {onPublicNtfy && <p className="phone-alerts-privacy">Alerts go through the public ntfy.sh service. Anyone who knows the link can read the messages.</p>}
-    {!onPublicNtfy && status.host && <p className="phone-alerts-privacy">Messages go through {status.host}, not the public ntfy.sh service. Keep the link private.</p>}
+    {privacy && <p className="phone-alerts-privacy">{privacy}</p>}
     <div className="phone-alerts-links">
       <button className="secondary" type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
       <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>

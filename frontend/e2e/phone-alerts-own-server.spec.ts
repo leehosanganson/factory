@@ -8,7 +8,9 @@ import type { Runtime } from './runtime.js';
 // layout. The mocked status reports the host of the link that was saved, as the server does.
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string };
 
-async function openRequests(page: Page) {
+// reported replaces the host and service the mock returns after a save, to check how
+// the page words a host the server reports as it was written, not normalised.
+async function openRequests(page: Page, reported?: { service: string; host: string }) {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
@@ -21,7 +23,7 @@ async function openRequests(page: Page) {
     if (body.action === 'remove') saved = { available: true, configured: false };
     if (body.action === 'save') {
       const host = new URL(body.url!).hostname;
-      saved = { available: true, configured: true, service: 'ntfy', host, saved_at: '2026-12-12T10:00:00Z' };
+      saved = { available: true, configured: true, service: reported?.service ?? 'ntfy', host: reported?.host ?? host, saved_at: '2026-12-12T10:00:00Z' };
     }
     return route.fulfill({ json: saved });
   });
@@ -80,6 +82,8 @@ test('an address that is not a plain server address gets a plain error and nothi
     ['ftp://ntfy.example.com', needsServer],
     ['https://ntfy.example.com/my-topic', onlyServer],
     ['https://ntfy.example.com/?x=1', onlyServer],
+    ['https://ntfy.example.com/#top', onlyServer],
+    ['https://user:secret@ntfy.example.com', onlyServer],
   ];
   for (const [address, message] of cases) {
     await form.getByLabel('Server address').fill(address);
@@ -88,6 +92,48 @@ test('an address that is not a plain server address gets a plain error and nothi
   }
   expect(posted).toEqual([]);
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
+});
+
+const publicWarning = 'Alerts go through the public ntfy.sh service. Anyone who knows the link can read the messages.';
+
+// The server may report the host as it was written. The saved panel must word it truthfully.
+const savedPrivacy: [string, { service: string; host: string }, string][] = [
+  ['upper-case NTFY.SH', { service: 'ntfy', host: 'NTFY.SH' }, publicWarning],
+  ['ntfy.sh with a trailing dot', { service: 'ntfy', host: 'ntfy.sh.' }, publicWarning],
+  ['ntfy.sh.evil.com', { service: 'ntfy', host: 'ntfy.sh.evil.com' }, 'Messages go through ntfy.sh.evil.com, not the public ntfy.sh service. Keep the link private.'],
+  ['a host with a port', { service: 'ntfy', host: 'ntfy.example.com:8443' }, 'Messages go through ntfy.example.com:8443, not the public ntfy.sh service. Keep the link private.'],
+  ['a Slack webhook', { service: 'slack', host: 'hooks.slack.com' }, 'Messages go through Slack. Keep the link private.'],
+  ['a Discord webhook', { service: 'discord', host: 'discord.com' }, 'Messages go through Discord. Keep the link private.'],
+];
+
+for (const [name, reported, expected] of savedPrivacy) {
+  test(`the saved panel words the privacy line for ${name}`, async ({ page }) => {
+    await openRequests(page, reported);
+    const card = phoneCard(page);
+    await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+    await expect(card.getByText('Phone alerts are on:', { exact: false })).toBeVisible();
+    await expect(card.locator('p.phone-alerts-privacy')).toHaveText(expected);
+  });
+}
+
+test('an upper-case own-server address is accepted and saved in lower case', async ({ page }) => {
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByLabel('Server address').fill('HTTPS://NTFY.Example.COM');
+  await card.getByRole('button', { name: 'Save and send a test' }).click();
+  await expect(card.getByText('Messages go through ntfy.example.com, not the public ntfy.sh service. Keep the link private.')).toBeVisible();
+  expect(posted[0]?.url).toMatch(ownServerLink);
+});
+
+test('a trailing dot on ntfy.sh is the public service, so the public warning applies', async ({ page }) => {
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByLabel('Server address').fill('https://ntfy.sh./');
+  await card.getByRole('button', { name: 'Save and send a test' }).click();
+  await expect(card.getByText(publicWarning)).toBeVisible();
+  expect(posted[0]?.url).toMatch(/^https:\/\/ntfy\.sh\/factory-[A-Za-z0-9_-]{22,}$/);
 });
 
 test('the own-server form open state, empty and with each error, at both widths and both colour schemes', async ({ page }, testInfo) => {
