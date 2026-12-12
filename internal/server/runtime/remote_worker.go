@@ -681,7 +681,7 @@ func finishRemoteWorkerFailure(ctx context.Context, cancel context.CancelFunc, h
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNoChecksConfigured)
 	}
 	for index := range evidence.Checks {
-		evidence.Checks[index] = restjobs.VerificationCheck{Name: fmt.Sprintf("check-%02d", index+1), Outcome: restjobs.VerificationNotCompleted}
+		evidence.Checks[index] = restjobs.VerificationCheck{Name: fmt.Sprintf("check-%02d", index+1), Outcome: restjobs.VerificationNotCompleted, Description: checkDescription(config.VerificationChecks[index])}
 	}
 	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations}}
 	if err := retryRemoteFinish(ctx, client, claim.Attempt, outcome); err != nil && ctx.Err() == nil {
@@ -925,7 +925,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNoChecksConfigured)
 		}
 		for i := range evidence.Checks {
-			evidence.Checks[i] = restjobs.VerificationCheck{Name: fmt.Sprintf("check-%02d", i+1), Outcome: restjobs.VerificationNotCompleted}
+			evidence.Checks[i] = restjobs.VerificationCheck{Name: fmt.Sprintf("check-%02d", i+1), Outcome: restjobs.VerificationNotCompleted, Description: checkDescription(config.VerificationChecks[i])}
 		}
 	}
 	if status == restjobs.StatusCanceled {
