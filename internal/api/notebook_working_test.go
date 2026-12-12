@@ -108,3 +108,73 @@ func TestWorkingListIsOperatorOnlyAndGetOnly(t *testing.T) {
 		t.Fatalf("empty list = %+v", empty)
 	}
 }
+
+// A notebook whose call fails leaves out only its own waiting changes. The list still answers 200 and keeps
+// the queued hand-offs of every notebook, and the other notebook's waiting change.
+func TestWorkingListSurvivesOneNotebookCallFailing(t *testing.T) {
+	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	handler := notebookTestHandler(t, &clock)
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
+		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
+		{Name: "garden", State: "ready", Versioned: true, Kind: "notebook", Title: "Garden"},
+	}})
+	manager := handler.manager.(*restjobs.LocalManager)
+
+	// Both first hand-offs finish before any queued follow-up is admitted, because a claim takes the oldest queued job.
+	planDone, planThread := completeThreadJob(t, manager, "fail-plan-done", "", "plan", []restjobs.ChangedFile{{Path: "pages/a.md", Added: 1}})
+	gardenDone, gardenThread := completeThreadJob(t, manager, "fail-garden-done", "", "garden", []restjobs.ChangedFile{{Path: "pages/g.md", Added: 1}})
+	if _, _, _, err := manager.AdmitThreadJobAs(planThread, "fail-plan-queued", "admin", restjobs.Request{Repository: "plan", Task: "more"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := manager.AdmitThreadJobAs(gardenThread, "fail-garden-queued", "admin", restjobs.Request{Repository: "garden", Task: "more"}); err != nil {
+		t.Fatal(err)
+	}
+
+	answered := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		answered <- operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
+	}()
+	// Each notebook is asked once. The plan call fails; the garden call says its change is waiting.
+	for range 2 {
+		call := awaitNotebookCall(t, handler)
+		switch call.Kind {
+		case "working":
+		default:
+			t.Fatalf("delivered call = %+v", call)
+		}
+		if call.Notebook == "plan" {
+			notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: false, Code: "notebook_failed", Message: "The notebook did not answer."})
+			continue
+		}
+		data, _ := json.Marshal(map[string][]string{"short_ids": {gardenDone.Job.ID[:8]}})
+		notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: true, Message: "Listed.", Data: data})
+	}
+	response := <-answered
+	if response.Code != http.StatusOK {
+		t.Fatalf("working status = %d body = %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		HandOffs []workingHandOff `json:"hand_offs"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]workingHandOff{}
+	for _, item := range body.HandOffs {
+		seen[item.JobID] = item
+	}
+	if _, ok := seen[planDone.Job.ID]; ok {
+		t.Fatalf("the failed notebook's waiting change is listed: %+v", body.HandOffs)
+	}
+	if item := seen[gardenDone.Job.ID]; !item.ChangesWaiting || item.Notebook != "garden" {
+		t.Fatalf("garden's waiting change = %+v, want listed as waiting", item)
+	}
+	if len(body.HandOffs) != 3 {
+		t.Fatalf("items = %+v, want the plan queued job, the garden waiting change and the garden queued job", body.HandOffs)
+	}
+	for _, item := range body.HandOffs {
+		if item.Status == restjobs.StatusQueued && item.ChangesWaiting {
+			t.Fatalf("queued hand-off marked as waiting: %+v", item)
+		}
+	}
+}
