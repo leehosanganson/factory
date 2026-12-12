@@ -79,6 +79,22 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     },
   },
   {
+    name: 'tasks',
+    open: async (page, fixture) => {
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true, level: 1 })).toBeVisible();
+    },
+  },
+  {
+    name: 'this week',
+    open: async (page, fixture) => {
+      await signIn(page, fixture, fixture.token);
+      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'This week', exact: true }).click();
+      await expect(page.locator('h1').first()).toBeVisible();
+    },
+  },
+  {
     name: 'notebooks',
     open: async (page, fixture) => {
       await mockNotebooks(page);
@@ -325,16 +341,48 @@ function describe(violations: Violation[]) {
   return violations.map((violation) => `${violation.impact ?? 'unknown'} ${violation.id}: ${violation.help} (${violation.nodes.map((node) => `${JSON.stringify(node.target)} ${node.failureSummary?.split('\n').pop() ?? ''}`).join('; ')})`);
 }
 
-for (const size of sizes) {
-  for (const target of pages) {
-    test(`${target.name} has no WCAG 2.0 A or AA violations at ${size.width}px`, async ({ page }, testInfo) => {
-      const fixture = await runtimeFixture(testInfo);
-      await page.setViewportSize({ width: size.width, height: size.height });
-      await target.open(page, fixture);
-      // Lanes fade in when the board renders. Scan the settled colours, not a frame partway through the fade.
-      await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
-      const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
-      expect(describe(results.violations as Violation[])).toEqual([]);
-    });
+const schemes = ['light', 'dark'] as const;
+
+for (const scheme of schemes) {
+  for (const size of sizes) {
+    for (const target of pages) {
+      test(`${target.name} has no WCAG 2.0 A or AA violations at ${size.width}px in ${scheme} mode`, async ({ page }, testInfo) => {
+        const fixture = await runtimeFixture(testInfo);
+        await page.emulateMedia({ colorScheme: scheme });
+        await page.setViewportSize({ width: size.width, height: size.height });
+        await target.open(page, fixture);
+        // Lanes fade in when the board renders. Scan the settled colours, not a frame partway through the fade.
+        await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+        const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
+        const contrast = {
+          incomplete: results.incomplete.filter((rule) => rule.id === 'color-contrast').reduce((sum, rule) => sum + rule.nodes.length, 0),
+          passes: results.passes.filter((rule) => rule.id === 'color-contrast').reduce((sum, rule) => sum + rule.nodes.length, 0),
+        };
+        console.log(`COLOR-CONTRAST ${scheme} ${size.width} ${target.name} incomplete=${contrast.incomplete} passes=${contrast.passes}`);
+        expect(describe(results.violations as Violation[])).toEqual([]);
+      });
+    }
   }
+}
+
+// Keyboard focus must show a visible ring in both colour schemes. Focus is moved with Tab so the ring is the :focus-visible one.
+for (const scheme of schemes) {
+  test(`keyboard focus shows a visible ring in ${scheme} mode`, async ({ page }, testInfo) => {
+    const fixture = await runtimeFixture(testInfo);
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await pages[0].open(page, fixture);
+    const link = page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Goals', exact: true });
+    await link.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(link).toBeFocused();
+    const ring = await link.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { matches: element.matches(':focus-visible'), outlineStyle: style.outlineStyle, outlineWidth: parseFloat(style.outlineWidth) };
+    });
+    expect(ring.matches).toBe(true);
+    expect(ring.outlineStyle).not.toBe('none');
+    expect(ring.outlineWidth).toBeGreaterThanOrEqual(2);
+  });
 }
