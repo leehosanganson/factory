@@ -815,10 +815,10 @@ function App() {
     <div className="layout"><section className="panel admission" aria-labelledby="admit-title"><h2 id="admit-title">Send a request</h2><form onSubmit={admit}><RepositoryField id="repository" label="Project" repositories={session.repositories}/><StartFromTemplate id="template"/><AgentField id="agent" agents={session.agents}/><label htmlFor="task">Task</label><textarea id="task" name="task" rows={6} maxLength={262144} required/><button type="submit" disabled={admissionPending || session.execution_ready === false} className={session.execution_ready === false ? 'setup-blocked' : undefined} aria-describedby={session.execution_ready === false ? 'job-setup-help' : undefined}>{admissionPending ? 'Sending…' : 'Send request'}</button>{session.execution_ready === false && <p id="job-setup-help" className="muted">You cannot send a request yet. Factory&apos;s helper, the program on this computer that carries out requests, is not set up yet. <a href="#harness">Open AI model settings</a>.</p>}</form></section>
     <section className="panel jobs-panel" aria-labelledby="jobs-title"><div className="section-heading"><h2 id="jobs-title">Recent requests</h2><span className="muted" role="status">{loading}</span></div><div className="job-list" aria-live="polite">{jobs.length ? jobs.map((job) => <article className="job-row" key={job.id}><a className="job-link" href={`#job-${encodeURIComponent(job.id)}`} title={job.id} onClick={(e) => { e.preventDefault(); void inspect(job.id); }}>{jobLabel(job)}</a><span className={`status ${job.status}`}>{workStatus(job.status)}</span><span className="job-meta">{date(job.created_at)} · Updated {date(job.updated_at)}</span></article>) : <p className="empty">No requests yet. Send a task to create the first request.</p>}</div></section></div>
     <RecoveryCount refresh={recoveryRefresh} />
-    <WorkerSessions csrf={session.csrf || ''} />
     <section className="panel schedules-panel" aria-labelledby="schedules-title"><div className="section-heading"><h2 id="schedules-title">Schedules</h2><span className="muted" role="status">{scheduleLoading}</span></div><p className="muted">A schedule sends the same task again and again, for example every weekday morning. Each run appears under Recent runs.</p><form className="schedule-form" onSubmit={createSchedule}><SchedulePicker key={scheduleFormKey} id="schedule"/><RepositoryField id="schedule-repository" label="Project" repositories={session.repositories}/><label htmlFor="schedule-task">Task</label><textarea id="schedule-task" name="task" rows={4} maxLength={262144} required/><button id="schedule-submit" type="submit" disabled={schedulePending}>Create schedule</button></form>
       <div className="schedule-list" aria-live="polite">{schedules.length ? schedules.map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} repositories={session.repositories} revision={scheduleRevision} csrf={session.csrf || ''} onInspect={(id) => void inspect(id)} onRefresh={refreshSchedules} onError={setNotice}/> ) : <p className="empty">No schedules are configured.</p>}</div></section>
     {detail && <JobDetail key={detail.job.id} job={detail.job} history={detail.history} csrf={session.csrf || ''} onRefresh={() => { void refreshJobs(); }} onError={setNotice} />}
+    <WorkerSessions csrf={session.csrf || ''} />
   </>);
 }
 
@@ -905,14 +905,17 @@ function WorkerSessions({ csrf }: { csrf: string }) {
 
   useEffect(() => { void load(); }, [load]);
 
-  return <section className="panel worker-sessions-panel" aria-labelledby="worker-sessions-title">
-    <div className="section-heading"><h2 id="worker-sessions-title">Helper sessions</h2><span className="muted" role="status">{loading ? 'Loading…' : ''}</span></div>
+  // The table is folded away by default, so the page starts with the forms people use. The count is the rows loaded so far.
+  const count = loaded ? ` (${sessions.length}${hasMore ? '+' : ''})` : '';
+  return <section className="panel worker-sessions-panel" aria-labelledby="worker-sessions-title"><details className="worker-sessions-disclosure">
+    <summary><h2 id="worker-sessions-title">Helper sessions{count}</h2></summary>
+    <span className="muted" role="status">{loading ? 'Loading…' : ''}</span>
     <p className="muted">Helpers that have connected to Factory. The time last seen is a hint only; it does not prove a helper is running now.</p>
     {error && <p className="error" role="alert">Could not load helper sessions: {error} <button className="secondary" type="button" disabled={loading} onClick={() => void load()}>Retry</button></p>}
     {loaded && sessions.length === 0 && !error && <p className="empty">No separately started helpers. The built-in helper reports its <a href="#harness">model and status</a> in AI model settings.</p>}
     {sessions.length > 0 && <div className="worker-session-table-wrap"><table className="worker-session-table" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Owner</th><th scope="col" role="columnheader">Session</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Connected</th><th scope="col" role="columnheader">Stopped</th><th scope="col" role="columnheader">Last seen (hint)</th></tr></thead><tbody role="rowgroup">{sessions.map((session) => <tr key={session.id} role="row"><td data-label="Owner" role="cell">{session.principal_id}</td><td data-label="Session" role="cell">{session.id}</td><td data-label="Status" role="cell">{session.status}</td><td data-label="Connected" role="cell"><time dateTime={session.created_at}>{session.created_at}</time></td><td data-label="Stopped" role="cell">{session.retired_at ? <time dateTime={session.retired_at}>{session.retired_at}</time> : '—'}</td><td data-label="Last seen (hint)" role="cell">{session.heartbeat_at ? <time dateTime={session.heartbeat_at}>{session.heartbeat_at}</time> : '—'}</td></tr>)}</tbody></table></div>}
     {hasMore && <button className="secondary" type="button" disabled={loading} onClick={() => void load(true)}>Load older sessions</button>}
-  </section>;
+  </details></section>;
 }
 
 function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRefresh, onError }: { schedule: Schedule; repositories?: string[]; revision: number; csrf: string; onInspect: (id: string) => void; onRefresh: () => Promise<Schedule[]>; onError: (message: string, tone?: 'error' | 'success') => void }) {
