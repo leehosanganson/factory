@@ -63,22 +63,22 @@ test('two agents show an Agent select and keep their forms separate', { tag: '@c
 
   // Claude Code uses Anthropic, so its form asks for an Anthropic key.
   await expect(region.getByLabel('API key for anthropic', { exact: true })).toBeVisible();
-  await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('anthropic / sonnet');
+  await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('sonnet');
 
   // OpenCode has its own model, and its key is the same Anthropic key.
   await agent.selectOption('opencode');
   await expect(region.getByRole('button', { name: 'Save, test and use this model for OpenCode', exact: true })).toBeVisible();
-  await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('anthropic / opus');
+  await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('opus');
 
   // Pi reports no API key providers, so its form has no key box and nothing from Claude Code carries over.
   await agent.selectOption('pi');
   await expect(region.getByRole('button', { name: 'Save, test and use this model for Pi', exact: true })).toBeVisible();
-  await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('openai / gpt-5');
+  await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('gpt-5');
   await expect(region.getByLabel('API key for anthropic', { exact: true })).toHaveCount(0);
 
   await agent.selectOption('claude');
   await expect(region.getByLabel('API key for anthropic', { exact: true })).toBeVisible();
-  await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('anthropic / sonnet');
+  await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('sonnet');
 });
 
 test('a key that another agent also uses is noted on its form', { tag: '@core' }, async ({ page }) => {
