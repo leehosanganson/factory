@@ -16,8 +16,8 @@ import (
 const workingScanTimeout = 2 * time.Second
 
 // workingMaxThreadPages bounds how many Thread pages one Working on read follows. A list that stops
-// here reports more, so the browser can say that more hand-offs may exist.
-const workingMaxThreadPages = 20
+// here reports more, so the browser can say that more hand-offs may exist. It is a variable so a test can lower it.
+var workingMaxThreadPages = 20
 
 // workingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes
 // wait for review. A settled hand-off, whose changes are kept or discarded, is not listed.
@@ -105,6 +105,11 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 	for _, summary := range summaries {
 		if !slices.Contains(notebooks, summary.Repository) {
 			continue
+		}
+		// A partial list would look complete, so a read that runs out of time answers an error instead.
+		if ctx.Err() != nil {
+			writeError(w, http.StatusServiceUnavailable, "working_unavailable", "Could not read what is being worked on. Try again.")
+			return
 		}
 		snapshot, err := threads.GetThreadForPrincipal(summary.ID, principal)
 		if err != nil {

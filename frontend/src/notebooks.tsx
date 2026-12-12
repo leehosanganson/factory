@@ -376,17 +376,32 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   const [working, setWorking] = useState<WorkingHandOff[]>();
   const [workingMore, setWorkingMore] = useState(false);
   const [workingFailed, setWorkingFailed] = useState(false);
+  // At most one read is in flight, so a slow read is not joined by the next tick or by Try again.
+  const workingBusy = useRef(false);
+  const workingMounted = useRef(false);
   // A failed refresh keeps the last list on screen next to the alert, so a hand-off is not shown as gone by a blip.
   const loadWorking = useCallback(() => {
+    if (workingBusy.current) return;
+    workingBusy.current = true;
     notebookCall<{ hand_offs: WorkingHandOff[]; more: boolean }>('/working')
-      .then((value) => { setWorking(value.hand_offs); setWorkingMore(value.more); setWorkingFailed(false); })
-      .catch(() => setWorkingFailed(true));
+      .then((value) => {
+        if (!workingMounted.current) return;
+        setWorking(value.hand_offs);
+        setWorkingMore(value.more);
+        setWorkingFailed(false);
+      })
+      .catch(() => { if (workingMounted.current) setWorkingFailed(true); })
+      .finally(() => { workingBusy.current = false; });
   }, []);
   useEffect(() => {
+    workingMounted.current = true;
     loadWorking();
     // The list refreshes while the page is open, so a finished hand-off leaves it and a new one appears without a reload.
     const timer = window.setInterval(() => { if (!document.hidden) loadWorking(); }, workingRefreshMs);
-    return () => window.clearInterval(timer);
+    return () => {
+      workingMounted.current = false;
+      window.clearInterval(timer);
+    };
   }, [loadWorking]);
   useEffect(() => {
     let active = true;

@@ -65,7 +65,6 @@ test('the Working on heading counts the hand-offs, and marks a list that is cut 
 
 test('the Working on list refreshes while the page is open', async ({ page }) => {
   await openNotebooks(page, handOffs.slice(0, 1));
-  await expect(page.getByRole('heading', { name: 'Working on (1)', exact: true, level: 2 })).toBeVisible();
   // A later read adds the queued hand-off and drops the finished one, without a reload.
   await page.route('**/ui/api/v1/folder/notebooks/working**', (route) => route.fulfill({ json: { hand_offs: handOffs.slice(1, 2), more: false } }));
   await expect(page.getByRole('heading', { name: 'Working on (1)', exact: true, level: 2 })).toBeVisible();
@@ -73,14 +72,57 @@ test('the Working on list refreshes while the page is open', async ({ page }) =>
   await expect(page.getByRole('link', { name: 'Price the kitchen tiles', exact: true })).toHaveCount(0);
 });
 
-test('the Working on list can be tried again after it fails to load', async ({ page }) => {
-  let failing = true;
+test('a failed refresh keeps the last list and says so until Try again works', async ({ page }) => {
+  let failing = false;
   await openNotebooks(page, handOffs, () => failing);
-  await expect(page.getByRole('alert')).toContainText('Could not load what is being worked on.');
+  const list = page.getByRole('list', { name: 'Working on', exact: true });
+  await expect(page.getByRole('heading', { name: 'Working on (3)', exact: true, level: 2 })).toBeVisible();
+  failing = true;
+  await expect(page.getByRole('alert')).toContainText('Could not load what is being worked on.', { timeout: 15000 });
+  await expect(list.locator('li')).toHaveCount(3);
   failing = false;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(page.getByRole('list', { name: 'Working on', exact: true })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(list.locator('li')).toHaveCount(3);
+});
+
+test('the Working on list does not read while the tab is hidden', async ({ page }) => {
+  await page.addInitScript(`
+    let hidden = false;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    window.__setHidden = (value) => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
+  `);
+  await openNotebooks(page, handOffs);
+  let reads = 0;
+  await page.route('**/ui/api/v1/folder/notebooks/working**', (route) => {
+    reads += 1;
+    return route.fulfill({ json: { hand_offs: handOffs, more: false } });
+  });
+  await page.evaluate('window.__setHidden(true)');
+  // Two refresh ticks pass while the tab is hidden.
+  await page.waitForTimeout(11000);
+  expect(reads).toBe(0);
+  await page.evaluate('window.__setHidden(false)');
+  await expect.poll(() => reads, { timeout: 12000 }).toBeGreaterThan(0);
+});
+
+test('the Working on list never has two reads in flight', async ({ page }) => {
+  await openNotebooks(page, handOffs);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let reads = 0;
+  await page.route('**/ui/api/v1/folder/notebooks/working**', async (route) => {
+    reads += 1;
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    // Slower than two refresh ticks, so a tick that does not wait for this read would overlap it.
+    await new Promise((resolve) => setTimeout(resolve, 7000));
+    inFlight -= 1;
+    await route.fulfill({ json: { hand_offs: handOffs, more: false } });
+  });
+  await expect.poll(() => reads, { timeout: 15000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(8000);
+  expect(maxInFlight).toBe(1);
 });
 
 test('the Working on list says so when nothing is being worked on', async ({ page }) => {
