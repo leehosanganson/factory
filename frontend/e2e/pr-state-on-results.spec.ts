@@ -56,6 +56,7 @@ for (const width of [1280, 390]) {
         const heading = page.locator('.thread-result h2');
         const line = page.locator('.thread-result .delivery-line');
         await expect(line).toBeVisible();
+        await heading.scrollIntoViewIfNeeded();
         const top = (await heading.boundingBox())!;
         const bottom = (await line.boundingBox())!;
         await page.screenshot({ path: join(shotDir!, `result-header-${suffix}.png`), clip: { x: 0, y: top.y - 8, width, height: bottom.y + bottom.height - top.y + 16 } });
