@@ -925,6 +925,8 @@ type HelperLine = { tone: 'ok' | 'warn' | 'neutral'; text: string; link?: { labe
 
 const helperName = "Factory's helper, the program that carries out requests,";
 const helperRetryLimit = 3;
+// helperFreshSeconds matches the server's worker_online window, so contact inside it is never called stale.
+const helperFreshSeconds = 15;
 
 // helperStatusLine words the helper state from the server snapshot; the age is read from the browser clock.
 // worker_online is the server's own freshness rule. An in-process helper sends no reports, so its line describes whether the server can take requests.
@@ -933,9 +935,11 @@ function helperStatusLine(check: HelperCheck, now: number): HelperLine {
     if (check.execution_ready) return { tone: 'ok', text: `${helperName} is part of this server and takes requests while Factory is running.` };
     return { tone: 'warn', text: `${helperName} is part of this server, but AI model setup is not finished, so requests cannot be sent yet.`, link: { label: 'Finish setup in AI model settings', href: '#harness' } };
   }
-  if (!check.helper_checked_at) return { tone: 'neutral', text: "Factory has no check-in from a separate helper since this server started. Some helpers don't check in here; open a request under Recent requests to see whether it ran." };
+  if (!check.helper_checked_at) return { tone: 'neutral', text: "Factory has had no check-in from a separate helper, the program that carries out requests, since this server started. Not every helper checks in here; open a request under Recent requests to see whether it ran." };
   const seconds = Math.max(0, Math.floor((now - Date.parse(check.helper_checked_at)) / 1000));
   if (check.worker_online) return { tone: 'ok', text: `${helperName} is running. It checked in ${plural(seconds, 'second')} ago.` };
+  // A recent report that does not match the server's settings revision is contact without confirmation: never call it "not checked in".
+  if (seconds < helperFreshSeconds) return { tone: 'warn', text: `${helperName} checked in ${plural(seconds, 'second')} ago, but its AI model settings are not confirmed yet.`, link: { label: 'Open AI model settings', href: '#harness' } };
   const since = seconds < 120 ? plural(seconds, 'second') : plural(Math.floor(seconds / 60), 'minute');
   return { tone: 'warn', text: `${helperName} has not checked in for ${since}. Check that its process is still running.` };
 }

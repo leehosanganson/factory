@@ -13,7 +13,8 @@ const shotsDir = process.env.FACTORY_HELPER_SHOTS_DIR;
 const sentences = {
   running: /^Factory's helper, the program that carries out requests, is running\. It checked in \d+ seconds ago\.$/,
   stale: "Factory's helper, the program that carries out requests, has not checked in for 6 minutes. Check that its process is still running.",
-  neverReported: 'Factory has no check-in from a separate helper since this server started. Some helpers don\'t check in here; open a request under Recent requests to see whether it ran.',
+  neverReported: 'Factory has had no check-in from a separate helper, the program that carries out requests, since this server started. Not every helper checks in here; open a request under Recent requests to see whether it ran.',
+  contactNotConfirmed: /^Factory's helper, the program that carries out requests, checked in \d+ seconds ago, but its AI model settings are not confirmed yet\. Open AI model settings\.$/,
   inProcessReady: "Factory's helper, the program that carries out requests, is part of this server and takes requests while Factory is running.",
   inProcessNotReady: "Factory's helper, the program that carries out requests, is part of this server, but AI model setup is not finished, so requests cannot be sent yet. Finish setup in AI model settings.",
   unreadable: 'Factory could not read whether its helper is running. Try Refresh.',
@@ -43,6 +44,7 @@ const oldCheckIn = () => new Date(Date.now() - 6 * 60_000 - 500).toISOString();
 const states = {
   running: { recovery: 0, harness: () => snapshot({ worker_online: true, helper_checked_at: recentCheckIn() }) },
   stale: { recovery: 0, harness: () => snapshot({ worker_online: false, helper_checked_at: oldCheckIn() }) },
+  contactNotConfirmed: { recovery: 0, harness: () => snapshot({ worker_online: false, helper_checked_at: new Date(Date.now() - 5_000).toISOString() }) },
   neverReported: { recovery: 0, harness: () => snapshot({ worker_online: false, helper_checked_at: null }) },
   inProcessReady: { recovery: 0, harness: () => snapshot({ worker_online: false, helper_checked_at: null, helper_mode: 'in_process', execution_ready: true }) },
   inProcessNotReady: { recovery: 0, harness: () => snapshot({ worker_online: false, helper_checked_at: null, helper_mode: 'in_process', execution_ready: false }) },
@@ -62,6 +64,16 @@ test('a helper that checked in recently is named as running, with its age', asyn
   const panel = page.getByRole('region', { name: panelName });
   await expect(panel.locator('.helper-status')).toHaveText(sentences.running);
   await expect(panel).not.toContainText('does not show whether');
+});
+
+test('a recent check-in that the settings do not confirm is not called stale', async ({ page }) => {
+  const fixture = await runtime();
+  await mockState(page, 'contactNotConfirmed');
+  await openTasks(page, fixture);
+  const row = page.getByRole('region', { name: panelName }).locator('.helper-status');
+  await expect(row).toHaveText(sentences.contactNotConfirmed);
+  await expect(row).not.toContainText('has not checked in');
+  await expect(row.getByRole('link', { name: 'Open AI model settings' })).toHaveAttribute('href', '#harness');
 });
 
 test('a helper that has not checked in for minutes is named as stale, with a plain next step', async ({ page }) => {
@@ -108,6 +120,7 @@ test('a helper status that cannot be read says so and does not claim a state', a
 const shotNames: Record<keyof typeof states, string> = {
   running: 'running',
   stale: 'stale',
+  contactNotConfirmed: 'contact-not-confirmed',
   neverReported: 'never-reported',
   inProcessReady: 'in-process-ready',
   inProcessNotReady: 'in-process-not-ready',
