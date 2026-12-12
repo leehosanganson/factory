@@ -2897,7 +2897,20 @@ func waitForProcessFailureWithin(t *testing.T, client *http.Client, baseURL, id,
 }
 
 func samePublicJobSnapshot(left, right restjobs.Snapshot) bool {
-	return left.ID == right.ID && left.Submitter == right.Submitter && reflect.DeepEqual(left.Request, right.Request) && left.Status == right.Status && left.CancellationRequested == right.CancellationRequested && left.CreatedAt.Equal(right.CreatedAt) && left.UpdatedAt.Equal(right.UpdatedAt) && reflect.DeepEqual(left.Provider, right.Provider) && reflect.DeepEqual(left.Verification, right.Verification)
+	return left.ID == right.ID && left.Submitter == right.Submitter && reflect.DeepEqual(left.Request, right.Request) && left.Status == right.Status && left.CancellationRequested == right.CancellationRequested && left.CreatedAt.Equal(right.CreatedAt) && left.UpdatedAt.Equal(right.UpdatedAt) && reflect.DeepEqual(left.Provider, right.Provider) && reflect.DeepEqual(withheldCheckDescriptions(left.Verification), withheldCheckDescriptions(right.Verification))
+}
+
+// withheldCheckDescriptions is the evidence as the HTTP API returns it: check commands are operator-only.
+func withheldCheckDescriptions(evidence *restjobs.VerificationEvidence) *restjobs.VerificationEvidence {
+	if evidence == nil {
+		return nil
+	}
+	copy := *evidence
+	copy.Checks = append([]restjobs.VerificationCheck(nil), evidence.Checks...)
+	for index := range copy.Checks {
+		copy.Checks[index].Description = ""
+	}
+	return &copy
 }
 
 func samePublicJobHistory(left, right restjobs.History) bool {

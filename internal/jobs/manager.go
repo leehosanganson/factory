@@ -232,10 +232,16 @@ type VerificationCheck struct {
 	Outcome string `json:"outcome"`
 	// Detail is one short, plain sentence about a failed check, such as the page and the missing file.
 	Detail string `json:"detail,omitempty"`
+	// Description says what an operator-configured command check ran, such as its command line.
+	// Only operators see it; the API removes it from every other view.
+	Description string `json:"description,omitempty"`
 }
 
 // MaxVerificationDetailBytes bounds one check's plain detail sentence.
 const MaxVerificationDetailBytes = 240
+
+// MaxVerificationDescriptionBytes bounds one check's description of what it ran.
+const MaxVerificationDescriptionBytes = 200
 
 const (
 	VerificationNotCompleted = "not_completed"
@@ -381,7 +387,7 @@ func ValidVerificationChecks(checks []VerificationCheck) bool {
 	named := len(checks) > 0 && namedVerificationCheck(checks[0].Name)
 	seen := make(map[string]bool, len(checks))
 	for index, check := range checks {
-		if !validVerificationOutcome(check.Outcome) || !validText(check.Detail, 0, MaxVerificationDetailBytes, false) {
+		if !validVerificationOutcome(check.Outcome) || !validText(check.Detail, 0, MaxVerificationDetailBytes, false) || !validText(check.Description, 0, MaxVerificationDescriptionBytes, false) {
 			return false
 		}
 		if named {
@@ -505,6 +511,11 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.Changes, evidence.ChangesTruncated = nil, false
 		evidence.AwaitingAnswer = nil
+		// Check descriptions are operator-only; the dashboard projects them from stored evidence itself.
+		evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
+		for index := range evidence.Checks {
+			evidence.Checks[index].Description = ""
+		}
 		s.Verification = &evidence
 	}
 	return json.Marshal(publicSnapshot(s))
