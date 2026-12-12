@@ -648,7 +648,8 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await expect(followUp).toHaveValue('Keep this follow-up text');
 
   await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
-  await expect(page.getByText('Follow-up sent. It appears below.')).toBeVisible();
+  // The sent notice clears itself once the quick fixture job finishes, so check the request instead.
+  await expect(page.locator('.thread-result').getByText('Keep this follow-up text')).toBeVisible();
   await expect(followUp).toHaveValue('');
   await page.reload();
   await threads.locator(`[data-thread-id="${threadID}"]`).click();

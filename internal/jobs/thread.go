@@ -55,6 +55,14 @@ type ThreadSummary struct {
 	// Stopping and Queued are owner-scoped projection inputs, never serialized here.
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
+	// PullRequest is the pull request the latest succeeded Job published, if any. Owner-scoped projection input.
+	PullRequest *ThreadPullRequest `json:"-"`
+}
+
+// ThreadPullRequest is the published pull request of a Thread's succeeded Job.
+type ThreadPullRequest struct {
+	URL    string
+	Number int
 }
 
 // ThreadQueued reports whether the latest Job is still waiting for a Worker, so
@@ -269,6 +277,11 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	}
 	if len(snapshot.Jobs) > 0 {
 		summary.Repository = snapshot.Jobs[0].Request.Repository
+	}
+	for _, job := range snapshot.Jobs {
+		if job.Status == StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
+			summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
+		}
 	}
 	if snapshot.Thread.CompletedAt != nil {
 		completed := *snapshot.Thread.CompletedAt
