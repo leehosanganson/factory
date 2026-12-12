@@ -919,12 +919,14 @@ function RecoveryCount({ refresh, csrf }: { refresh: number; csrf: string }) {
   </section>;
 }
 
-type HelperCheck = { worker_online?: boolean; helper_checked_at?: string | null };
+type HelperCheck = { worker_online?: boolean; helper_checked_at?: string | null; helper_mode?: 'in_process' | 'separate' };
 
-// helperStatusLine words the helper's last report. worker_online is the server's own freshness rule; the age is read from the browser clock.
+// helperStatusLine words the helper's last contact. worker_online is the server's own freshness rule; the age is read from the browser clock.
+// An in-process helper sends no reports, so its line describes the server instead of a check-in.
 function helperStatusLine(check: HelperCheck | 'unavailable', now: number): string {
   if (check === 'unavailable') return "Factory could not read whether its helper is running. Try Refresh.";
-  if (!check.helper_checked_at) return "Factory has not heard from its helper since this server started. Requests may wait until it checks in.";
+  if (check.helper_mode === 'in_process') return "Factory's helper runs inside this server, so it takes requests whenever Factory is running.";
+  if (!check.helper_checked_at) return "Factory has not had a report from a separate helper since this server started. Requests may wait until one checks in.";
   const seconds = Math.max(0, Math.floor((now - Date.parse(check.helper_checked_at)) / 1000));
   if (check.worker_online) return `Factory's helper is running. It last checked in ${plural(seconds, 'second')} ago.`;
   const since = seconds < 120 ? plural(seconds, 'second') : plural(Math.floor(seconds / 60), 'minute');
@@ -998,7 +1000,7 @@ function WorkerSessions({ csrf }: { csrf: string }) {
     <span className="muted" role="status">{loading ? 'Loading…' : ''}</span>
     <p className="muted">Helpers that have connected to Factory. The time last seen is a hint only; it does not prove a helper is running now.</p>
     {error && <p className="error" role="alert">Could not load helper sessions: {error} <button className="secondary" type="button" disabled={loading} onClick={() => void load()}>Retry</button></p>}
-    {loaded && sessions.length === 0 && !error && <p className="empty">No separately started helpers. The built-in helper reports its <a href="#harness">model and status</a> in AI model settings.</p>}
+    {loaded && sessions.length === 0 && !error && <p className="empty">No separately started helpers. A helper that runs inside this server has no session to list.</p>}
     {sessions.length > 0 && <div className="worker-session-table-wrap"><table className="worker-session-table" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Owner</th><th scope="col" role="columnheader">Session</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Connected</th><th scope="col" role="columnheader">Stopped</th><th scope="col" role="columnheader">Last seen (hint)</th></tr></thead><tbody role="rowgroup">{sessions.map((session) => <tr key={session.id} role="row"><td data-label="Owner" role="cell">{session.principal_id}</td><td data-label="Session" role="cell">{session.id}</td><td data-label="Status" role="cell">{session.status}</td><td data-label="Connected" role="cell"><time dateTime={session.created_at}>{session.created_at}</time></td><td data-label="Stopped" role="cell">{session.retired_at ? <time dateTime={session.retired_at}>{session.retired_at}</time> : '—'}</td><td data-label="Last seen (hint)" role="cell">{session.heartbeat_at ? <time dateTime={session.heartbeat_at}>{session.heartbeat_at}</time> : '—'}</td></tr>)}</tbody></table></div>}
     {hasMore && <button className="secondary" type="button" disabled={loading} onClick={() => void load(true)}>Load older sessions</button>}
   </details></section>;

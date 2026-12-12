@@ -532,8 +532,9 @@ func (h *Handler) applyHarnessReport(report harnessReport) {
 	}
 	if matched {
 		h.harness.worker, h.harness.boot = report.WorkerID, report.BootID
-		h.harness.seen = now
 	}
+	// Any accepted, authenticated report is contact. Readiness still needs the settings to agree with the current revision.
+	h.harness.seen = now
 }
 
 // resetAgentForBootLocked re-checks an agent after a new Worker boot, restoring a confirmation that was held.
@@ -714,13 +715,17 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			value := h.harness.seen.UTC().Format(time.RFC3339Nano)
 			helperCheckedAt = &value
 		}
+		helperMode := "separate"
+		if h.config.HelperInProcess {
+			helperMode = "in_process"
+		}
 		saved := []SavedModelKey{}
 		for provider, key := range h.harness.keys {
 			saved = append(saved, SavedModelKey{Provider: provider, SavedAt: key.savedAt})
 		}
 		h.harness.mu.Unlock()
 		sort.Slice(saved, func(i, j int) bool { return saved[i].Provider < saved[j].Provider })
-		writeJSON(w, 200, map[string]any{"settings": first.Settings, "worker_online": fresh, "helper_checked_at": helperCheckedAt, "execution_ready": h.CanExecute(), "worker_models": first.WorkerModels, "saved_keys": saved, "api_key_providers": first.APIKeyProviders, "agents": views})
+		writeJSON(w, 200, map[string]any{"settings": first.Settings, "worker_online": fresh, "helper_checked_at": helperCheckedAt, "helper_mode": helperMode, "execution_ready": h.CanExecute(), "worker_models": first.WorkerModels, "saved_keys": saved, "api_key_providers": first.APIKeyProviders, "agents": views})
 		return
 	}
 	if r.Method != http.MethodPost {
