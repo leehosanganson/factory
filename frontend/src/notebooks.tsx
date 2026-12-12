@@ -359,6 +359,9 @@ class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean 
   }
 }
 
+// workingRefreshMs is how often the Working on list reloads while the page is open.
+const workingRefreshMs = 5000;
+
 // WorkingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes wait for review.
 type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; status: string; changes_waiting: boolean; request: string };
 
@@ -371,15 +374,19 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
   const [working, setWorking] = useState<WorkingHandOff[]>();
+  const [workingMore, setWorkingMore] = useState(false);
   const [workingFailed, setWorkingFailed] = useState(false);
+  // A failed refresh keeps the last list on screen next to the alert, so a hand-off is not shown as gone by a blip.
   const loadWorking = useCallback(() => {
-    setWorkingFailed(false);
-    notebookCall<{ hand_offs: WorkingHandOff[] }>('/working')
-      .then((value) => setWorking(value.hand_offs))
+    notebookCall<{ hand_offs: WorkingHandOff[]; more: boolean }>('/working')
+      .then((value) => { setWorking(value.hand_offs); setWorkingMore(value.more); setWorkingFailed(false); })
       .catch(() => setWorkingFailed(true));
   }, []);
   useEffect(() => {
     loadWorking();
+    // The list refreshes while the page is open, so a finished hand-off leaves it and a new one appears without a reload.
+    const timer = window.setInterval(() => { if (!document.hidden) loadWorking(); }, workingRefreshMs);
+    return () => window.clearInterval(timer);
   }, [loadWorking]);
   useEffect(() => {
     let active = true;
@@ -408,7 +415,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
         </ul>
       )}
       <section className="working-on" aria-labelledby="working-on-title">
-        <h2 id="working-on-title">Working on</h2>
+        <h2 id="working-on-title">Working on{working && <span className="working-count"> ({working.length}{workingMore ? '+' : ''})</span>}</h2>
         {workingFailed && (
           <div className="working-error">
             <p role="alert" className="notebook-error">Could not load what is being worked on.</p>
@@ -421,7 +428,8 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
           <ul className="working-list" aria-label="Working on">
             {working.map((item) => {
               const title = notebooks?.find((notebook) => notebook.name === item.notebook)?.title || item.notebook;
-              const label = item.changes_waiting ? 'Ready to review' : item.status === 'queued' ? 'Waiting to start' : 'Working on it';
+              // A queued hand-off has no helper yet; Factory does not record a wait beyond that, so the reason says only that.
+              const label = item.changes_waiting ? 'Ready to review' : item.status === 'queued' ? 'Waiting for a helper to pick it up.' : 'Working on it';
               const href = item.changes_waiting ? notebookResultHref(item.notebook, item.job_id) : notebookHref(item.notebook);
               return (
                 <li key={item.job_id}>

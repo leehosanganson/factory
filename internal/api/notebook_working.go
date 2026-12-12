@@ -15,6 +15,10 @@ import (
 // workingScanTimeout bounds the Thread listing behind the Working on list.
 const workingScanTimeout = 2 * time.Second
 
+// workingMaxThreadPages bounds how many Thread pages one Working on read follows. A list that stops
+// here reports more, so the browser can say that more hand-offs may exist.
+const workingMaxThreadPages = 20
+
 // workingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes
 // wait for review. A settled hand-off, whose changes are kept or discarded, is not listed.
 type workingHandOff struct {
@@ -25,6 +29,12 @@ type workingHandOff struct {
 	ChangesWaiting bool            `json:"changes_waiting"`
 	// Request is the hand-off's own request text: its first line, trimmed and shortened for a list.
 	Request string `json:"request"`
+}
+
+// workingResponse is the Working on list. More is true when Threads beyond the pages read may hold hand-offs.
+type workingResponse struct {
+	HandOffs []workingHandOff `json:"hand_offs"`
+	More     bool             `json:"more"`
 }
 
 // workingRequestRunes bounds the request text shown in the Working on list.
@@ -64,17 +74,35 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 	principal := h.config.DashboardOperatorID
 	ctx, cancel := context.WithTimeout(r.Context(), workingScanTimeout)
 	defer cancel()
-	page, err := threads.ListThreadsForPrincipal(ctx, principal, 0, 0, restjobs.MaxThreadListLimit)
-	if err != nil {
-		h.writeManagerError(w, err)
-		return
+	// Every Thread page is read from one snapshot, so a Thread that moves between pages is not skipped.
+	var summaries []restjobs.ThreadSummary
+	more := false
+	var before, snapshot uint64
+	for pageNumber := 1; ; pageNumber++ {
+		page, err := threads.ListThreadsForPrincipal(ctx, principal, before, snapshot, restjobs.MaxThreadListLimit)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		if pageNumber == 1 {
+			snapshot = page.SnapshotSequence
+		}
+		summaries = append(summaries, page.Threads...)
+		if !page.HasMore {
+			break
+		}
+		if pageNumber == workingMaxThreadPages {
+			more = true
+			break
+		}
+		before = page.NextSequence
 	}
 	type candidate struct {
 		thread restjobs.ThreadSnapshot
 		name   string
 	}
 	var found []candidate
-	for _, summary := range page.Threads {
+	for _, summary := range summaries {
 		if !slices.Contains(notebooks, summary.Repository) {
 			continue
 		}
@@ -125,7 +153,7 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string][]workingHandOff{"hand_offs": items})
+	writeJSON(w, http.StatusOK, workingResponse{HandOffs: items, More: more})
 }
 
 // readyNotebookNames lists the ready notebooks in the folder report, or returns nil when the report is stale.

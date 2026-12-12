@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -176,5 +177,42 @@ func TestWorkingListSurvivesOneNotebookCallFailing(t *testing.T) {
 		if item.Status == restjobs.StatusQueued && item.ChangesWaiting {
 			t.Fatalf("queued hand-off marked as waiting: %+v", item)
 		}
+	}
+}
+
+// The Working on list reads every page of the operator's Threads, so a hand-off in a Thread past the first
+// page is still listed. The oldest Thread is the last one on the list's final page.
+func TestWorkingListReadsEveryThreadPage(t *testing.T) {
+	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	manager := newTestManager(t, restjobs.Config{QueueCapacity: 128, MaxConcurrentJobs: 1, MaxRecords: 256, MaxEventsPerJob: 10, MaxTaskBytes: 128})
+	handler := newPrincipalTestHandler(t, manager, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true})
+	handler.config.DashboardOperatorID = "admin"
+	handler.notebooks = newNotebookRegistry(func() time.Time { return clock })
+	handler.folders = newFolderRegistry(func() time.Time { return clock })
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
+		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "Home plan"},
+	}})
+	for i := range restjobs.MaxThreadListLimit + 1 {
+		if _, _, err := manager.AdmitThreadAs(fmt.Sprintf("paged-%03d", i), "admin", restjobs.Request{Repository: "plan", Task: fmt.Sprintf("task %03d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	response := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/working", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("working status = %d body = %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		HandOffs []workingHandOff `json:"hand_offs"`
+		More     bool             `json:"more"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.HandOffs) != restjobs.MaxThreadListLimit+1 || body.More {
+		t.Fatalf("hand-offs = %d more = %t, want %d and false", len(body.HandOffs), body.More, restjobs.MaxThreadListLimit+1)
+	}
+	oldest := body.HandOffs[len(body.HandOffs)-1]
+	if oldest.Request != "task 000" || oldest.Status != restjobs.StatusQueued {
+		t.Fatalf("oldest hand-off = %+v, want the first queued task", oldest)
 	}
 }
