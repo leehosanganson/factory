@@ -14,6 +14,7 @@ const created = '2026-12-10T09:00:00Z';
 const task = 'Add the builder questions and the kitchen sink to the plan.';
 const reviewHash = `#notebook/house-plan/result/${jobID}`;
 const reviewShots = resolve(process.cwd(), '..', '.local', 'notebooks-f1');
+const cantKeepShots = resolve(process.cwd(), '..', '.local', 'review', 'notebook-cant-keep');
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
 const submitterWords = 'An operator reviews and keeps notebook changes.';
 const keptNotice = 'Kept. These changes are now in your notebook.';
@@ -43,6 +44,17 @@ const reviewKeptHelp = 'You kept these changes. You can restore the version befo
 const restoreHelp = 'This puts the changed pages back the way they were before you kept them.';
 const loadFailure = "Factory couldn't load this review. Try again.";
 const actionFailure = "Factory couldn't finish that. Try again.";
+
+// cantKeepSentences are the server's sentence for each reason a page cannot be kept. Each says what happened and
+// the next step, and each is the text the review shows under Can't keep.
+const cantKeepSentences = {
+  outside: "This change touches a file outside the notebook's pages, which Factory can't keep. Discard these changes, then ask the agent again and limit it to the notebook's pages.",
+  link: 'This page is a link to another file, which Factory can\'t show or keep. Discard these changes, then ask the agent again to write the page as a normal file.',
+  text: 'This page is not plain text, which Factory can\'t show or keep. Discard these changes, then ask the agent again to write the page as plain text.',
+  large: 'This page is larger than 256 KB, which Factory can\'t keep. Discard these changes, then ask the agent again for a shorter page.',
+  unread: "Factory couldn't read this page's changes. Discard these changes, then ask the agent again.",
+};
+const keepRefusedUnsupported = "Factory can't keep this result. It changes files outside the notebook's pages, or a page Factory cannot read. Discard it instead.";
 
 // freshMock is a result with a new page, a changed page, a removed page and a page Factory cannot keep.
 function freshMock(): Mock {
@@ -74,7 +86,7 @@ function freshMock(): Mock {
         path: 'pages/linked.md',
         title: 'Shared links',
         status: 'changed',
-        problem: "Factory can't show or keep this page's changes. Check it in your notebook folder.",
+        problem: cantKeepSentences.link,
         regions: [],
       },
     ],
@@ -193,12 +205,62 @@ test('the review shows new, changed and removed pages as readable Before and Aft
   await expect(removed).toContainText('Check the boiler.');
   const problem = list.locator(':scope > li').filter({ hasText: 'Shared links' });
   await expect(problem.locator('.review-status')).toHaveText("Can't keep");
-  await expect(problem.locator('.review-problem')).toHaveText("Factory can't show or keep this page's changes. Check it in your notebook folder.");
+  await expect(problem.locator('.review-problem')).toHaveText(cantKeepSentences.link);
+  await expect(page.locator('.review-cannot-keep')).toHaveText("1 page can't be kept. Factory keeps a result only when every page in it can be kept, so Keep won't save any of these changes. Discard these changes, then hand the work to an agent again.");
   await expect(page.locator('.review code, .review pre')).toHaveCount(0);
   await expect(page.getByText('Some of this review is left out.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
   await checkScreen(page, 'review', { dir: reviewShots });
+});
+
+// Each reason a page cannot be kept shows its own sentence under Can't keep, and a summary sits above Keep. Keep is
+// still offered, and the server refusal leaves the notebook unchanged.
+test('each reason a page cannot be kept gives its sentence, and a summary sits above Keep', async ({ page }) => {
+  const mock = freshMock();
+  const reasons = [
+    { title: 'Outside pages', problem: cantKeepSentences.outside, path: 'notes.txt' },
+    { title: 'Shared link page', problem: cantKeepSentences.link, path: 'pages/link.md' },
+    { title: 'Picture page', problem: cantKeepSentences.text, path: 'pages/picture.md' },
+    { title: 'Long page', problem: cantKeepSentences.large, path: 'pages/long.md' },
+    { title: 'Unreadable page', problem: cantKeepSentences.unread, path: 'pages/unreadable.md' },
+  ];
+  mock.pages = [
+    ...reasons.map((reason) => ({ path: reason.path, title: reason.title, status: 'changed', problem: reason.problem, regions: [] })),
+    freshMock().pages[0],
+  ];
+  mock.keep = { status: 422, code: 'result_unsupported', message: keepRefusedUnsupported };
+  await openResult(page, mock);
+  const list = page.getByRole('list', { name: 'Changed pages', exact: true });
+  await expect(list.locator(':scope > li')).toHaveCount(6);
+  for (const reason of reasons) {
+    const item = list.locator(':scope > li').filter({ hasText: reason.title });
+    await expect(item.locator('.review-status')).toHaveText("Can't keep");
+    await expect(item.locator('.review-problem')).toHaveText(reason.problem);
+  }
+  const summary = page.locator('.review-cannot-keep');
+  await expect(summary).toContainText("5 pages can't be kept.");
+  await expect(summary).toContainText("Keep won't save any of these changes.");
+  const keep = page.getByRole('button', { name: 'Keep these changes', exact: true });
+  await expect(keep).toBeVisible();
+  const summaryBox = await summary.boundingBox();
+  const keepBox = await keep.boundingBox();
+  expect(summaryBox && keepBox && summaryBox.y + summaryBox.height <= keepBox.y).toBe(true);
+  await checkScreen(page, 'cant-keep', { dark: true, dir: cantKeepShots });
+  await keep.click();
+  await expect(summary).toBeVisible();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(keepRefusedUnsupported);
+  expect(mock.kept).toBe(false);
+  expect(mock.calls).toEqual(['review', 'keep']);
+});
+
+test('a review with no page Factory cannot keep shows no summary', async ({ page }) => {
+  const mock = freshMock();
+  mock.pages = mock.pages.filter((item) => !item.problem);
+  await openResult(page, mock);
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(page.locator('.review-cannot-keep')).toHaveCount(0);
 });
 
 test('a truncated review says so and gives the reason in plain words', async ({ page }) => {

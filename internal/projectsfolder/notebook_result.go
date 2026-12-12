@@ -18,8 +18,11 @@ import (
 const ReviewMaxBytes = 128 << 10
 
 const (
-	problemOutsidePages = "This change touches a file outside the notebook's pages, so Factory can't show or keep it."
-	problemNotRegular   = "Factory can't show or keep this page's changes. Check it in your notebook folder."
+	problemOutsidePages = "This change touches a file outside the notebook's pages, which Factory can't keep. Discard these changes, then ask the agent again and limit it to the notebook's pages."
+	problemPageLink     = "This page is a link to another file, which Factory can't show or keep. Discard these changes, then ask the agent again to write the page as a normal file."
+	problemPageNotText  = "This page is not plain text, which Factory can't show or keep. Discard these changes, then ask the agent again to write the page as plain text."
+	problemPageTooLarge = "This page is larger than 256 KB, which Factory can't keep. Discard these changes, then ask the agent again for a shorter page."
+	problemPageUnread   = "Factory couldn't read this page's changes. Discard these changes, then ask the agent again."
 	keepSubjectPrefix   = "Kept Factory's changes"
 )
 
@@ -147,12 +150,26 @@ func pageFileMode(ctx context.Context, dir, rev, pagePath string) (string, error
 	return mode, nil
 }
 
+// errPageLink reports a page that is a symbolic link. It matches ErrPageUnsupported, so callers that
+// only check for an unsupported page keep working, and the review can say that the page is a link.
+var errPageLink = pageLinkError{}
+
+type pageLinkError struct{}
+
+func (pageLinkError) Error() string { return ErrPageUnsupported.Error() }
+
+// Is makes the link error match ErrPageUnsupported.
+func (pageLinkError) Is(target error) bool { return target == ErrPageUnsupported }
+
 // pageSideContent returns a page's content at a commit. A page must be a regular file
 // (100644 or 100755), at most MaxPageBytes, and plain text, or the change is refused.
 func pageSideContent(ctx context.Context, dir, rev, pagePath string) (string, error) {
 	mode, err := pageFileMode(ctx, dir, rev, pagePath)
 	if err != nil {
 		return "", err
+	}
+	if mode == "120000" {
+		return "", errPageLink
 	}
 	if mode != "100644" && mode != "100755" {
 		return "", ErrPageUnsupported
@@ -181,12 +198,18 @@ func changeProblem(ctx context.Context, dir string, change resultChange, base, t
 	return before, after, "", nil
 }
 
-// pageProblemText maps a page read failure to the plain problem shown for the file.
+// pageProblemText maps a page read failure to the plain problem shown for the file, with the
+// next step the person can take.
 func pageProblemText(err error) string {
-	if errors.Is(err, ErrPageUnsupported) {
-		return problemNotRegular
+	switch {
+	case errors.Is(err, errPageLink):
+		return problemPageLink
+	case errors.Is(err, ErrPageUnsupported):
+		return problemPageNotText
+	case errors.Is(err, ErrPageTooLarge):
+		return problemPageTooLarge
 	}
-	return pageProblem(err)
+	return problemPageUnread
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
