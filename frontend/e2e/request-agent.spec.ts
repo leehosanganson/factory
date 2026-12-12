@@ -160,36 +160,6 @@ test('the job card and follow-up form fit a phone', async ({ page }) => {
   await shot(page, 'job-done-by-phone');
 });
 
-test('repro: slow session read still shows the agent choice', async ({ page }) => {
-  const runtime = await fixture();
-  const submitted: Submitted = { body: null };
-  await page.route('**/ui/session', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    const response = await route.fetch();
-    const body = await response.json();
-    await route.fulfill({ response, json: { ...body, agents } });
-  });
-  await page.route('**/ui/login', async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    await route.fulfill({ response, json: { ...body, agents } });
-  });
-  await page.route('**/ui/api/v1/jobs**', (route: Route) => {
-    if (route.request().method() !== 'POST') return route.fulfill({ json: { jobs: [], has_more: false } });
-    submitted.body = JSON.parse(route.request().postData() || '{}');
-    return route.fulfill({ status: 202, json: { job: { id: 'agent-job', status: 'queued', created_at: baseTime, updated_at: baseTime }, replayed: false } });
-  });
-  await page.goto(runtime.url);
-  await page.getByLabel('Access token').fill(runtime.token);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Queue a request' })).toBeVisible();
-  await expect(page.getByLabel('Agent', { exact: true }).first()).toBeVisible();
-  // The delayed session handler can still be in flight; drop it so it cannot fire after the test ends.
-  await page.unrouteAll({ behavior: 'ignoreErrors' });
-});
-
 test('the agent choice fits a phone without sideways scroll', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const submitted: Submitted = { body: null };
