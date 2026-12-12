@@ -110,6 +110,7 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 		MarkProviderAttemptUncertain: store.MarkProviderAttemptUncertainForAttempt,
 		RecordVerificationEvidence:   store.RecordVerificationEvidenceForAttempt,
 		RecordProgress:               store.RecordProgressForAttempt,
+		ChangedFiles:                 remoteChangesEvidence,
 	})
 	if err != nil {
 		return fmt.Errorf("initialize REST workflow executor: %w", err)

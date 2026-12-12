@@ -1588,6 +1588,28 @@ func TestFactoryExecutorMarksARealWorkspaceOnlyAfterCompleteWorkflow(t *testing.
 	}
 }
 
+func TestFactoryExecutorPullRequestBodyListsWhatChangedWhenPublishing(t *testing.T) {
+	agent := &executorTestAgent{createFileDuringStage: "implement"}
+	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent)
+	executor.server.Provider.Repositories = map[string]string{"trusted": "acme/widget"}
+	executor.server.Provider.BaseBranch = "main"
+	executor.changedFiles = func(context.Context, string) ([]restjobs.ChangedFile, bool) {
+		return []restjobs.ChangedFile{{Path: "hello.txt", Added: 3}}, false
+	}
+	var summary string
+	executor.provider = testJobPublisher(func(_ context.Context, request restprovider.PublishRequest) (restprovider.Outcome, error) {
+		summary = request.Summary
+		return restprovider.Outcome{Provider: "github", Repository: "acme/widget", Number: 7, URL: "https://github.com/acme/widget/pull/7", Branch: request.Branch, State: "open"}, nil
+	})
+	// Execute alone: Complete needs the coordinator to persist the provider outcome first.
+	if result := executor.Execute(context.Background(), executorJob("add a greeting"), executorAttempt()); result.Err != nil || result.ProviderOutcome == nil {
+		t.Fatalf("Execute() = %+v, want a published provider outcome", result)
+	}
+	if !strings.Contains(summary, "## What changed\n\nChanged 1 file: added 3 lines to `hello.txt`.\n") {
+		t.Fatalf("in-process pull request body does not list what changed:\n%s", summary)
+	}
+}
+
 func TestFactoryExecutorSuccessDoesNotDependOnAttemptCleanupMarker(t *testing.T) {
 	agent := &executorTestAgent{}
 	executor, manager, _ := newExecutorFixture(t, "1s", restJobOutputLimit, agent)

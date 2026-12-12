@@ -5,14 +5,18 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 const (
-	maxTitleRunes   = 100
-	maxTitleBytes   = 256 // validateRequest's limit
-	maxTaskBytes    = 2000
-	maxReplyBytes   = 8000
-	maxSummaryBytes = 16384
+	maxTitleRunes = 100
+	maxTitleBytes = 256 // validateRequest's limit
+	// minTitleWordCutRunes is the shortest title a word-boundary cut may leave, in runes.
+	minTitleWordCutRunes = 25
+	maxTaskBytes         = 2000
+	maxReplyBytes        = 8000
+	maxSummaryBytes      = 16384
 )
 
 // Check is one verification check and its outcome, as shown to reviewers.
@@ -26,8 +30,11 @@ type Change struct {
 	JobID string
 	Task  string
 	// Reply is the harness's own account of the change. It may be empty.
-	Reply  string
-	Checks []Check
+	Reply string
+	// Files is the bounded list of changed paths, as the result page shows them. FilesTruncated says more changed.
+	Files          []restjobs.ChangedFile
+	FilesTruncated bool
+	Checks         []Check
 	// NoChecksReason is a plain sentence saying why no checks ran. It is shown
 	// only when Checks is empty; when empty, the pull request says no checks are set up.
 	NoChecksReason string
@@ -54,8 +61,12 @@ func (c Change) Title() string {
 	for len(string(runes))+len("…") > maxTitleBytes {
 		runes = runes[:len(runes)-1]
 	}
-	if cut := strings.LastIndexByte(string(runes), ' '); cut > maxTitleRunes/2 {
-		return strings.TrimRight(string(runes)[:cut], ".:;, ") + "…"
+	// Keep a word-boundary cut only when it leaves enough of the title; otherwise
+	// a short first word would be the whole title and the long word is cut inside.
+	if cut := strings.LastIndexByte(string(runes), ' '); cut > 0 {
+		if words := strings.TrimRight(string(runes)[:cut], ".:;, "); utf8.RuneCountInString(words) >= minTitleWordCutRunes {
+			return words + "…"
+		}
 	}
 	return string(runes) + "…"
 }
@@ -75,6 +86,9 @@ func (c Change) Summary() string {
 	for _, line := range strings.Split(clip(neutralize(strings.TrimSpace(c.Task)), maxTaskBytes), "\n") {
 		body.WriteString(strings.TrimRight("> "+line, " ") + "\n")
 	}
+	if len(c.Files) > 0 {
+		body.WriteString("\n## What changed\n\n" + changedSentence(c.Files, c.FilesTruncated) + "\n")
+	}
 	body.WriteString("\n## Checks\n\n")
 	if len(c.Checks) == 0 {
 		reason := c.NoChecksReason
@@ -88,6 +102,38 @@ func (c Change) Summary() string {
 	}
 	body.WriteString("\n---\n\nOpened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge.")
 	return clip(body.String(), maxSummaryBytes)
+}
+
+// changedSentence says what changed in the words the result page uses, so the pull request matches it.
+func changedSentence(files []restjobs.ChangedFile, truncated bool) string {
+	parts := make([]string, 0, len(files))
+	for _, file := range files {
+		path := "`" + oneLine(neutralize(strings.ReplaceAll(file.Path, "`", "'")), 200) + "`"
+		switch {
+		case file.Binary:
+			parts = append(parts, "changed the binary file "+path)
+		case file.Added > 0 && file.Deleted > 0:
+			parts = append(parts, fmt.Sprintf("added %s and removed %s from %s", plural(file.Added, "line"), plural(file.Deleted, "line"), path))
+		case file.Added > 0:
+			parts = append(parts, fmt.Sprintf("added %s to %s", plural(file.Added, "line"), path))
+		case file.Deleted > 0:
+			parts = append(parts, fmt.Sprintf("removed %s from %s", plural(file.Deleted, "line"), path))
+		default:
+			parts = append(parts, "changed "+path)
+		}
+	}
+	lead := "Changed"
+	if truncated {
+		lead = "Changed at least"
+	}
+	return fmt.Sprintf("%s %s: %s.", lead, plural(len(files), "file"), strings.Join(parts, ", "))
+}
+
+func plural(count int, word string) string {
+	if count == 1 {
+		return fmt.Sprintf("%d %s", count, word)
+	}
+	return fmt.Sprintf("%d %ss", count, word)
 }
 
 func checkMark(outcome string) string {

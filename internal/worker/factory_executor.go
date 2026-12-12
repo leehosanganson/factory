@@ -46,6 +46,11 @@ type FactoryExecutorConfig struct {
 	RecordProviderAttempt        func(restjobs.AttemptHandle, restjobs.ProviderAttempt) error
 	MarkProviderAttemptUncertain func(restjobs.AttemptHandle) error
 
+	// ChangedFiles reports what the workspace changed relative to HEAD, for the
+	// pull request body. It is the same evidence the result page shows. Nil
+	// reports no files.
+	ChangedFiles func(context.Context, string) ([]restjobs.ChangedFile, bool)
+
 	// ValidateRepositoryRoot replaces Git-backed repository validation when set.
 	// It must honor ctx; this seam is intended for tests and controlled callers.
 	ValidateRepositoryRoot func(context.Context, string) error
@@ -65,6 +70,7 @@ type FactoryExecutor struct {
 	progress                     func(restjobs.AttemptHandle, restjobs.ProgressSummary) error
 	recordVerificationEvidence   func(restjobs.AttemptHandle, restjobs.VerificationEvidence) error
 	provider                     restprovider.Publisher
+	changedFiles                 func(context.Context, string) ([]restjobs.ChangedFile, bool)
 	recordProviderAttempt        func(restjobs.AttemptHandle, restjobs.ProviderAttempt) error
 	markProviderAttemptUncertain func(restjobs.AttemptHandle) error
 }
@@ -122,7 +128,7 @@ func newFactoryExecutor(ctx context.Context, config FactoryExecutorConfig, valid
 	}
 	return &FactoryExecutor{
 		server: cloneServerConfig(config.Server), workflow: cloneWorkflowConfig(config.Workflow), workspaces: workspaces,
-		timeout: timeout, env: allowlistedEnvironment(os.Environ()), validateRepositoryRoot: validateRoot, observer: config.WorkflowObserver, progress: config.RecordProgress, recordVerificationEvidence: config.RecordVerificationEvidence, provider: config.Provider, recordProviderAttempt: config.RecordProviderAttempt, markProviderAttemptUncertain: config.MarkProviderAttemptUncertain,
+		timeout: timeout, env: allowlistedEnvironment(os.Environ()), validateRepositoryRoot: validateRoot, observer: config.WorkflowObserver, progress: config.RecordProgress, recordVerificationEvidence: config.RecordVerificationEvidence, provider: config.Provider, changedFiles: config.ChangedFiles, recordProviderAttempt: config.RecordProviderAttempt, markProviderAttemptUncertain: config.MarkProviderAttemptUncertain,
 		agent: func(config workflow.Config, env []string, output io.Writer) workflow.Agent {
 			return workflow.Runner{Config: config, Env: env, OutputWriter: output, DisableTranscript: true}
 		},
@@ -358,6 +364,9 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	}
 	if e.provider != nil {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task}
+		if e.changedFiles != nil {
+			change.Files, change.FilesTruncated = e.changedFiles(jobCtx, workspace.WorktreePath)
+		}
 		// Name checks by their configured command in the pull request only;
 		// recorded evidence keeps the anonymous check-NN names.
 		for i, check := range evidence.Checks {
