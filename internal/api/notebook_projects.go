@@ -537,7 +537,9 @@ func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, arg
 	case errors.Is(err, errNotebookBusy):
 		return nil, false, func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) }
 	case err != nil:
-		return nil, false, func(w http.ResponseWriter) { writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable) }
+		return nil, false, func(w http.ResponseWriter) {
+			writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
+		}
 	}
 	timer := time.NewTimer(notebookWaitTimeout)
 	defer timer.Stop()
@@ -545,7 +547,9 @@ func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, arg
 	case <-op.done:
 	case <-timer.C:
 		h.notebooks.abandon(op)
-		return nil, false, func(w http.ResponseWriter) { writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage) }
+		return nil, false, func(w http.ResponseWriter) {
+			writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
+		}
 	case <-r.Context().Done():
 		h.notebooks.abandon(op)
 		return nil, false, nil
