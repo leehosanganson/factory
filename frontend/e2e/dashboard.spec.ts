@@ -510,6 +510,16 @@ test('a recovery count that cannot be read says so, and Try again reads it', asy
   await retry.click();
   await expect(count).toHaveText('2');
   await expect(panel.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(operationsURL, async (route) => { await held; await route.fulfill({ json: { recovery_needed: 3, running: 1 } }); }, { times: 1 });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(count).toHaveText('Loading…');
+  await expect(panel).not.toContainText('could not load');
+  release();
+  await expect(count).toHaveText('3');
+  await expect(panel).not.toContainText('could not load');
 });
 
 test('signing out cancels a pending recovery count before entering the submitter workbench', async ({ page }) => {
