@@ -56,7 +56,8 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   const diff = review.getByRole("group", { name: "Change to hello.txt" });
   await expect(diff.locator(".diff-added")).toContainText("hello from e2e");
   // The tour's project has no GitHub connection, and the page says so.
-  await expect(review.getByText("No pull request was opened, because this project is not connected to GitHub.", { exact: false })).toBeVisible();
+  await expect(review.getByText("No pull request was opened, because GitHub is not connected to Factory.", { exact: false })).toBeVisible();
+  await expect(review.getByRole("link", { name: "Connect GitHub to get pull requests next time" })).toHaveAttribute("href", "#github");
   // Without GitHub, the owner takes the change away as a zip.
   const link = review.getByRole("link", { name: "Download the changed files (.zip)" });
   await expect(link).toBeVisible();

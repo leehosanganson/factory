@@ -808,7 +808,7 @@ test('a finished request without GitHub says why no pull request was opened', as
   await page.locator('[data-thread-id="delivery-ticket"]').click();
   const jobs = page.locator('.thread-job');
   await expect(jobs).toHaveCount(4);
-  const note = 'No pull request was opened, because this project is not connected to GitHub.';
+  const note = 'No pull request was opened for this project.';
   await expect(jobs.nth(0)).toContainText(note);
   await expect(jobs.nth(1).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
   for (const index of [1, 2, 3]) await expect(jobs.nth(index)).not.toContainText(note);
