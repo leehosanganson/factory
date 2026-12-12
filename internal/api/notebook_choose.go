@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -15,6 +16,8 @@ type chooseReplay struct {
 	result string
 	choice string
 	data   json.RawMessage
+	// at is when the answer was recorded; it is kept for notebookReplayTTL.
+	at time.Time
 }
 
 // chooseResult settles an agent result by hand with one of the choices: mine, factory or both.
@@ -60,30 +63,39 @@ func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name stri
 
 // reviewResult answers the review of an agent result. A combine result also says what it combined:
 // its review carries "combined" with the original request, so the review can say that it combines
-// the person's changes with Factory's. The Worker's review is otherwise passed on as it is.
+// the person's changes with Factory's. A result whose combine job is still queued or running also
+// names that job as "combine_job", so a reloaded review can show the combine in progress. The
+// Worker's review is otherwise passed on as it is.
 func (h *Handler) reviewResult(w http.ResponseWriter, r *http.Request, name string, job restjobs.Snapshot, args map[string]string) {
 	data, ok := h.awaitNotebookCall(w, r, "review", name, args)
 	if !ok {
 		return
 	}
 	if combine := job.Request.Combine; combine != nil {
-		data = withCombinedRequest(data, combine.Request)
+		data = withReviewField(data, "combined", map[string]string{"request": combine.Request})
+	}
+	pending, err := h.pendingCombine(r.Context(), name, job)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	if pending != "" {
+		data = withReviewField(data, "combine_job", pending)
 	}
 	writeNotebookAnswer(w, data)
 }
 
-// withCombinedRequest adds the original request of a combine result to its review. Data that is
-// not a JSON object is returned unchanged.
-func withCombinedRequest(data json.RawMessage, request string) json.RawMessage {
+// withReviewField adds one field to a review. Data that is not a JSON object is returned unchanged.
+func withReviewField(data json.RawMessage, key string, value any) json.RawMessage {
 	var review map[string]json.RawMessage
-	if json.Unmarshal(data, &review) != nil {
+	if json.Unmarshal(data, &review) != nil || review == nil {
 		return data
 	}
-	combined, err := json.Marshal(map[string]string{"request": request})
+	encoded, err := json.Marshal(value)
 	if err != nil {
 		return data
 	}
-	review["combined"] = combined
+	review[key] = encoded
 	out, err := json.Marshal(review)
 	if err != nil {
 		return data
@@ -102,6 +114,7 @@ func writeNotebookAnswer(w http.ResponseWriter, data json.RawMessage) {
 func (n *notebookRegistry) chooseReplay(identity combineKey) (chooseReplay, bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.purgeReplaysLocked(n.now())
 	replay, ok := n.chooses[identity]
 	return replay, ok
 }
@@ -110,8 +123,11 @@ func (n *notebookRegistry) chooseReplay(identity combineKey) (chooseReplay, bool
 func (n *notebookRegistry) rememberChoose(identity combineKey, replay chooseReplay) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	now := n.now()
+	n.purgeReplaysLocked(now)
 	if n.chooses == nil {
 		n.chooses = make(map[combineKey]chooseReplay)
 	}
+	replay.at = now
 	n.chooses[identity] = replay
 }
