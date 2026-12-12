@@ -1241,6 +1241,9 @@ const choiceAsks: Record<ChoiceAction, string> = {
 const choiceYes: Record<ChoiceAction, string> = { mine: 'Yes, keep mine', factory: "Yes, use Factory's", both: 'Yes, keep both' };
 const reviewStatusWords: Record<string, string> = { added: 'New page', changed: 'Changed', removed: 'Removed' };
 const reviewCannotKeep = "Can't keep";
+// cannotKeepWords summarises the pages Factory cannot keep, above Keep. The server keeps a result only when
+// every page in it can be kept, so Keep saves none of the result while any page is listed here.
+const cannotKeepWords = (count: number) => `${count === 1 ? '1 page' : `${count} pages`} can't be kept. Factory keeps a result only when every page in it can be kept, so Keep won't save any of these changes. Discard these changes, then hand the work to an agent again.`;
 const reviewSubmitterWords = 'An operator reviews and keeps notebook changes.';
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
@@ -1386,6 +1389,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const titleOf = (file: string) => review.pages.find((page) => pageFile(page.path) === file)?.title || file;
   const linkedPages = review.pages.filter((page) => page.status !== 'removed');
   const noticeText = notice || (kept ? keptStateWords : '');
+  const cannotKeep = review.pages.filter((page) => page.problem).length;
   const combining = combineJob !== undefined && (combineJob.status === 'queued' || combineJob.status === 'running' || combineJob.status === 'succeeded');
   const combineEnded = combineJob !== undefined && !combining;
   // Hand choices replace Combine once the combine has failed or has reached its limit.
@@ -1568,6 +1572,9 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         </div>
       )}
       {error && <p role="alert" tabIndex={-1} data-outcome className="notebook-error">{error}</p>}
+      {cannotKeep > 0 && !closed && !kept && !released && !elsewhere && !combining && !handChoices && (!pending || pending === 'keep') && (
+        <p className="review-cannot-keep">{cannotKeepWords(cannotKeep)}</p>
+      )}
       {pending && !closed && (
         <div className="review-confirm">
           <p>{asks[pending]}</p>

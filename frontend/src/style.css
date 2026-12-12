@@ -710,6 +710,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .review-page h2, .review-page h4 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .review-status { margin: 0; color: var(--muted); font-size: .875rem; font-weight: 650; }
 .review-problem { margin: 0; color: var(--warn); }
+.review-cannot-keep { margin: 0; padding: 10px 12px; border-left: 3px solid var(--warn); border-radius: 0 8px 8px 0; background: var(--warn-tint); color: var(--ink); overflow-wrap: anywhere; }
 .review-region { display: grid; gap: 8px; min-width: 0; }
 .review-block { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); }
 .review-after { background: var(--ok-tint); border-color: var(--ok-line); }
