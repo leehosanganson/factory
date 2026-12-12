@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Markdown } from './markdown';
 
@@ -894,6 +894,10 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   const [handHighlight, setHandHighlight] = useState<Highlight | null>(null);
   const [handQuote, setHandQuote] = useState<string | null>(null);
   const [handThread, setHandThread] = useState('');
+  // view picks Write or Preview on a narrow screen. On a wide one both panes show, and the choice is not used.
+  const [view, setView] = useState<'write' | 'preview'>('write');
+  // The preview renders the draft at a lower priority, so typing stays responsive on a long page.
+  const previewSource = useDeferredValue(draft);
   // announcement is read out once when a new selection shows the action; it is cleared first so a repeat is heard too.
   const [announcement, setAnnouncement] = useState('');
   const bodyRef = useRef<HTMLElement>(null);
@@ -1179,7 +1183,19 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
       {editing && (
         <form className="page-editor" onSubmit={save}>
           <label htmlFor="page-text">Page text</label>
-          <textarea id="page-text" className="page-textarea" value={draft} rows={18} readOnly={saving} onChange={(event) => setDraft(event.target.value)} />
+          <p id="page-text-hint" className="muted page-text-hint">Use # for a heading, - for a list, and **bold** for bold text.</p>
+          <div className="page-editor-tabs" role="group" aria-label="Editor view">
+            <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'write'} onClick={() => setView('write')}>Write</button>
+            <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>Preview</button>
+          </div>
+          <div className="page-editor-panes" data-view={view}>
+            <textarea id="page-text" className="page-textarea" aria-describedby="page-text-hint" value={draft} rows={18} readOnly={saving} onChange={(event) => setDraft(event.target.value)} />
+            <section className="page-preview" aria-label="Preview">
+              <PageBoundary>
+                <Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} />
+              </PageBoundary>
+            </section>
+          </div>
           {saveError && <p role="alert" className="notebook-error">{saveError}</p>}
           <div className="actions">
             <button type="submit" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save'}</button>

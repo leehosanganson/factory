@@ -82,7 +82,8 @@ async function expectNoHorizontalScroll(page: Page) {
 
 // The controls and links on a notebook screen are at least 44px tall, measured in one evaluate.
 async function expectTapTargets(page: Page) {
-  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).map((element) => ({
+  // Controls hidden by the layout (display: none) are not tap targets, so they are left out.
+  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter((element) => element.getClientRects().length > 0).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
   })));
@@ -467,4 +468,107 @@ test('a notebook list that cannot load says so, and Try again loads it', async (
   await alert.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
   await expect(alert).toHaveCount(0);
+});
+
+// The editor preview: a formatted copy of the draft beside the text on a wide screen, and a Write / Preview switch on a phone.
+const editorShotDir = resolve(process.cwd(), '..', '.local', 'review', 'notebook-editor-preview');
+const editorShotText = [
+  '# Renovation plan',
+  '',
+  '## Kitchen',
+  '',
+  'The kitchen needs new **cabinets** and *careful* planning, with `code` too.',
+  '',
+  '- Order cabinets',
+  '- Book the electrician',
+  '',
+  '> Ask the builder about timing.',
+].join('\n');
+const previewPane = (page: Page) => page.getByRole('region', { name: 'Preview', exact: true });
+
+test('the editor shows a formatted preview beside the text on a wide screen, and it follows typing', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await expect(page.getByLabel('Page text')).toHaveAccessibleDescription('Use # for a heading, - for a list, and **bold** for bold text.');
+  await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeHidden();
+  const preview = previewPane(page);
+  await expect(preview).toBeVisible();
+  await page.getByLabel('Page text').fill('# Garden notes\n\n- Buy soil\n- Plant **beans** with `care`');
+  await expect(preview.getByRole('heading', { name: 'Garden notes', exact: true })).toBeVisible();
+  await expect(preview.getByRole('listitem')).toHaveCount(2);
+  await expect(preview.locator('strong', { hasText: 'beans' })).toBeVisible();
+  await expect(preview.locator('code', { hasText: 'care' })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+});
+
+test('the preview shows text as text, so raw HTML in a page is not injected', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Notes <img src=x alt="injected"> and <b>bold</b>');
+  const preview = previewPane(page);
+  await expect(preview).toContainText('<img src=x alt="injected">');
+  await expect(preview.locator('img')).toHaveCount(0);
+  await expect(preview.locator('b')).toHaveCount(0);
+});
+
+test('on a phone the editor switches between Write and Preview by keyboard, keeps the typed text, and saves', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = freshMock();
+  await open(page, mock);
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  const write = page.getByRole('button', { name: 'Write', exact: true });
+  const preview = page.getByRole('button', { name: 'Preview', exact: true });
+  await expect(write).toHaveAttribute('aria-pressed', 'true');
+  await expect(preview).toHaveAttribute('aria-pressed', 'false');
+  await expect(previewPane(page)).toBeHidden();
+  const typed = '# Kitchen\n\n- Oak cabinets\n- **Tiles** by May';
+  await page.getByLabel('Page text').fill(typed);
+  await preview.focus();
+  await page.keyboard.press('Enter');
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Page text')).toBeHidden();
+  await expect(previewPane(page).getByRole('heading', { name: 'Kitchen', exact: true })).toBeVisible();
+  await expect(previewPane(page).getByRole('listitem')).toHaveCount(2);
+  await expectNoHorizontalScroll(page);
+  await expectTapTargets(page);
+  await write.focus();
+  await page.keyboard.press('Space');
+  await expect(write).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Page text')).toHaveValue(typed);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: typed }]);
+});
+
+test('the editor with its preview is captured at 1280 and 390, in light and dark, for review', async ({ page }) => {
+  await open(page, freshMock());
+  await openPlan(page);
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill(editorShotText);
+  const shoot = async (name: string) => {
+    await expectNoBannedNotebookWords(page);
+    mkdirSync(editorShotDir, { recursive: true });
+    // animations: 'disabled' finishes the short colour transitions, so a toggle is captured in its settled state.
+    await page.screenshot({ path: `${editorShotDir}/${name}.png`, fullPage: true, animations: 'disabled' });
+  };
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(previewPane(page)).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await shoot(`1280-${scheme}`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Write', exact: true }).click();
+    await expectNoHorizontalScroll(page);
+    await shoot(`390-write-${scheme}`);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expectNoHorizontalScroll(page);
+    await shoot(`390-preview-${scheme}`);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
 });
