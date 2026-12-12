@@ -97,8 +97,8 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, submitterToken);
     await page.locator('[data-thread-id="zip-result"]').click();
-    await expect(page.locator('.thread-result .delivery-line')).toHaveText('Ready to download as a zip.');
-    await expect(page.locator('.thread-result .delivery-line a')).toHaveCount(0);
+    await expect(page.locator('.thread-result .delivery-line')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toBeVisible();
   });
 
   test('a result with no change says nothing about delivery', async ({ page }) => {

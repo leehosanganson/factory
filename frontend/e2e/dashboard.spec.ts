@@ -741,7 +741,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
-  await expect(job.locator('.status')).toHaveText('Finished', { timeout: 30_000 });
+  await expect(page.locator('.thread-result p.status')).toContainText('Finished', { timeout: 30_000 });
   await expect(job.getByRole('heading', { name: 'How it was checked', exact: true })).toBeVisible();
   const passedCheck = job.locator('.safe-outcome').getByText('Project check 1 passed.', { exact: true });
   await expect(passedCheck).toBeVisible();
@@ -754,7 +754,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID!}"]`).click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await expect(job.locator('.status')).toHaveText('Finished');
+  await expect(page.locator('.thread-result p.status')).toContainText('Finished');
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();

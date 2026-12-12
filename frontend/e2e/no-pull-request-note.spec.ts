@@ -86,7 +86,7 @@ test('operator: a public github.com link says so and offers Connect GitHub, whic
   const job = page.locator('.thread-job').first();
   await expect(note(job)).toContainText('No pull request was opened, because this project is a public link, not a GitHub project.');
   await expect(note(job)).toContainText('Download the changed files to copy them into your project');
-  await expect(page.locator('.delivery-line').first()).toHaveText('Ready to download as a zip. This project is a public link, not a GitHub project.');
+  await expect(page.locator('.delivery-line')).toHaveCount(0);
   const connect = note(job).getByRole('link', { name: 'Connect GitHub to get pull requests next time' });
   await expect(connect).toHaveAttribute('href', '#github');
   await shot(page, 'operator-github-link');
@@ -125,7 +125,7 @@ test('operator: a project without GitHub, with GitHub not connected, offers Conn
   const job = page.locator('.thread-job').first();
   await expect(note(job)).toContainText('No pull request was opened, because GitHub is not connected to Factory.');
   await expect(note(job).getByRole('link', { name: 'Connect GitHub to get pull requests next time' })).toHaveAttribute('href', '#github');
-  await expect(page.locator('.delivery-line').first()).toHaveText('Ready to download as a zip. GitHub is not connected to Factory.');
+  await expect(page.locator('.delivery-line')).toHaveCount(0);
   await shot(page, 'operator-not-connected');
 });
 
@@ -167,7 +167,7 @@ test('owner: a public github.com link says the change came back as a download, w
   await expect(note(job)).toContainText('Download the changed files to copy them into your project');
   await expect(note(job).getByRole('link')).toHaveCount(0);
   await expect(note(job)).not.toContainText('GitHub');
-  await expect(page.locator('.delivery-line').first()).toHaveText('Ready to download as a zip.');
+  await expect(page.locator('.delivery-line')).toHaveCount(0);
   await shot(page, 'owner-download');
 });
 
