@@ -44,6 +44,7 @@ test('the Tasks and schedules selects are at least 44px tall on a phone', async 
 test('Helper sessions on a phone stack into labelled cards with no clipped cells', async ({ page }) => {
   await openTasks(page, 390);
   const panel = page.getByRole('region', { name: 'Helper sessions' });
+  await panel.locator('summary').click();
   const wrap = panel.locator('.worker-session-table-wrap');
   await expect(panel.getByText('session-latest')).toBeVisible();
   const card = await wrap.boundingBox();
@@ -69,8 +70,28 @@ test('Helper sessions on a phone stack into labelled cards with no clipped cells
   await page.screenshot({ path: `${shots()}/worker-sessions-phone.png`, clip: { x: top?.x ?? 0, y: top?.y ?? 0, width: top?.width ?? 390, height: (third?.y ?? 0) + (third?.height ?? 0) - (top?.y ?? 0) } });
 });
 
+test('Helper sessions start folded away, below the schedules', async ({ page }) => {
+  await openTasks(page, 390);
+  const panel = page.getByRole('region', { name: 'Helper sessions' });
+  const summary = panel.locator('summary');
+  await expect(summary).toContainText(/Helper sessions \(\d+\+?\)/);
+  await expect(panel.locator('details')).not.toHaveAttribute('open', '');
+  await expect(panel.locator('.worker-session-table')).toBeHidden();
+  const box = await summary.boundingBox();
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  // The chevron marker is drawn with a border, so a visible border width shows it is there.
+  expect(await summary.evaluate((el) => getComputedStyle(el, '::after').borderBottomWidth)).toBe('2px');
+  const schedules = await page.getByRole('region', { name: 'Schedules', exact: true }).boundingBox();
+  expect(schedules?.y ?? 0).toBeLessThan(box?.y ?? 0);
+  await summary.click();
+  await expect(panel.locator('.worker-session-table')).toBeVisible();
+  const pageScroll = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(pageScroll).toBeLessThanOrEqual(390);
+});
+
 test('Tasks and schedules on a desktop is captured for the polish record', async ({ page }) => {
   await openTasks(page, 1280);
+  await page.getByRole('region', { name: 'Helper sessions' }).locator('summary').click();
   await page.getByRole('region', { name: 'Helper sessions' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await page.getByRole('region', { name: 'Helper sessions' }).screenshot({ path: `${shots()}/tasks-worker-sessions-desktop.png` });
 });

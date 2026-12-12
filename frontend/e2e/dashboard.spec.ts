@@ -562,6 +562,10 @@ test('operator can inspect worker session summaries through the read-only dashbo
 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Helper sessions' });
+  // The table is folded away until the person opens it, and the summary shows how many rows are loaded.
+  await expect(panel.locator('summary')).toContainText(/Helper sessions \(\d+\+?\)/);
+  await expect(panel.getByText('session-latest')).toBeHidden();
+  await panel.locator('summary').click();
   await expect(panel.getByRole('row')).toHaveCount(51);
   await expect(panel.getByText('worker-zeta')).toBeVisible();
   await expect(panel.getByText('session-latest')).toBeVisible();

@@ -351,7 +351,7 @@ class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 }
 
 // WorkingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes wait for review.
-type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; status: string; changes_waiting: boolean };
+type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; status: string; changes_waiting: boolean; request: string };
 
 // NotebooksPage lists the notebooks and offers New notebook.
 export function NotebooksPage({ csrf }: { csrf: string }) {
@@ -415,7 +415,10 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
               const href = item.changes_waiting ? notebookResultHref(item.notebook, item.job_id) : notebookHref(item.notebook);
               return (
                 <li key={item.job_id}>
-                  <a href={href}>{title}</a>
+                  <div className="working-text">
+                    <a href={href}>{item.request || title}</a>
+                    {item.request && <span className="working-notebook">{title}</span>}
+                  </div>
                   <span className={`status ${item.changes_waiting ? 'succeeded' : item.status}`}>{label}</span>
                 </li>
               );

@@ -14,9 +14,9 @@ async function fixture(): Promise<Runtime> {
 
 const notebooks = [{ name: 'house-plan', title: 'House renovation plan' }];
 const handOffs = [
-  { notebook: 'house-plan', job_id: 'job-running-1', thread_id: 'thread-1', status: 'running', changes_waiting: false },
-  { notebook: 'house-plan', job_id: 'job-queued-1', thread_id: 'thread-3', status: 'queued', changes_waiting: false },
-  { notebook: 'house-plan', job_id: 'job-review-1', thread_id: 'thread-2', status: 'succeeded', changes_waiting: true },
+  { notebook: 'house-plan', job_id: 'job-running-1', thread_id: 'thread-1', status: 'running', changes_waiting: false, request: 'Price the kitchen tiles' },
+  { notebook: 'house-plan', job_id: 'job-queued-1', thread_id: 'thread-3', status: 'queued', changes_waiting: false, request: 'Draft the bathroom list' },
+  { notebook: 'house-plan', job_id: 'job-review-1', thread_id: 'thread-2', status: 'succeeded', changes_waiting: true, request: 'Compare two roofers' },
 ];
 
 async function serveFolder(route: Route, hand_offs: unknown[], failWorking: () => boolean = () => false) {
@@ -45,10 +45,14 @@ test('the Working on list shows active hand-offs and the changes that wait for r
   const list = page.getByRole('list', { name: 'Working on', exact: true });
   await expect(page.getByRole('heading', { name: 'Working on', exact: true, level: 2 })).toBeVisible();
   const running = list.locator('li').filter({ hasText: 'Working on it' });
-  await expect(running.getByRole('link', { name: 'House renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan');
-  await expect(list.locator('li').filter({ hasText: 'Waiting to start' })).toBeVisible();
-  const review = list.locator('li').filter({ hasText: 'Ready to review' }).getByRole('link', { name: 'House renovation plan', exact: true });
+  await expect(running.getByRole('link', { name: 'Price the kitchen tiles', exact: true })).toHaveAttribute('href', '#notebook/house-plan');
+  await expect(running.locator('.working-notebook')).toHaveText('House renovation plan');
+  await expect(list.locator('li').filter({ hasText: 'Waiting to start' }).getByRole('link', { name: 'Draft the bathroom list', exact: true })).toBeVisible();
+  const review = list.locator('li').filter({ hasText: 'Ready to review' }).getByRole('link', { name: 'Compare two roofers', exact: true });
   await expect(review).toHaveAttribute('href', /house-plan.*job-review-1|job-review-1/);
+  // Each hand-off names its own request, so rows for one notebook can be told apart.
+  await expect(list.getByRole('link')).toHaveCount(3);
+  await expect(list.locator('.working-notebook')).toHaveCount(3);
   await checkScreen(page, 'working-on', { dark: true });
   await cropScreen(page, list, 'working-on', { dark: true });
 });
@@ -65,4 +69,11 @@ test('the Working on list can be tried again after it fails to load', async ({ p
 test('the Working on list says so when nothing is being worked on', async ({ page }) => {
   await openNotebooks(page, []);
   await expect(page.getByText('Nothing is being worked on right now.', { exact: true })).toBeVisible();
+});
+
+test('a hand-off without request text is labelled with its notebook name', async ({ page }) => {
+  await openNotebooks(page, [{ notebook: 'house-plan', job_id: 'job-blank-1', thread_id: 'thread-4', status: 'queued', changes_waiting: false, request: '' }]);
+  const item = page.getByRole('list', { name: 'Working on', exact: true }).locator('li');
+  await expect(item.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
+  await expect(item.locator('.working-notebook')).toHaveCount(0);
 });

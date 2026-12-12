@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -22,6 +23,27 @@ type workingHandOff struct {
 	ThreadID       string          `json:"thread_id"`
 	Status         restjobs.Status `json:"status"`
 	ChangesWaiting bool            `json:"changes_waiting"`
+	// Request is the hand-off's own request text: its first line, trimmed and shortened for a list.
+	Request string `json:"request"`
+}
+
+// workingRequestRunes bounds the request text shown in the Working on list.
+const workingRequestRunes = 80
+
+// workingRequestLabel returns the first non-blank line of a hand-off's task, trimmed and cut to
+// workingRequestRunes characters with an ellipsis when it is longer.
+func workingRequestLabel(task string) string {
+	line := ""
+	for _, candidate := range strings.Split(task, "\n") {
+		if line = strings.TrimSpace(candidate); line != "" {
+			break
+		}
+	}
+	runes := []rune(line)
+	if len(runes) <= workingRequestRunes {
+		return string(runes)
+	}
+	return strings.TrimSpace(string(runes[:workingRequestRunes])) + "…"
 }
 
 // listWorkingHandOffs answers the operator's hand-offs to notebooks that are queued or running, or
@@ -97,9 +119,9 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 			}
 			switch {
 			case job.Status == restjobs.StatusQueued || job.Status == restjobs.StatusRunning:
-				items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status})
+				items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, Request: workingRequestLabel(job.Request.Task)})
 			case job.Status == restjobs.StatusSucceeded && len(job.ID) >= 8 && waiting[item.name][job.ID[:8]]:
-				items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, ChangesWaiting: true})
+				items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, ChangesWaiting: true, Request: workingRequestLabel(job.Request.Task)})
 			}
 		}
 	}
