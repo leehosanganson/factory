@@ -212,6 +212,9 @@ button:disabled { background: var(--sunk); color: var(--muted); box-shadow: inse
 .secondary:disabled { background: var(--hover); color: var(--muted); }
 .workbench .secondary:disabled, .workbench .secondary:disabled:hover { background: var(--hover); color: var(--muted); }
 .workbench .narrow { margin: 0 auto; }
+/* Hidden for the first 300ms so a fast session read shows no text at all; no motion, so reduced-motion needs nothing extra. */
+.session-opening { margin: var(--space-8) 0 0; color: var(--muted); visibility: hidden; animation: session-opening-reveal 0s linear 300ms forwards; }
+@keyframes session-opening-reveal { to { visibility: visible; } }
 @media (max-width: 760px) {
   /* Operators navigate with the page nav; the rail's section links would repeat it. */
   .workbench:has(.page-nav) .workspace-rail .rail-link { display: none; }

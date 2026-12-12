@@ -335,6 +335,8 @@ function App() {
     if (route === 'harness' && window.location.hash === '#github') document.getElementById('github-connection')?.scrollIntoView({ block: 'start' });
   }, [route, goalHash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
+  // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
+  const [sessionLoaded, setSessionLoaded] = useState(false);
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
   const loginGeneration = useRef(0);
@@ -545,7 +547,7 @@ function App() {
     void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => {
       // A sign-in that started meanwhile owns the session; a late initial read must not sign it out.
       if (loginGeneration.current === 0) setSession(value);
-    }).catch(() => undefined);
+    }).catch(() => undefined).finally(() => setSessionLoaded(true));
   }, []);
   useEffect(() => {
     if (!session.authenticated) return;
@@ -800,6 +802,7 @@ function App() {
   const restoreFollowup = useCallback((field: HTMLTextAreaElement | null) => { if (field && followupThread) field.value = loadFollowup(followupThread); }, [followupThread]);
   const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Next step: choose an AI model</h2><p>Tasks can start once an AI model is set up. <a href="#harness">Open AI model settings</a> to choose, check, and confirm it.</p><p className="muted">Never paste passwords or API keys (secret keys for online services) into a task.</p></section> : null;
 
+  if (!sessionLoaded) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a></div></header><main><p className="session-opening" role="status">Opening Factory…</p></main></>;
   if (!session.authenticated) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>Sign in</span></div></header><main><section className="panel narrow" aria-labelledby="login-title"><p className="eyebrow">FACTORY ACCESS</p><h1 id="login-title">Sign in</h1>{loginHint && <p className="notice success" role="status">{loginHint}</p>}<p className="muted">{session.password_login ? 'Use your Factory username and password.' : 'Use your enabled account token. It is held only in this form and is not saved.'}</p><form onSubmit={login}>{session.password_login && <><label htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" required maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} /></>}<label htmlFor="token">{session.password_login ? 'Password' : 'Access token'}</label><input id="token" name={session.password_login ? 'password' : 'token'} type="password" autoComplete="current-password" maxLength={1024} required value={token} onChange={(e) => setToken(e.target.value)} /><button type="submit" disabled={loginPending}>Sign in</button></form><p className="error" role="alert">{loginError}</p></section></main></>;
 
   const current: Route = session.role === 'submitter' && route !== 'digest' && route !== 'goals' && route !== 'goal' ? 'workbench' : route;
