@@ -7,7 +7,7 @@ import { StartFromTemplate } from './request-templates';
 import { GoalSelect } from './goals';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
-export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string };
+export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number } };
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string; error?: string };
@@ -216,7 +216,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
         </div>}
         <div className="ticket-stack">
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}${thread.mine === false ? ' is-teammate' : ''}`} key={thread.id}>
-            <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : ''}`}>{threadWords(thread)}</span></div>
+            <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : ''}`}>{threadWords(thread)}</span>{thread.status === 'done' && thread.pull_request && <span className="ticket-state ticket-badge-pr">PR #{thread.pull_request.number}</span>}</div>
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
             {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {thread.project}</span>}</span>}
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated <span className="ticket-when">{new Date(thread.updated_at).toLocaleString()}</span></time>
