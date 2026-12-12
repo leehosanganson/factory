@@ -237,7 +237,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     </section>;
   }
 
-  return <section className="panel narrow github-settings" aria-labelledby="github-title">
+  return <section id="github-connection" className="panel narrow github-settings" aria-labelledby="github-title">
     <p className="eyebrow">GitHub setup</p><h1 id="github-title" tabIndex={-1}>GitHub connection</h1>
     {!status && !loadError && <p role="status">Loading GitHub settings...</p>}
     {loadError && <>
