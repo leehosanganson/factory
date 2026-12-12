@@ -41,12 +41,12 @@ async function mockFolder(page: Page, content: string) {
 
 // mockJobs records each admission. Failures, when given, are answered in order before the job is accepted.
 async function mockJobs(page: Page, posted: Posted[], failures: number[] = []) {
-  await page.route('**/ui/api/v1/jobs', async (route: Route) => {
+  await page.route('**/ui/api/v1/threads', async (route: Route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     posted.push({ body: route.request().postDataJSON(), key: route.request().headers()['idempotency-key'] ?? '' });
     const failure = failures[posted.length - 1];
     if (failure) return route.fulfill({ status: failure, json: { error: { code: 'unavailable', message: 'Factory is not ready to start work yet.' } } });
-    return route.fulfill({ status: 201, json: { job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task: posted[posted.length - 1].body.task } } } });
+    return route.fulfill({ status: 201, json: { thread: { id: 'hand-thread-1' }, job: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created, specification: { repository: 'house-plan', task: posted[posted.length - 1].body.task } } } });
   });
   await page.route('**/ui/api/v1/jobs/hand-job-1', (route) => route.fulfill({
     json: { id: 'hand-job-1', status: 'queued', created_at: created, updated_at: created },
@@ -273,7 +273,7 @@ test('a highlight longer than 12 KB is cut by bytes as well as characters, and t
 test('a request too large for the server says so in plain words and keeps the text', async ({ page }) => {
   const huge = 'a'.repeat(250_000);
   let calls = 0;
-  await page.route('**/ui/api/v1/jobs', async (route: Route) => {
+  await page.route('**/ui/api/v1/threads', async (route: Route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     calls += 1;
     return route.fulfill({ status: 400, json: { error: { code: 'invalid_request', message: 'Request is invalid.' } } });

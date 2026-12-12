@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Markdown } from './markdown';
 
@@ -350,6 +350,9 @@ class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean 
   }
 }
 
+// WorkingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes wait for review.
+type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; status: string; changes_waiting: boolean };
+
 // NotebooksPage lists the notebooks and offers New notebook.
 export function NotebooksPage({ csrf }: { csrf: string }) {
   const [notebooks, setNotebooks] = useState<NotebookSummary[]>();
@@ -357,6 +360,17 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   const [creating, setCreating] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState(false);
+  const [working, setWorking] = useState<WorkingHandOff[]>();
+  const [workingFailed, setWorkingFailed] = useState(false);
+  const loadWorking = useCallback(() => {
+    setWorkingFailed(false);
+    notebookCall<{ hand_offs: WorkingHandOff[] }>('/working')
+      .then((value) => setWorking(value.hand_offs))
+      .catch(() => setWorkingFailed(true));
+  }, []);
+  useEffect(() => {
+    loadWorking();
+  }, [loadWorking]);
   useEffect(() => {
     let active = true;
     setPending(true);
@@ -383,6 +397,32 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
           ))}
         </ul>
       )}
+      <section className="working-on" aria-labelledby="working-on-title">
+        <h2 id="working-on-title">Working on</h2>
+        {workingFailed && (
+          <div className="working-error">
+            <p role="alert" className="notebook-error">Could not load what is being worked on.</p>
+            <button type="button" className="secondary" onClick={loadWorking}>Try again</button>
+          </div>
+        )}
+        {!workingFailed && !working && <p className="muted" role="status">Loading…</p>}
+        {working && working.length === 0 && <p className="muted">Nothing is being worked on right now.</p>}
+        {working && working.length > 0 && (
+          <ul className="working-list" aria-label="Working on">
+            {working.map((item) => {
+              const title = notebooks?.find((notebook) => notebook.name === item.notebook)?.title || item.notebook;
+              const label = item.changes_waiting ? 'Ready to review' : item.status === 'queued' ? 'Waiting to start' : 'Working on it';
+              const href = item.changes_waiting ? notebookResultHref(item.notebook, item.job_id) : notebookHref(item.notebook);
+              return (
+                <li key={item.job_id}>
+                  <a href={href}>{title}</a>
+                  <span className={`status ${item.changes_waiting ? 'succeeded' : item.status}`}>{label}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </section>
   );
 }
@@ -646,7 +686,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   onText: (value: string) => void;
   onCancel: () => void;
   onClear: () => void;
-  onSent: (job: JobStatus, quote: string | null) => void;
+  onSent: (threadID: string, job: JobStatus, quote: string | null) => void;
   highlight: Highlight | null;
 }) {
   const [busy, setBusy] = useState(false);
@@ -673,9 +713,10 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
     setBusy(true);
     setError('');
     try {
-      const created = await jobCall<{ job: JobStatus }>('/v1/jobs', 'POST', csrf, body, key);
+      // The hand-off starts a Thread, so the person can send more instructions on it later.
+      const created = await jobCall<{ thread: { id: string }; job: JobStatus }>('/v1/threads', 'POST', csrf, body, key);
       attempt.current = null;
-      onSent(created.job, highlight ? shortened(highlight.text, quoteLimit) : null);
+      onSent(created.thread.id, created.job, highlight ? shortened(highlight.text, quoteLimit) : null);
     } catch (caught) {
       setError(refusalMessage(caught, task));
     } finally {
@@ -724,9 +765,16 @@ function refusalMessage(caught: unknown, task: string): string {
 }
 
 // HandStatus shows where a job handed to an agent stands, and checks again while it is queued or running.
-// It takes focus when it appears, so a keyboard user is not left at the top of the page.
-function HandStatus({ initial, quote }: { initial: JobStatus; quote: string | null }) {
+// It takes focus when it appears, so a keyboard user is not left at the top of the page. Once the job has
+// settled, the person can send more instructions in the same Thread; the agent starts again from the notebook
+// as it is now, and the earlier change waits for review as before.
+function HandStatus({ initial, quote, csrf, name, threadID }: { initial: JobStatus; quote: string | null; csrf: string; name: string; threadID: string }) {
   const [job, setJob] = useState(initial);
+  const [sentMore, setSentMore] = useState(false);
+  const [more, setMore] = useState('');
+  const [sending, setSending] = useState(false);
+  const [moreError, setMoreError] = useState('');
+  const moreAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -741,12 +789,48 @@ function HandStatus({ initial, quote }: { initial: JobStatus; quote: string | nu
     }, 3000);
     return () => { active = false; window.clearTimeout(timer); };
   }, [job.id, job.status]);
+  const settled = job.status !== 'queued' && job.status !== 'running';
+  async function sendMore(event: FormEvent) {
+    event.preventDefault();
+    const task = more.trim();
+    const body = { repository: name, task };
+    const fingerprint = JSON.stringify(body);
+    if (!moreAttempt.current || moreAttempt.current.fingerprint !== fingerprint) moreAttempt.current = { fingerprint, key: crypto.randomUUID() };
+    const key = moreAttempt.current.key;
+    setSending(true);
+    setMoreError('');
+    try {
+      const created = await jobCall<{ job: JobStatus }>(`/v1/threads/${encodeURIComponent(threadID)}/jobs`, 'POST', csrf, body, key);
+      moreAttempt.current = null;
+      setJob(created.job);
+      setSentMore(true);
+      setMore('');
+    } catch (caught) {
+      setMoreError(refusalMessage(caught, task));
+    } finally {
+      setSending(false);
+    }
+  }
   return (
     <section className="hand-status" aria-labelledby="hand-status-title">
       <h2 id="hand-status-title" ref={heading} tabIndex={-1}>Sent to the agent</h2>
-      {quote !== null && <p className="hand-status-quote">“{quote}”</p>}
+      {quote !== null && !sentMore && <p className="hand-status-quote">“{quote}”</p>}
       <p>{jobWords[job.status] ?? 'Factory is working on it.'}</p>
-      <p className="muted">When it is done, its changes wait under <a className="back-link" href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>
+      {settled
+        ? <p className="muted">Your new instructions start a new run. Its changes will wait under <a className="hand-status-link" href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>
+        : <p className="muted">When it is done, its changes wait under <a className="hand-status-link" href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>}
+      {settled && (
+        <form className="notebook-form hand-more" onSubmit={sendMore} aria-labelledby="hand-more-title">
+          <h3 id="hand-more-title">Send more instructions on this hand-off</h3>
+          <p className="muted">This continues the earlier hand-off. The agent starts from the notebook as it is now and sees what it changed last time. Nothing is kept until you review it.</p>
+          <label htmlFor="hand-more-task">What should the agent do next?</label>
+          <textarea id="hand-more-task" className="page-textarea" rows={4} value={more} disabled={sending} aria-invalid={moreError ? true : undefined} onChange={(event) => setMore(event.target.value)} />
+          {moreError && <p role="alert" className="notebook-error">{moreError}</p>}
+          <div className="actions">
+            <button type="submit" disabled={sending || more.trim() === ''}>{sending ? 'Sending…' : 'Send more instructions'}</button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }
@@ -771,6 +855,7 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [handHighlight, setHandHighlight] = useState<Highlight | null>(null);
   const [handQuote, setHandQuote] = useState<string | null>(null);
+  const [handThread, setHandThread] = useState('');
   // announcement is read out once when a new selection shows the action; it is cleared first so a repeat is heard too.
   const [announcement, setAnnouncement] = useState('');
   const bodyRef = useRef<HTMLElement>(null);
@@ -1042,10 +1127,10 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
               onCancel={cancelHanding}
               onClear={clearHighlight}
               highlight={handHighlight}
-              onSent={(job, quote) => { setHandJob(job); setHandQuote(quote); setHanding(false); setHandText(''); setHandHighlight(null); }}
+              onSent={(threadID, job, quote) => { setHandThread(threadID); setHandJob(job); setHandQuote(quote); setHanding(false); setHandText(''); setHandHighlight(null); }}
             />
           )}
-          {handJob && <HandStatus key={handJob.id} initial={handJob} quote={handQuote} />}
+          {handJob && <HandStatus key={handJob.id} initial={handJob} quote={handQuote} csrf={csrf} name={name} threadID={handThread} />}
           <article className="page-body" aria-label="Page" ref={bodyRef}>
             <PageBoundary>
               <Markdown source={loaded.content} shift={1} skipTitle={loaded.page.title} />

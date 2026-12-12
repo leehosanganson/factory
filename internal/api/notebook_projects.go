@@ -241,6 +241,8 @@ type notebookRoute struct {
 	// review, and otherwise one of keep, discard or restore-before.
 	result       string
 	resultAction string
+	// working is set for the list of hand-offs an agent is working on or that wait for review.
+	working bool
 }
 
 // notebookResultActions are the actions on a result, after its review route.
@@ -256,6 +258,8 @@ func parseNotebookRoute(path string) (notebookRoute, bool) {
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/v1/folder/notebooks/"), "/")
 	switch {
+	case len(parts) == 1 && parts[0] == "working":
+		return notebookRoute{working: true}, true
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "pages":
 		return notebookRoute{name: parts[0]}, true
 	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
@@ -281,6 +285,8 @@ func notebookRouteAllowed(path, method string) bool {
 		return false
 	case route.root:
 		return method == http.MethodGet || method == http.MethodPost
+	case route.working:
+		return method == http.MethodGet
 	case route.result != "" && route.resultAction == "":
 		return method == http.MethodGet
 	case route.result != "":
@@ -300,6 +306,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 	route, ok := parseNotebookRoute(r.URL.Path)
 	if !ok || !notebookRouteAllowed(r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	if route.working {
+		h.listWorkingHandOffs(w, r)
 		return
 	}
 	if route.root {
@@ -506,19 +516,30 @@ func (h *Handler) notebookCall(w http.ResponseWriter, r *http.Request, status in
 // Worker sent. When the call fails, its refusal is written here and ok is false. When the request
 // ends first, nothing is written and ok is false.
 func (h *Handler) awaitNotebookCall(w http.ResponseWriter, r *http.Request, kind, notebook string, args any) (json.RawMessage, bool) {
+	data, ok, refusal := h.answerNotebookCall(r, kind, notebook, args)
+	if refusal != nil {
+		refusal(w)
+	}
+	return data, ok
+}
+
+// answerNotebookCall is awaitNotebookCall without the response. When the call gets no data, refusal
+// writes the response a refusal gets. It is nil when the request ended first, so nothing is written.
+func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, args any) (json.RawMessage, bool, func(http.ResponseWriter)) {
 	raw, err := json.Marshal(args)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		}
 	}
 	op, err := h.notebooks.enqueue(kind, notebook, raw)
 	switch {
 	case errors.Is(err, errNotebookBusy):
-		writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage)
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) }
 	case err != nil:
-		writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) {
+			writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
+		}
 	}
 	timer := time.NewTimer(notebookWaitTimeout)
 	defer timer.Stop()
@@ -526,21 +547,21 @@ func (h *Handler) awaitNotebookCall(w http.ResponseWriter, r *http.Request, kind
 	case <-op.done:
 	case <-timer.C:
 		h.notebooks.abandon(op)
-		writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) {
+			writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
+		}
 	case <-r.Context().Done():
 		h.notebooks.abandon(op)
-		return nil, false
+		return nil, false, nil
 	}
 	if !op.result.ok {
-		writeNotebookFailure(w, op.result)
-		return nil, false
+		return nil, false, func(w http.ResponseWriter) { writeNotebookFailure(w, op.result) }
 	}
 	data := op.result.data
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
 	}
-	return data, true
+	return data, true, nil
 }
 
 // noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves.

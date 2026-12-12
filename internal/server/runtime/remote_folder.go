@@ -24,6 +24,11 @@ type remoteWorkerFolderProject struct {
 	Alias string `json:"alias"`
 }
 
+// remoteWorkerNotebookFollowup names the earlier job of a notebook thread that a follow-up builds on.
+type remoteWorkerNotebookFollowup struct {
+	Previous string `json:"previous"`
+}
+
 // remoteWorkerNotebookCombine is the claim's combine instruction for a notebook job: the job whose
 // changes to combine, and the request text of the original result.
 type remoteWorkerNotebookCombine struct {

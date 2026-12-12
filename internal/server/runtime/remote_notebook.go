@@ -276,6 +276,12 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(review)
+	case "working":
+		shortIDs, err := folder.WaitingResults(ctx, call.Notebook)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string][]string{"short_ids": shortIDs})
 	case "combine_check":
 		var args struct {
 			ShortID string `json:"short_id"`
