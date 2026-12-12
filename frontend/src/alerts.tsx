@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
-import { PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
+import { PhoneAlertsOwnServer, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
 import { threadLabel } from './thread-board';
 import type { Thread } from './thread-board';
 
@@ -295,7 +295,7 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
   if (way === 'local' && operator) return <>
     <p>Get alerts on your phone in one step. Factory makes a private ntfy link, saves it, and shows a code to scan with the free ntfy app.</p>
     <p className="phone-alerts-privacy">Alerts go through the public ntfy.sh service, and anyone who knows the link can read the messages.</p>
-    <div className="notify-actions"><button type="button" disabled={s.busy} onClick={() => void s.oneTap()}>Get alerts on my phone</button></div>
+    <div className="notify-actions"><button type="button" disabled={s.busy} onClick={() => void s.oneTap()}>Get alerts on my phone</button><PhoneAlertsOwnServer s={s}/></div>
     <div className="phone-alerts-other">
       <p><strong>Other ways</strong></p>
       <p>{localLine} {phoneOptions(operator)}</p>
