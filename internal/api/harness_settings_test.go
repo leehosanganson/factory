@@ -243,3 +243,34 @@ func TestExpiredPendingHarnessValidationCanRetry(t *testing.T) {
 		t.Fatal("replacement could not complete")
 	}
 }
+
+func TestHarnessSnapshotReportsWhenHelperLastCheckedIn(t *testing.T) {
+	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{}).(*Handler)
+	h.config.DashboardOperatorID = "operator"
+	snapshot := func() map[string]any {
+		r := httptest.NewRequest("GET", "/v1/harness", nil)
+		w := httptest.NewRecorder()
+		h.ServeAsDashboardOperator(w, r)
+		if w.Code != 200 {
+			t.Fatalf("snapshot status %d %s", w.Code, w.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		return body
+	}
+	if got := snapshot(); got["helper_checked_at"] != nil {
+		t.Fatalf("never-reported helper_checked_at = %v, want null", got["helper_checked_at"])
+	}
+	seen := h.now().UTC().Truncate(time.Microsecond)
+	h.harness.seen = seen
+	value, ok := snapshot()["helper_checked_at"].(string)
+	if !ok {
+		t.Fatal("helper_checked_at missing after a helper check-in")
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil || !parsed.Equal(seen) {
+		t.Fatalf("helper_checked_at = %q, want %s", value, seen.Format(time.RFC3339Nano))
+	}
+}

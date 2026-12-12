@@ -866,7 +866,7 @@ function App() {
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
     <div className="layout"><section className="panel admission" aria-labelledby="admit-title"><h2 id="admit-title">Send a request</h2><form onSubmit={admit}><RepositoryField id="repository" label="Project" repositories={session.repositories}/><StartFromTemplate id="template"/><AgentField id="agent" agents={session.agents}/><label htmlFor="task">Task</label><textarea id="task" name="task" rows={6} maxLength={262144} required/><button type="submit" disabled={admissionPending || session.execution_ready === false} className={session.execution_ready === false ? 'setup-blocked' : undefined} aria-describedby={session.execution_ready === false ? 'job-setup-help' : undefined}>{admissionPending ? 'Sending…' : 'Send request'}</button>{session.execution_ready === false && <p id="job-setup-help" className="muted">You cannot send a request yet. Factory&apos;s helper, the program on this computer that carries out requests, is not set up yet. <a href="#harness">Open AI model settings</a>.</p>}</form></section>
     <section className="panel jobs-panel" aria-labelledby="jobs-title"><div className="section-heading"><h2 id="jobs-title">Recent requests</h2><span className="muted" role="status">{loading}</span></div><div className="job-list" aria-live="polite">{jobs.length ? jobs.map((job) => <article className="job-row" key={job.id}><a className="job-link" href={`#job-${encodeURIComponent(job.id)}`} title={job.id} onClick={(e) => { e.preventDefault(); void inspect(job.id); }}>{jobLabel(job)}</a><span className={`status ${job.status}`}>{workStatus(job.status)}</span><span className="job-meta">{date(job.created_at)} · Updated {date(job.updated_at)}</span></article>) : <p className="empty">No requests yet. Send a task to create the first request.</p>}</div></section></div>
-    <RecoveryCount refresh={recoveryRefresh} />
+    <RecoveryCount refresh={recoveryRefresh} csrf={session.csrf || ''} />
     <section className="panel schedules-panel" aria-labelledby="schedules-title"><div className="section-heading"><h2 id="schedules-title">Schedules</h2><span className="muted" role="status">{scheduleLoading}</span></div><p className="muted">A schedule sends the same task again and again, for example every weekday morning. Each run appears under Recent runs.</p><form className="schedule-form" onSubmit={createSchedule}><SchedulePicker key={scheduleFormKey} id="schedule"/><RepositoryField id="schedule-repository" label="Project" repositories={session.repositories}/><label htmlFor="schedule-task">Task</label><textarea id="schedule-task" name="task" rows={4} maxLength={262144} required/><button id="schedule-submit" type="submit" disabled={schedulePending}>Create schedule</button></form>
       <div className="schedule-list" aria-live="polite">{schedules.length ? schedules.map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} repositories={session.repositories} revision={scheduleRevision} csrf={session.csrf || ''} onInspect={(id) => void inspect(id)} onRefresh={refreshSchedules} onError={setNotice}/> ) : <p className="empty">No schedules are configured.</p>}</div></section>
     {detail && <JobDetail key={detail.job.id} job={detail.job} history={detail.history} csrf={session.csrf || ''} onRefresh={() => { void refreshJobs(); }} onError={setNotice} />}
@@ -889,7 +889,7 @@ function TeammateJobs({ jobs }: { jobs: Job[] }) {
   </>;
 }
 
-function RecoveryCount({ refresh }: { refresh: number }) {
+function RecoveryCount({ refresh, csrf }: { refresh: number; csrf: string }) {
   const [count, setCount] = useState<number | 'loading' | 'unavailable'>('loading');
   const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState(false);
@@ -914,8 +914,42 @@ function RecoveryCount({ refresh }: { refresh: number }) {
   return <section className="panel" aria-labelledby="recovery-count-title">
     <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span role="status">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Not loaded' : count}</span></div>
     {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={() => { setRetrying(true); setAttempt((value) => value + 1); }}>Try again</button></p>}
-    <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. If the count is above 0, open each request under Recent requests and check what it did before choosing a recovery action. This count does not show whether Factory's helper has stopped.</p>
+    <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. If the count is above 0, open each request under Recent requests and check what it did before choosing a recovery action.</p>
+    <HelperStatus csrf={csrf} refresh={refresh} />
   </section>;
+}
+
+type HelperCheck = { worker_online?: boolean; helper_checked_at?: string | null };
+
+// helperStatusLine words the helper's last report. worker_online is the server's own freshness rule; the age is read from the browser clock.
+function helperStatusLine(check: HelperCheck | 'unavailable', now: number): string {
+  if (check === 'unavailable') return "Factory could not read whether its helper is running. Try Refresh.";
+  if (!check.helper_checked_at) return "Factory has not heard from its helper since this server started. Requests may wait until it checks in.";
+  const seconds = Math.max(0, Math.floor((now - Date.parse(check.helper_checked_at)) / 1000));
+  if (check.worker_online) return `Factory's helper is running. It last checked in ${plural(seconds, 'second')} ago.`;
+  const since = seconds < 120 ? plural(seconds, 'second') : plural(Math.floor(seconds / 60), 'minute');
+  return `Factory's helper has not checked in for ${since}. Requests may wait until it checks in again.`;
+}
+
+function HelperStatus({ csrf, refresh }: { csrf: string; refresh: number }) {
+  const [check, setCheck] = useState<HelperCheck | 'unavailable' | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      api<HelperCheck>('/v1/harness', {}, csrf)
+        .then((value) => { if (active) setCheck(value); })
+        .catch(() => { if (active) setCheck('unavailable'); });
+    };
+    load();
+    const timer = window.setInterval(() => { setNow(Date.now()); load(); }, 5000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [csrf, refresh]);
+
+  // A plain live region, not role=status: the section's count is the panel's only status.
+  if (check === null) return <p className="muted helper-status" aria-live="polite">Checking whether Factory's helper is running.</p>;
+  return <p className="muted helper-status" aria-live="polite">{helperStatusLine(check, now)}</p>;
 }
 
 function WorkerSessions({ csrf }: { csrf: string }) {

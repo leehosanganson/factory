@@ -708,13 +708,19 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 			first = views[0]
 		}
 		fresh := h.now().Sub(h.harness.seen) < 15*time.Second
+		// helper_checked_at is the last accepted Worker harness report; null until one arrives after this server started.
+		var helperCheckedAt *string
+		if !h.harness.seen.IsZero() {
+			value := h.harness.seen.UTC().Format(time.RFC3339Nano)
+			helperCheckedAt = &value
+		}
 		saved := []SavedModelKey{}
 		for provider, key := range h.harness.keys {
 			saved = append(saved, SavedModelKey{Provider: provider, SavedAt: key.savedAt})
 		}
 		h.harness.mu.Unlock()
 		sort.Slice(saved, func(i, j int) bool { return saved[i].Provider < saved[j].Provider })
-		writeJSON(w, 200, map[string]any{"settings": first.Settings, "worker_online": fresh, "execution_ready": h.CanExecute(), "worker_models": first.WorkerModels, "saved_keys": saved, "api_key_providers": first.APIKeyProviders, "agents": views})
+		writeJSON(w, 200, map[string]any{"settings": first.Settings, "worker_online": fresh, "helper_checked_at": helperCheckedAt, "execution_ready": h.CanExecute(), "worker_models": first.WorkerModels, "saved_keys": saved, "api_key_providers": first.APIKeyProviders, "agents": views})
 		return
 	}
 	if r.Method != http.MethodPost {
