@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -130,8 +132,31 @@ func (p remoteCheckPlan) evidence() restjobs.VerificationEvidence {
 	}
 	for i, check := range p.checks {
 		evidence.Checks[i] = restjobs.VerificationCheck{Name: check.Name, Outcome: restjobs.VerificationNotCompleted}
+		if !check.Advisory && !check.Website {
+			evidence.Checks[i].Description = checkDescription(check.Argv)
+		}
 	}
 	return evidence
+}
+
+// checkDescription says what an operator-configured check ran, in the form
+// the request page shows it. Control characters are replaced and the text is
+// cut to the evidence bound on a whole character.
+func checkDescription(argv []string) string {
+	text := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.Join(argv, " "))
+	if len(text) <= restjobs.MaxVerificationDescriptionBytes {
+		return text
+	}
+	cut := restjobs.MaxVerificationDescriptionBytes
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
 }
 
 func remoteCheckEvidence(checks [][]string) restjobs.VerificationEvidence {
