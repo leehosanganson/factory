@@ -191,6 +191,55 @@ func TestReviewFlagsFilesFactoryCannotKeep(t *testing.T) {
 	}
 }
 
+// Each page Factory cannot keep is named with its own next step, and Keep refuses the whole result
+// without changing the notebook.
+func TestReviewNamesEachPageProblemAndKeepRefusesIt(t *testing.T) {
+	cases := []struct {
+		name string
+		edit func(t *testing.T, dir string)
+		want string
+	}{
+		{"link", func(t *testing.T, dir string) {
+			if err := os.Symlink("welcome.md", filepath.Join(dir, "pages", "linked.md")); err != nil {
+				t.Fatal(err)
+			}
+		}, problemPageLink},
+		{"not text", func(t *testing.T, dir string) {
+			writeFile(t, filepath.Join(dir, "pages", "binary.md"), "text\x00with a nul byte\n")
+		}, problemPageNotText},
+		{"too large", func(t *testing.T, dir string) {
+			writeFile(t, filepath.Join(dir, "pages", "long.md"), strings.Repeat("a", MaxPageBytes+1))
+		}, problemPageTooLarge},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			folder, name, dir := resultFixture(t)
+			ctx := context.Background()
+			publishTestResult(t, dir, testShortID, func() { tc.edit(t, dir) })
+			review, err := folder.ReviewResult(ctx, name, testShortID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var problems []string
+			for _, page := range review.Pages {
+				if page.Problem != "" {
+					problems = append(problems, page.Problem)
+				}
+			}
+			if len(problems) != 1 || problems[0] != tc.want {
+				t.Fatalf("problems = %q, want [%q]", problems, tc.want)
+			}
+			before := testGit(t, dir, "rev-parse", "HEAD")
+			if err := folder.KeepResult(ctx, name, testShortID, "Notes"); !errors.Is(err, ErrResultUnsupported) {
+				t.Fatalf("keep = %v, want ErrResultUnsupported", err)
+			}
+			if testGit(t, dir, "rev-parse", "HEAD") != before {
+				t.Fatal("refused keep changed the notebook")
+			}
+		})
+	}
+}
+
 func TestKeepMergesACleanResultAsFactory(t *testing.T) {
 	folder, name, dir := resultFixture(t)
 	ctx := context.Background()

@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Markdown } from './markdown';
 
@@ -894,6 +894,10 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
   const [handHighlight, setHandHighlight] = useState<Highlight | null>(null);
   const [handQuote, setHandQuote] = useState<string | null>(null);
   const [handThread, setHandThread] = useState('');
+  // view picks Write or Preview on a narrow screen. On a wide one both panes show, and the choice is not used.
+  const [view, setView] = useState<'write' | 'preview'>('write');
+  // The preview renders the draft at a lower priority, so typing stays responsive on a long page.
+  const previewSource = useDeferredValue(draft);
   // announcement is read out once when a new selection shows the action; it is cleared first so a repeat is heard too.
   const [announcement, setAnnouncement] = useState('');
   const bodyRef = useRef<HTMLElement>(null);
@@ -1179,7 +1183,19 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
       {editing && (
         <form className="page-editor" onSubmit={save}>
           <label htmlFor="page-text">Page text</label>
-          <textarea id="page-text" className="page-textarea" value={draft} rows={18} readOnly={saving} onChange={(event) => setDraft(event.target.value)} />
+          <p id="page-text-hint" className="muted page-text-hint">Use # for a heading, - for a list, and **bold** for bold text.</p>
+          <div className="page-editor-tabs" role="group" aria-label="Editor view">
+            <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'write'} onClick={() => setView('write')}>Write</button>
+            <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>Preview</button>
+          </div>
+          <div className="page-editor-panes" data-view={view}>
+            <textarea id="page-text" className="page-textarea" aria-describedby="page-text-hint" value={draft} rows={18} readOnly={saving} onChange={(event) => setDraft(event.target.value)} />
+            <section className="page-preview" aria-label="Preview">
+              <PageBoundary>
+                <Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} />
+              </PageBoundary>
+            </section>
+          </div>
           {saveError && <p role="alert" className="notebook-error">{saveError}</p>}
           <div className="actions">
             <button type="submit" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save'}</button>
@@ -1241,6 +1257,9 @@ const choiceAsks: Record<ChoiceAction, string> = {
 const choiceYes: Record<ChoiceAction, string> = { mine: 'Yes, keep mine', factory: "Yes, use Factory's", both: 'Yes, keep both' };
 const reviewStatusWords: Record<string, string> = { added: 'New page', changed: 'Changed', removed: 'Removed' };
 const reviewCannotKeep = "Can't keep";
+// cannotKeepWords summarises the pages Factory cannot keep, above Keep. The server keeps a result only when
+// every page in it can be kept, so Keep saves none of the result while any page is listed here.
+const cannotKeepWords = (count: number) => `${count === 1 ? '1 page' : `${count} pages`} can't be kept. Factory keeps a result only when every page in it can be kept, so Keep won't save any of these changes. Discard these changes, then hand the work to an agent again.`;
 const reviewSubmitterWords = 'An operator reviews and keeps notebook changes.';
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
@@ -1386,6 +1405,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const titleOf = (file: string) => review.pages.find((page) => pageFile(page.path) === file)?.title || file;
   const linkedPages = review.pages.filter((page) => page.status !== 'removed');
   const noticeText = notice || (kept ? keptStateWords : '');
+  const cannotKeep = review.pages.filter((page) => page.problem).length;
   const combining = combineJob !== undefined && (combineJob.status === 'queued' || combineJob.status === 'running' || combineJob.status === 'succeeded');
   const combineEnded = combineJob !== undefined && !combining;
   // Hand choices replace Combine once the combine has failed or has reached its limit.
@@ -1568,6 +1588,9 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         </div>
       )}
       {error && <p role="alert" tabIndex={-1} data-outcome className="notebook-error">{error}</p>}
+      {cannotKeep > 0 && !closed && !kept && !released && !elsewhere && !combining && !handChoices && (!pending || pending === 'keep') && (
+        <p className="review-cannot-keep">{cannotKeepWords(cannotKeep)}</p>
+      )}
       {pending && !closed && (
         <div className="review-confirm">
           <p>{asks[pending]}</p>
