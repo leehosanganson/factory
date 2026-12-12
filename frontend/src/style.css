@@ -745,6 +745,6 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 }
 /* Tight spacing: the note under a card and the heading after a list get room, and Try again clears the error text. */
 .notebook-page .muted { margin-top: 6px; }
-.notebook-page h2 { margin-top: 24px; }
+.page-body .markdown h2 { margin-top: 24px; }
 .workbench p.error button { margin-left: 12px; }
 .request-templates-panel > summary, .request-templates-panel > summary * { font-family: var(--font-serif); }

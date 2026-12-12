@@ -358,7 +358,8 @@ for (const scheme of schemes) {
           incomplete: results.incomplete.filter((rule) => rule.id === 'color-contrast').reduce((sum, rule) => sum + rule.nodes.length, 0),
           passes: results.passes.filter((rule) => rule.id === 'color-contrast').reduce((sum, rule) => sum + rule.nodes.length, 0),
         };
-        console.log(`COLOR-CONTRAST ${scheme} ${size.width} ${target.name} incomplete=${contrast.incomplete} passes=${contrast.passes}`);
+        // Axe cannot resolve some backgrounds under the phone layout; the desktop layout must resolve all of them.
+        expect(contrast.incomplete).toBeLessThanOrEqual(size.width === 1280 ? 0 : 2);
         expect(describe(results.violations as Violation[])).toEqual([]);
       });
     }
