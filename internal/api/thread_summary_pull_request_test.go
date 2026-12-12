@@ -55,4 +55,17 @@ func TestThreadListingPullRequestIsOwnerOnly(t *testing.T) {
 			t.Errorf("viewer %q saw the pull request in a Thread listing: %s", viewer, body)
 		}
 	}
+
+	if len(page.Threads) != 1 || page.Threads[0].PullRequest == nil {
+		t.Fatalf("listing summary lacks the pull request, so the teammate check would prove nothing: %+v", page.Threads)
+	}
+	for _, viewer := range []string{"alice", "bob"} {
+		body, err := json.Marshal(projectTeammateThreadRow(page.Threads[0], viewer))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(body), "pull_request") || strings.Contains(string(body), link) {
+			t.Errorf("teammate listing row for viewer %q carries the pull request: %s", viewer, body)
+		}
+	}
 }
