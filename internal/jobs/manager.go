@@ -511,6 +511,11 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.Changes, evidence.ChangesTruncated = nil, false
 		evidence.AwaitingAnswer = nil
+		// Check descriptions are operator-only; the dashboard projects them from stored evidence itself.
+		evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
+		for index := range evidence.Checks {
+			evidence.Checks[index].Description = ""
+		}
 		s.Verification = &evidence
 	}
 	return json.Marshal(publicSnapshot(s))

@@ -35,18 +35,19 @@ async function openRequest(page: Page, fixture: Runtime, token: string, job: Rec
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
+  // A submitter lands on Inbox and an operator on Requests; both show the mocked request list.
+  await expect(page.getByRole('heading', { name: /^(Inbox|Requests)$/ }).first()).toBeVisible();
   await page.reload();
-  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
+  await page.locator(`[data-thread-id="${threadID}"]`).first().click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
-async function shot(page: Page, name: string, block: Locator) {
+async function shot(page: Page, name: string, block: Locator, scheme: string) {
   if (!shotDir) return;
   mkdirSync(shotDir, { recursive: true });
   await block.scrollIntoViewIfNeeded();
   await page.mouse.move(0, 0);
-  await block.screenshot({ path: join(shotDir, `${name}-${page.viewportSize()?.width ?? 0}.png`) });
+  await block.screenshot({ path: join(shotDir, `${name}-${page.viewportSize()?.width ?? 0}-${scheme}.png`) });
 }
 
 test('operator sees the command each configured check ran', async ({ page }, testInfo) => {
@@ -59,7 +60,6 @@ test('operator sees the command each configured check ran', async ({ page }, tes
   await expect(block.getByText('Ran npm test: passed.', { exact: true })).toBeVisible();
   await expect(block.getByText('Ran make lint: failed.', { exact: true })).toBeVisible();
   await expect(block.getByText('Project check 1', { exact: false })).toHaveCount(0);
-  await shot(page, 'operator-check-descriptions', block);
 });
 
 test('teammates and submitters see plain check wording without the command', async ({ page }, testInfo) => {
@@ -72,8 +72,38 @@ test('teammates and submitters see plain check wording without the command', asy
   await expect(block.getByText('Project check 1 passed.', { exact: true })).toBeVisible();
   await expect(block.getByText('Project check 2 failed.', { exact: true })).toBeVisible();
   await expect(block.locator('code')).toHaveCount(0);
-  await shot(page, 'submitter-check-descriptions', block);
 });
+
+// The screenshot matrix: operator (command) and submitter (plain wording) at both widths and colour schemes.
+for (const width of [1280, 390]) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test.describe(`${width}px ${scheme}`, () => {
+      test.use({ viewport: { width, height: 900 }, colorScheme: scheme });
+
+      test('saves How it was checked for an operator', async ({ page }, testInfo) => {
+        const fixture = await runtime(testInfo);
+        await openRequest(page, fixture, fixture.token, checkedJob([
+          { name: 'check-01', outcome: 'passed', description: 'npm test' },
+          { name: 'check-02', outcome: 'failed', description: 'make lint' },
+        ]));
+        const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
+        await expect(block.getByText('Ran npm test: passed.', { exact: true })).toBeVisible();
+        await shot(page, 'operator-check-descriptions', block, scheme);
+      });
+
+      test('saves How it was checked for a submitter', async ({ page }, testInfo) => {
+        const fixture = await runtime(testInfo);
+        await openRequest(page, fixture, fixture.submitterToken, checkedJob([
+          { name: 'check-01', outcome: 'passed' },
+          { name: 'check-02', outcome: 'failed' },
+        ]));
+        const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
+        await expect(block.getByText('Project check 1 passed.', { exact: true })).toBeVisible();
+        await shot(page, 'submitter-check-descriptions', block, scheme);
+      });
+    });
+  }
+}
 
 test('named checks keep their plain words for operators', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);

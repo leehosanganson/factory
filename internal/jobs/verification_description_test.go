@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,29 @@ import (
 )
 
 const storedCheckDescription = "npm test"
+
+func TestSnapshotJSONOmitsCheckDescriptionsButKeepsStoredEvidence(t *testing.T) {
+	job := Snapshot{
+		ID:     "job-1",
+		Status: StatusSucceeded,
+		Verification: &VerificationEvidence{
+			Checks: []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed, Description: storedCheckDescription}},
+		},
+	}
+	encoded, err := json.Marshal(job)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	if strings.Contains(string(encoded), storedCheckDescription) || strings.Contains(string(encoded), `"description"`) {
+		t.Fatalf("snapshot JSON exposes a check description: %s", encoded)
+	}
+	if !strings.Contains(string(encoded), `"name":"check-01"`) {
+		t.Fatalf("snapshot JSON dropped the check name: %s", encoded)
+	}
+	if job.Verification.Checks[0].Description != storedCheckDescription {
+		t.Fatal("marshalling the snapshot changed the stored evidence")
+	}
+}
 
 // runVerificationDescriptionRoundTrip checks that a configured check's description
 // is kept when evidence is recorded, finished, and read back in every persistence mode.

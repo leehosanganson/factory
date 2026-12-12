@@ -1,11 +1,40 @@
 package restapi
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
+
+func TestRawJobAndThreadJSONOmitCheckDescriptions(t *testing.T) {
+	job := restjobs.Snapshot{
+		ID:     "job-1",
+		Status: restjobs.StatusSucceeded,
+		Verification: &restjobs.VerificationEvidence{
+			Checks: []restjobs.VerificationCheck{{Name: "check-01", Outcome: restjobs.VerificationPassed, Description: "npm test"}},
+		},
+	}
+	thread := restjobs.ThreadSnapshot{Jobs: []restjobs.Snapshot{job}}
+	payloads := map[string]any{
+		"job view for a submitter or teammate": jobSnapshotView{Snapshot: job},
+		"raw job snapshot":                     job,
+		"thread snapshot":                      thread,
+	}
+	for name, value := range payloads {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			t.Fatalf("%s: marshal: %v", name, err)
+		}
+		if strings.Contains(string(encoded), "npm test") || strings.Contains(string(encoded), `"description"`) {
+			t.Fatalf("%s exposes a check description: %s", name, encoded)
+		}
+	}
+	if job.Verification.Checks[0].Description != "npm test" {
+		t.Fatal("serialising for a non-operator changed the stored evidence")
+	}
+}
 
 func TestRemoteEvidenceCheckDescriptionIsOptionalAndBounded(t *testing.T) {
 	cases := []struct {
