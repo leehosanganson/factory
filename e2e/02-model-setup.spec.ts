@@ -17,6 +17,13 @@ const noKeySaved = harness === "codex"
   ? "No key saved. Factory's helper needs one: create a key at platform.openai.com."
   : "No key saved. Without one, Factory's helper uses its own sign-in, if it has one.";
 
+// An earlier test may leave a typed service saved; then the list is unfiltered and labels read "Service — model".
+async function pickWorkerModel(page: Page) {
+  const select = page.getByLabel("Model", { exact: true });
+  const option = select.locator("option").filter({ hasText: new RegExp(`(^|— )${workerModel}$`) }).first();
+  await select.selectOption({ label: (await option.textContent()) ?? workerModel });
+}
+
 const readiness = (page: Page) => page.getByRole("region", { name: "AI model settings", exact: true }).getByRole("status");
 
 test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
@@ -48,7 +55,7 @@ test("a model the Worker cannot use fails with a specific reason and is not used
 test("an API key saved in the browser reaches the Worker and can be removed", async ({ page }) => {
   test.skip(harness === "pi", "Pi does not use keys saved in the browser yet");
   await openAiModelSettings(page);
-  await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
+  await pickWorkerModel(page);
   await page.getByLabel(`API key for ${keyProvider}`).fill("sk-e2e-not-the-fake-key");
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
@@ -63,7 +70,7 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
 
 test("the operator picks an installed model and one press saves, tests and uses it for new work", async ({ page }) => {
   await openAiModelSettings(page);
-  await page.getByLabel("Model", { exact: true }).selectOption({ label: workerModel });
+  await pickWorkerModel(page);
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
   await expect(readiness(page)).toHaveText(/^Ready\. New tasks use .+ \/ .+\.$/, { timeout: 30_000 });
   await shot(page, "06-model-confirmed");
