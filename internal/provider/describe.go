@@ -28,6 +28,9 @@ type Change struct {
 	// Reply is the harness's own account of the change. It may be empty.
 	Reply  string
 	Checks []Check
+	// NoChecksReason is a plain sentence saying why no checks ran. It is shown
+	// only when Checks is empty; when empty, the pull request says no checks are set up.
+	NoChecksReason string
 }
 
 // Title turns the task's first line into a short pull request title.
@@ -74,7 +77,11 @@ func (c Change) Summary() string {
 	}
 	body.WriteString("\n## Checks\n\n")
 	if len(c.Checks) == 0 {
-		body.WriteString("No checks are configured for this Worker. Test the change yourself before merging.\n")
+		reason := c.NoChecksReason
+		if reason == "" {
+			reason = "No checks are set up for this project."
+		}
+		body.WriteString(reason + " Test the change yourself before merging.\n")
 	}
 	for _, check := range c.Checks {
 		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), oneLine(neutralize(strings.ReplaceAll(check.Name, "`", "'")), 120), checkWords(check.Outcome))
