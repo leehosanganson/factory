@@ -112,7 +112,7 @@ export function StartFromTemplate({ id }: { id: string }) {
         <option value="">Choose a saved request</option>
         {choices.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
       </select>
-      <span className="muted" id={`${id}-hint`}>Fills in the task. You can still change it before you queue it.</span>
+      <span className="muted" id={`${id}-hint`}>Fills in the task. You can still change it before you send it.</span>
     </>}
   </div>;
 }

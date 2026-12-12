@@ -124,6 +124,6 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
     </>}
     {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}
     <p role="status" className="github-note">{note}</p>
-    {errors.general &&<p className="error" role="alert">{errors.general}</p>}
+    {errors.general && <p className="error" role="alert">{errors.general}</p>}
   </section>;
 }

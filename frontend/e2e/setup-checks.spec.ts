@@ -9,7 +9,6 @@ import type { Runtime } from './runtime.js';
 // and 390 wide, in light and dark.
 const shotDir = process.env.SETUP_SHOT_DIR;
 const baseTime = '2026-12-12T09:00:00Z';
-const threadID = 'setup-checks-thread';
 const unchecked = 'Factory found no tests or checks to run in this project.';
 const helperSentence = "Factory's helper is the program on this computer that carries out your requests.";
 
@@ -79,6 +78,7 @@ test('adding a project offers the check choice, and saving it sets the first req
   await addLink(page);
   const setup = page.locator('.project-setup-checks');
   await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeVisible();
+  await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeFocused();
   await expect(setup.getByText('Automatic runs the tests and checks the project already has', { exact: false })).toBeVisible();
   await expect(setup.getByRole('radio', { name: /Automatic/ })).toBeChecked();
   await setup.getByRole('radio', { name: /Check the website's pages and links/ }).check();
@@ -146,39 +146,109 @@ test('the main screens use plain words for Factory\'s helper', async ({ page }, 
   await expect(page.getByRole('heading', { name: 'Queue a request' })).toHaveCount(0);
 });
 
-async function mockThread(page: Page) {
-  const thread = { id: threadID, status: 'done', created_at: baseTime, updated_at: baseTime, completed_at: baseTime, mine: true, project: 'fixture', title: 'Write notes' };
-  const job = { id: 'setup-checks-job', status: 'succeeded', created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: 'Write notes.' }, reply: 'Done.', verification: { checks: [], limitations: [unchecked] } };
-  await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads: [thread] } }));
-  await page.route(`**/ui/api/v1/threads/${threadID}`, (route: Route) => route.fulfill({ json: { thread, jobs: [job] } }));
+async function mockGitHub(page: Page) {
+  const projects: { alias: string; repository: string; base_branch: string }[] = [];
+  await page.route('**/ui/api/v1/github', (route: Route) => route.fulfill({ json: { available: true, connected: true, login: 'octo', token_last_four: '1234', projects } }));
+  await page.route('**/ui/api/v1/github/projects', async (route: Route) => {
+    const body = route.request().postDataJSON() as { repository: string };
+    const added = { alias: 'site', repository: body.repository, base_branch: 'main' };
+    projects.push(added);
+    return route.fulfill({ status: 201, json: added });
+  });
+}
+
+test('adding a GitHub repository offers the check choice, which Done closes without saving', async ({ page }, testInfo) => {
+  const runtime = await fixture(testInfo);
+  const presets: Presets = { current: 'automatic', saves: [] };
+  await mockGitHub(page);
+  await mockChecks(page, presets);
+  await signIn(page, runtime);
+  await openSettings(page);
+  await page.getByLabel('Add a repository').fill('octo/site');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const setup = page.locator('.project-setup-checks');
+  await expect(setup.getByRole('heading', { name: 'Check site before its first request' })).toBeFocused();
+  await expect(setup.getByRole('radio', { name: /Automatic/ })).toBeChecked();
+  await setup.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.locator('.project-setup-checks')).toHaveCount(0);
+  expect(presets.saves).toEqual([]);
+  expect(presets.current).toBe('automatic');
+});
+
+test('setting up version control for a folder project offers the check choice', async ({ page }, testInfo) => {
+  const runtime = await fixture(testInfo);
+  const presets: Presets = { current: 'automatic', saves: [] };
+  const folders = [{ name: 'notes', versioned: false, state: 'needs_version_control', reason: '' }];
+  await mockChecks(page, presets);
+  await page.route('**/ui/api/v1/folder/**', async (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/ui/api/v1/folder/projects') {
+      return route.fulfill({ json: { path: '~/.factory/projects', available: true, projects: folders, truncated: false, refresh_pending: false } });
+    }
+    if (path === '/ui/api/v1/folder/projects/notes/setup' && request.method() === 'POST') {
+      folders[0] = { name: 'notes', versioned: true, state: 'ready', reason: '' };
+      return route.fulfill({ status: 202, json: { id: 'act-setup', status: 'queued', message: '' } });
+    }
+    if (path.startsWith('/ui/api/v1/folder/actions/')) {
+      return route.fulfill({ json: { id: 'act-setup', status: 'done', message: 'Set up version control for notes.' } });
+    }
+    return route.fulfill({ status: 404, json: { error: { message: 'Not found.' } } });
+  });
+  await signIn(page, runtime);
+  await openSettings(page);
+  await page.getByRole('button', { name: 'Set up version control for notes', exact: true }).click();
+  const setup = page.locator('.project-setup-checks');
+  await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeVisible();
+  await setup.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.locator('.project-setup-checks')).toHaveCount(0);
+  expect(presets.saves).toEqual([]);
+});
+
+// mockRequests answers three finished requests and two helper sessions, a small realistic set for the screenshots.
+async function mockRequests(page: Page) {
+  const requests = [
+    { id: 'shot-req-1', title: 'Write the spring menu page', task: 'Write the spring menu page.' },
+    { id: 'shot-req-2', title: 'Fix the broken links', task: 'Fix the broken links on the contact page.' },
+    { id: 'shot-req-3', title: 'Add a contact form', task: 'Add a contact form to the home page.' },
+  ];
+  const threads = requests.map((item) => ({ id: item.id, status: 'done', created_at: baseTime, updated_at: baseTime, completed_at: baseTime, mine: true, project: 'notes', title: item.title }));
+  await page.route('**/ui/api/v1/threads?limit=50', (route: Route) => route.fulfill({ json: { threads } }));
+  for (const item of requests) {
+    const thread = threads.find((value) => value.id === item.id);
+    const job = { id: `${item.id}-job`, status: 'succeeded', created_at: baseTime, updated_at: baseTime, specification: { repository: 'notes', task: item.task }, reply: 'Done.', verification: { checks: [], limitations: [unchecked] } };
+    await page.route(`**/ui/api/v1/threads/${item.id}`, (route: Route) => route.fulfill({ json: { thread, jobs: [job] } }));
+  }
+  const sessions = [
+    { id: 'session-1', principal_id: 'helper-1', status: 'active', created_at: baseTime, retired_at: null, heartbeat_at: baseTime },
+    { id: 'session-2', principal_id: 'helper-2', status: 'active', created_at: baseTime, retired_at: null, heartbeat_at: baseTime },
+  ];
+  await page.route('**/ui/api/v1/worker-sessions*', (route: Route) => route.fulfill({ json: { sessions, has_more: false } }));
 }
 
 for (const width of [1280, 390]) {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`plain-words and setup screens at ${width} wide, ${scheme}`, async ({ page }, testInfo) => {
+    test(`request review and request form at ${width} wide, ${scheme}`, async ({ page }, testInfo) => {
       test.skip(!shotDir, 'SETUP_SHOT_DIR is not set');
       const runtime = await fixture(testInfo);
       const dir = `${shotDir}`;
       await mkdir(dir, { recursive: true });
-      const shot = (name: string, locator?: ReturnType<Page['locator']>) => (locator ? locator.screenshot({ path: `${dir}/${name}-${width}-${scheme}.png` }) : page.screenshot({ path: `${dir}/${name}-${width}-${scheme}.png`, fullPage: true }));
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: scheme });
-      const presets: Presets = { current: 'automatic', saves: [] };
-      await mockLinks(page);
-      await mockChecks(page, presets);
-      await mockThread(page);
+      await mockRequests(page);
       await signIn(page, runtime);
+      await page.locator('[data-thread-id="shot-req-1"]').click();
+      const review = page.getByRole('region', { name: 'Request review', exact: true });
+      await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
+      // The review screen shows only the request board and its review, never the Settings page.
+      await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toHaveCount(0);
+      await expect(page.locator('.workspace-rail')).toHaveCount(1);
+      await review.screenshot({ path: `${dir}/request-review-${width}-${scheme}.png` });
+
       await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Send request', exact: true })).toBeVisible();
-      await shot('request-form');
-      await openSettings(page);
-      await shot('settings', page.locator('section', { has: page.getByRole('heading', { name: 'AI model settings', exact: true }) }));
-      await addLink(page);
-      await shot('setup-step', page.locator('.project-setup-checks'));
-      await page.getByRole('link', { name: 'Workbench', exact: true }).click();
-      await page.locator(`[data-thread-id="${threadID}"]`).click();
-      await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-      await shot('request-review');
+      const form = page.locator('section.admission');
+      await expect(form.getByRole('button', { name: 'Send request', exact: true })).toBeVisible();
+      await form.screenshot({ path: `${dir}/request-form-${width}-${scheme}.png` });
     });
   }
 }

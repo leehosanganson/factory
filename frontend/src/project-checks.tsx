@@ -101,9 +101,12 @@ export function ProjectChecksForm({ project, csrf, onCancel, cancelLabel = 'Canc
 // Done closes the offer; the project then keeps whatever choice it has, Automatic if none.
 export function ProjectSetupChecks({ project, csrf, onDone }: { project: string; csrf: string; onDone: () => void }) {
   const headingID = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  // Moves focus to the offer when it appears, so keyboard and screen-reader users notice it.
+  useEffect(() => { headingRef.current?.focus(); }, []);
   return (
     <section className="project-setup-checks" aria-labelledby={headingID}>
-      <h3 id={headingID}>Check {project} before its first request</h3>
+      <h3 id={headingID} ref={headingRef} tabIndex={-1}>Check {project} before its first request</h3>
       <p className="muted">Factory checks each finished request. Automatic runs the tests and checks the project already has, if Factory can find them. You can skip this and change it later under How Factory checks projects.</p>
       <ProjectChecksForm project={project} csrf={csrf} onCancel={onDone} cancelLabel="Done" savedMessage="Saved. Factory will check this project's requests this way." />
     </section>

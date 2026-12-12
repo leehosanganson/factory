@@ -77,7 +77,7 @@ export function HarnessSettings({ csrf }: { csrf: string }) {
   return <section className="panel narrow" aria-labelledby="harness-title">
     <p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1>
     {/* One agent keeps the single-agent wording; the per-agent wording appears only when there are several. */}
-    <p>{agents.length > 1 ? 'Factory\'s helper is the program on this computer that carries out your requests. Choose the AI model each agent uses.' : "Factory's helper is the program on this computer that carries out your requests. Choose the AI model it uses."}</p>
+    <p>Factory's helper is the program on this computer that carries out your requests. {agents.length > 1 ? 'Choose the AI model each agent uses.' : 'Choose the AI model it uses.'}</p>
     {!snapshot && !pollError && <p role="status">Loading settings...</p>}
     {agents.length > 1 && <div className="harness-form">
       <label htmlFor="harness-agent">Agent</label>
@@ -288,7 +288,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     {noneReady && <p className="error">Factory cannot take new tasks yet. Choose an AI model for at least one agent, then test and use it.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}
     {failure && <p className="muted">{wasInUse ? 'The model that was in use before this test is paused too. New tasks wait until a model passes its test and is in use again.' : 'New tasks wait until a model passes its test and is in use.'}</p>}
-    <p>Factory&apos;s helper: {snapshot.worker_online ? 'connected' : 'not connected'}.{settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
+    <p>Factory&apos;s helper: {snapshot.worker_online ? 'connected' : 'not connected'}.{' '}{settings?.checked_at && `Last test: ${new Date(settings.checked_at).toLocaleString()}.`}</p>
     <p className="muted">A test sends the model one short message and allows no tools. It may use a small amount of your AI account's usage. It does not run a task or change any files. A passing test shows the model answered at that moment; it does not guarantee that later tasks will succeed.</p>
     {settings?.status === 'passed' && !settings.confirmed && <>
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
