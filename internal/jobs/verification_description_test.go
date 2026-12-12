@@ -1,0 +1,104 @@
+package restjobs
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const storedCheckDescription = "npm test"
+
+// runVerificationDescriptionRoundTrip checks that a configured check's description
+// is kept when evidence is recorded, finished, and read back in every persistence mode.
+func runVerificationDescriptionRoundTrip(t *testing.T, store interface {
+	Admit(string, Request) (Snapshot, bool, error)
+	ClaimNext() (Snapshot, error)
+	RecordVerificationEvidence(string, VerificationEvidence) error
+	Finish(string, Status) error
+	Get(string) (Snapshot, error)
+}) {
+	t.Helper()
+	job, _, err := store.Admit("verification-description", Request{Repository: "widget", Task: "run the checks"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ClaimNext(); err != nil {
+		t.Fatal(err)
+	}
+	evidence := VerificationEvidence{Checks: []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed, Description: storedCheckDescription}}}
+	if err := store.RecordVerificationEvidence(job.ID, evidence); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Finish(job.ID, StatusSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(job.ID)
+	if err != nil || got.Verification == nil || len(got.Verification.Checks) != 1 || got.Verification.Checks[0].Description != storedCheckDescription {
+		t.Fatalf("stored verification = %+v, %v; want the check description", got.Verification, err)
+	}
+}
+
+func TestVerificationDescriptionRoundTripsInMemory(t *testing.T) {
+	manager, err := NewManager(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	runVerificationDescriptionRoundTrip(t, manager)
+}
+
+func TestVerificationDescriptionRoundTripsInSQLite(t *testing.T) {
+	path := filepath.Join(privateSQLiteDir(t), "verification-description.db")
+	store, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	runVerificationDescriptionRoundTrip(t, store)
+}
+
+func TestVerificationDescriptionRoundTripsInPostgres(t *testing.T) {
+	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
+	if dsn == "" {
+		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
+			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
+		}
+		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL verification description coverage")
+	}
+	admin, err := sqlOpenPGX(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	store, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	runVerificationDescriptionRoundTrip(t, store)
+}
+
+func TestValidVerificationCheckDescriptionBounds(t *testing.T) {
+	cases := []struct {
+		name        string
+		description string
+		valid       bool
+	}{
+		{name: "absent", description: "", valid: true},
+		{name: "short command", description: "npm test", valid: true},
+		{name: "at the bound", description: strings.Repeat("a", MaxVerificationDescriptionBytes), valid: true},
+		{name: "over the bound", description: strings.Repeat("a", MaxVerificationDescriptionBytes+1), valid: false},
+		{name: "control character", description: "npm\x00test", valid: false},
+		{name: "newline", description: "npm\ntest", valid: false},
+		{name: "invalid UTF-8", description: "npm \xff", valid: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			checks := []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed, Description: tc.description}}
+			if got := ValidVerificationChecks(checks); got != tc.valid {
+				t.Fatalf("ValidVerificationChecks(description %d bytes) = %v, want %v", len(tc.description), got, tc.valid)
+			}
+		})
+	}
+}

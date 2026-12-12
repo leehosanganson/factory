@@ -169,7 +169,10 @@ func projectDashboardOperatorThreadJobs(jobs []restjobs.Snapshot, operatorID str
 	result := make([]any, 0, len(jobs))
 	for _, job := range jobs {
 		if operatorID != "" && job.Submitter == operatorID {
-			result = append(result, projectSubmitterThreadJob(job, statuses))
+			projected := projectSubmitterThreadJob(job, statuses)
+			// The operator's own Jobs keep the check descriptions that the submitter projection removes.
+			projected.Verification = operatorTerminalVerification(job)
+			result = append(result, projected)
 			continue
 		}
 		result = append(result, projectDashboardThreadJob(job))
@@ -221,12 +224,26 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 	return result
 }
 
+// terminalVerification is the evidence a submitter or teammate sees. It never
+// carries check descriptions, because they can hold operator command lines.
 func terminalVerification(job restjobs.Snapshot) *restjobs.VerificationEvidence {
+	evidence := operatorTerminalVerification(job)
+	if evidence != nil {
+		for index := range evidence.Checks {
+			evidence.Checks[index].Description = ""
+		}
+	}
+	return evidence
+}
+
+// operatorTerminalVerification is terminalVerification for an operator, with check descriptions kept.
+func operatorTerminalVerification(job restjobs.Snapshot) *restjobs.VerificationEvidence {
 	if job.Status.Terminal() && job.Verification != nil {
 		evidence := *job.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.AwaitingAnswer = nil
 		evidence.Changes, evidence.ChangesTruncated = nil, false
+		evidence.Checks = append([]restjobs.VerificationCheck(nil), evidence.Checks...)
 		return &evidence
 	}
 	return nil
