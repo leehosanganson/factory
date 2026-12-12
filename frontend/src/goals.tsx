@@ -65,12 +65,14 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
   const [creating, setCreating] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState(false);
   useEffect(() => {
     let active = true;
-    setFailed(false);
+    setPending(true);
     goalCall<{ goals: GoalListItem[] }>(`/goals${project ? `?project=${encodeURIComponent(project)}` : ''}`)
-      .then((value) => { if (active) setGoals(value.goals); })
-      .catch(() => { if (active) setFailed(true); });
+      .then((value) => { if (active) { setGoals(value.goals); setFailed(false); } })
+      .catch(() => { if (active) setFailed(true); })
+      .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
   }, [project, attempt]);
   const shown = goals?.filter((goal) => showClosed || !goal.closed);
@@ -91,7 +93,7 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
           </select>
           <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
         </div>
-        {failed && <p className="notice" role="status">{loadFailure} <button type="button" className="secondary" onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+        {failed && <p className="notice" role="status">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
         {!failed && !goals && <p className="muted" role="status">Loading goals…</p>}
         {goals && goals.length === 0 && <div className="empty">
           <p>{"Goals group your requests toward one outcome, like 'Launch the spring menu'."}</p>
@@ -302,12 +304,15 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
 }) {
   const [loaded, setLoaded] = useState<{ repository: string; goals: Goal[]; failed: boolean }>();
   const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState(false);
   useEffect(() => {
     let active = true;
     if (!repository) return () => { active = false; };
+    setPending(true);
     goalCall<{ goals: GoalListItem[] }>(`/goals?project=${encodeURIComponent(repository)}`, 'GET', csrf)
       .then((result) => { if (active) setLoaded({ repository, goals: result.goals.filter((goal) => !goal.closed), failed: false }); })
-      .catch(() => { if (active) setLoaded({ repository, goals: [], failed: true }); });
+      .catch(() => { if (active) setLoaded({ repository, goals: [], failed: true }); })
+      .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
   }, [repository, csrf, attempt]);
   const list = loaded?.repository === repository ? loaded : undefined;
@@ -323,7 +328,7 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
         {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
       </select>
       {help && <p className="muted">{help}</p>}
-      {failed && <p className="muted" role="status">Factory could not load the goals for this project. <button type="button" className="secondary" onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+      {failed && <p className="muted" role="status">Factory could not load the goals for this project. <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
       {!repository && <p className="muted">Choose a project to pick a goal.</p>}
     </>
   );

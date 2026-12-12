@@ -273,6 +273,24 @@ test('closing a goal hides it until closed goals are shown, and reopening brings
   expect(writes).toEqual([{ method: 'PUT', path: '/goal_launch', body: { name: launch.goal.name, description: launch.goal.description, closed: true } }]);
 });
 
+test('a failed goals page says so, and Try again loads the goals', async ({ page }) => {
+  await mockGoals(page, [launch]);
+  let failing = false;
+  await page.route((url) => url.pathname.endsWith('/ui/api/v1/goals') && !url.searchParams.has('project'), (route) => (failing && route.request().method() === 'GET'
+    ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'boom' } } })
+    : route.fallback()));
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page, 'submitter');
+  failing = true;
+  await openGoals(page);
+  const notice = page.getByRole('status').filter({ hasText: 'Factory could not load your goals. Try again.' });
+  await expect(notice).toBeVisible();
+  failing = false;
+  await notice.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Launch the spring menu', exact: true })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
 // A failed goals load leaves the request composer with no goal picker, so it keeps its height and
 // "no goal" stays the default. The request goal control on a request page still shows a note.
 test('a failed goals load leaves the new-request form without a goal picker', async ({ page }) => {

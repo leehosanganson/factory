@@ -42,23 +42,28 @@ export function ProjectChecksForm({ project, csrf, onCancel }: { project: string
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [reading, setReading] = useState(false);
   useEffect(() => {
     let active = true;
+    setReading(true);
     projectChecksCall(csrf, 'GET', project)
       .then((preset) => {
         if (!active) return;
         setLoaded(preset);
         setChoice(preset);
+        setFailed(false);
       })
       .catch(() => {
         if (active) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setReading(false);
       });
     return () => {
       active = false;
     };
   }, [csrf, project, attempt]);
   function retryLoad() {
-    setFailed(false);
     setAttempt((value) => value + 1);
   }
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -91,7 +96,7 @@ export function ProjectChecksForm({ project, csrf, onCancel }: { project: string
           </label>
         ))}
       </fieldset>
-      {failed && loaded === null && <p className="notice" role="status">Factory could not read the current choice. <button type="button" className="secondary" onClick={retryLoad}>Try again</button></p>}
+      {failed && loaded === null && <p className="notice" role="status">Factory could not read the current choice. <button type="button" className="secondary" onClick={retryLoad} disabled={reading}>Try again</button></p>}
       <div className="project-checks-actions">
         <button type="submit" className="project-checks-save" disabled={busy || loaded === null}>{busy ? 'Saving…' : 'Save'}</button>
         {onCancel && <button type="button" className="secondary project-checks-cancel" disabled={busy} onClick={onCancel}>Cancel</button>}
@@ -140,20 +145,28 @@ function CurrentChoice({ project, csrf }: { project: string; csrf: string }) {
   const [preset, setPreset] = useState<ProjectCheckPreset | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [reading, setReading] = useState(false);
   useEffect(() => {
     let active = true;
+    setReading(true);
     projectChecksCall(csrf, 'GET', project)
       .then((value) => {
-        if (active) setPreset(value);
+        if (active) {
+          setPreset(value);
+          setFailed(false);
+        }
       })
       .catch(() => {
         if (active) setFailed(true);
+      })
+      .finally(() => {
+        if (active) setReading(false);
       });
     return () => {
       active = false;
     };
   }, [csrf, project, attempt]);
-  if (failed) return <span className="muted project-checks-current" role="status">Factory could not read the current choice. <button type="button" className="secondary" onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}>Try again</button></span>;
+  if (failed) return <span className="muted project-checks-current" role="status">Factory could not read the current choice. <button type="button" className="secondary" onClick={() => setAttempt((value) => value + 1)} disabled={reading}>Try again</button></span>;
   if (preset === null) return <span className="muted project-checks-current">Reading the current choice…</span>;
   const title = presetChoices.find((option) => option.value === preset)?.title ?? preset;
   return <span className="muted project-checks-current">Currently: {title}</span>;

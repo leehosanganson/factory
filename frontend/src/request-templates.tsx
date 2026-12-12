@@ -32,22 +32,25 @@ export function announceTemplatesChanged() {
 }
 
 // useRequestTemplates reads every template this person can see and refreshes when one changes.
-export function useRequestTemplates(): { templates?: RequestTemplate[]; failed: boolean; retry: () => void } {
+export function useRequestTemplates(): { templates?: RequestTemplate[]; failed: boolean; pending: boolean; retry: () => void } {
   const [templates, setTemplates] = useState<RequestTemplate[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState(false);
   useEffect(() => {
     let active = true;
     const load = () => {
+      setPending(true);
       call<{ templates: RequestTemplate[] }>('', '')
         .then((value) => { if (active) { setTemplates(value.templates ?? []); setFailed(false); } })
-        .catch(() => { if (active) setFailed(true); });
+        .catch(() => { if (active) setFailed(true); })
+        .finally(() => { if (active) setPending(false); });
     };
     load();
     window.addEventListener(changedEvent, load);
     return () => { active = false; window.removeEventListener(changedEvent, load); };
   }, [attempt]);
-  return { templates, failed, retry: () => setAttempt((value) => value + 1) };
+  return { templates, failed, pending, retry: () => setAttempt((value) => value + 1) };
 }
 
 function formValue(form: HTMLFormElement, name: string): string {
@@ -170,7 +173,7 @@ type Editing = { id: string; mode: 'rename' | 'edit' };
 
 // RequestTemplatesPanel lists saved requests per project. Only the creator and operators see the change buttons.
 export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: string; repositories?: string[]; agents?: AgentChoice[] }) {
-  const { templates, failed, retry } = useRequestTemplates();
+  const { templates, failed, pending, retry } = useRequestTemplates();
   const [editing, setEditing] = useState<Editing | null>(null);
   const [name, setName] = useState('');
   const [task, setTask] = useState('');
@@ -231,7 +234,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   return <details className="panel request-templates-panel">
     <summary><span className="templates-summary-title">Saved requests</span><span className="muted" role="status">{templates ? `${count} saved` : failed ? 'Not loaded' : 'Loading…'}</span></summary>
     <p className="muted">Saved requests are wording you use again, such as “Update the opening hours on the contact page”. Start a new request from one in its project. Only the person who saved it, or an operator, can rename, edit or delete it.</p>
-    {failed && !templates && <p className="muted" role="status">{loadFailure} <button type="button" className="secondary" onClick={retry}>Try again</button></p>}
+    {failed && !templates && <p className="muted" role="status">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={retry}>Try again</button></p>}
     {notice && <p className="muted" role="status">{notice}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     {templates && count === 0 && <p className="empty">Save a finished request to reuse its wording.</p>}

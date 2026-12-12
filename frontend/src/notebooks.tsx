@@ -29,6 +29,7 @@ export const notebookTemplates = [
 
 const base = '/ui/api/v1/folder/notebooks';
 const loadFailure = "Factory couldn't load your notebooks. Refresh the page to try again.";
+const listFailure = "Factory couldn't load your notebooks.";
 const leaveWarning = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
 const discardWarning = 'Discard your unsaved text?';
 const staleMessage = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
@@ -354,13 +355,17 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   const [notebooks, setNotebooks] = useState<NotebookSummary[]>();
   const [failed, setFailed] = useState('');
   const [creating, setCreating] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState(false);
   useEffect(() => {
     let active = true;
+    setPending(true);
     notebookCall<{ notebooks: NotebookSummary[] }>('')
-      .then((value) => { if (active) setNotebooks(value.notebooks); })
-      .catch((caught) => { if (active) setFailed(caught instanceof NotebookError && caught.message ? caught.message : loadFailure); });
+      .then((value) => { if (active) { setNotebooks(value.notebooks); setFailed(''); } })
+      .catch((caught) => { if (active) setFailed(caught instanceof NotebookError && caught.message ? caught.message : listFailure); })
+      .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
-  }, []);
+  }, [attempt]);
   return (
     <section className="notebook-page" aria-labelledby="notebooks-title">
       <div className="notebook-heading">
@@ -368,7 +373,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
         {!creating && <button type="button" onClick={() => setCreating(true)}>New notebook</button>}
       </div>
       {creating && <NewNotebook csrf={csrf} cancel={() => setCreating(false)} />}
-      {failed && <p role="alert" className="notebook-error">{failed}</p>}
+      {failed && <p role="alert" className="notebook-error">{failed} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
       {!failed && !notebooks && <p className="muted" role="status">Loading notebooks…</p>}
       {notebooks && notebooks.length === 0 && <p className="empty">No notebooks yet. Create one to start writing.</p>}
       {notebooks && notebooks.length > 0 && (
