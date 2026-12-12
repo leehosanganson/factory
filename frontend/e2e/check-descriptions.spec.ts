@@ -85,9 +85,17 @@ for (const width of [1280, 390]) {
         await openRequest(page, fixture, fixture.token, checkedJob([
           { name: 'check-01', outcome: 'passed', description: 'npm test' },
           { name: 'check-02', outcome: 'failed', description: 'make lint' },
+          { name: 'check-03', outcome: 'passed', description: './scripts/verify-generated-translations-and-assets.sh --strict --report=reports/translations-and-assets.txt' },
+          { name: 'website', outcome: 'passed' },
         ]));
         const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
         await expect(block.getByText('Ran npm test: passed.', { exact: true })).toBeVisible();
+        await expect(block.getByText('Website pages and links passed.', { exact: true })).toBeVisible();
+        const box = await block.boundingBox();
+        for (const code of await block.locator('code').all()) {
+          const inner = await code.boundingBox();
+          expect(inner && box && inner.x + inner.width <= box.x + box.width + 1).toBeTruthy();
+        }
         await shot(page, 'operator-check-descriptions', block, scheme);
       });
 
