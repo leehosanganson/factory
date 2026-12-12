@@ -366,10 +366,15 @@ const keepSubjectMax = 72
 // too long for keepSubjectMax is cut at the last word that fits, and ends with an ellipsis. A
 // cut that leaves no whole word after the prefix falls back to the last space in the prefix.
 func keepSubject(request string) string {
+	return resultSubject(keepSubjectPrefix, request)
+}
+
+// resultSubject is a commit subject made of a prefix and the request, cut as keepSubject cuts.
+func resultSubject(prefix, request string) string {
 	text := strings.Join(strings.Fields(request), " ")
-	subject := []rune(keepSubjectPrefix)
+	subject := []rune(prefix)
 	if text != "" {
-		subject = []rune(keepSubjectPrefix + ": " + text)
+		subject = []rune(prefix + ": " + text)
 	}
 	if len(subject) <= keepSubjectMax {
 		return string(subject)
@@ -433,6 +438,9 @@ func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request,
 		return ErrResultMissing
 	}
 	if err := refuseIfKept(ctx, dir, tip, shortID); err != nil {
+		return err
+	}
+	if err := refuseSettledOriginals(ctx, dir, replaced); err != nil {
 		return err
 	}
 	if err := commitOutsideEdits(ctx, dir); err != nil {
@@ -612,6 +620,9 @@ func (f *Folder) RestoreBeforeResult(ctx context.Context, name, shortID string) 
 		if released {
 			return ErrResultReleased
 		}
+		if err := refuseIfHandled(ctx, dir, shortID); err != nil {
+			return err
+		}
 	}
 	keep, err := keptMergeOf(ctx, dir, tip)
 	if err != nil {
@@ -735,7 +746,7 @@ func refuseIfKept(ctx context.Context, dir, tip, shortID string) error {
 		if released {
 			return ErrResultReleased
 		}
-		return nil
+		return refuseIfHandled(ctx, dir, shortID)
 	}
 	restored, err := resultRestored(ctx, dir, tip)
 	if err != nil {
@@ -758,11 +769,16 @@ func resultRestored(ctx context.Context, dir, tip string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	out, err := git(ctx, dir, "log", "--first-parent", "--format=%B", keep+"..HEAD", "--")
+	records, err := trailerRecords(ctx, dir, "Factory-Restored", []string{"--first-parent", keep + "..HEAD"}, "Factory-Restored")
 	if err != nil {
 		return false, historyFailure(err)
 	}
-	return strings.Contains(out, "Factory-Restored: "+before), nil
+	for _, record := range records {
+		if record.hasTrailer("Factory-Restored", before) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // commitParentOf returns the first parent of a commit.

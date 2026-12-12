@@ -2,6 +2,7 @@ package projectsfolder
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path"
 	"path/filepath"
@@ -152,34 +153,30 @@ func sideOrEmpty(ctx context.Context, dir, rev, pagePath string) (string, error)
 // Factory-Supersedes or Factory-Released trailer decides, and git stops at that commit, so the
 // lookup does not read the whole history.
 func supersedeState(ctx context.Context, dir, shortID string) (superseded, released bool, err error) {
-	out, err := git(ctx, dir, "log", "--first-parent", "-n", "1", "-E", "--grep", "^Factory-(Supersedes|Released): "+shortID+"$", "--format=%B", "HEAD", "--")
+	records, err := trailerRecords(ctx, dir, shortID, []string{"--first-parent", "HEAD"}, "Factory-Supersedes", "Factory-Released")
 	if err != nil {
 		return false, false, historyFailure(err)
 	}
-	for _, line := range strings.Split(out, "\n") {
-		switch strings.TrimSpace(line) {
-		case "Factory-Supersedes: " + shortID:
-			superseded = true
-		case "Factory-Released: " + shortID:
-			released = true
+	for _, record := range records {
+		superseded = record.hasTrailer("Factory-Supersedes", shortID)
+		released = record.hasTrailer("Factory-Released", shortID)
+		if superseded || released {
+			return superseded, released, nil
 		}
 	}
-	return superseded, released, nil
+	return false, false, nil
 }
 
 // keptSupersedes returns the results a kept merge replaced, from its Factory-Supersedes trailers.
 func keptSupersedes(ctx context.Context, dir, keep string) ([]string, error) {
-	out, err := git(ctx, dir, "log", "-1", "--format=%B", keep, "--")
+	records, err := trailerRecords(ctx, dir, "", []string{"-n", "1", keep}, "Factory-Supersedes")
 	if err != nil {
 		return nil, historyFailure(err)
 	}
-	var ids []string
-	for _, line := range strings.Split(out, "\n") {
-		if id, ok := strings.CutPrefix(strings.TrimSpace(line), "Factory-Supersedes: "); ok {
-			ids = append(ids, id)
-		}
+	if len(records) == 0 {
+		return nil, nil
 	}
-	return ids, nil
+	return records[0]["Factory-Supersedes"], nil
 }
 
 // parseSupersedes splits a comma-separated list of short IDs, such as the result a combine
@@ -195,4 +192,40 @@ func parseSupersedes(list string) ([]string, error) {
 		}
 	}
 	return ids, nil
+}
+
+// refuseSettledOriginals refuses a combined result whose original, or a result it supersedes, is
+// already settled: kept, superseded or released by its own keep, or handled by a hand choice. The
+// combine stays pending for the person to discard, but nothing of it is kept.
+func refuseSettledOriginals(ctx context.Context, dir string, replaced []string) error {
+	for _, id := range replaced {
+		tip, err := revParse(ctx, dir, branchRef(id))
+		if err != nil {
+			return ErrUnsupportedLayout
+		}
+		if tip == "" {
+			continue
+		}
+		kept, err := resultKept(ctx, dir, tip)
+		if err != nil {
+			return err
+		}
+		if kept {
+			return ErrSettledElsewhere
+		}
+		superseded, released, err := supersedeState(ctx, dir, id)
+		if err != nil {
+			return err
+		}
+		if superseded || released {
+			return ErrSettledElsewhere
+		}
+		if err := refuseIfHandled(ctx, dir, id); err != nil {
+			if errors.Is(err, ErrResultHandled) {
+				return ErrSettledElsewhere
+			}
+			return err
+		}
+	}
+	return nil
 }
