@@ -27,6 +27,22 @@ async function serveFolder(route: Route) {
   return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
 }
 
+// schedulesAndHelpersClip is the page-coordinate box that holds the Schedules panel and the Helper sessions panel, with a margin.
+async function schedulesAndHelpersClip(page: Page) {
+  return page.evaluate(() => {
+    const rects = ['section.schedules-panel', 'section.worker-sessions-panel'].map((selector) => {
+      const rect = document.querySelector(selector)!.getBoundingClientRect();
+      return { top: rect.top + window.scrollY, bottom: rect.bottom + window.scrollY, left: rect.left, right: rect.right };
+    });
+    const margin = 16;
+    const x = Math.max(0, Math.min(...rects.map((rect) => rect.left)) - margin);
+    const y = Math.max(0, Math.min(...rects.map((rect) => rect.top)) - margin);
+    const right = Math.min(window.innerWidth, Math.max(...rects.map((rect) => rect.right)) + margin);
+    const bottom = Math.max(...rects.map((rect) => rect.bottom)) + margin;
+    return { x, y, width: right - x, height: bottom - y };
+  });
+}
+
 async function signIn(page: Page, fixture: Runtime) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
@@ -50,6 +66,15 @@ for (const width of [1280, 390]) {
       await expect(page.getByRole('region', { name: 'Helper sessions' }).locator('summary')).toBeVisible();
       await page.locator('header.topbar').screenshot({ path: `${dir}/nav-${width}-${scheme}.png` });
       await page.screenshot({ path: `${dir}/tasks-${width}-${scheme}.png` });
+
+      // The fixture has a schedule and many helper sessions, both below the first screen. Shoot them as one full-page crop.
+      const helpers = page.getByRole('region', { name: 'Helper sessions' });
+      await expect(page.locator('section.schedules-panel .schedule-row').first()).toBeAttached();
+      await expect(helpers.locator('summary')).toContainText(/Helper sessions \(\d+\+?\)/);
+      await page.screenshot({ path: `${dir}/tasks-schedules-helpers-${width}-${scheme}.png`, fullPage: true, clip: await schedulesAndHelpersClip(page) });
+      await helpers.locator('summary').click();
+      await expect(helpers.locator('.worker-session-table')).toBeVisible();
+      await page.screenshot({ path: `${dir}/tasks-schedules-helpers-open-${width}-${scheme}.png`, fullPage: true, clip: await schedulesAndHelpersClip(page) });
 
       await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
       const list = page.locator('section.working-on');
