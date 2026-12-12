@@ -250,6 +250,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			MarkProviderAttemptUncertain: manager.MarkProviderAttemptUncertainForAttempt,
 			RecordVerificationEvidence:   manager.RecordVerificationEvidenceForAttempt,
 			RecordProgress:               manager.RecordProgressForAttempt,
+			ChangedFiles:                 remoteChangesEvidence,
 		})
 		if err != nil {
 			closeStore()
