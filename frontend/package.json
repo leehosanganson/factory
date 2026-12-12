@@ -14,6 +14,7 @@
     "test:e2e": "tsc -p e2e/tsconfig.json --noEmit && playwright test"
   },
   "dependencies": {
+    "qrcode-generator": "2.0.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
-import { PhoneAlertsSaved, PhoneAlertsSetup, usePhoneAlerts } from './phone-alerts';
+import { PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
 import { threadLabel } from './thread-board';
 import type { Thread } from './thread-board';
 
@@ -291,7 +291,17 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
   const help = <button className="secondary" type="button" onClick={() => { window.open(phoneHelpUrl, '_blank', 'noopener'); }}>How to set this up</button>;
   const actions = <div className="notify-actions">{help}</div>;
 
-  if (s.linked) return <PhoneAlertsSaved s={s}/>;
+  if (s.linked) return <>{s.setupLink && <PhoneAlertsSetupCode s={s} link={s.setupLink}/>}<PhoneAlertsSaved s={s}/></>;
+  if (way === 'local' && operator) return <>
+    <p>Get alerts on your phone in one step. Factory makes a private ntfy link, saves it, and shows a code to scan with the free ntfy app.</p>
+    <p className="phone-alerts-privacy">Alerts go through the public ntfy.sh service, and anyone who knows the link can read the messages.</p>
+    <div className="notify-actions"><button type="button" disabled={s.busy} onClick={() => void s.oneTap()}>Get alerts on my phone</button></div>
+    <div className="phone-alerts-other">
+      <p><strong>Other ways</strong></p>
+      <p>{localLine} {phoneOptions(operator)}</p>
+      {actions}
+    </div>
+  </>;
   if (way === 'local') return <>
     <p>{localLine} {phoneOptions(operator)}</p>
     {actions}
