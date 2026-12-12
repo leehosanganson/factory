@@ -122,7 +122,7 @@ The operator dashboard can also reach an operator-only link-project API at `/v1/
 
 On the Settings page, operators see "Your projects folder": the folder's path, with a Copy button, and each project in it with a plain state: Ready, Needs version control, Too large, Rename this folder, Not available, or Secrets to remove. Actions are "Set up version control for <name>", "Create empty project" (a lowercase name), and "Check the folder again". Each action waits in the Worker's queue, one at a time, and the card reports the result in plain words. The card is hidden when the Controller has no folder.
 
-The first-run card on Requests offers a third option, "Use a folder in your projects folder". The project picker labels a folder project "(projects folder)". A finished request in a folder project shows "Your changes are saved in <project> on branch factory/<first 8 characters of the request ID>." Operators also get "Apply to project" and "Undo". A refusal is shown as a plain sentence, such as uncommitted changes in the project. Teammates see the saved-in line only. A zip download appears only when the request has one.
+The first-run card on Requests, shown only when the start choice is not offered, offers a third option, "Use a folder in your projects folder". The project picker labels a folder project "(projects folder)". A finished request in a folder project shows "Your changes are saved in <project> on branch factory/<first 8 characters of the request ID>." Operators also get "Apply to project" and "Undo". A refusal is shown as a plain sentence, such as uncommitted changes in the project. Teammates see the saved-in line only. A zip download appears only when the request has one.
 
 ## How Factory checks projects (operators)
 

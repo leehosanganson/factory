@@ -1,23 +1,30 @@
+import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { loadNotebooks, notebookHref, type NotebookSummary } from './notebooks';
 
 // StartChoice shows on the Requests page to an operator with no projects. With no notebooks either, it offers
-// the two ways to begin. With notebooks but no projects, it lists the notebooks. Teammates never see it.
-export function StartChoice({ repositories, folders }: { repositories: string[]; folders: string[] }) {
-  // undefined is still loading; null means the notebook list could not be read, so nothing is shown.
+// the two ways to begin as cards. With notebooks but no projects, it lists the notebooks. Teammates never see it.
+// When it offers neither, the fallback (the software setup block) is shown instead, so the two never appear together.
+export function StartChoice({ repositories, folders, fallback = null }: { repositories: string[]; folders: string[]; fallback?: ReactNode }) {
+  // The server lists notebook folders in repositories too, so a name is a project only if it is not a notebook.
+  // A repository that is not a folder project is a GitHub or link project, which is never a notebook: skip the list call.
+  const hasLinkedProject = repositories.some((name) => name !== 'local' && !folders.includes(name));
+  // undefined is still loading, so nothing is drawn yet; null means the notebook list could not be read.
   const [notebooks, setNotebooks] = useState<NotebookSummary[] | null>();
   useEffect(() => {
+    if (hasLinkedProject) return;
     let active = true;
     loadNotebooks()
       .then((value) => { if (active) setNotebooks(value); })
       .catch(() => { if (active) setNotebooks(null); });
     return () => { active = false; };
-  }, []);
-  if (!notebooks) return null;
+  }, [hasLinkedProject]);
+  if (hasLinkedProject) return <>{fallback}</>;
+  if (notebooks === undefined) return null;
+  if (notebooks === null) return <>{fallback}</>;
   const notebookNames = new Set(notebooks.map((notebook) => notebook.name));
-  // Notebooks are folders in the projects folder, so they are left out when counting projects.
-  const hasProjects = repositories.some((name) => name !== 'local') || folders.some((name) => !notebookNames.has(name));
-  if (hasProjects) return null;
+  const hasProjects = repositories.some((name) => name !== 'local' && !notebookNames.has(name));
+  if (hasProjects) return <>{fallback}</>;
   if (notebooks.length > 0) {
     return <section className="panel start-choice" aria-labelledby="your-notebooks-title">
       <p className="eyebrow">Notebooks</p>
@@ -35,9 +42,15 @@ export function StartChoice({ repositories, folders }: { repositories: string[];
     <p className="eyebrow">Start here</p>
     <h2 id="start-choice-title">What would you like to work on?</h2>
     <p className="muted">Pick one to begin. You can use both later.</p>
-    <div className="actions">
-      <a href="#notebooks/new">Write and organise with AI help (Notebooks)</a>
-      <a className="secondary" href="#add-project">Change a software project</a>
+    <div className="start-choice-cards">
+      <a className="start-choice-card" href="#notebooks/new">
+        <span className="start-choice-title">Write and organise with AI help (Notebooks)</span>
+        <span className="start-choice-text">Plan, write and research. Hand pages to AI helpers.</span>
+      </a>
+      <a className="start-choice-card" href="#add-project">
+        <span className="start-choice-title">Change a software project</span>
+        <span className="start-choice-text">Fix or change a website or app&apos;s code.</span>
+      </a>
     </div>
   </section>;
 }

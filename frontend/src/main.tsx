@@ -773,8 +773,7 @@ function App() {
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={goalHash}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
-    {session.role === 'operator' && <StartChoice repositories={session.repositories ?? []} folders={session.folder_projects ?? []}/>}
-    {session.role === 'operator' && !(session.repositories ?? []).some((name) => name !== 'local') && <FirstRunCard/>}
+    {session.role === 'operator' && <StartChoice repositories={session.repositories ?? []} folders={session.folder_projects ?? []} fallback={!(session.repositories ?? []).some((name) => name !== 'local') ? <FirstRunCard/> : null}/>}
     <div className="welcome requests-welcome"><div><h1>Requests</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p></div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
     <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'}/>
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
