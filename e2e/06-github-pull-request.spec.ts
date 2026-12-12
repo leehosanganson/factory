@@ -41,7 +41,7 @@ test.describe("@github", () => {
 
     await page.getByRole("banner").getByRole("link", { name: "Workbench", exact: true }).click();
     const draft = await addDraft(page, task, project);
-    await draft.getByRole("button", { name: "Queue" }).click();
+    await draft.getByRole("button", { name: "Send", exact: true }).click();
 
     const finished = page.getByRole("region", { name: "Finished" });
     await expect(finished.getByRole("article").filter({ hasText: task })).toHaveCount(1, { timeout: 120_000 });

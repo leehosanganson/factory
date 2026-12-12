@@ -13,8 +13,8 @@ const harness = process.env.E2E_HARNESS ?? "claude";
 const keyProvider = { codex: "openai", gemini: "google" }[harness] ?? "anthropic";
 const workerModel = { pi: "fake / scripted", codex: "openai / gpt-6.2-sol", opencode: "anthropic / claude-sonnet-5", gemini: "google / gemini-3.8-flash" }[harness] ?? "anthropic / sonnet";
 const noKeySaved = harness === "codex"
-  ? "No key saved. The Worker needs one: create a key at platform.openai.com."
-  : "No key saved. Without one, the Worker uses its own sign-in, if it has one.";
+  ? "No key saved. Factory's helper needs one: create a key at platform.openai.com."
+  : "No key saved. Without one, Factory's helper uses its own sign-in, if it has one.";
 
 const readiness = (page: Page) => page.getByRole("region", { name: "AI model settings", exact: true }).getByRole("status");
 
@@ -22,7 +22,7 @@ test("before a model is set up, new work is blocked with a pointer to AI model s
   await signIn(page);
   await expect(page.getByRole("heading", { name: "Next step: choose an AI model" })).toBeVisible();
   const draft = await addDraft(page, "a task written before setup");
-  await expect(draft.getByRole("button", { name: "Queue" })).toBeDisabled();
+  await expect(draft.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
   await shot(page, "04-setup-required");
 });
 
@@ -32,7 +32,7 @@ test("a model the Worker cannot use fails with a specific reason and is not used
   // The Worker's names are a select, so a typo is only possible through the Other path.
   await page.getByLabel("AI service name", { exact: true }).selectOption("other");
   await page.getByLabel("Other AI service name", { exact: true }).fill("openia");
-  await expect(page.getByText(/does not report an AI service named "openia"/)).toBeVisible();
+  await expect(page.getByText(/does not list an AI service named "openia"/)).toBeVisible();
   await page.getByLabel("Model name").fill("gpt-4o");
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
 
@@ -51,7 +51,7 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
   await page.getByLabel(`API key for ${keyProvider}`).fill("sk-e2e-not-the-fake-key");
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
-  await expect(page.getByText(/did not accept the Worker's login or key/)).toBeVisible();
+  await expect(page.getByText(/did not accept the login or key that Factory's helper uses/)).toBeVisible();
   await expect(page.getByText(/^A key is saved \(since/)).toBeVisible();
   await expect(page.getByLabel(`API key for ${keyProvider}`)).toHaveValue("");
   await shot(page, "14-api-key-saved");
@@ -70,6 +70,6 @@ test("the operator picks an installed model and one press saves, tests and uses 
   await page.getByRole("banner").getByRole("link", { name: /Factory/ }).click();
   await expect(page.getByRole("heading", { name: "Next step: choose an AI model" })).toHaveCount(0);
   const draft = await addDraft(page, "a task written after setup");
-  await expect(draft.getByRole("button", { name: "Queue" })).toBeEnabled();
+  await expect(draft.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
   await shot(page, "07-ready-with-draft");
 });

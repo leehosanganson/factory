@@ -210,10 +210,10 @@ test('an operator sees the notebook review wording on a finished notebook job', 
   await expectNoBannedNotebookWords(page, '.thread-result');
 });
 
-test('a notebook job keeps Technical details with its job ID, so a failed job can still be traced', async ({ page }) => {
+test('a notebook job keeps More details with its job ID, so a failed job can still be traced', async ({ page }) => {
   await openNotebookJob(page, (await fixture()).token);
   const review = page.locator('.thread-result');
-  await expect(review.locator('details.technical-details summary', { hasText: 'Technical details' })).toBeVisible();
+  await expect(review.locator('details.technical-details summary', { hasText: 'More details' })).toBeVisible();
   await expect(review.locator('details.technical-details .job-id')).toHaveText(`ID ${notebookJob.id}`);
 });
 

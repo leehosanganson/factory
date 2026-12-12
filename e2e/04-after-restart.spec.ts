@@ -16,7 +16,7 @@ test.describe("@after-restart", () => {
     await signIn(page);
     await expect(page.getByRole("heading", { name: "Next step: choose an AI model" })).toHaveCount(0);
     const draft = await addDraft(page, 'create after-restart.txt containing "still works"');
-    await draft.getByRole("button", { name: "Queue" }).click();
+    await draft.getByRole("button", { name: "Send", exact: true }).click();
 
     const finished = page.getByRole("region", { name: "Finished" });
     await expect(finished.getByRole("article")).toHaveCount(2, { timeout: 120_000 });

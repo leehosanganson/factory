@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import { ProjectSetupChecks } from './project-checks';
 
 type LinkProject = { alias: string; url: string; added_at?: string };
 type LinkStatus = { available: boolean; projects: LinkProject[] };
@@ -40,6 +41,8 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Errors>({});
+  // The link project just added, so its check choice can be offered before its first request.
+  const [checksFor, setChecksFor] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -78,6 +81,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
       const added = await call<LinkProject>(csrf, '', 'POST', { url: value });
       setStatus((previous) => previous && { ...previous, projects: [...previous.projects.filter((item) => item.alias !== added.alias), added] });
       setLink('');
+      setChecksFor(added.alias);
       onProjectsChanged();
       return `${added.alias} was added. The first request for it can take a little longer while Factory copies the project.`;
     });
@@ -118,6 +122,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
         <div className="actions"><button type="submit" disabled={busy || link.trim() === ''} aria-describedby={!busy && link.trim() === '' ? 'git-link-add-reason' : undefined}>Add link</button>{!busy && link.trim() === '' && <p className="muted disabled-reason" id="git-link-add-reason">Enter a public https:// link to add it.</p>}</div>
       </form>
     </>}
+    {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}
     <p role="status" className="github-note">{note}</p>
     {errors.general && <p className="error" role="alert">{errors.general}</p>}
   </section>;

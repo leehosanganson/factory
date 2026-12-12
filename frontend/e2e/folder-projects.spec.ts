@@ -136,7 +136,7 @@ test('the projects folder card shows the path, each state, and the picker label'
     await shot(page, `folder-card-${size.name}`);
   }
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Queue a request' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
   await expect(page.locator('option', { hasText: 'site (projects folder)' }).first()).toHaveCount(1);
 });
 

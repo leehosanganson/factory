@@ -522,6 +522,9 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .project-checks-settings .project-checks-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
 .project-checks-settings .project-checks-name { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 480px) { .project-checks-save { width: 100%; } }
+.project-setup-checks { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
+.project-setup-checks h3 { margin: 0 0 6px; }
+.project-setup-checks .project-checks-form { margin: 0; }
 /* ===== Project check presets (project-checks.tsx) — end ===== */
 /* Next-step controls on the GitHub and issue intake cards: buttons that move to the field that fixes a problem. */
 .github-settings .github-help { margin: 12px 0 0; }
