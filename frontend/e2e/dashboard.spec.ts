@@ -218,7 +218,7 @@ test('AI model settings offers known services and explains a model name until th
   expect(saves[1]).toMatchObject({ provider: 'local', model: 'safe-model' });
 });
 
-test('a newer test started elsewhere stops this check without confirming',{ tag: '@core' }, async ({ page }) => {
+test('a newer test started elsewhere stops this check without confirming', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   let settings = { revision: 1, validation: 0, provider: 'local', model: 'safe-model', status: '', confirmed: false };
   const actions: string[] = [];
