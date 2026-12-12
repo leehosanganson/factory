@@ -12,7 +12,7 @@ type GoalPullRequest = { thread_id: string; title: string; url: string; number: 
 type GoalDetail = { goal: Goal; progress: Progress; requests: GoalRequest[]; pull_requests: GoalPullRequest[] };
 
 const base = '/ui/api/v1';
-const loadFailure = 'Factory could not load goals. Refresh the page to try again.';
+const loadFailure = 'Factory could not load your goals. Try again.';
 
 async function goalCall<T>(path: string, method = 'GET', csrf = '', body?: unknown): Promise<T> {
   const headers: Record<string, string> = {};
@@ -64,14 +64,17 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
   const [failed, setFailed] = useState(false);
   const [creating, setCreating] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState(false);
   useEffect(() => {
     let active = true;
-    setFailed(false);
+    setPending(true);
     goalCall<{ goals: GoalListItem[] }>(`/goals${project ? `?project=${encodeURIComponent(project)}` : ''}`)
-      .then((value) => { if (active) setGoals(value.goals); })
-      .catch(() => { if (active) setFailed(true); });
+      .then((value) => { if (active) { setGoals(value.goals); setFailed(false); } })
+      .catch(() => { if (active) setFailed(true); })
+      .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
-  }, [project]);
+  }, [project, attempt]);
   const shown = goals?.filter((goal) => showClosed || !goal.closed);
   return (
     <section className="goals-page" aria-labelledby="goals-title">
@@ -90,7 +93,7 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
           </select>
           <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
         </div>
-        {failed && <p className="notice error" role="alert">{loadFailure}</p>}
+        {failed && <p className="notice" role="status">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
         {!failed && !goals && <p className="muted" role="status">Loading goals…</p>}
         {goals && goals.length === 0 && <div className="empty">
           <p>{"Goals group your requests toward one outcome, like 'Launch the spring menu'."}</p>
@@ -295,19 +298,23 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
   disabled?: boolean;
   // hideWhenEmpty omits the picker when the project has no open goals, or when the goals did not load.
   // The request composer uses it: a failed fetch there means "no goal", so the composer keeps its height
-  // and shows no note. Pages that have a goal to show keep the "Could not load goals" note.
+  // and shows no note. Pages that have a goal to show keep the note and its Try again button.
   hideWhenEmpty?: boolean;
   help?: string;
 }) {
   const [loaded, setLoaded] = useState<{ repository: string; goals: Goal[]; failed: boolean }>();
+  const [attempt, setAttempt] = useState(0);
+  const [pending, setPending] = useState(false);
   useEffect(() => {
     let active = true;
     if (!repository) return () => { active = false; };
+    setPending(true);
     goalCall<{ goals: GoalListItem[] }>(`/goals?project=${encodeURIComponent(repository)}`, 'GET', csrf)
       .then((result) => { if (active) setLoaded({ repository, goals: result.goals.filter((goal) => !goal.closed), failed: false }); })
-      .catch(() => { if (active) setLoaded({ repository, goals: [], failed: true }); });
+      .catch(() => { if (active) setLoaded({ repository, goals: [], failed: true }); })
+      .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
-  }, [repository, csrf]);
+  }, [repository, csrf, attempt]);
   const list = loaded?.repository === repository ? loaded : undefined;
   const failed = list?.failed ?? false;
   const options: GoalRef[] = (list?.goals ?? []).map((goal) => ({ id: goal.id, name: goal.name }));
@@ -321,7 +328,7 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
         {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
       </select>
       {help && <p className="muted">{help}</p>}
-      {failed && <p className="muted">Could not load goals</p>}
+      {failed && <p className="muted" role="status">Factory could not load the goals for this project. <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
       {!repository && <p className="muted">Choose a project to pick a goal.</p>}
     </>
   );

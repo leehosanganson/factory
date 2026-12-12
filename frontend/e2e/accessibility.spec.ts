@@ -19,7 +19,32 @@ async function runtimeFixture(testInfo: TestInfo): Promise<Runtime> {
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 
+// mockSideData answers the goal, saved request, weekly digest and project check routes with realistic data. The
+// fixture server does not allow these routes, so without this the side panels and This week would show load errors.
+// It is registered before sign-in, so every page in this spec sees it.
+async function mockSideData(page: Page) {
+  const goal = {
+    id: 'goal_spring', project: 'fixture', name: 'Launch the spring menu', description: 'Every item on the spring menu is live on the website.',
+    closed: false, can_edit: true, created_by: 'Submitter', created_at: created, updated_at: created,
+    progress: { total: 3, done: 1, in_progress: 2, needs_attention: 0 },
+  };
+  await page.route('**/ui/api/v1/goals**', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { goals: [goal] } }) : route.fallback()));
+  const template = { id: 'tpl-spring', project: 'fixture', name: 'Update the menu page', task: 'Update the spring menu page.', agent: '', can_edit: true, created_by: 'Submitter', created_at: created, updated_at: created };
+  await page.route('**/ui/api/v1/templates**', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { templates: [template] } }) : route.fallback()));
+  const week = {
+    truncated: false, week_start: '2026-12-07', week_end: '2026-12-14', previous_week_start: '2026-11-30', next_week_start: '2026-12-14',
+    current_week_start: '2026-12-07', timezone: 'UTC', counts: { finished: 1, needs_attention: 1, in_progress: 1, waiting: 0 },
+    finished: [{ id: 'req-done', status: 'done', created_at: created, finished_at: '2026-12-09T10:00:00Z', title: 'Ship the login page', project: 'fixture' }],
+    needs_attention: [{ id: 'req-answer', status: 'needs_answer', created_at: created, title: 'Pick a database', needs_answer: true }],
+    in_progress: [{ id: 'req-work', status: 'in_progress', created_at: created, title: 'Refactor billing' }],
+    waiting: [],
+  };
+  await page.route('**/ui/api/v1/digest**', (route) => route.fulfill({ json: week }));
+  await page.route('**/ui/api/v1/projects/*/checks', (route) => (route.request().method() === 'GET' ? route.fulfill({ json: { preset: 'automatic' } }) : route.fallback()));
+}
+
 async function signIn(page: Page, fixture: Runtime, token: string) {
+  await mockSideData(page);
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();

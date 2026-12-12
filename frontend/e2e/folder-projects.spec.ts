@@ -75,7 +75,7 @@ async function open(page: Page, options: { repositories: string[]; folderProject
   await page.route('**/ui/session', withProjects);
   await page.route('**/ui/login', withProjects);
   // The goal picker loads goals for the chosen project; an empty list keeps the page free of
-  // a "Could not load goals" note that has nothing to do with the folder under test.
+  // a goal load failure note that has nothing to do with the folder under test.
   await page.route('**/ui/api/v1/goals**', (route: Route) => route.fulfill({ json: { goals: [] } }));
   await page.route('**/ui/api/v1/folder/**', (route: Route) => {
     const request = route.request();

@@ -10,7 +10,7 @@ const created = '2026-01-01T12:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
 const checkButton = 'Tell Factory how to check this project';
 
-async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> } }, role: 'operator' | 'submitter', job: Record<string, unknown>, preset = 'automatic') {
+async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> } }, role: 'operator' | 'submitter', job: Record<string, unknown>, preset = 'automatic', failedReads = 0) {
   const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
@@ -25,6 +25,11 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
     }
     await route.fulfill({ json: { preset: saved.current } });
   });
+  // Reads fail first, so a test can check the retry. Registered after the route above, so it answers first.
+  let failures = failedReads;
+  await page.route('**/ui/api/v1/projects/*/checks', (route) => (failures > 0 && route.request().method() === 'GET'
+    ? (failures--, route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } }))
+    : route.fallback()));
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -44,6 +49,17 @@ test('the operator sees the check choice on an unchecked result and saves a pres
   await page.getByRole('radio', { name: /Check the website's pages and links/ }).check();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future requests in this project. This result stays as it is.');
+});
+
+test('a choice that cannot be read says so, and Try again reads it', async ({ page }, testInfo) => {
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 1);
+  await page.getByRole('button', { name: checkButton, exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Factory could not read the current choice.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await page.locator('.project-checks-panel').getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.getByRole('radio', { name: /Check the website's pages and links/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+  await expect(page.getByRole('status').filter({ hasText: 'Factory could not read the current choice.' })).toHaveCount(0);
 });
 
 test('a teammate does not see the check choice on an unchecked result', async ({ page }, testInfo) => {
@@ -84,4 +100,14 @@ test('cancelling a settings change closes the form and returns focus to its butt
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('radio', { name: /Automatic/ })).toHaveCount(0);
   await expect(change).toBeFocused();
+});
+
+test('a current choice that cannot be read in Settings says so, and Try again reads it', async ({ page }, testInfo) => {
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 1);
+  await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('link', { name: 'Settings', exact: true })).first().click();
+  const notice = page.getByRole('status').filter({ hasText: 'Factory could not read the current choice.' });
+  await expect(notice).toBeVisible();
+  await notice.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(page.locator('.project-checks-current').filter({ hasText: 'Currently:' }).first()).toBeVisible();
 });

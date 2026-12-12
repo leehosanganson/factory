@@ -478,14 +478,48 @@ test('operator sees the recovery count and can refresh it without inferring Work
 
   await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }), { times: 1 });
   await refresh.click();
-  await expect(count).toHaveText('Unavailable');
+  await expect(count).toHaveText('Not loaded');
   await expect(panel).not.toContainText('private diagnostic');
 
   await refresh.click();
   await expect(count).toHaveText('0');
   await page.route(operationsURL, (route) => route.fulfill({ json: { running: 9 } }), { times: 1 });
   await refresh.click();
-  await expect(count).toHaveText('Unavailable');
+  await expect(count).toHaveText('Not loaded');
+});
+
+test('a recovery count that cannot be read says so, and Try again reads it', async ({ page }) => {
+  const fixture = await runtime();
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Requests needing recovery' });
+  const count = panel.getByRole('status');
+  await expect(count).toHaveText('0');
+
+  const operationsURL = '**/ui/api/v1/operations';
+  await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }), { times: 1 });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(count).toHaveText('Not loaded');
+  await expect(panel).not.toContainText('private diagnostic');
+  const retry = panel.getByRole('button', { name: 'Try again', exact: true });
+  await expect(retry).toBeVisible();
+
+  await page.route(operationsURL, (route) => route.fulfill({ json: { recovery_needed: 2, running: 1 } }), { times: 1 });
+  await retry.click();
+  await expect(count).toHaveText('2');
+  await expect(panel.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(operationsURL, async (route) => { await held; await route.fulfill({ json: { recovery_needed: 3, running: 1 } }); }, { times: 1 });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(count).toHaveText('Loading…');
+  await expect(panel).not.toContainText('could not load');
+  release();
+  await expect(count).toHaveText('3');
+  await expect(panel).not.toContainText('could not load');
 });
 
 test('signing out cancels a pending recovery count before entering the submitter workbench', async ({ page }) => {
