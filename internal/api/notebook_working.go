@@ -94,21 +94,9 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 	}
 	waiting := map[string]map[string]bool{}
 	for _, name := range asked {
-		data, ok, _ := h.answerNotebookCall(r, "working", name, map[string]string{})
-		if !ok {
-			continue
+		if set, ok := h.notebookWaitingShortIDs(r, name); ok {
+			waiting[name] = set
 		}
-		var answer struct {
-			ShortIDs []string `json:"short_ids"`
-		}
-		if err := json.Unmarshal(data, &answer); err != nil {
-			continue
-		}
-		set := map[string]bool{}
-		for _, shortID := range answer.ShortIDs {
-			set[shortID] = true
-		}
-		waiting[name] = set
 	}
 	items := []workingHandOff{}
 	for _, item := range found {
@@ -126,6 +114,26 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string][]workingHandOff{"hand_offs": items})
+}
+
+// notebookWaitingShortIDs asks one notebook's Worker which results still wait for review, by the
+// 8-character short ID of their job. The bool is false when the Worker did not answer.
+func (h *Handler) notebookWaitingShortIDs(r *http.Request, name string) (map[string]bool, bool) {
+	data, ok, _ := h.answerNotebookCall(r, "working", name, map[string]string{})
+	if !ok {
+		return nil, false
+	}
+	var answer struct {
+		ShortIDs []string `json:"short_ids"`
+	}
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return nil, false
+	}
+	set := map[string]bool{}
+	for _, shortID := range answer.ShortIDs {
+		set[shortID] = true
+	}
+	return set, true
 }
 
 // readyNotebookNames lists the ready notebooks in the folder report, or returns nil when the report is stale.

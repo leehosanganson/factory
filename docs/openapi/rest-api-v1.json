@@ -972,7 +972,7 @@
       "get": {
         "operationId": "getDigest",
         "summary": "Get the weekly digest of Requests",
-        "description": "Groups the caller's visible Threads for one calendar week into finished, needs attention, in progress, and waiting to start. Visibility is the same as the board: submitters see only Threads attributed to their principal, and operators see the operator board's redacted projection. Weeks run Monday to the next Monday at midnight in the time zone named by tz; week_start defaults to the current week. Finished Threads are those whose status is done and whose completed_at, or updated_at when not explicitly completed, falls inside the week. Open groups list Threads still open now that were created before the week ends. Title, project, and pull_request are returned only to the Thread's submitter. Reads are read-only and create no records.",
+        "description": "Groups the caller's visible Threads for one calendar week into finished, needs attention, in progress, and waiting to start. Visibility is the same as the board: submitters see only Threads attributed to their principal, and operators see the operator board's redacted projection. Weeks run Monday to the next Monday at midnight in the time zone named by tz; week_start defaults to the current week. Finished Threads are those whose status is done and whose completed_at, or updated_at when not explicitly completed, falls inside the week. Open groups list Threads still open now that were created before the week ends. Title, project, and pull_request are returned only to the Thread's submitter. For the operator's own hand-offs to notebooks, notebook and, when changes wait for review, review_job_id are returned instead of project; a notebook's Worker is asked which results wait, and an unanswered Worker leaves review_job_id out. Reads are read-only and create no records.",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
@@ -1751,7 +1751,9 @@
           "needs_answer": { "type": "boolean" },
           "title": { "type": "string", "description": "Only for the Thread's submitter." },
           "project": { "type": "string", "description": "Repository alias. Only for the Thread's submitter." },
-          "pull_request": { "type": "object", "description": "Only for the Thread's submitter, on finished Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } }
+          "pull_request": { "type": "object", "description": "Only for the Thread's submitter, on finished Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } },
+          "notebook": { "type": "string", "description": "Notebook name, for a hand-off to a notebook. Only for the operator who submitted it; project is then empty." },
+          "review_job_id": { "type": "string", "description": "The hand-off whose changes wait for the operator's review. Only for the operator who submitted it." }
         }
       },
       "ThreadNotificationPage": {
