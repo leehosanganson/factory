@@ -1,0 +1,617 @@
+package restserver
+
+import (
+	"bytes"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"math/big"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	// TeammatePrincipalPrefix starts the principal ID of every teammate account.
+	TeammatePrincipalPrefix = "tm-"
+	// MaxWebAccounts caps the setup-directory accounts, removed teammates included.
+	MaxWebAccounts         = 100
+	minPasswordBytes       = 16
+	maxPasswordBytes       = 1024
+	startingPasswordLength = 24
+	// startingPasswordAlphabet leaves out characters that are easy to misread (0, O, 1, l, I, i, o).
+	startingPasswordAlphabet = "23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ"
+	maxTeammateNameRunes     = 80
+)
+
+var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "enabled": true, "must_change_password": true, "created_at": true}
+
+// accountFile is the setup-directory account file. Version 1 holds only the
+// operator's fields; version 2 adds the optional teammate fields. The store
+// always writes version 2.
+type accountFile struct {
+	Version  int           `json:"version"`
+	Accounts []accountJSON `json:"accounts"`
+}
+
+type accountJSON struct {
+	Username           string  `json:"username"`
+	PrincipalID        string  `json:"principal_id"`
+	Salt               string  `json:"salt"`
+	PasswordHash       string  `json:"password_hash"`
+	Role               *string `json:"role,omitempty"`
+	DisplayName        *string `json:"display_name,omitempty"`
+	Enabled            *bool   `json:"enabled,omitempty"`
+	MustChangePassword *bool   `json:"must_change_password,omitempty"`
+	CreatedAt          *string `json:"created_at,omitempty"`
+}
+
+type storedAccount struct {
+	Username    string
+	PrincipalID string
+	Role        string
+	Salt        []byte
+	Hash        []byte
+	DisplayName string
+	Enabled     bool
+	MustChange  bool
+	CreatedAt   string
+	teammate    bool
+}
+
+// Teammate is a teammate account as the operator sees it. It carries no password material.
+type Teammate struct {
+	Username           string
+	PrincipalID        string
+	Name               string
+	Enabled            bool
+	MustChangePassword bool
+	CreatedAt          string
+}
+
+// Account is the identity a successful password sign-in resolves to. It is
+// valid only while AccountStore.Current still reports it.
+type Account struct {
+	Username   string
+	Principal  Principal
+	generation uint64
+	credential string
+}
+
+// Credential fingerprints the password and enabled state the sign-in used. A
+// session keeps it and ends once AccountStore.CredentialCurrent no longer matches.
+func (a Account) Credential() string { return a.credential }
+
+// AccountError is a refusal the operator or a teammate can act on. Code is
+// machine-readable; Message is plain language and safe to show.
+type AccountError struct {
+	Code    string
+	Message string
+}
+
+func (e *AccountError) Error() string { return e.Message }
+
+var (
+	errAccountsUnavailable = &AccountError{Code: "unavailable", Message: "Factory could not save the account change. Reload and try again."}
+	errTeammateRemoved     = &AccountError{Code: "removed", Message: "This teammate was removed. Their username stays reserved, so add them again with a new username."}
+)
+
+// AccountStore holds the setup-directory accounts: the operator and the
+// teammates the operator adds. It loads the file on first use and keeps its
+// state current, so changes apply without a restart. Writers are serialized,
+// and each change is published as one atomic file replacement.
+type AccountStore struct {
+	path       string
+	operatorID string
+	configured []PrincipalConfig
+	mu         sync.Mutex
+	loaded     bool
+	generation uint64
+	accounts   []storedAccount
+}
+
+// OpenAccountStore prepares the store for the account file at path. It reads
+// nothing until first use. principals are the server's configured principals,
+// whose IDs a teammate may not take.
+func OpenAccountStore(path, operatorID string, principals []PrincipalConfig) *AccountStore {
+	return &AccountStore{path: path, operatorID: operatorID, configured: principals}
+}
+
+// Check reports whether the account file is present and valid. An absent file
+// returns an error that wraps os.ErrNotExist.
+func (s *AccountStore) Check() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ensureLoadedLocked()
+}
+
+// Ready reports whether accounts can be used for sign-in.
+func (s *AccountStore) Ready() bool {
+	return s.Check() == nil
+}
+
+func (s *AccountStore) ensureLoadedLocked() error {
+	if s.loaded {
+		return nil
+	}
+	if _, err := os.Lstat(s.path); err != nil {
+		return err
+	}
+	data, err := readPasswordFile(s.path)
+	if err != nil {
+		return err
+	}
+	accounts, err := parseAccountFile(data, s.operatorID, s.configured)
+	if err != nil {
+		return err
+	}
+	s.accounts, s.loaded = accounts, true
+	s.generation++
+	return nil
+}
+
+// Authenticate checks a username and password. A removed teammate fails like an
+// unknown account.
+func (s *AccountStore) Authenticate(username, password string) (Account, bool) {
+	if len(username) > 64 || len(password) > 1024 || password == "" {
+		return Account{}, false
+	}
+	s.mu.Lock()
+	if s.ensureLoadedLocked() != nil {
+		s.mu.Unlock()
+		return Account{}, false
+	}
+	index := s.indexLocked(username)
+	salt, want := make([]byte, 16), make([]byte, 32)
+	var record storedAccount
+	if index >= 0 {
+		record = s.accounts[index]
+		salt, want = record.Salt, record.Hash
+	}
+	generation := s.generation
+	s.mu.Unlock()
+	got, err := pbkdf2.Key(sha256.New, password, salt, PasswordIterations, 32)
+	if err != nil || subtle.ConstantTimeCompare(got, want) != 1 || index < 0 || !record.Enabled {
+		return Account{}, false
+	}
+	return Account{Username: record.Username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: generation, credential: record.credential()}, true
+}
+
+// Current reports whether nothing has changed since account was checked, so a
+// sign-in that raced with an add, reset or removal is refused.
+func (s *AccountStore) Current(account Account) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.generation == account.generation
+}
+
+// CredentialCurrent reports whether username is still an enabled account whose
+// password and enabled state match credential. Sessions check it on every request,
+// so a reset or removal ends them even when the handler's session sweep did not run.
+func (s *AccountStore) CredentialCurrent(username, credential string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ensureLoadedLocked() != nil {
+		return false
+	}
+	index := s.indexLocked(username)
+	return index >= 0 && s.accounts[index].Enabled && s.accounts[index].credential() == credential
+}
+
+// MustChange reports whether username must choose a new password before it uses Factory.
+func (s *AccountStore) MustChange(username string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index := s.indexLocked(username)
+	return index >= 0 && s.accounts[index].Enabled && s.accounts[index].MustChange
+}
+
+// Teammates lists every teammate account, removed ones included, in file order.
+func (s *AccountStore) Teammates() []Teammate {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ensureLoadedLocked() != nil {
+		return nil
+	}
+	teammates := []Teammate{}
+	for _, account := range s.accounts {
+		if account.teammate {
+			teammates = append(teammates, account.view())
+		}
+	}
+	return teammates
+}
+
+// AddTeammate creates an enabled teammate who must change the starting password
+// at first sign-in. The starting password is returned once and never stored in
+// readable form.
+func (s *AccountStore) AddTeammate(name, username string) (Teammate, string, error) {
+	name = strings.TrimSpace(name)
+	if !validTeammateName(name) {
+		return Teammate{}, "", &AccountError{Code: "invalid_name", Message: "Enter the teammate's name, up to 80 characters."}
+	}
+	if !webUsernamePattern.MatchString(username) {
+		return Teammate{}, "", &AccountError{Code: "invalid_username", Message: "Use a username of letters, numbers, dashes or underscores, starting with a letter or number, up to 64 characters."}
+	}
+	password, err := startingPassword()
+	if err != nil {
+		return Teammate{}, "", errAccountsUnavailable
+	}
+	salt, hash, err := hashPassword(password)
+	if err != nil {
+		return Teammate{}, "", errAccountsUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.ensureLoadedLocked(); err != nil {
+		return Teammate{}, "", errAccountsUnavailable
+	}
+	principalID := TeammatePrincipalPrefix + username
+	if s.indexLocked(username) >= 0 || s.principalConfiguredLocked(principalID) {
+		return Teammate{}, "", &AccountError{Code: "username_taken", Message: "That username is already used on this server. Choose another."}
+	}
+	if len(s.accounts) >= MaxWebAccounts {
+		return Teammate{}, "", &AccountError{Code: "account_limit", Message: "This server has reached its limit of 100 accounts, including removed teammates."}
+	}
+	record := storedAccount{Username: username, PrincipalID: principalID, Role: "submitter", Salt: salt, Hash: hash, DisplayName: name, Enabled: true, MustChange: true, CreatedAt: time.Now().UTC().Format(time.RFC3339), teammate: true}
+	next := append(slices.Clone(s.accounts), record)
+	if err := s.commitLocked(next); err != nil {
+		return Teammate{}, "", err
+	}
+	return record.view(), password, nil
+}
+
+// ResetTeammate gives an enabled teammate a new starting password and requires
+// a change at the next sign-in. The starting password is returned once.
+func (s *AccountStore) ResetTeammate(username string) (Teammate, string, error) {
+	password, err := startingPassword()
+	if err != nil {
+		return Teammate{}, "", errAccountsUnavailable
+	}
+	salt, hash, err := hashPassword(password)
+	if err != nil {
+		return Teammate{}, "", errAccountsUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index, err := s.teammateLocked(username)
+	if err != nil {
+		return Teammate{}, "", err
+	}
+	if !s.accounts[index].Enabled {
+		return Teammate{}, "", errTeammateRemoved
+	}
+	next := slices.Clone(s.accounts)
+	next[index].Salt, next[index].Hash, next[index].MustChange = salt, hash, true
+	if err := s.commitLocked(next); err != nil {
+		return Teammate{}, "", err
+	}
+	return next[index].view(), password, nil
+}
+
+// RemoveTeammate disables a teammate. The record stays, so the principal ID and
+// username are not reused and past requests still show the name. Removing a
+// removed teammate changes nothing.
+func (s *AccountStore) RemoveTeammate(username string) (Teammate, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index, err := s.teammateLocked(username)
+	if err != nil {
+		return Teammate{}, err
+	}
+	if !s.accounts[index].Enabled {
+		return s.accounts[index].view(), nil
+	}
+	next := slices.Clone(s.accounts)
+	next[index].Enabled = false
+	if err := s.commitLocked(next); err != nil {
+		return Teammate{}, err
+	}
+	return next[index].view(), nil
+}
+
+// ChangePassword lets a teammate who knows the current password choose a new
+// one, and clears the must-change flag. It returns the account's new credential,
+// which the teammate's own session adopts.
+func (s *AccountStore) ChangePassword(username, currentPassword, newPassword string) (string, error) {
+	if len(newPassword) < minPasswordBytes || len(newPassword) > maxPasswordBytes {
+		return "", &AccountError{Code: "invalid_password", Message: "Use a new password of at least 16 characters."}
+	}
+	if newPassword == currentPassword {
+		return "", &AccountError{Code: "same_password", Message: "Choose a password that is different from the current one."}
+	}
+	s.mu.Lock()
+	index, err := s.teammateLocked(username)
+	var record storedAccount
+	if err == nil {
+		record = s.accounts[index]
+		if !record.Enabled {
+			err = errTeammateRemoved
+		}
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	got, err := pbkdf2.Key(sha256.New, currentPassword, record.Salt, PasswordIterations, 32)
+	if err != nil || subtle.ConstantTimeCompare(got, record.Hash) != 1 {
+		return "", &AccountError{Code: "wrong_password", Message: "The current password is not right."}
+	}
+	salt, hash, err := hashPassword(newPassword)
+	if err != nil {
+		return "", errAccountsUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index, err = s.teammateLocked(username)
+	if err != nil {
+		return "", err
+	}
+	if !s.accounts[index].Enabled {
+		return "", errTeammateRemoved
+	}
+	if !bytes.Equal(s.accounts[index].Hash, record.Hash) {
+		return "", &AccountError{Code: "changed_elsewhere", Message: "Your password was changed elsewhere. Sign in again."}
+	}
+	next := slices.Clone(s.accounts)
+	next[index].Salt, next[index].Hash, next[index].MustChange = salt, hash, false
+	if err := s.commitLocked(next); err != nil {
+		return "", err
+	}
+	return next[index].credential(), nil
+}
+
+// teammateLocked returns the index of a teammate record. The caller holds mu.
+func (s *AccountStore) teammateLocked(username string) (int, error) {
+	if err := s.ensureLoadedLocked(); err != nil {
+		return -1, errAccountsUnavailable
+	}
+	index := s.indexLocked(username)
+	if index < 0 {
+		return -1, &AccountError{Code: "not_found", Message: "No teammate has that username."}
+	}
+	if !s.accounts[index].teammate {
+		return -1, &AccountError{Code: "not_teammate", Message: "Only teammates can be changed here."}
+	}
+	return index, nil
+}
+
+func (s *AccountStore) indexLocked(username string) int {
+	for i, account := range s.accounts {
+		if account.Username == username {
+			return i
+		}
+	}
+	return -1
+}
+
+func (s *AccountStore) principalConfiguredLocked(principalID string) bool {
+	if principalID == s.operatorID {
+		return true
+	}
+	for _, principal := range s.configured {
+		if principal.ID == principalID {
+			return true
+		}
+	}
+	return false
+}
+
+// commitLocked publishes next as the account file and makes it current. A failed
+// write drops the loaded state, so the next use reads what is on disk.
+func (s *AccountStore) commitLocked(next []storedAccount) error {
+	doc := accountFile{Version: 2, Accounts: make([]accountJSON, 0, len(next))}
+	for _, account := range next {
+		doc.Accounts = append(doc.Accounts, account.json())
+	}
+	data, err := json.Marshal(doc)
+	if err == nil {
+		err = writeFileAtomic(s.path, data)
+	}
+	s.generation++
+	if err != nil {
+		s.loaded, s.accounts = false, nil
+		return errAccountsUnavailable
+	}
+	s.accounts, s.loaded = next, true
+	return nil
+}
+
+// writeFileAtomic replaces path with data through a synced temporary file in
+// the same directory, so a reader sees either the old file or the new one.
+// os.CreateTemp makes the file owner-only (0600).
+func writeFileAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	file, err := os.CreateTemp(dir, ".web-passwords-*")
+	if err != nil {
+		return err
+	}
+	temp := file.Name()
+	if err := writeSynced(file, data); err != nil {
+		_ = os.Remove(temp)
+		return err
+	}
+	if err := os.Rename(temp, path); err != nil {
+		_ = os.Remove(temp)
+		return err
+	}
+	dirFile, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	err = dirFile.Sync()
+	_ = dirFile.Close()
+	return err
+}
+
+func writeSynced(file *os.File, data []byte) error {
+	_, err := file.Write(data)
+	if err == nil {
+		err = file.Sync()
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}
+
+// credential fingerprints the password and enabled state of a stored account.
+func (a storedAccount) credential() string {
+	state := append(slices.Clone(a.Salt), a.Hash...)
+	if a.Enabled {
+		state = append(state, 1)
+	} else {
+		state = append(state, 0)
+	}
+	sum := sha256.Sum256(state)
+	return hex.EncodeToString(sum[:])
+}
+
+func (a storedAccount) view() Teammate {
+	return Teammate{Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt}
+}
+
+func (a storedAccount) json() accountJSON {
+	role, enabled, mustChange := a.Role, a.Enabled, a.MustChange
+	out := accountJSON{Username: a.Username, PrincipalID: a.PrincipalID, Salt: hex.EncodeToString(a.Salt), PasswordHash: hex.EncodeToString(a.Hash), Role: &role, Enabled: &enabled, MustChangePassword: &mustChange}
+	if a.DisplayName != "" {
+		name := a.DisplayName
+		out.DisplayName = &name
+	}
+	if a.CreatedAt != "" {
+		created := a.CreatedAt
+		out.CreatedAt = &created
+	}
+	return out
+}
+
+// parseAccountFile validates the account file. Version 1 files hold only the
+// operator and enabled configured submitters, as the strict loader does.
+// Version 2 files may also hold teammates, whose principal IDs are derived from
+// their usernames.
+func parseAccountFile(data []byte, operatorID string, configured []PrincipalConfig) ([]storedAccount, error) {
+	invalid := errors.New("invalid web password file")
+	if validatePasswordJSON(data, true) != nil {
+		return nil, invalid
+	}
+	var doc accountFile
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || (doc.Version != 1 && doc.Version != 2) || len(doc.Accounts) == 0 || len(doc.Accounts) > MaxWebAccounts {
+		return nil, invalid
+	}
+	submitters, ids := map[string]bool{}, map[string]bool{}
+	for _, principal := range configured {
+		ids[principal.ID] = true
+		if principal.Enabled && principal.Role == "submitter" {
+			submitters[principal.ID] = true
+		}
+	}
+	seen := map[string]bool{}
+	accounts := make([]storedAccount, 0, len(doc.Accounts))
+	for _, a := range doc.Accounts {
+		account, err := a.stored(doc.Version, operatorID, submitters, ids)
+		if err != nil || seen[account.Username] {
+			return nil, invalid
+		}
+		seen[account.Username] = true
+		accounts = append(accounts, account)
+	}
+	return accounts, nil
+}
+
+func (a accountJSON) stored(version int, operatorID string, submitters, configured map[string]bool) (storedAccount, error) {
+	invalid := errors.New("invalid web password account")
+	salt, saltErr := hex.DecodeString(a.Salt)
+	hash, hashErr := hex.DecodeString(a.PasswordHash)
+	if !webUsernamePattern.MatchString(a.Username) || saltErr != nil || hashErr != nil || len(salt) != 16 || len(hash) != 32 {
+		return storedAccount{}, invalid
+	}
+	account := storedAccount{Username: a.Username, PrincipalID: a.PrincipalID, Salt: salt, Hash: hash, Enabled: true}
+	if version == 1 {
+		if a.Role != nil || a.DisplayName != nil || a.Enabled != nil || a.MustChangePassword != nil || a.CreatedAt != nil {
+			return storedAccount{}, invalid
+		}
+		switch {
+		case a.PrincipalID == operatorID:
+			account.Role = "operator"
+		case submitters[a.PrincipalID]:
+			account.Role = "submitter"
+		default:
+			return storedAccount{}, invalid
+		}
+		return account, nil
+	}
+	if a.Role == nil || a.Enabled == nil {
+		return storedAccount{}, invalid
+	}
+	account.Role, account.Enabled = *a.Role, *a.Enabled
+	if a.MustChangePassword != nil {
+		account.MustChange = *a.MustChangePassword
+	}
+	if a.DisplayName != nil {
+		account.DisplayName = *a.DisplayName
+	}
+	if a.CreatedAt != nil {
+		account.CreatedAt = *a.CreatedAt
+	}
+	switch {
+	case account.Role == "operator":
+		if a.PrincipalID != operatorID || !account.Enabled || account.MustChange {
+			return storedAccount{}, invalid
+		}
+	case account.Role == "submitter" && submitters[a.PrincipalID]:
+	case account.Role == "submitter" && a.PrincipalID == TeammatePrincipalPrefix+a.Username && a.PrincipalID != operatorID && !configured[a.PrincipalID]:
+		if !validTeammateName(account.DisplayName) {
+			return storedAccount{}, invalid
+		}
+		account.teammate = true
+	default:
+		return storedAccount{}, invalid
+	}
+	return account, nil
+}
+
+func validTeammateName(name string) bool {
+	if name == "" || utf8.RuneCountInString(name) > maxTeammateNameRunes {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func startingPassword() (string, error) {
+	limit := big.NewInt(int64(len(startingPasswordAlphabet)))
+	out := make([]byte, startingPasswordLength)
+	for i := range out {
+		n, err := rand.Int(rand.Reader, limit)
+		if err != nil {
+			return "", err
+		}
+		out[i] = startingPasswordAlphabet[n.Int64()]
+	}
+	return string(out), nil
+}
+
+func hashPassword(password string) (salt, hash []byte, err error) {
+	salt = make([]byte, 16)
+	if _, err = rand.Read(salt); err != nil {
+		return nil, nil, err
+	}
+	hash, err = pbkdf2.Key(sha256.New, password, salt, PasswordIterations, 32)
+	return salt, hash, err
+}

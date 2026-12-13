@@ -32,10 +32,18 @@ type threadOwnerFields struct {
 	OwnerMine bool   `json:"owner_mine"`
 }
 
+// people returns the people the server can name right now.
+func (h *Handler) people() []Person {
+	if h.config.LivePeople != nil {
+		return h.config.LivePeople()
+	}
+	return h.config.People
+}
+
 // personName is the name shown for a principal: its display name, or its ID when
 // it has none or is no longer configured.
 func (h *Handler) personName(id string) string {
-	for _, person := range h.config.People {
+	for _, person := range h.people() {
 		if person.ID == id {
 			return person.label()
 		}
@@ -61,7 +69,7 @@ func (h *Handler) threadOwner(owner, callerID string) threadOwnerFields {
 
 // assignableOwner reports whether id names an enabled submitter or operator.
 func (h *Handler) assignableOwner(id string) bool {
-	for _, person := range h.config.People {
+	for _, person := range h.people() {
 		if person.ID == id {
 			return person.Enabled && (person.Role == "submitter" || person.Role == "operator")
 		}
@@ -82,7 +90,7 @@ type peopleResponse struct {
 // sorted by name. It exposes no role, credential or disabled principal.
 func (h *Handler) listPeople(w http.ResponseWriter) {
 	people := []personView{}
-	for _, person := range h.config.People {
+	for _, person := range h.people() {
 		if person.Enabled && (person.Role == "submitter" || person.Role == "operator") {
 			people = append(people, personView{ID: person.ID, Name: person.label()})
 		}
