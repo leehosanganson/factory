@@ -820,3 +820,11 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .helper-dot { width: 9px; height: 9px; margin-top: .4em; border-radius: 50%; background: var(--muted); flex: none; }
 .helper-status-ok .helper-dot { background: var(--ok); }
 .helper-status-warn .helper-dot { background: var(--warn); }
+.draft-setup { margin: 0 0 16px; }
+.draft-setup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); }
+.draft-setup-bar p { margin: 0; }
+.draft-setup-bar button { min-height: 44px; }
+.draft-setup-card { margin-top: 12px; padding: 16px; }
+.draft-setup-card h3 { margin: 0 0 4px; }
+.draft-setup-card .harness-form { margin: 12px 0; }
+.draft-setup-note { margin: 0 0 16px; }
