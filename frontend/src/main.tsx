@@ -193,7 +193,19 @@ function ChangedFiles({ job, teammate = false, operator = false, source, singleA
     {/* The zip is how the owner gets the whole change, so its button is the main action below the list. */}
     {!job.pull_request && (job.download || job.folder_result) && <DeliveryLine jobs={[job]} operator={operator} source={source} singleAttempt={singleAttempt}/>}
     {job.download && <p className="secondary-action"><a className="download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download>Download the changed files (.zip)</a></p>}
+    {job.download && job.verification?.checks?.some((check) => check.name === 'website') && <WebsiteSteps/>}
   </div>;
+}
+// WebsiteSteps tells the owner of a website project how to get the downloaded change onto the live site. A website
+// project is one Factory checked as a website, so the steps show only where they apply.
+function WebsiteSteps() {
+  return <details className="website-steps"><summary>How to put this on your website</summary><ol>
+    <li>Download the changed files and open the zip.</li>
+    <li>Open your web host's file manager, or the app you use to upload your site.</li>
+    <li>Upload each file from the zip's <strong>files</strong> folder to the same place on your site. It replaces the old file.</li>
+    <li>If READ-ME.txt in the zip lists files to delete, delete them on your site too.</li>
+    <li>Open your website and check the changed pages.</li>
+  </ol></details>;
 }
 // deliveryLine says where the newest finished change went, in one line near the top of the result.
 // A published pull request is named; without GitHub the change comes back as a zip, which the owner can download.
