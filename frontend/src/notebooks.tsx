@@ -900,10 +900,14 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   );
 }
 
+// finishedRequestMessage says a follow-up was refused because its request is already complete. The server's code is thread_closed.
+const finishedRequestMessage = "This request is finished, so it can't take more changes. Start a new request from the notebook.";
+
 // refusalMessage says a refused request in plain words. An invalid request this large is almost always one that is too long.
 function refusalMessage(caught: unknown, task: string): string {
   if (caught instanceof NotebookError && caught.code === 'not_ready') return 'Factory is starting up or busy. Nothing was sent, and your text is kept.';
   if (caught instanceof NotebookError && caught.code === 'invalid_request' && new TextEncoder().encode(task).length >= tooLongBytes) return tooLongMessage;
+  if (caught instanceof NotebookError && caught.code === 'thread_closed') return finishedRequestMessage;
   return messageOf(caught);
 }
 
@@ -1448,7 +1452,7 @@ function ReviewRegionBlocks({ region }: { region: ReviewRegion }) {
 }
 
 // NotebookReview shows one agent result. Level 1 is the result's own page; level 3 is inside a request.
-export function NotebookReview({ name, jobID, csrf, operator, level, standalone = false }: { name: string; jobID: string; csrf: string; operator: boolean; level: 1 | 3; standalone?: boolean }) {
+export function NotebookReview({ name, jobID, csrf, operator, level, standalone = false, threadID = '' }: { name: string; jobID: string; csrf: string; operator: boolean; level: 1 | 3; standalone?: boolean; threadID?: string }) {
   const [review, setReview] = useState<ReviewResult>();
   const [loadError, setLoadError] = useState<ReviewLoad>('');
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -1465,6 +1469,17 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const [elsewhere, setElsewhere] = useState(false);
   const [combineJob, setCombineJob] = useState<JobStatus>();
   const [settled, setSettled] = useState(0);
+  // Ask for changes sends more instructions on the result's Thread. The thread id comes from the page when it is known,
+  // and otherwise from the Working on list, which names the Thread of each hand-off whose changes wait for review.
+  const [askOpen, setAskOpen] = useState(false);
+  const [changes, setChanges] = useState('');
+  const [sendingChanges, setSendingChanges] = useState(false);
+  const [changesError, setChangesError] = useState('');
+  const [changesSent, setChangesSent] = useState(false);
+  const [lookedUpThread, setLookedUpThread] = useState('');
+  const changeAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
+  const askButton = useRef<HTMLButtonElement>(null);
+  const changesField = useRef<HTMLTextAreaElement>(null);
   const inFlight = useRef(false);
   // An Idempotency-Key is kept until its request is answered, so a retry after a lost reply does not run twice.
   const keys = useRef<Partial<Record<ReviewAction, string>>>({});
@@ -1473,6 +1488,20 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const headingID = `review-heading-${jobID}`;
   const Heading = level === 1 ? 'h1' : 'h3';
   const Subheading = level === 1 ? 'h2' : 'h4';
+
+  const askable = operator && !!review && outcome === '' && !review.kept && !released && !elsewhere;
+  useEffect(() => {
+    if (!askable || threadID) return;
+    let active = true;
+    notebookCall<{ hand_offs: WorkingHandOff[] }>('/working')
+      .then((value) => { if (active) setLookedUpThread(value.hand_offs.find((item) => item.notebook === name && item.job_id === jobID)?.thread_id ?? ''); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [askable, threadID, name, jobID]);
+  // The field takes focus when the form opens, so a keyboard user can start typing at once.
+  useEffect(() => {
+    if (askOpen) changesField.current?.focus();
+  }, [askOpen]);
 
   useEffect(() => {
     if (!operator) return;
@@ -1674,6 +1703,35 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
     }
   }
 
+  const askThread = threadID || lookedUpThread;
+  // sendChanges sends the instructions as a follow-up on the result's Thread. An identical retry reuses its Idempotency-Key.
+  async function sendChanges(event: FormEvent) {
+    event.preventDefault();
+    const task = changes.trim();
+    if (task === '' || !askThread) return;
+    const body = { repository: name, task };
+    const fingerprint = JSON.stringify(body);
+    if (!changeAttempt.current || changeAttempt.current.fingerprint !== fingerprint) changeAttempt.current = { fingerprint, key: crypto.randomUUID() };
+    const key = changeAttempt.current.key;
+    setSendingChanges(true);
+    setChangesError('');
+    try {
+      await jobCall<{ job: JobStatus }>(`/v1/threads/${encodeURIComponent(askThread)}/jobs`, 'POST', csrf, body, key);
+      changeAttempt.current = null;
+      setChanges('');
+      setAskOpen(false);
+      setChangesSent(true);
+    } catch (caught) {
+      setChangesError(refusalMessage(caught, task));
+    } finally {
+      setSendingChanges(false);
+    }
+  }
+  const cancelChanges = () => {
+    setAskOpen(false);
+    askButton.current?.focus();
+  };
+
   const asks: Record<ReviewAction, string> = { keep: keepWords, 'keep-rest': keepSomeAsk(keepablePages.length, cannotKeepPages), discard: discardWords, restore: restoreWords, combine: combineWords, ...choiceAsks };
   const yes: Record<ReviewAction, string> = { keep: 'Yes, keep these changes', 'keep-rest': `Yes, keep the ${pageCount(keepablePages.length)}`, discard: 'Yes, discard these changes', restore: 'Yes, restore it', combine: 'Yes, combine the changes', ...choiceYes };
   const busyWords: Record<ReviewAction, string> = { keep: 'Keeping…', 'keep-rest': 'Keeping…', discard: 'Discarding…', restore: 'Restoring…', combine: 'Starting…', mine: 'Keeping…', factory: 'Applying…', both: 'Keeping…' };
@@ -1781,7 +1839,22 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
             {!kept && !released && clash && !elsewhere && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
             {!kept && <button type="button" className="secondary" data-action="discard" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
             {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
+            {askable && askThread && <button type="button" className="secondary" data-action="ask" ref={askButton} aria-expanded={askOpen} onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Ask for changes</button>}
           </div>
+          {changesSent && askable && <p role="status" className="notebook-status">Sent. When the new result is ready, find it under Working on or on the Requests page.</p>}
+          {askOpen && askable && askThread && (
+            <form className="notebook-form review-ask" onSubmit={sendChanges} aria-labelledby={`${headingID}-ask`}>
+              <h3 id={`${headingID}-ask`}>Ask for changes</h3>
+              <label htmlFor={`${headingID}-changes`}>What should change?</label>
+              <textarea id={`${headingID}-changes`} ref={changesField} className="page-textarea" rows={4} value={changes} disabled={sendingChanges} aria-describedby={`${headingID}-changes-help`} aria-invalid={changesError ? true : undefined} onChange={(event) => setChanges(event.target.value)} />
+              <p id={`${headingID}-changes-help`} className="muted">The agent tries again from your notebook as it is now and sees the most recent earlier result in this request that changed this notebook. Its new result will wait for review. This result stays here until you keep or discard it.</p>
+              {changesError && <p role="alert" className="notebook-error">{changesError}</p>}
+              <div className="actions">
+                <button type="submit" disabled={sendingChanges || changes.trim() === ''}>{sendingChanges ? 'Sending…' : 'Send'}</button>
+                <button type="button" className="secondary" onClick={cancelChanges} disabled={sendingChanges}>Cancel</button>
+              </div>
+            </form>
+          )}
         </>
       )}
       {!standalone && <p className="review-open"><a href={notebookResultHref(name, jobID)}>Open this review on its own page</a></p>}
