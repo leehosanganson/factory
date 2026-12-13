@@ -177,6 +177,8 @@ test('a misspelled AI service name offers the listed service it most likely mean
   // A name far from every listed service gets the spelling hint but no guess.
   await typed.fill('my-local-llm');
   await expect(page.getByText(/does not list an AI service named "my-local-llm"/)).toBeVisible();
+  // The hint names the listed services as the list above shows them, and points there to pick one.
+  await expect(page.locator('#harness-provider-hint')).toContainText('It lists: Anthropic, OpenAI. To use one of those, choose it under AI service name.');
   await expect(page.getByText(/Did you mean/)).toHaveCount(0);
   // Two swapped letters point to OpenAI, and the typed model is kept when the helper lists it for that service.
   await typed.fill('openia');
