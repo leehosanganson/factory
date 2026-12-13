@@ -6,9 +6,10 @@ import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storag
 import { StartFromTemplate } from './request-templates';
 import { GoalSelect } from './goals';
 import { setupBlockedReason } from './draft-setup';
+import { ownerWords, type Person } from './thread-owner';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
-export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number } };
+export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; owner?: string; owner_name?: string; owner_mine?: boolean };
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string; error?: string };
@@ -31,6 +32,14 @@ export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued
 
 // laneHolds reports whether a lane shows requests with this status. Needs attention also holds requests that need the owner's answer.
 // answerPending is the owner's question. A teammate never sees one, so the badge and the answer-first sort skip teammate rows.
+// matchesOwnerFilter keeps the rows for the owner filter: any, me, none, or id:<person> for one person.
+function matchesOwnerFilter(thread: Thread, filter: string) {
+  if (filter === 'any') return true;
+  if (filter === 'me') return thread.owner_mine === true;
+  if (filter === 'none') return !thread.owner;
+  return thread.owner === filter.slice('id:'.length);
+}
+
 const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
 const laneHolds = (laneStatus: string | null, status: string) => laneStatus === 'need_attention' ? status === 'need_attention' || status === 'needs_answer' : laneStatus === status;
 
@@ -41,7 +50,7 @@ const submittedLanes = [
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
 
-export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope }: {
+export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
   threads: Thread[];
   selectedID?: string;
   onSelect: (id: string) => void;
@@ -54,6 +63,9 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   // scope is which requests the board lists; onScope is set only for submitters, who can switch it.
   scope?: 'mine' | 'project';
   onScope?: (scope: 'mine' | 'project') => void;
+  // people fills the owner filter; morePages is true when older requests exist beyond the loaded rows.
+  people?: Person[];
+  morePages?: boolean;
 }) {
   const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
   const [composeTask, setComposeTask] = useState(loadCompose);
@@ -61,6 +73,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   const [composeGoal, setComposeGoal] = useState('');
   useEffect(() => saveDrafts(drafts), [drafts]);
   const [query, setQuery] = useState('');
+  const [ownerFilter, setOwnerFilter] = useState('any');
   const editReturn = useRef<string | null>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const editField = useRef<HTMLTextAreaElement | null>(null);
@@ -144,7 +157,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   const awaitingAnswer = threads.filter(answerPending);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}<div className="ticket-board">
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</select></span><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>
+      {ownerFilter !== 'any' && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}<div className="ticket-board">
     {scope !== 'project' && <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Kept in this tab until you send or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you send a draft.</p>
@@ -196,7 +210,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     </section>}
     {submittedLanes.map(({ id, title, status, description }) => {
       // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner.
-      const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(answerPending(b)) - Number(answerPending(a)));
+      const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(answerPending(b)) - Number(answerPending(a)));
       if (status === null && !rows.length) return null;
       return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
         <div className="lane-heading">
@@ -222,6 +236,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : ''}`}>{threadWords(thread)}</span>{thread.status === 'done' && thread.pull_request && <span className="ticket-state ticket-badge-pr">PR #{thread.pull_request.number}</span>}</div>
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
             {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {thread.project}</span>}</span>}
+            {ownerWords(thread) && <span className="ticket-meta ticket-owner">Owner: {ownerWords(thread)}</span>}
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated <span className="ticket-when">{new Date(thread.updated_at).toLocaleString()}</span></time>
           </article>) : <p className="lane-empty">No requests here.</p>}
         </div>

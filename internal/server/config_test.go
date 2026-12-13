@@ -669,3 +669,37 @@ func writeConfig(t *testing.T, content string) string {
 	}
 	return path
 }
+
+func TestPrincipalDisplayNameIsOptionalAndValidated(t *testing.T) {
+	base := `"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"api_key_file":"/run/key"`
+	principal := func(name string) string {
+		return `,"principals":[{"id":"admin","role":"operator","token_file":"/run/admin.json","enabled":true` + name + `}]`
+	}
+	config, err := LoadConfig(writeConfig(t, `{`+base+principal("")+`}`))
+	if err != nil || config.Principals[0].DisplayName != "" {
+		t.Fatalf("omitted display_name should load empty: %+v err=%v", config.Principals, err)
+	}
+	config, err = LoadConfig(writeConfig(t, `{`+base+principal(`,"display_name":"Ms. Éloïse Müller"`)+`}`))
+	if err != nil || config.Principals[0].DisplayName != "Ms. Éloïse Müller" {
+		t.Fatalf("valid display_name=%+v err=%v", config.Principals, err)
+	}
+	eighty := strings.Repeat("é", 80)
+	if _, err := LoadConfig(writeConfig(t, `{`+base+principal(`,"display_name":"`+eighty+`"`)+`}`)); err != nil {
+		t.Fatalf("80-rune display_name rejected: %v", err)
+	}
+	for _, name := range []string{
+		`""`,
+		`"   "`,
+		`" Alice"`,
+		`"Alice "`,
+		`"` + strings.Repeat("a", 81) + `"`,
+		`"Ali\u0000ce"`,
+		`"Ali\nce"`,
+		`"Ali\u007fce"`,
+		`1`,
+	} {
+		if _, err := LoadConfig(writeConfig(t, `{`+base+principal(`,"display_name":`+name)+`}`)); err == nil {
+			t.Errorf("LoadConfig accepted display_name %s", name)
+		}
+	}
+}

@@ -49,6 +49,11 @@ func newTestHandler(t *testing.T, manager restjobs.Manager, ready func() bool) *
 
 func newPrincipalTestHandler(t *testing.T, manager restjobs.Manager, principals ...restserver.PrincipalConfig) *Handler {
 	t.Helper()
+	return newPrincipalTestHandlerWithPeople(t, manager, nil, principals...)
+}
+
+func newPrincipalTestHandlerWithPeople(t *testing.T, manager restjobs.Manager, people []Person, principals ...restserver.PrincipalConfig) *Handler {
+	t.Helper()
 	config := restserver.Config{APIKeyFile: writeAPIKey(t, testAPIKey), Principals: principals}
 	for _, item := range principals {
 		token := item.ID + "-named-token"
@@ -87,6 +92,7 @@ func newPrincipalTestHandler(t *testing.T, manager restjobs.Manager, principals 
 		RepositoryAliases:   map[string]struct{}{"widget": {}},
 		Ready:               func() bool { return true },
 		ReadyError:          func(context.Context) error { return nil },
+		People:              people,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -900,7 +906,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["thread"], &thread); err != nil {
 				t.Fatalf("decode %s Thread: %v", label, err)
 			}
-			threadFields := assertKeys(label+" Thread", thread, "id", "status", "created_at", "updated_at", "title")
+			threadFields := assertKeys(label+" Thread", thread, "id", "status", "created_at", "updated_at", "title", "owner_mine")
 			wantThreadStatus := restjobs.ThreadStatusInProgress
 			if terminal {
 				wantThreadStatus = restjobs.ThreadStatusDone
@@ -1334,7 +1340,7 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err := json.Unmarshal(pageFields["threads"], &firstSummaries); err != nil || len(firstSummaries) != 1 {
 		t.Fatalf("decode first-page summaries: count=%d err=%v", len(firstSummaries), err)
 	}
-	currentFields := assertKeys("current summary", firstSummaries[0], "id", "status", "created_at", "updated_at")
+	currentFields := assertKeys("current summary", firstSummaries[0], "id", "status", "created_at", "updated_at", "owner_mine")
 	var currentID, currentStatus string
 	var currentCreatedAt, currentUpdatedAt time.Time
 	if err := json.Unmarshal(currentFields["id"], &currentID); err != nil {
@@ -1376,7 +1382,7 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err := json.Unmarshal(olderFields["threads"], &olderSummaries); err != nil || len(olderSummaries) != 1 {
 		t.Fatalf("decode continuation summaries: count=%d err=%v", len(olderSummaries), err)
 	}
-	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "status", "created_at", "updated_at", "completed_at")
+	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "status", "created_at", "updated_at", "completed_at", "owner_mine")
 	var completedID, completedStatus string
 	var completedCreatedAt, completedUpdatedAt, completedAt time.Time
 	for key, target := range map[string]*time.Time{

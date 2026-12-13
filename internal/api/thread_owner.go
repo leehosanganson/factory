@@ -1,0 +1,159 @@
+package restapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"sort"
+	"unicode/utf8"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+// Person is a configured principal the server can name. It carries no
+// credential: only the ID, the name shown for it, its role and whether it is enabled.
+type Person struct {
+	ID      string
+	Name    string
+	Role    string
+	Enabled bool
+}
+
+// threadOwnerFields is the owner label a Thread projection carries. The owner is
+// the person responsible for a request; it grants no control, so every control
+// still checks the submitter.
+type threadOwnerFields struct {
+	Owner     string `json:"owner,omitempty"`
+	OwnerName string `json:"owner_name,omitempty"`
+	OwnerMine bool   `json:"owner_mine"`
+}
+
+// personName is the name shown for a principal: its display name, or its ID when
+// it has none or is no longer configured.
+func (h *Handler) personName(id string) string {
+	for _, person := range h.config.People {
+		if person.ID == id {
+			return person.label()
+		}
+	}
+	return id
+}
+
+// label is the name shown for the person: its name, or its ID when it has none.
+func (p Person) label() string {
+	if p.Name == "" {
+		return p.ID
+	}
+	return p.Name
+}
+
+// threadOwner projects a Thread's owner label for callerID; an unassigned Thread projects no owner.
+func (h *Handler) threadOwner(owner, callerID string) threadOwnerFields {
+	if owner == "" {
+		return threadOwnerFields{}
+	}
+	return threadOwnerFields{Owner: owner, OwnerName: h.personName(owner), OwnerMine: owner == callerID}
+}
+
+// assignableOwner reports whether id names an enabled submitter or operator.
+func (h *Handler) assignableOwner(id string) bool {
+	for _, person := range h.config.People {
+		if person.ID == id {
+			return person.Enabled && (person.Role == "submitter" || person.Role == "operator")
+		}
+	}
+	return false
+}
+
+type personView struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type peopleResponse struct {
+	People []personView `json:"people"`
+}
+
+// listPeople returns the enabled submitters and operators who can own a request,
+// sorted by name. It exposes no role, credential or disabled principal.
+func (h *Handler) listPeople(w http.ResponseWriter) {
+	people := []personView{}
+	for _, person := range h.config.People {
+		if person.Enabled && (person.Role == "submitter" || person.Role == "operator") {
+			people = append(people, personView{ID: person.ID, Name: person.label()})
+		}
+	}
+	sort.Slice(people, func(i, j int) bool {
+		if people[i].Name != people[j].Name {
+			return people[i].Name < people[j].Name
+		}
+		return people[i].ID < people[j].ID
+	})
+	writeJSON(w, http.StatusOK, peopleResponse{People: people})
+}
+
+// threadOwnerInput requires the owner key; an empty string clears the owner.
+type threadOwnerInput struct {
+	Owner *string `json:"owner"`
+}
+
+type threadOwnerResponse struct {
+	ID string `json:"id"`
+	threadOwnerFields
+}
+
+// assignThreadOwner changes a Thread's owner label; an empty owner clears it.
+// Only the submitter, the current owner, or an operator may change it; anyone
+// else gets 404.
+func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
+	threadStore, ok := h.manager.(restjobs.ThreadStore)
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
+		return
+	}
+	contentTypes := r.Header.Values("Content-Type")
+	if len(contentTypes) != 1 {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json.")
+		return
+	}
+	if mediaType, _, err := mime.ParseMediaType(contentTypes[0]); err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json.")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, int64(h.config.MaxRequestBodyBytes)))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "body_too_large", "Request body is too large.")
+		} else {
+			writeError(w, http.StatusBadRequest, "malformed_json", "Request body is invalid.")
+		}
+		return
+	}
+	if !utf8.Valid(body) || validateJSONShape(body) != nil {
+		writeError(w, http.StatusBadRequest, "malformed_json", "Request body is invalid.")
+		return
+	}
+	var input threadOwnerInput
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil || input.Owner == nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	owner := *input.Owner
+	if owner != "" && !h.assignableOwner(owner) {
+		writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an enabled submitter or operator on this server, or empty to clear the owner.")
+		return
+	}
+	snapshot, err := threadStore.AssignThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", owner)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, threadOwnerResponse{ID: snapshot.Thread.ID, threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, caller.ID)})
+}

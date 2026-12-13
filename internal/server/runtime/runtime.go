@@ -439,6 +439,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		MaxTaskBytes:        config.Limits.TaskBytes,
 		RepositoryAliases:   repositoryAliases(config.Repositories),
 		DashboardOperatorID: dashboardOperatorID,
+		People:              principalPeople(config.Principals),
 		GitHubWebhook:       webhook,
 		RemoteWorkerAPI:     remoteWorkerAPI,
 		ModelKeysFile:       modelKeysFile,
@@ -755,6 +756,20 @@ func processBootIDWithReader(reader io.Reader) (string, error) {
 		return "", errors.New("generate worker boot ID: secure random source unavailable")
 	}
 	return hex.EncodeToString(value[:]), nil
+}
+
+// principalPeople names each configured principal for the API. It carries no
+// token file: a principal without a display name is shown by its ID.
+func principalPeople(principals []restserver.PrincipalConfig) []restapi.Person {
+	people := make([]restapi.Person, 0, len(principals))
+	for _, principal := range principals {
+		name := principal.DisplayName
+		if name == "" {
+			name = principal.ID
+		}
+		people = append(people, restapi.Person{ID: principal.ID, Name: name, Role: principal.Role, Enabled: principal.Enabled})
+	}
+	return people
 }
 
 func principalsConfigured(config restserver.Config) bool {

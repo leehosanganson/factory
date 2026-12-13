@@ -22,6 +22,8 @@ type dashboardThreadResponse struct {
 	Queued bool `json:"queued,omitempty"`
 	// PullRequest is the pull request a succeeded Job published. Owners only.
 	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
+	// threadOwnerFields names the person responsible for the request. It is a label only.
+	threadOwnerFields
 }
 
 type dashboardThreadPage struct {
@@ -126,11 +128,11 @@ type dashboardThreadAppendResponse struct {
 
 // projectDashboardThreadSummaries exposes a Thread title only to ownerID, the
 // principal whose Thread listing this is. Threads submitted by anyone else keep
-// the redacted ID-and-status projection.
-func projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID string) []dashboardThreadResponse {
+// the redacted ID-and-status projection. Every row names its owner.
+func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID string) []dashboardThreadResponse {
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt}
+		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, threadOwnerFields: h.threadOwner(thread.Owner, ownerID)}
 		if ownerID != "" && thread.Submitter == ownerID {
 			row.Title = thread.Title
 			row.Stopping, row.Queued = thread.Stopping, thread.Queued
@@ -151,10 +153,10 @@ func threadTitleFor(snapshot restjobs.ThreadSnapshot, ownerID string) string {
 	return restjobs.ThreadTitle(snapshot.Jobs)
 }
 
-func projectDashboardThread(thread restjobs.Thread, title string) dashboardThreadResponse {
+func (h *Handler) projectDashboardThread(thread restjobs.Thread, title, callerID string) dashboardThreadResponse {
 	return dashboardThreadResponse{
 		ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
-		Completed: thread.CompletedAt, Title: title,
+		Completed: thread.CompletedAt, Title: title, threadOwnerFields: h.threadOwner(thread.Owner, callerID),
 	}
 }
 

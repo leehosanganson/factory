@@ -153,16 +153,16 @@ func (s *PostgresStore) AdmitThreadJobAs(threadID, key, principalID string, requ
 }
 
 func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by FROM factory_threads WHERE id=$1`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at FROM factory_threads WHERE id=$1`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND submitter=$2`
 		args = append(args, principalID)
 	}
 	var thread Thread
-	var completedAt sql.NullTime
-	var completedBy sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy); errors.Is(err, sql.ErrNoRows) {
+	var completedAt, ownerAt sql.NullTime
+	var completedBy, ownerBy sql.NullString
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread record")
@@ -172,6 +172,10 @@ func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, pr
 	}
 	if completedBy.Valid {
 		thread.CompletedBy = completedBy.String
+	}
+	thread.OwnerChangedBy = ownerBy.String
+	if ownerAt.Valid {
+		thread.OwnerChangedAt = &ownerAt.Time
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,
 		(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),

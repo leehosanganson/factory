@@ -59,7 +59,7 @@ func populatedPreviewFixture() *previewFixture {
 		})
 		f.threads = append(f.threads, restjobs.Thread{
 			ID: fmt.Sprintf("thread-%02d", i), Status: restjobs.ThreadStatusDone, CreatedAt: at, UpdatedAt: at,
-			Submitter: "PRIVATE_THREAD_OWNER", JobIDs: []string{"PRIVATE_MEMBER_JOB"}, CompletedAt: &at, CompletedBy: "PRIVATE_COMPLETER",
+			Submitter: "PRIVATE_THREAD_OWNER", Owner: "PRIVATE_OWNER", JobIDs: []string{"PRIVATE_MEMBER_JOB"}, CompletedAt: &at, CompletedBy: "PRIVATE_COMPLETER",
 		})
 	}
 	f.jobs[0].ID = `<script>alert("job")</script>&`
@@ -113,7 +113,7 @@ func TestLocalPreviewAllowlistedSummariesAndBoundedListing(t *testing.T) {
 			t.Error("cookie or token changed the anonymous preview")
 		}
 		firstBody = body
-		for _, marker := range []string{"PRIVATE_", "2097", "987654321", "876543210", "job-25", "thread-25"} {
+		for _, marker := range []string{"PRIVATE_", "PRIVATE_OWNER", "2097", "987654321", "876543210", "job-25", "thread-25"} {
 			if strings.Contains(body, marker) {
 				t.Errorf("preview leaked non-allowlisted value %q", marker)
 			}

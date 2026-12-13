@@ -23,7 +23,7 @@ func TestOperatorJobDetailHidesAgentQuestion(t *testing.T) {
 
 func TestThreadSummaryQueuedIsOwnerOnly(t *testing.T) {
 	summaries := []restjobs.ThreadSummary{{ID: "thread-1", Submitter: "alice", Status: restjobs.ThreadStatusInProgress, Queued: true}}
-	owner := projectDashboardThreadSummaries(summaries, "alice")
+	owner := (&Handler{}).projectDashboardThreadSummaries(summaries, "alice")
 	if len(owner) != 1 || !owner[0].Queued {
 		t.Fatalf("owner projection = %+v; want queued", owner)
 	}
@@ -34,7 +34,7 @@ func TestThreadSummaryQueuedIsOwnerOnly(t *testing.T) {
 	if !strings.Contains(string(encoded), `"queued":true`) {
 		t.Fatalf("owner JSON lacks queued flag: %s", encoded)
 	}
-	other := projectDashboardThreadSummaries(summaries, "bob")
+	other := (&Handler{}).projectDashboardThreadSummaries(summaries, "bob")
 	if len(other) != 1 || other[0].Queued {
 		t.Fatalf("other projection = %+v; want no queued flag", other)
 	}

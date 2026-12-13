@@ -153,7 +153,7 @@ func (s *SQLiteStore) AdmitThreadJobAs(threadID, key, principalID string, reques
 }
 
 func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by FROM factory_threads WHERE id=?`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at FROM factory_threads WHERE id=?`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND submitter=?`
@@ -161,8 +161,8 @@ func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, prin
 	}
 	var thread Thread
 	var createdAt string
-	var completedAt, completedBy sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy); errors.Is(err, sql.ErrNoRows) {
+	var completedAt, completedBy, ownerBy, ownerAt sql.NullString
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read SQLite Thread record")
@@ -181,6 +181,14 @@ func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, prin
 			return ThreadSnapshot{}, errors.New("decode SQLite Thread completion timestamp")
 		}
 		thread.CompletedAt = &completed
+	}
+	thread.OwnerChangedBy = ownerBy.String
+	if ownerAt.Valid {
+		changed, parseErr := time.Parse(time.RFC3339Nano, ownerAt.String)
+		if parseErr != nil {
+			return ThreadSnapshot{}, errors.New("decode SQLite Thread owner timestamp")
+		}
+		thread.OwnerChangedAt = &changed
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT job_id FROM factory_thread_jobs WHERE thread_id=? ORDER BY position`, id)
 	if err != nil {

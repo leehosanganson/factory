@@ -80,9 +80,9 @@ func teammateStatus(status restjobs.ThreadStatus) restjobs.ThreadStatus {
 	return status
 }
 
-func projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) teammateThreadRow {
+func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) teammateThreadRow {
 	mine := thread.Submitter == callerID
-	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle}
+	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle, threadOwnerFields: h.threadOwner(thread.Owner, callerID)}
 	if mine {
 		row.Title = thread.Title
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
@@ -92,7 +92,7 @@ func projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) te
 	return teammateThreadRow{dashboardThreadResponse: row, Project: thread.Repository, Mine: mine}
 }
 
-func projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot) teammateThreadDetailResponse {
+func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, callerID string) teammateThreadDetailResponse {
 	jobs := make([]teammateThreadJobResponse, 0, len(snapshot.Jobs))
 	for index, job := range snapshot.Jobs {
 		jobs = append(jobs, projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1))
@@ -101,6 +101,7 @@ func projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot) teammateThrea
 		dashboardThreadResponse: dashboardThreadResponse{
 			ID: snapshot.Thread.ID, Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 			Completed: snapshot.Thread.CompletedAt, Title: restjobs.ThreadPublicTitle(snapshot.Jobs),
+			threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, callerID),
 		},
 	}
 	if len(snapshot.Jobs) > 0 {
