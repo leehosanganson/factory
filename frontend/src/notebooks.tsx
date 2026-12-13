@@ -1316,6 +1316,23 @@ const reviewCannotKeep = "Can't keep";
 // cannotKeepWords summarises the pages Factory cannot keep, above Keep. The server keeps a result only when
 // every page in it can be kept, so Keep saves none of the result while any page is listed here.
 const cannotKeepWords = (count: number) => `${count === 1 ? '1 page' : `${count} pages`} can't be kept. Factory keeps a result only when every page in it can be kept, so Keep won't save any of these changes. Discard these changes, then hand the work to an agent again.`;
+// reviewSummaryWords says in one sentence what the result would do to the notebook, so the person knows what
+// Keep means before reading each page's Before and After text. Long name lists end with "and N more".
+const summaryVerbs: [string, string][] = [['added', 'adds'], ['changed', 'changes'], ['removed', 'removes']];
+function pageCount(count: number): string {
+  return count === 1 ? '1 page' : `${count} pages`;
+}
+function nameList(names: string[]): string {
+  const shown = names.length > 3 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+  return shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+}
+function reviewSummaryWords(pages: ReviewPage[]): string {
+  const parts = summaryVerbs.flatMap(([status, verb]) => {
+    const names = pages.filter((page) => (reviewStatusWords[page.status] ? page.status : 'changed') === status).map((page) => page.title || pageFile(page.path));
+    return names.length ? [`${verb} ${pageCount(names.length)} (${nameList(names)})`] : [];
+  });
+  return `This result ${nameList(parts)}.`;
+}
 const reviewSubmitterWords = 'An operator reviews and keeps notebook changes.';
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
@@ -1593,6 +1610,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
       )}
       {noticeText && <p role="status" tabIndex={-1} data-outcome className="review-notice">{noticeText}</p>}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
+      {review.pages.length > 0 && !closed && !kept && !combining && <p className="review-summary">{reviewSummaryWords(review.pages)}</p>}
       {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
       {review.pages.length > 0 && !combining && (
         <ul className="review-pages" aria-label="Changed pages">
