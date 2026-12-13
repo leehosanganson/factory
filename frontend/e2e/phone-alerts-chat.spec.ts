@@ -1,0 +1,154 @@
+import { expect, test } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Runtime } from './runtime.js';
+
+// The server is mocked: this checks the words, the requests the page sends, and the
+// layout. The mocked status reports the service and host of the link that was saved, as the server does.
+type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string };
+
+async function openRequests(page: Page) {
+  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
+  const posted: Record<string, string>[] = [];
+  let saved: Status = { available: true, configured: false };
+  await page.route('**/ui/api/v1/phone-alerts', (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: saved });
+    const body = JSON.parse(route.request().postData() || '{}') as Record<string, string>;
+    posted.push(body);
+    if (body.action === 'remove') saved = { available: true, configured: false };
+    if (body.action === 'save') {
+      const url = new URL(body.url!);
+      const host = url.hostname.toLowerCase();
+      const service = host === 'hooks.slack.com' ? 'slack' : url.pathname.startsWith('/api/webhooks/') && (host === 'discord.com' || host === 'discordapp.com') ? 'discord' : 'ntfy';
+      saved = { available: true, configured: true, service, host, saved_at: '2026-12-12T10:00:00Z' };
+    }
+    return route.fulfill({ json: saved });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  return posted;
+}
+
+function phoneCard(page: Page): Locator {
+  return page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
+}
+
+const slackLink = 'https://hooks.slack.com/services/T000/B000/XXXXXXXXXXXXXXXX';
+const discordLink = 'https://discord.com/api/webhooks/123456789012345678/abcDEF_ghiJKL-mnoPQR';
+const publicWarning = 'Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer. They reach your phone anywhere it has internet.';
+const hintText = 'This is not a Slack or Discord webhook link. Slack links start with https://hooks.slack.com/ and Discord links start with https://discord.com/api/webhooks/. Factory saves any other https link as an ntfy link.';
+
+test('the phone card names the Slack or Discord option beside the own-server button and keeps the anywhere sentence on ntfy.sh', async ({ page }) => {
+  await openRequests(page);
+  const card = phoneCard(page);
+  await expect(card.getByText(publicWarning)).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Use Slack or Discord' })).toHaveClass(/secondary/);
+  await expect(card.getByRole('button', { name: 'Use my own ntfy server' })).toBeVisible();
+});
+
+test('the Slack or Discord form opens with its lead, both steps, the privacy line, and focus on the field', async ({ page }) => {
+  await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use Slack or Discord' }).click();
+  const form = card.getByRole('form', { name: 'Send alerts to Slack or Discord' });
+  await expect(form.getByLabel('Webhook link')).toBeFocused();
+  await expect(form).toContainText('Works anywhere you use Slack or Discord, and each message names the request or notebook.');
+  await expect(form).toContainText('Slack: In Slack, add the Incoming Webhooks app to a channel, then copy its Webhook URL. It starts with https://hooks.slack.com/.');
+  await expect(form).toContainText('Discord: In Discord, open the channel\'s settings, choose Integrations, then Webhooks, create one and press Copy Webhook URL. It starts with https://discord.com/api/webhooks/.');
+  await expect(form).toContainText('Keep the link private. Anyone who has it can post to that channel. Factory stores it encrypted and does not show it again.');
+});
+
+test('Cancel closes the form and returns focus to the Slack or Discord button', async ({ page }) => {
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  const button = card.getByRole('button', { name: 'Use Slack or Discord' });
+  await button.click();
+  await card.getByRole('form', { name: 'Send alerts to Slack or Discord' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(card.getByRole('form', { name: 'Send alerts to Slack or Discord' })).toHaveCount(0);
+  await expect(button).toBeFocused();
+  expect(posted).toEqual([]);
+});
+
+test('an empty webhook field gets a plain message and nothing is saved', async ({ page }) => {
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use Slack or Discord' }).click();
+  const form = card.getByRole('form', { name: 'Send alerts to Slack or Discord' });
+  await form.getByRole('button', { name: 'Save and send a test' }).click();
+  await expect(form.getByRole('alert')).toHaveText('Paste the webhook link from Slack or Discord. It starts with https://hooks.slack.com/ or https://discord.com/api/webhooks/.');
+  await expect(form.getByLabel('Webhook link')).toBeFocused();
+  expect(posted).toEqual([]);
+});
+
+test('a Slack webhook link is saved through the same endpoint, then a test is sent, and the panel names Slack', async ({ page }) => {
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use Slack or Discord' }).click();
+  const form = card.getByRole('form', { name: 'Send alerts to Slack or Discord' });
+  await form.getByLabel('Webhook link').fill(slackLink);
+  await expect(page.locator('#chat-webhook-hint')).toBeEmpty();
+  await form.getByRole('button', { name: 'Save and send a test' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+  expect(posted[0]).toEqual({ action: 'save', url: slackLink, origin: new URL(page.url()).origin });
+  expect(posted[1]).toEqual({ action: 'test' });
+  await expect(card.getByText('Messages go through Slack. Keep the link private.', { exact: true })).toBeVisible();
+});
+
+test('a Discord webhook link is saved through the same endpoint and the panel names Discord', async ({ page }) => {
+  const posted = await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use Slack or Discord' }).click();
+  const form = card.getByRole('form', { name: 'Send alerts to Slack or Discord' });
+  await form.getByLabel('Webhook link').fill(discordLink);
+  await expect(page.locator('#chat-webhook-hint')).toBeEmpty();
+  await form.getByRole('button', { name: 'Save and send a test' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+  expect(posted[0]).toEqual({ action: 'save', url: discordLink, origin: new URL(page.url()).origin });
+  expect(posted[1]).toEqual({ action: 'test' });
+  await expect(card.getByText('Messages go through Discord. Keep the link private.', { exact: true })).toBeVisible();
+});
+
+test('a link that is neither a Slack nor a Discord webhook gets the hint, and the hint clears when a webhook is pasted', async ({ page }) => {
+  await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use Slack or Discord' }).click();
+  const form = card.getByRole('form', { name: 'Send alerts to Slack or Discord' });
+  await form.getByLabel('Webhook link').fill('https://chat.example.com/hooks/abc');
+  await expect(form.getByText(hintText)).toBeVisible();
+  await form.getByLabel('Webhook link').fill('https://discordapp.com/api/webhooks/1/abc');
+  await expect(form.getByText(hintText)).toHaveCount(0);
+});
+
+test('the Slack or Discord form, open and with the hint, at both widths and both colour schemes', async ({ page }) => {
+  const dir = process.env.PHONE_SHOTS_DIR || join(process.cwd(), '..', '.local', 'alerts-chat-shots');
+  await mkdir(dir, { recursive: true });
+  await openRequests(page);
+  const card = phoneCard(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await card.screenshot({ path: join(dir, `chat-closed-light-${width}.png`) });
+  }
+  await card.getByRole('button', { name: 'Use Slack or Discord' }).click();
+  const form = card.getByRole('form', { name: 'Send alerts to Slack or Discord' });
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `chat form at ${width}px`).toBeLessThanOrEqual(0);
+      await card.screenshot({ path: join(dir, `chat-form-${scheme}-${width}.png`) });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await form.getByLabel('Webhook link').fill('https://chat.example.com/hooks/abc');
+  await expect(form.getByText(hintText)).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await card.screenshot({ path: join(dir, `chat-hint-light-${width}.png`) });
+  }
+});

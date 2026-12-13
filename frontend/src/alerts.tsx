@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
-import { PhoneAlertsOwnServer, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
+import { PhoneAlertsChat, PhoneAlertsOwnServer, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
 import { threadLabel } from './thread-board';
 import type { Thread } from './thread-board';
 
@@ -294,8 +294,8 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
   if (s.linked) return <>{s.setupLink && <PhoneAlertsSetupCode s={s} link={s.setupLink}/>}<PhoneAlertsSaved s={s}/></>;
   if (way === 'local' && operator) return <>
     <p>Get alerts on your phone in one step. Factory makes a private ntfy link, saves it, and shows a code to scan with the free ntfy app.</p>
-    <p className="phone-alerts-privacy">Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer.</p>
-    <div className="notify-actions"><button type="button" disabled={s.busy} onClick={() => void s.oneTap()}>Get alerts on my phone</button><PhoneAlertsOwnServer s={s}/></div>
+    <p className="phone-alerts-privacy">Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer. They reach your phone anywhere it has internet.</p>
+    <div className="notify-actions"><button type="button" disabled={s.busy} onClick={() => void s.oneTap()}>Get alerts on my phone</button><PhoneAlertsOwnServer s={s}/><PhoneAlertsChat s={s}/></div>
     <div className="phone-alerts-other">
       <p><strong>Other ways</strong></p>
       <p>{localLine} {phoneOptions(operator)}</p>
