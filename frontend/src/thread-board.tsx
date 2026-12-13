@@ -5,6 +5,7 @@ import { AgentField, type AgentChoice } from './agent-field';
 import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
 import { StartFromTemplate } from './request-templates';
 import { GoalSelect } from './goals';
+import { setupBlockedReason } from './draft-setup';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number } };
@@ -187,7 +188,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
           {editing !== draft.key && <div className="ticket-actions">
             <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }}>Edit</button>
             <button type="button" aria-disabled={pending !== null} disabled={queueBlocked} aria-describedby={queueBlocked ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
-            {queueBlocked && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>AI model setup is not finished, so this request cannot be sent yet.</p>}
+            {queueBlocked && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>{setupBlockedReason}</p>}
             <button type="button" className="secondary" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}>Discard</button>
           </div>}
         </article>)}

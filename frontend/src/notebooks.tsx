@@ -1,6 +1,7 @@
 import { Component, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Markdown } from './markdown';
+import { DraftSetup, setupBlockedReason } from './draft-setup';
 
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
 // They use the operator's folder routes under /ui/api/v1/folder/notebooks.
@@ -321,8 +322,11 @@ export function allowLeave(): boolean {
   return window.confirm(leaveWarning);
 }
 
+// HandSetup says whether a hand-off can be sent now. blocked is true while AI model setup is not finished; refresh re-reads it.
+export type HandSetup = { role?: 'operator' | 'submitter'; blocked: boolean; refresh: () => void };
+
 // NotebookScreen chooses the notebook screen for the address.
-export function NotebookScreen({ csrf, hash }: { csrf: string; hash: string }) {
+export function NotebookScreen({ csrf, hash, setup }: { csrf: string; hash: string; setup: HandSetup }) {
   const { name, file, history, version, result } = notebookRoute(hash);
   if (name && result) {
     return <PageBoundary key={hash}><ResultScreen key={`${name}/${result}`} csrf={csrf} name={name} jobID={result} /></PageBoundary>;
@@ -332,7 +336,7 @@ export function NotebookScreen({ csrf, hash }: { csrf: string; hash: string }) {
       {!name && <NotebooksPage csrf={csrf} />}
       {name && file && history && version && <OldVersion key={`${name}/${file}/${version}`} csrf={csrf} name={name} file={file} version={version} />}
       {name && file && history && !version && <PageHistory key={`${name}/${file}/history`} name={name} file={file} />}
-      {name && file && !history && <NotebookPage key={`${name}/${file}`} csrf={csrf} name={name} file={file} />}
+      {name && file && !history && <NotebookPage key={`${name}/${file}`} csrf={csrf} name={name} file={file} setup={setup} />}
       {name && !file && <NotebookPages key={name} name={name} />}
     </PageBoundary>
   );
@@ -715,8 +719,9 @@ function OldVersion({ csrf, name, file, version }: { csrf: string; name: string;
 // HandToAgent asks for one job on this notebook. Its text stays in the page until it is sent or the person cancels.
 // With a highlight, the form is in selection mode: the highlighted words are shown read-only and the request
 // names them. Without one, the form asks for work on the whole page.
-function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSent, highlight }: {
+function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSent, highlight, setup }: {
   csrf: string;
+  setup: HandSetup;
   name: string;
   title: string;
   text: string;
@@ -734,6 +739,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   const area = useRef<HTMLTextAreaElement>(null);
   const hadHighlight = useRef(highlight !== null);
   const hint = text.trim() === '' ? 'hand-off-hint' : undefined;
+  const described = [hint && 'hand-off-hint', setup.blocked && 'hand-off-setup-reason'].filter(Boolean).join(' ') || undefined;
   const instruction = text.trim();
   // Clearing the selection moves focus to the instruction, so the person can keep writing it.
   useEffect(() => {
@@ -755,6 +761,8 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
       attempt.current = null;
       onSent(created.thread.id, created.job, highlight ? shortened(highlight.text, quoteLimit) : null);
     } catch (caught) {
+      // A not_ready answer may also mean AI model setup is not finished after all, so readiness is re-read and the reason shows if so.
+      if (caught instanceof NotebookError && caught.code === 'not_ready') setup.refresh();
       setError(refusalMessage(caught, task));
     } finally {
       setBusy(false);
@@ -785,19 +793,22 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
         <textarea id="hand-off-task" ref={area} className="page-textarea" rows={5} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
         <p id="hand-off-help" className="muted">{highlight ? selectionHelp : handHelp}</p>
         {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
+        {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
         {error && <p role="alert" className="notebook-error">{error}</p>}
         <div className="actions">
-          <button type="submit" disabled={busy || text.trim() === ''} aria-describedby={hint ? 'hand-off-hint' : undefined}>{busy ? 'Sending…' : 'Send to the agent'}</button>
+          <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-describedby={described}>{busy ? 'Sending…' : 'Send to the agent'}</button>
           {highlight && <button type="button" className="quiet" onClick={onClear} disabled={busy}>Clear the selection</button>}
           <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
         </div>
       </form>
+      {setup.blocked && <DraftSetup role={setup.role} csrf={csrf} onReady={setup.refresh} kept="Your text stays here." />}
     </section>
   );
 }
 
 // refusalMessage says a refused request in plain words. An invalid request this large is almost always one that is too long.
 function refusalMessage(caught: unknown, task: string): string {
+  if (caught instanceof NotebookError && caught.code === 'not_ready') return 'Factory is starting up or busy. Nothing was sent, and your text is kept.';
   if (caught instanceof NotebookError && caught.code === 'invalid_request' && new TextEncoder().encode(task).length >= tooLongBytes) return tooLongMessage;
   return messageOf(caught);
 }
@@ -874,7 +885,7 @@ function HandStatus({ initial, quote, csrf, name, threadID }: { initial: JobStat
 }
 
 // NotebookPage shows one page rendered from Markdown, and edits it in a textarea.
-function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: string }) {
+function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
   const [loaded, setLoaded] = useState<PageRead>();
   const [failed, setFailed] = useState('');
   const [editing, setEditing] = useState(false);
@@ -1169,6 +1180,7 @@ function NotebookPage({ csrf, name, file }: { csrf: string; name: string; file: 
               onCancel={cancelHanding}
               onClear={clearHighlight}
               highlight={handHighlight}
+              setup={setup}
               onSent={(threadID, job, quote) => { setHandThread(threadID); setHandJob(job); setHandQuote(quote); setHanding(false); setHandText(''); setHandHighlight(null); }}
             />
           )}

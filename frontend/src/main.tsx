@@ -9,7 +9,7 @@ import { GitHubSettings } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { FirstRunCard } from './first-run-card';
-import { DraftSetup } from './draft-setup';
+import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
@@ -644,7 +644,11 @@ function App() {
       const response = await api<{ job: Job }>('/v1/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, session.csrf);
       if (!mounted.current || admissionAttempt.current?.key !== key) return;
       admissionAttempt.current = null; formElement.reset(); setNotice('Request sent.', 'success'); await refreshJobs(); await inspect(response.job.id);
-    } catch (error) { if (mounted.current) setNotice((error as Error).message); }
+    } catch (error) {
+      // A not_ready answer may mean AI model setup is not finished after all, so readiness is re-read and the reason shows if so.
+      if ((error as ApiError).code === 'not_ready') void refreshReadiness();
+      if (mounted.current) setNotice((error as Error).message);
+    }
     finally { if (mounted.current) setAdmissionPending(false); }
   }
   async function queueDraft(request: ThreadRequest, key: string, goalID?: string) {
@@ -825,7 +829,7 @@ function App() {
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
-  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={goalHash}/>);
+  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={goalHash} setup={{ role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
     {session.role === 'operator' && <StartChoice repositories={session.repositories ?? []} folders={session.folder_projects ?? []} fallback={!(session.repositories ?? []).some((name) => name !== 'local') ? <FirstRunCard/> : null}/>}
@@ -874,7 +878,7 @@ function App() {
   return frame(<>{readiness}
     <div className="welcome"><div><h1>Tasks and schedules</h1><p className="muted">Send one-off requests, check recent requests and schedules, and look into anything that needs attention.</p></div><button className="secondary" type="button" onClick={() => { void refreshJobs(); void refreshSchedules(); setRecoveryRefresh((current) => current + 1); }}>Refresh</button></div>
     <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
-    <div className="layout"><section className="panel admission" aria-labelledby="admit-title"><h2 id="admit-title">Send a request</h2><form onSubmit={admit}><RepositoryField id="repository" label="Project" repositories={session.repositories}/><StartFromTemplate id="template"/><AgentField id="agent" agents={session.agents}/><label htmlFor="task">Task</label><textarea id="task" name="task" rows={6} maxLength={262144} required/><button type="submit" disabled={admissionPending || session.execution_ready === false} className={session.execution_ready === false ? 'setup-blocked' : undefined} aria-describedby={session.execution_ready === false ? 'job-setup-help' : undefined}>{admissionPending ? 'Sending…' : 'Send request'}</button>{session.execution_ready === false && <p id="job-setup-help" className="muted">You cannot send a request yet. Factory&apos;s helper, the program on this computer that carries out requests, is not set up yet. <a href="#harness">Open AI model settings</a>.</p>}</form></section>
+    <div className="layout"><section className="panel admission" aria-labelledby="admit-title"><h2 id="admit-title">Send a request</h2><form onSubmit={admit}><RepositoryField id="repository" label="Project" repositories={session.repositories}/><StartFromTemplate id="template"/><AgentField id="agent" agents={session.agents}/><label htmlFor="task">Task</label><textarea id="task" name="task" rows={6} maxLength={262144} required/><button type="submit" disabled={admissionPending || session.execution_ready === false} className={session.execution_ready === false ? 'setup-blocked' : undefined} aria-describedby={session.execution_ready === false ? 'job-setup-help' : undefined}>{admissionPending ? 'Sending…' : 'Send request'}</button>{session.execution_ready === false && <p id="job-setup-help" className="muted disabled-reason">{setupBlockedReason}</p>}</form>{session.execution_ready === false && <DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} kept="Your request stays as it is."/>}</section>
     <section className="panel jobs-panel" aria-labelledby="jobs-title"><div className="section-heading"><h2 id="jobs-title">Recent requests</h2><span className="muted" role="status">{loading}</span></div><div className="job-list" aria-live="polite">{jobs.length ? jobs.map((job) => <article className="job-row" key={job.id}><a className="job-link" href={`#job-${encodeURIComponent(job.id)}`} title={job.id} onClick={(e) => { e.preventDefault(); void inspect(job.id); }}>{jobLabel(job)}</a><span className={`status ${job.status}`}>{workStatus(job.status)}</span><span className="job-meta">{date(job.created_at)} · Updated {date(job.updated_at)}</span></article>) : <p className="empty">No requests yet. Send a task to create the first request.</p>}</div></section></div>
     <RecoveryCount refresh={recoveryRefresh} csrf={session.csrf || ''} />
     <section className="panel schedules-panel" aria-labelledby="schedules-title"><div className="section-heading"><h2 id="schedules-title">Schedules</h2><span className="muted" role="status">{scheduleLoading}</span></div><p className="muted">A schedule sends the same task again and again, for example every weekday morning. Each run appears under Recent runs.</p><form className="schedule-form" onSubmit={createSchedule}><SchedulePicker key={scheduleFormKey} id="schedule"/><RepositoryField id="schedule-repository" label="Project" repositories={session.repositories}/><label htmlFor="schedule-task">Task</label><textarea id="schedule-task" name="task" rows={4} maxLength={262144} required/><button id="schedule-submit" type="submit" disabled={schedulePending}>Create schedule</button></form>
