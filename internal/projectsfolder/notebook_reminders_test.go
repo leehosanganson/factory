@@ -94,6 +94,31 @@ func TestPageRemindersSkipCheckedTasksFencesAndInvalidDates(t *testing.T) {
 	}
 }
 
+func TestPageRemindersSkipCheckedQuotedTasksAndCloseFencesWithTheirOwnMarker(t *testing.T) {
+	folder := openFolder(t, t.TempDir(), plentyLimits())
+	name := reminderPageFor(t, folder, "plan.md", strings.Join([]string{
+		"> - [x] Quoted done @2026-12-18",
+		"> - [ ] Quoted open @2026-12-19",
+		"~~~",
+		"```",
+		"Still code @2026-12-20",
+		"```",
+		"~~~",
+		"After tilde fence @2026-12-21",
+		"```",
+		"Inside backtick @2026-12-22",
+		"~~~",
+		"Still backtick code @2026-12-23",
+		"```",
+		"After backtick fence @2026-12-24",
+	}, "\n"))
+	_, lines := reminderLinesOf(t, folder, name)
+	want := []string{"2 2026-12-19 Quoted open", "8 2026-12-21 After tilde fence", "14 2026-12-24 After backtick fence"}
+	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("reminders = %v, want %v", lines, want)
+	}
+}
+
 func TestPageRemindersIgnoreEmailLikeAndGluedText(t *testing.T) {
 	folder := openFolder(t, t.TempDir(), plentyLimits())
 	name := reminderPageFor(t, folder, "plan.md", strings.Join([]string{

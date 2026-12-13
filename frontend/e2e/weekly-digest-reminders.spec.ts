@@ -49,6 +49,16 @@ const lastWeek = {
 
 const noReminders = { ...thisWeek, reminders: undefined };
 
+// withRequests is This week with one request in each group, two of them owned, so the page shows requests as well as dated lines.
+const withRequests = {
+  ...thisWeek,
+  counts: { finished: 1, needs_attention: 1, in_progress: 1, waiting: 1 },
+  finished: [{ id: 'done-1', status: 'done', created_at: '2026-12-08T09:00:00Z', finished_at: '2026-12-08T10:00:00Z', title: 'Ship the login page', project: 'widget', owner: 'carol', owner_name: 'Carol Chen' }],
+  needs_attention: [{ id: 'ask-1', status: 'needs_input', created_at: '2026-12-08T09:00:00Z', title: 'Pick a database', notebook: 'home-plan', needs_answer: true }],
+  in_progress: [{ id: 'run-1', status: 'running', created_at: '2026-12-08T09:00:00Z', title: 'Refactor billing', project: 'widget', owner: 'alice', owner_name: 'Alice Ray' }],
+  waiting: [{ id: 'wait-1', status: 'queued', created_at: '2026-12-08T09:00:00Z', title: 'Update the docs', project: 'widget' }],
+};
+
 const weeks: Record<string, object> = { '2026-12-07': thisWeek, '2026-11-30': lastWeek };
 const currentWeek = (weekStart: string | null) => (weekStart ? weeks[weekStart] ?? noReminders : thisWeek);
 
@@ -81,7 +91,7 @@ test.describe('weekly digest reminders', () => {
   test.use({ locale: 'en-US', timezoneId: 'UTC', viewport: { width: 1280, height: 900 } });
 
   test('shows the Coming up list with each line, its day and its notebook and page', async ({ page }) => {
-    await openDigest(page, currentWeek);
+    await openDigest(page, () => withRequests);
     const section = comingUp(page);
     await expect(section.getByRole('heading', { name: 'Coming up' })).toBeVisible();
     await expect(section.getByText('Plumber arrives')).toBeVisible();
@@ -96,10 +106,11 @@ test.describe('weekly digest reminders', () => {
     await expect(page.getByText('Coming up')).toHaveCount(0);
   });
 
-  test('marks an overdue line with an Overdue tag that gives the day it was due', async ({ page }) => {
+  test('marks an overdue line with an Overdue tag, and its day stays in the line', async ({ page }) => {
     await openDigest(page, currentWeek);
     const overdue = comingUp(page).locator('li', { hasText: 'Pay the tiler deposit' });
-    await expect(overdue.locator('.digest-tag')).toHaveText('Overdue since Thu 3 Dec');
+    await expect(overdue.locator('.digest-tag')).toHaveText('Overdue');
+    await expect(overdue.locator('.digest-meta')).toContainText('Thu 3 Dec');
     await expect(comingUp(page).locator('li', { hasText: 'Plumber arrives' }).locator('.digest-tag')).toHaveCount(0);
   });
 
@@ -166,13 +177,24 @@ test.describe('weekly digest reminders', () => {
 
   test('a phone shows the list without horizontal scroll and with tap targets at least 44px tall', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await openDigest(page, currentWeek);
+    await openDigest(page, () => withRequests);
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     const link = comingUp(page).getByRole('link', { name: 'Open page' }).first();
     expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await shoot(page, 'digest-phone-light.png');
+  });
+
+  test('a phone with Group by owner on keeps the Coming up list above the owner groups without horizontal scroll', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDigest(page, () => withRequests);
+    await page.getByLabel('Group by owner').check();
+    await expect(page.getByRole('heading', { name: 'Carol Chen 1' })).toBeVisible();
+    await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    await shoot(page, 'digest-phone-group-by-owner.png');
   });
 
   test('the list has no horizontal scroll on a desktop screen either', async ({ page }) => {
@@ -193,7 +215,7 @@ test.describe('weekly digest reminders in dark mode', () => {
   test.use({ locale: 'en-US', timezoneId: 'UTC', viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
 
   test('shows the Coming up list in dark mode and passes the axe checks', async ({ page }) => {
-    await openDigest(page, currentWeek);
+    await openDigest(page, () => withRequests);
     await expect(comingUp(page).getByText('Pay the tiler deposit')).toBeVisible();
     await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
@@ -203,7 +225,7 @@ test.describe('weekly digest reminders in dark mode', () => {
 
   test('a phone in dark mode shows the Coming up list and passes the axe checks', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await openDigest(page, currentWeek);
+    await openDigest(page, () => withRequests);
     await expect(comingUp(page).getByText('Pay the tiler deposit')).toBeVisible();
     await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();

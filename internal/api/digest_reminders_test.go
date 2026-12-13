@@ -222,3 +222,59 @@ func TestDigestRemindersAreHiddenFromSubmittersAndSilentWorkersAreIgnored(t *tes
 		t.Fatalf("silent Worker digest status=%d body=%s, want 200 with no reminders", silent.Code, silent.Body.String())
 	}
 }
+
+// A silent Worker with several notebooks costs one wait: the pass stops at the first call that does not answer.
+func TestDigestRemindersStopAtTheFirstSilentNotebook(t *testing.T) {
+	today := mondayIn(time.UTC).Format(digestDateLayout)
+	handler := reminderNotebooks(t, "a", "b", "c", "d", "e")
+	var mu sync.Mutex
+	asked := map[string]bool{}
+	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
+		if op.Kind == "reminders" {
+			mu.Lock()
+			asked[op.Notebook] = true
+			mu.Unlock()
+		}
+		return nil, false
+	})
+	defer stop()
+	saved := notebookWaitTimeout
+	notebookWaitTimeout = 300 * time.Millisecond
+	defer func() { notebookWaitTimeout = saved }()
+
+	started := time.Now()
+	response := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
+	elapsed := time.Since(started)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), `"reminders"`) {
+		t.Fatalf("silent Worker digest status=%d body=%s, want 200 with no reminders", response.Code, response.Body.String())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 {
+		t.Fatalf("asked %d notebooks (%v), want the pass to stop after the first silent one", len(asked), asked)
+	}
+	if elapsed >= 4*notebookWaitTimeout {
+		t.Fatalf("digest took %v with a silent Worker, want about one %v wait", elapsed, notebookWaitTimeout)
+	}
+}
+
+// The whole dated-lines pass shares one budget, so a Worker that answers too slowly cannot hold the page for a full wait.
+func TestDigestRemindersShareOneBudget(t *testing.T) {
+	today := mondayIn(time.UTC).Format(digestDateLayout)
+	handler := reminderNotebooks(t, "a")
+	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) { return nil, false })
+	defer stop()
+	saved := digestRemindersBudget
+	digestRemindersBudget = 150 * time.Millisecond
+	defer func() { digestRemindersBudget = saved }()
+
+	started := time.Now()
+	response := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
+	elapsed := time.Since(started)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), `"reminders"`) {
+		t.Fatalf("digest status=%d body=%s, want 200 with no reminders", response.Code, response.Body.String())
+	}
+	if elapsed >= 5*time.Second {
+		t.Fatalf("digest took %v, want the budget to cut the %v call wait short", elapsed, notebookWaitTimeout)
+	}
+}

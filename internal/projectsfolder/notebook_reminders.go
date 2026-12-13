@@ -35,7 +35,7 @@ type PageReminderList struct {
 var reminderMarker = regexp.MustCompile(`@(\d{4}-\d{2}-\d{2})\b`)
 
 // reminderPrefix matches a heading, quote, list or task prefix at the start of a line. Group 1 is the task box, if any.
-var reminderPrefix = regexp.MustCompile(`^\s*(?:#{1,6}\s+|>\s*|(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?)?`)
+var reminderPrefix = regexp.MustCompile(`^\s*(?:#{1,6}\s+)?(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?)?`)
 
 // PageReminders lists the dated lines of a notebook's saved pages. Pages are read with the same rules as
 // ListPages, so a page that the list skips has no reminders either.
@@ -68,14 +68,22 @@ type reminderLine struct {
 // no text left after the marker are skipped.
 func pageReminderLines(content string) []reminderLine {
 	var found []reminderLine
-	inFence := false
+	// fence is the marker that opened the current code block, or empty outside one. Only the same marker closes it.
+	fence := ""
 	for index, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFence = !inFence
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) {
+				fence = ""
+			}
 			continue
 		}
-		if inFence {
+		if strings.HasPrefix(trimmed, "```") {
+			fence = "```"
+			continue
+		}
+		if strings.HasPrefix(trimmed, "~~~") {
+			fence = "~~~"
 			continue
 		}
 		date, start, end, ok := reminderDate(line)

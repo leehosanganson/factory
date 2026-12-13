@@ -129,6 +129,8 @@ Lines in a fenced code block and checked tasks (`- [x]` or `- [X]`) are ignored.
 
 Each notebook answers with at most 200 dated lines, and the digest asks at most 20 ready notebooks. The digest lists a dated line when its date falls in the viewed week, and on the current week also lists earlier dated lines as overdue. The list holds at most 50 lines, sorted by date, and reports when more exist. Submitters never see these lines, because notebooks are operator-only.
 
+The digest asks the notebooks one at a time within one 3-second budget. The first notebook that does not answer ends the pass, and the list shows the lines found so far without a notice, so a Worker that is not answering costs one wait rather than one per notebook.
+
 ## Current limits
 
 - Listing pages skips entries that are symlinks, folders, names outside the page-name rule, files over 256 KB, or files that are not text, and reports each one with a plain reason. When a notebook has more than 200 valid pages, the first 200 in name order are listed and the list is marked truncated.

@@ -91,6 +91,10 @@ const digestMaxReminderNotebooks = 20
 // digestMaxReminders caps the dated lines one digest shows.
 const digestMaxReminders = 50
 
+// digestRemindersBudget bounds the whole dated-lines pass of one digest load, across every notebook's call.
+// A variable so tests can shorten it.
+var digestRemindersBudget = 3 * time.Second
+
 // digestReminder is a dated line of a notebook page that falls in the viewed week, or that is overdue on the
 // current week. Operator-only.
 type digestReminder struct {
@@ -116,18 +120,25 @@ type notebookReminderLine struct {
 // digestRemindersFor asks each ready notebook, in turn, for its dated lines. A line is shown when its date falls in the
 // viewed week, or when it is before that week and the viewed week is the current one. A notebook whose Worker does
 // not answer contributes nothing. truncated reports that notebooks or lines were left out.
+//
+// The notebooks are asked one at a time, all under one digestRemindersBudget. The first call that does not
+// answer, whether it timed out, found no Worker, or ran out of budget, ends the pass without a notice, so a
+// silent Worker costs one wait rather than one per notebook. The digest then shows the lines it has so far.
 func (h *Handler) digestRemindersFor(r *http.Request, window digestWindow, currentWeek time.Time) ([]digestReminder, bool) {
 	notebooks := h.readyNotebooks()
 	truncated := len(notebooks) > digestMaxReminderNotebooks
 	if truncated {
 		notebooks = notebooks[:digestMaxReminderNotebooks]
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), digestRemindersBudget)
+	defer cancel()
+	probe := r.WithContext(ctx)
 	overdueShown := window.start.Equal(currentWeek)
 	var reminders []digestReminder
 	for _, notebook := range notebooks {
-		data, ok, _ := h.answerNotebookCall(r, "reminders", notebook.Name, map[string]string{})
+		data, ok, _ := h.answerNotebookCall(probe, "reminders", notebook.Name, map[string]string{})
 		if !ok {
-			continue
+			break
 		}
 		var answer struct {
 			Reminders []notebookReminderLine `json:"reminders"`

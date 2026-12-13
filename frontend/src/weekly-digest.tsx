@@ -125,7 +125,7 @@ function Line({ title, meta }: { title: string; meta: ReactNode[] }) {
   const parts = meta.filter(Boolean);
   return <>
     <span className="digest-title">{title}</span>
-    {parts.length > 0 && <span className="digest-meta">{parts.map((part, index) => <span key={index}>{index > 0 && ' · '}{part}</span>)}</span>}
+    {parts.length > 0 && <span className="digest-meta">{parts.map((part, index) => <span key={index} className={typeof part === 'string' ? undefined : 'digest-keep'}>{index > 0 && <>{' '}<span aria-hidden="true">{'· '}</span></>}{part}</span>)}</span>}
   </>;
 }
 
@@ -228,7 +228,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
           <Line title={reminder.text} meta={[
             reminderDay(reminder.date),
             `${reminder.notebook_title}, ${reminder.page_title}`,
-            reminder.overdue && <span className="digest-tag" key="overdue">{`Overdue since ${reminderDay(reminder.date)}`}</span>,
+            reminder.overdue && <span className="digest-tag" key="overdue">Overdue</span>,
             <a href={notebookPageHref(reminder.notebook, reminder.page)}>Open page</a>,
           ]} />
         </li>)}</ul>
