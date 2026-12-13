@@ -17,6 +17,12 @@ import (
 // "working" call with the short IDs that still wait for review.
 func workingHandOffs(t *testing.T, handler *Handler, waiting ...string) []workingHandOff {
 	t.Helper()
+	return workingBody(t, handler, waiting...).HandOffs
+}
+
+// workingBody reads the whole Working on response, with the list and its counts.
+func workingBody(t *testing.T, handler *Handler, waiting ...string) workingResponse {
+	t.Helper()
 	// The list asks the Worker only after a Worker has synced, so report one before the
 	// request starts. Otherwise the request can race ahead and be refused as "no Worker".
 	notebookWorkerSync(handler)
@@ -36,13 +42,11 @@ func workingHandOffs(t *testing.T, handler *Handler, waiting ...string) []workin
 	if response.Code != http.StatusOK {
 		t.Fatalf("working status = %d body = %s", response.Code, response.Body.String())
 	}
-	var body struct {
-		HandOffs []workingHandOff `json:"hand_offs"`
-	}
+	var body workingResponse
 	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	return body.HandOffs
+	return body
 }
 
 func TestWorkingListShowsActiveAndWaitingHandOffsForTheOperator(t *testing.T) {

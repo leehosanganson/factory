@@ -398,6 +398,24 @@ const workingRefreshMs = 5000;
 // WorkingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes wait for review.
 type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; status: string; changes_waiting: boolean; request: string };
 
+// WorkingCounts summarizes every hand-off the Working on list reads. Partial means the counts may miss some.
+type WorkingCounts = { total: number; running: number; ready_to_review: number; finished: number; failed: number; partial: boolean };
+
+// workingSummaryLine words the counts as one plain line, without the failed part. It is empty when there is one hand-off or none.
+function workingSummaryLine(counts: WorkingCounts): string {
+  if (counts.total <= 1) return '';
+  const total = `${counts.partial ? 'at least ' : ''}${counts.total}`;
+  if (counts.finished === counts.total) return `${counts.partial ? 'At least ' : 'All '}${counts.total} hand-offs finished`;
+  const parts: string[] = [];
+  if (counts.running > 0) parts.push(`${counts.running} of ${total} hand-offs ${counts.running === 1 ? 'is' : 'are'} still running`);
+  else if (counts.finished === 0 && counts.ready_to_review > 0) {
+    parts.push(`${counts.ready_to_review} of ${total} hand-offs ${counts.ready_to_review === 1 ? 'is' : 'are'} ready to review`);
+    return parts.join('; ');
+  } else parts.push(`${counts.finished} of ${total} hand-offs finished`);
+  if (counts.ready_to_review > 0) parts.push(`${counts.ready_to_review} ${counts.ready_to_review === 1 ? 'is' : 'are'} ready to review`);
+  return parts.join('; ');
+}
+
 // NotebooksPage lists the notebooks and offers New notebook.
 export function NotebooksPage({ csrf }: { csrf: string }) {
   const [notebooks, setNotebooks] = useState<NotebookSummary[]>();
@@ -408,6 +426,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   const [pending, setPending] = useState(false);
   const [working, setWorking] = useState<WorkingHandOff[]>();
   const [workingMore, setWorkingMore] = useState(false);
+  const [workingCounts, setWorkingCounts] = useState<WorkingCounts>();
   const [workingFailed, setWorkingFailed] = useState(false);
   // At most one read is in flight, so a slow read is not joined by the next tick or by Try again.
   const workingBusy = useRef(false);
@@ -416,11 +435,12 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   const loadWorking = useCallback(() => {
     if (workingBusy.current) return;
     workingBusy.current = true;
-    notebookCall<{ hand_offs: WorkingHandOff[]; more: boolean }>('/working')
+    notebookCall<{ hand_offs: WorkingHandOff[]; more: boolean; counts?: WorkingCounts }>('/working')
       .then((value) => {
         if (!workingMounted.current) return;
         setWorking(value.hand_offs);
         setWorkingMore(value.more);
+        setWorkingCounts(value.counts);
         setWorkingFailed(false);
       })
       .catch(() => { if (workingMounted.current) setWorkingFailed(true); })
@@ -445,6 +465,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
       .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
   }, [attempt]);
+  const workingSummary = workingCounts ? workingSummaryLine(workingCounts) : '';
   return (
     <section className="notebook-page" aria-labelledby="notebooks-title">
       <div className="notebook-heading">
@@ -464,6 +485,12 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
       )}
       <section className="working-on" aria-labelledby="working-on-title">
         <h2 id="working-on-title">Working on{working && <span className="working-count"> ({working.length}{workingMore ? '+' : ''})</span>}</h2>
+        {workingCounts && workingSummary && (
+          <p className="working-summary" role="status">
+            {workingSummary}
+            {workingCounts.failed > 0 && <>; <strong>{workingCounts.failed} failed or stopped</strong>. <a href="#threads-title">See failed requests</a></>}
+          </p>
+        )}
         {workingFailed && (
           <div className="working-error">
             <p role="alert" className="notebook-error">Could not load what is being worked on.</p>
