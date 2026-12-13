@@ -408,6 +408,32 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .issue-intake-name { flex: 1; font-weight: 650; }
 .issue-intake-state { font-weight: 650; min-width: 2.5ch; text-align: right; }
 .issue-intake-note { margin: 0 0 6px; font-size: .875rem; }
+/* Teammate accounts: the one-time starting password panel and the removal confirmation. */
+.teammates-reach { margin: 12px 0 20px; padding: 10px 12px; border-left: 3px solid var(--warn); background: var(--warn-tint); color: var(--ink-soft); border-radius: 6px; }
+.teammates-list li .actions { margin-top: 6px; }
+.teammates-list li .muted code { font-size: .9em; }
+.teammates-issued { margin: 16px 0 24px; padding: 16px; border: 1px solid var(--ok-line); border-radius: 10px; background: var(--ok-tint); }
+.teammates-issued h2 { margin: 0 0 6px; font-size: 1.2rem; }
+.teammates-issued p { margin: 6px 0; }
+.teammates-password { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.teammates-password code { font-size: 1.05rem; padding: 6px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
+.teammates-confirm { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--bad-line); border-radius: 8px; background: var(--bad-tint); }
+.teammates-confirm p { margin: 0 0 8px; }
+.teammates-form h2 { margin-top: 0; }
+.teammates-list { margin-top: 18px; }
+.teammate-identity { line-height: 1.6; }
+.teammate-identity code { font-size: .9em; }
+.teammate-status { display: inline-block; margin-left: 6px; padding: 1px 9px; border-radius: 999px; border: 1px solid transparent; font-size: .8125rem; font-weight: 600; line-height: 1.5; vertical-align: middle; }
+.teammate-status[data-state="active"] { background: var(--ok-tint); color: var(--ok); border-color: var(--ok-line); }
+.teammate-status[data-state="choose"] { background: var(--warn-tint); color: var(--warn); border-color: var(--line-strong); }
+.teammate-status[data-state="removed"] { background: var(--sunk); color: var(--ink-soft); border-color: var(--line-strong); }
+.teammates-copy-now { margin: 12px 0 4px; color: var(--ink); font-size: 1.05rem; }
+.teammates-pass-on { color: var(--ink-soft); }
+.choose-password-hint { margin: 2px 0 6px; }
+.choose-password-save { margin-top: 20px; }
+.choose-password-signout { margin-top: 18px; }
+.choose-password-signout .link-button { background: none; border: 0; padding: 0; min-height: 0; color: var(--muted); text-decoration: underline; box-shadow: none; }
+.choose-password-signout .link-button:hover { background: none; color: var(--ink-soft); }
 .issue-intake .muted { color: var(--muted); }
 .issue-intake .issue-intake-switch { min-height: 0; }
 .workbench .answer-jump { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; border: 1px solid var(--warn); background: var(--warn-tint); color: var(--warn); font-weight: 750; text-align: left; }
@@ -927,3 +953,4 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .repeat-schedule { margin: 8px 0 0; }
 .repeat-schedule > button { min-height: 44px; }
 .schedule-prefill { margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-tint); border-radius: 0 8px 8px 0; }
+.teammates-settings [aria-disabled="true"], .choose-password-save[aria-disabled="true"] { background: var(--sunk); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); cursor: not-allowed; }

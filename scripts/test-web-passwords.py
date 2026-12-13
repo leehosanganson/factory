@@ -70,6 +70,11 @@ class PasswordProvisioning(unittest.TestCase):
                 derived = hashlib.pbkdf2_hmac("sha256", b"a test password only", bytes.fromhex(record["salt"]), 600000).hex()
                 self.assertEqual(record["password_hash"], derived)
 
+    def test_password_must_be_sixteen_bytes(self):
+        with self.assertRaises(ValueError):
+            passwords.account("owner", "local-owner", "fifteen bytes!!")
+        passwords.account("owner", "local-owner", "sixteen bytes!!!")
+
     def test_verifier_and_private_non_overwrite(self):
         password = "a test password only"
         record = passwords.account("owner", "local-owner", password)

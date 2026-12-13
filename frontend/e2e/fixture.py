@@ -64,6 +64,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "DELETE" and re.fullmatch(r"/ui/api/v1/github/projects/[A-Za-z0-9_.-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/intake" and not parsed.query
             or self.command == "PUT" and re.fullmatch(r"/ui/api/v1/intake/[A-Za-z0-9_.-]+", path) and not parsed.query
+            or self.command == "GET" and path == "/ui/api/v1/teammates" and not parsed.query
+            or self.command == "POST" and path in ("/ui/api/v1/teammates", "/ui/api/v1/teammates/reset", "/ui/api/v1/teammates/remove", "/ui/api/v1/account/password") and not parsed.query
         )
         if not allowed:
             self.send_error(404)
@@ -199,6 +201,17 @@ def main() -> int:
             password_file.write_text(json.dumps({"version": 1, "accounts": accounts}))
             password_file.chmod(0o600)
             config["web_ui"]["password_file"] = str(password_file)
+        setup_environment: dict[str, str] = {}
+        operator_password = secrets.token_urlsafe(24)
+        if os.environ.get("FACTORY_E2E_SETUP_DIR") == "1":
+            # Browser-created accounts: the operator account comes from an environment password file, and teammates can be added.
+            setup_directory = root / "setup"
+            setup_directory.mkdir(mode=0o700)
+            admin_password_file = root / "admin-password"
+            admin_password_file.write_text(operator_password + "\n")
+            admin_password_file.chmod(0o600)
+            config["web_ui"]["setup_directory"] = str(setup_directory)
+            setup_environment = {"FACTORY_ADMIN_USERNAME": "operator", "FACTORY_ADMIN_PASSWORD_FILE": str(admin_password_file)}
         config_path = root / "server.json"
         config_path.write_text(json.dumps(config))
         config_path.chmod(0o600)
@@ -223,7 +236,7 @@ def main() -> int:
             process = subprocess.Popen(
                 [str(binary), "server", "--config", str(config_path)],
                 cwd=root,
-                env={**os.environ, "XDG_STATE_HOME": str(root / "state")},
+                env={**os.environ, "XDG_STATE_HOME": str(root / "state"), **setup_environment},
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
@@ -293,7 +306,7 @@ def main() -> int:
             proxy.socket = tls.wrap_socket(proxy.socket, server_side=True)
             proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             proxy_thread.start()
-            runtime_data = json.dumps({"url": f"https://127.0.0.1:{proxy.server_address[1]}", "token": token, "submitterToken": submitter_token, "fixture_pid": os.getpid(), "server_pid": process.pid}).encode()
+            runtime_data = json.dumps({"url": f"https://127.0.0.1:{proxy.server_address[1]}", "token": token, "submitterToken": submitter_token, "operatorPassword": operator_password, "fixture_pid": os.getpid(), "server_pid": process.pid}).encode()
             descriptor = os.open(args.runtime_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(descriptor, "wb") as runtime_output:
                 runtime_output.write(runtime_data)

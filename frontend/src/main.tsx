@@ -13,6 +13,8 @@ import { FirstRunCard } from './first-run-card';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
+import { TeammatesSettings } from './teammates-settings';
+import { ChoosePasswordPage } from './choose-password';
 import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { RequestTemplatesPanel, SaveAsTemplate, StartFromTemplate } from './request-templates';
 import { GoalPage, GoalsPage, ThreadGoalControl, goalIDFromHash, type GoalRef } from './goals';
@@ -33,7 +35,7 @@ import { useProjectSource, type ProjectSource } from './project-source';
 import { FolderProjectsContext } from './repository-field';
 import './style.css';
 
-type Session = { repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
+type Session = { repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; must_change_password?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
 type Job = { agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
@@ -300,6 +302,7 @@ const waitBeforeRetry = (ms: number, signal?: AbortSignal | null) => new Promise
   const timer = window.setTimeout(() => { signal?.removeEventListener('abort', onAbort); resolve(); }, ms);
   signal?.addEventListener('abort', onAbort, { once: true });
 });
+const passwordChangeRequiredEvent = 'factory:password-change-required';
 const api = async <T,>(path: string, options: RequestInit = {}, csrf = '', onResponse?: (response: Response) => void): Promise<T> => {
   const method = (options.method || 'GET').toUpperCase();
   for (let attempt = 0; ; attempt++) {
@@ -315,6 +318,8 @@ const api = async <T,>(path: string, options: RequestInit = {}, csrf = '', onRes
       if (body.message) message = body.message;
       if (body.error?.code) { code = body.error.code; message = body.error.message || message; }
     } catch { /* Use the bounded status message. */ }
+    // A teammate who must choose a password is sent back to that screen from any other call.
+    if (code === 'password_change_required') window.dispatchEvent(new Event(passwordChangeRequiredEvent));
     if (code === 'not_ready') {
       if (method !== 'GET') message = notReadyWriteMessage;
       else if (attempt < readRetryDelaysMs.length) { await waitBeforeRetry(readRetryDelaysMs[attempt], options.signal); continue; }
@@ -651,7 +656,12 @@ function App() {
     }).catch(() => undefined).finally(() => setSessionLoaded(true));
   }, []);
   useEffect(() => {
-    if (!session.authenticated) return;
+    const requireChange = () => setSession((previous) => previous.authenticated && !previous.must_change_password ? { ...previous, must_change_password: true } : previous);
+    window.addEventListener(passwordChangeRequiredEvent, requireChange);
+    return () => window.removeEventListener(passwordChangeRequiredEvent, requireChange);
+  }, []);
+  useEffect(() => {
+    if (!session.authenticated || session.must_change_password) return;
     if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); }
     void refreshThreads();
     const refreshInbox = async () => {
@@ -698,7 +708,7 @@ function App() {
       window.removeEventListener('focus', refreshReadiness);
       window.clearInterval(timer);
     };
-  }, [session.authenticated, session.role, session.csrf, refreshJobs, refreshSchedules, refreshThreads, refreshReadiness]);
+  }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, refreshReadiness]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -717,6 +727,15 @@ function App() {
       if (mounted.current && loginGeneration.current === generation) { setLoginHint(''); setSession({ ...newSession, password_login: session.password_login }); }
     } catch (error) { if (mounted.current && loginGeneration.current === generation) setLoginError((error as Error).message); }
     finally { if (mounted.current && loginGeneration.current === generation) setLoginPending(false); }
+  }
+  // A password change keeps this session, so the page reads the full session again instead of signing in.
+  async function finishPasswordChange() {
+    try {
+      const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
+      const current: Session = await response.json();
+      if (response.ok && current.authenticated && !current.must_change_password) { setSession(current); return; }
+    } catch { /* Fall through: the page still needs to leave the password screen. */ }
+    setSession((previous) => ({ ...previous, must_change_password: false }));
   }
   async function logout() {
     mounted.current = false;
@@ -925,6 +944,8 @@ function App() {
   const restoreFollowup = useCallback((field: HTMLTextAreaElement | null) => { if (field && followupThread) field.value = loadFollowup(followupThread); }, [followupThread]);
   const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Next step: choose an AI model</h2><p>Tasks can start once an AI model is set up. <a href="#harness">Open AI model settings</a> to choose, check, and confirm it.</p><p className="muted">Never paste passwords or API keys (secret keys for online services) into a task.</p></section> : null;
 
+  if (sessionLoaded && session.authenticated && session.must_change_password)
+    return <ChoosePasswordPage csrf={session.csrf || ''} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
   if (!sessionLoaded) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a></div></header><main><p className="session-opening" role="status">Opening Factory…</p></main></>;
   if (!session.authenticated)
     return (
@@ -1576,6 +1597,7 @@ function App() {
     {session.role === 'operator' && <FolderSettings key={session.csrf} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
     {session.role === 'operator' && <GitHubSettings key={session.csrf} csrf={session.csrf || ''} onRepositoriesChanged={() => void refreshReadiness()} />}
     </div>
+    {session.role === 'operator' && <TeammatesSettings key={session.csrf} csrf={session.csrf || ''} />}
     {session.role === 'operator' && <IssueIntakeSettings key={session.csrf} csrf={session.csrf || ''} />}
     {session.role === 'operator' && <ProjectChecksSettings key={session.csrf} csrf={session.csrf || ''} projects={session.repositories ?? []}/>}
   </>);
