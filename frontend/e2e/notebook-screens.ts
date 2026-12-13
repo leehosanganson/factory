@@ -43,7 +43,7 @@ export async function checkScreen(page: Page, state: string, options: { tap?: bo
       await expectNoBannedNotebookWords(page, scope);
       if (shoot) {
         mkdirSync(dir, { recursive: true });
-        await page.screenshot({ path: `${dir}/${state}-${label}${size.name}.png`, fullPage: true });
+        await page.screenshot({ path: `${dir}/${state}-${label}${size.name}.png`, fullPage: true, animations: 'disabled' });
       }
     }
   }

@@ -2,10 +2,12 @@ package restapi
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"regexp"
 	"slices"
@@ -383,8 +385,16 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	case "":
 		h.reviewResult(w, r, route.name, job, args)
 	case "keep":
+		skipProblems, ok := keepSkipsProblems(w, r)
+		if !ok {
+			return
+		}
 		keepArgs(job, args)
-		h.notebookCall(w, r, http.StatusOK, "keep", route.name, args)
+		kind := "keep"
+		if skipProblems {
+			kind = notebookKeepSupportedKind
+		}
+		h.notebookCall(w, r, http.StatusOK, kind, route.name, args)
 	case "discard":
 		h.notebookCall(w, r, http.StatusOK, "discard", route.name, args)
 	case "restore-before":
@@ -394,6 +404,37 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	case "choose":
 		h.chooseResult(w, r, route.name, job, args)
 	}
+}
+
+// notebookKeepSupportedKind is the Worker call of a Keep that leaves out the pages it cannot keep.
+const notebookKeepSupportedKind = "keep_supported"
+
+// notebookKindUnknownMessage is the Worker's refusal for an operation kind it does not know. A
+// Worker built before keep_supported refuses that kind with this message.
+const notebookKindUnknownMessage = "that notebook action is not known"
+
+// workerOutdatedMessage is what the person sees when the Worker holding the notebook is too old for
+// a Keep that leaves out pages.
+const workerOutdatedMessage = "The Worker that holds this notebook is running an older Factory. Update it to keep only some pages, or discard these changes."
+
+// keepSkipsProblems reads the optional body of a Keep. Without a body (including a chunked request
+// with an empty body) the Keep keeps the whole result or is refused. The body
+// {"skip_pages_with_problems": true} keeps the pages Factory can keep and leaves out the pages it
+// cannot; the Worker checks which pages those are. A body that is not that object is refused as
+// invalid_request.
+func keepSkipsProblems(w http.ResponseWriter, r *http.Request) (bool, bool) {
+	reader := bufio.NewReader(r.Body)
+	if _, err := reader.Peek(1); errors.Is(err, io.EOF) {
+		return false, true
+	}
+	r.Body = io.NopCloser(reader)
+	var input struct {
+		SkipPagesWithProblems bool `json:"skip_pages_with_problems"`
+	}
+	if !decodeRemoteWorkerJSON(w, r, &input, maxNotebookRequestBytes) {
+		return false, false
+	}
+	return input.SkipPagesWithProblems, true
 }
 
 // keepArgs adds the request and the superseded results that a Keep of this job sends to the
@@ -616,6 +657,11 @@ func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, arg
 		return nil, false, nil
 	}
 	if !op.result.ok {
+		if kind == notebookKeepSupportedKind && op.result.code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			return nil, false, func(w http.ResponseWriter) {
+				writeError(w, http.StatusConflict, "worker_outdated", workerOutdatedMessage)
+			}
+		}
 		return nil, false, func(w http.ResponseWriter) { writeNotebookFailure(w, op.result) }
 	}
 	data := op.result.data

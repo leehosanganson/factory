@@ -334,7 +334,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(map[string]bool{"done": true})
-	case "keep", "discard", "restore_before":
+	case "keep", "keep_supported", "discard", "restore_before":
 		var args struct {
 			ShortID    string `json:"short_id"`
 			Request    string `json:"request"`
@@ -346,6 +346,8 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		switch call.Kind {
 		case "keep":
 			err = folder.KeepCombinedResult(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes)
+		case "keep_supported":
+			err = folder.KeepSupportedPages(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes)
 		case "discard":
 			err = folder.DiscardResult(ctx, call.Notebook, args.ShortID)
 		default:
