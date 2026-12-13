@@ -108,6 +108,10 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			return err
 		}
 	}
+	var accounts *restserver.AccountStore
+	if config.WebUI.SetupDirectory != "" {
+		accounts = restserver.OpenAccountStore(filepath.Join(config.WebUI.SetupDirectory, "web-passwords.json"), config.WebUI.OperatorID, config.Principals)
+	}
 	var modelKeysFile string
 	var modelKeySecret restserver.ModelKeySecret
 	if config.WebUI.ModelKeySecretFile != "" {
@@ -439,11 +443,19 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		MaxTaskBytes:        config.Limits.TaskBytes,
 		RepositoryAliases:   repositoryAliases(config.Repositories),
 		DashboardOperatorID: dashboardOperatorID,
-		People:              principalPeople(config.Principals),
-		GitHubWebhook:       webhook,
-		RemoteWorkerAPI:     remoteWorkerAPI,
-		ModelKeysFile:       modelKeysFile,
-		ModelKeySecret:      modelKeySecret,
+		LivePeople: func() []restapi.Person {
+			people := principalPeople(config.Principals)
+			if accounts != nil {
+				for _, teammate := range accounts.Teammates() {
+					people = append(people, restapi.Person{ID: teammate.PrincipalID, Name: teammate.Name, Role: "submitter", Enabled: teammate.Enabled})
+				}
+			}
+			return people
+		},
+		GitHubWebhook:   webhook,
+		RemoteWorkerAPI: remoteWorkerAPI,
+		ModelKeysFile:   modelKeysFile,
+		ModelKeySecret:  modelKeySecret,
 		PhoneAlertsFile: func() string {
 			if modelKeysFile != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "phone-alerts.json")
@@ -496,8 +508,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			if config.WebUI.SetupDirectory == "" || localFront != nil && localFront.SignInOff {
 				return true
 			}
-			_, err := restserver.LoadPasswordAccounts(filepath.Join(config.WebUI.SetupDirectory, "web-passwords.json"), config.Principals, config.WebUI.OperatorID)
-			return err == nil
+			return accounts.Ready()
 		},
 		CancelJob: func(requestCtx context.Context, id string) (restjobs.Snapshot, error) {
 			if err := requestCtx.Err(); err != nil {
@@ -578,7 +589,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		mux.Handle("/v1/", apiHandler)
 		if config.WebUI.SetupDirectory != "" {
 			mux.Handle("/ui/setup", restweb.NewSetup(config.WebUI.SetupDirectory, config.WebUI.OperatorID, localFront))
-			mux.Handle("/", restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, config.WebUI.SetupDirectory, config.Principals, localFront))
+			mux.Handle("/", restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, accounts, localFront))
 		} else {
 			mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID, passwords))
 		}

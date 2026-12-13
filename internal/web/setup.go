@@ -144,8 +144,7 @@ func (h *setupHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, err := os.Lstat(accountPath)
 	complete := err == nil
 	if complete {
-		principals := []restserver.PrincipalConfig{{ID: h.principal, Role: "operator", Enabled: true}}
-		if _, err := restserver.LoadPasswordAccounts(accountPath, principals, h.principal); err != nil {
+		if err := restserver.OpenAccountStore(accountPath, h.principal, nil).Check(); err != nil {
 			http.Error(w, "existing account configuration is invalid; operator recovery is required", http.StatusServiceUnavailable)
 			return
 		}

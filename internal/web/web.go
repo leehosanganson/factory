@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -30,24 +29,30 @@ const (
 
 type session struct {
 	principal restserver.Principal
-	csrf      string
-	expires   time.Time
+	// username names the password account the session belongs to, if any.
+	username string
+	// credential fingerprints the account's password and state when the session began.
+	credential string
+	csrf       string
+	expires    time.Time
 }
+
+// errSignInRefused means the account changed while the sign-in was checked, so the sign-in must be repeated.
+var errSignInRefused = errors.New("sign-in refused")
 
 // Handler provides the UI and a narrow authenticated same-origin REST proxy.
 type Handler struct {
-	api             *restapi.Handler
-	operatorID      string
-	mu              sync.Mutex
-	sessions        map[string]session
-	now             func() time.Time
-	passwords       *restserver.PasswordAccounts
-	setupDirectory  string
-	setupPrincipals []restserver.PrincipalConfig
-	front           *LocalFront
-	loginSlots      chan struct{}
-	loginAttempts   int
-	loginWindow     time.Time
+	api           *restapi.Handler
+	operatorID    string
+	mu            sync.Mutex
+	sessions      map[string]session
+	now           func() time.Time
+	passwords     *restserver.PasswordAccounts
+	accounts      *restserver.AccountStore
+	front         *LocalFront
+	loginSlots    chan struct{}
+	loginAttempts int
+	loginWindow   time.Time
 }
 
 func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) http.Handler {
@@ -60,10 +65,32 @@ func New(api *restapi.Handler, operatorID string, passwords ...*restserver.Passw
 
 // NewWithSetup serves the UI for an installation that creates its account at
 // first run. front, when not nil, is the trusted local web proxy.
-func NewWithSetup(api *restapi.Handler, operatorID, directory string, principals []restserver.PrincipalConfig, front *LocalFront) http.Handler {
+func NewWithSetup(api *restapi.Handler, operatorID string, accounts *restserver.AccountStore, front *LocalFront) http.Handler {
 	h := New(api, operatorID).(*Handler)
-	h.setupDirectory, h.setupPrincipals, h.front = directory, principals, front
+	h.accounts, h.front = accounts, front
 	return h
+}
+
+// passwordLoginEnabled reports whether the sign-in form takes a username and password.
+func (h *Handler) passwordLoginEnabled() bool {
+	if h.accounts != nil {
+		return h.accounts.Ready()
+	}
+	return h.passwordAccounts() != nil
+}
+
+// mustChangePassword reports whether the session must choose a new password before it can use anything else.
+func (h *Handler) mustChangePassword(current session) bool {
+	return h.accounts != nil && current.username != "" && h.accounts.MustChange(current.username)
+}
+
+// sessionReply is the status the UI reads after sign-in or on load. A session that must
+// change its password gets only what it needs to do that.
+func (h *Handler) sessionReply(current session) map[string]any {
+	if h.mustChangePassword(current) {
+		return map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": true, "must_change_password": true}
+	}
+	return map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()}
 }
 
 func (h *Handler) passwordAccounts() *restserver.PasswordAccounts {
@@ -79,22 +106,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		current, ok := h.getSession(r)
 		if !ok {
 			var err error
-			if current, err = h.startSession(w, restserver.Principal{ID: h.operatorID, Role: "operator"}); err != nil {
+			if current, err = h.startSession(w, restserver.Principal{ID: h.operatorID, Role: "operator"}, "", "", nil); err != nil {
 				http.Error(w, err.Error(), http.StatusServiceUnavailable)
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "must_change_password": false, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
 		return
 	}
-	if h.setupDirectory != "" && !open {
-		h.mu.Lock()
-		if h.passwords == nil {
-			h.passwords, _ = restserver.LoadPasswordAccounts(filepath.Join(h.setupDirectory, "web-passwords.json"), h.setupPrincipals, h.operatorID)
-		}
-		ready := h.passwords != nil
-		h.mu.Unlock()
-		if !ready {
+	if h.accounts != nil && !open {
+		if !h.accounts.Ready() {
 			secureHeaders(w)
 			if r.URL.Path == "/ui/session" && r.Method == http.MethodGet {
 				writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": true})
@@ -117,6 +138,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/ui/logout" && r.Method == http.MethodPost {
 		h.logout(w, r)
+		return
+	}
+	if h.accounts != nil && !open && isAccountPath(r.URL.Path) {
+		h.serveAccounts(w, r)
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/ui/api/") {
@@ -159,9 +184,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if current, ok := h.getSession(r); ok {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
+			writeJSON(w, http.StatusOK, h.sessionReply(current))
 		} else {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute()})
+			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": h.passwordLoginEnabled(), "execution_ready": h.api.CanExecute()})
 		}
 		return
 	}
@@ -208,35 +233,29 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var principal restserver.Principal
+	var username, credential string
+	var stillValid func() bool
 	var ok bool
-	if passwords := h.passwordAccounts(); passwords != nil {
+	// Accounts apply to the sign-in form only when the dashboard is not open without sign-in.
+	accountsActive := h.accounts != nil && !h.front.opensWithoutSignIn(r)
+	if passwords := h.passwordAccounts(); accountsActive || passwords != nil {
 		if len(r.Form) != 2 || len(r.Form["username"]) != 1 || len(r.Form["password"]) != 1 {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
-		h.mu.Lock()
-		if h.now().Sub(h.loginWindow) >= time.Minute {
-			h.loginWindow = h.now()
-			h.loginAttempts = 0
-		}
-		allowed := h.loginAttempts < 30
-		if allowed {
-			h.loginAttempts++
-		}
-		h.mu.Unlock()
+		release, allowed := h.passwordCheckSlot(w)
 		if !allowed {
-			w.Header().Set("Retry-After", "60")
-			http.Error(w, "try again later", http.StatusTooManyRequests)
 			return
 		}
-		select {
-		case h.loginSlots <- struct{}{}:
-			defer func() { <-h.loginSlots }()
-		default:
-			http.Error(w, "try again later", http.StatusTooManyRequests)
-			return
+		defer release()
+		if accountsActive {
+			var account restserver.Account
+			account, ok = h.accounts.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
+			principal, username, credential = account.Principal, account.Username, account.Credential()
+			stillValid = func() bool { return h.accounts.Current(account) }
+		} else {
+			principal, ok = passwords.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
 		}
-		principal, ok = passwords.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
 		if !ok {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
@@ -256,16 +275,49 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	current, err := h.startSession(w, principal)
+	current, err := h.startSession(w, principal, username, credential, stillValid)
+	if errors.Is(err, errSignInRefused) {
+		http.Error(w, "invalid credentials", http.StatusUnauthorized)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": principal.Role, "password_login": h.passwordAccounts() != nil, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
+	writeJSON(w, http.StatusOK, h.sessionReply(current))
 }
 
-// startSession records a new session for principal and sets its cookie.
-func (h *Handler) startSession(w http.ResponseWriter, principal restserver.Principal) (session, error) {
+// passwordCheckSlot applies the sign-in limits to any request that checks a password:
+// 30 attempts a minute and 2 at once. When it refuses, it has already written the reply.
+func (h *Handler) passwordCheckSlot(w http.ResponseWriter) (func(), bool) {
+	h.mu.Lock()
+	if h.now().Sub(h.loginWindow) >= time.Minute {
+		h.loginWindow = h.now()
+		h.loginAttempts = 0
+	}
+	allowed := h.loginAttempts < 30
+	if allowed {
+		h.loginAttempts++
+	}
+	h.mu.Unlock()
+	if !allowed {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "try again later", http.StatusTooManyRequests)
+		return nil, false
+	}
+	select {
+	case h.loginSlots <- struct{}{}:
+		return func() { <-h.loginSlots }, true
+	default:
+		http.Error(w, "try again later", http.StatusTooManyRequests)
+		return nil, false
+	}
+}
+
+// startSession records a new session for principal and sets its cookie. username and credential
+// name the password account the session belongs to. stillValid, when set, is checked under the
+// session lock, so a sign-in that raced with a change to its account is refused.
+func (h *Handler) startSession(w http.ResponseWriter, principal restserver.Principal, username, credential string, stillValid func() bool) (session, error) {
 	id, err := randomValue()
 	if err != nil {
 		return session{}, errors.New("session unavailable")
@@ -274,12 +326,16 @@ func (h *Handler) startSession(w http.ResponseWriter, principal restserver.Princ
 	if err != nil {
 		return session{}, errors.New("session unavailable")
 	}
-	current := session{principal: principal, csrf: csrf, expires: h.now().Add(sessionTTL)}
+	current := session{principal: principal, username: username, credential: credential, csrf: csrf, expires: h.now().Add(sessionTTL)}
 	h.mu.Lock()
 	h.purgeExpiredLocked()
 	if len(h.sessions) >= maxLiveSessions {
 		h.mu.Unlock()
 		return session{}, errors.New("session capacity full")
+	}
+	if stillValid != nil && !stillValid() {
+		h.mu.Unlock()
+		return session{}, errSignInRefused
 	}
 	h.sessions[id] = current
 	h.mu.Unlock()
@@ -333,6 +389,10 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	current, ok := h.getSession(r)
 	if !ok {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if h.mustChangePassword(current) {
+		writeAccountError(w, http.StatusForbidden, "password_change_required", "Choose a new password before using Factory.")
 		return
 	}
 	path := "/" + strings.TrimPrefix(r.URL.Path, "/ui/api/")
@@ -627,10 +687,24 @@ func (h *Handler) getSession(r *http.Request) (session, bool) {
 		return session{}, false
 	}
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	h.purgeExpiredLocked()
 	current, ok := h.sessions[cookie.Value]
+	h.mu.Unlock()
+	if ok && current.username != "" && h.accounts != nil && !h.accounts.CredentialCurrent(current.username, current.credential) {
+		h.endStaleSession(cookie.Value, current.credential)
+		return session{}, false
+	}
 	return current, ok
+}
+
+// endStaleSession removes a session whose account was reset, removed or re-signed,
+// unless it already moved to a newer credential.
+func (h *Handler) endStaleSession(id, credential string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if current, ok := h.sessions[id]; ok && current.credential == credential {
+		delete(h.sessions, id)
+	}
 }
 
 func (h *Handler) purgeExpiredLocked() {

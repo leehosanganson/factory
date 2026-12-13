@@ -16,8 +16,7 @@ import (
 func signInOffHandler(t *testing.T, front *LocalFront) *Handler {
 	t.Helper()
 	h := testWebHandler(t).(*Handler)
-	h.setupDirectory = t.TempDir()
-	h.setupPrincipals = []restserver.PrincipalConfig{{ID: "admin", Role: "operator", Enabled: true}}
+	h.accounts = restserver.OpenAccountStore(t.TempDir()+"/web-passwords.json", "admin", nil)
 	h.front = front
 	return h
 }
