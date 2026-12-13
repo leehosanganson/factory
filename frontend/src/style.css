@@ -712,6 +712,9 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .old-version-note p { margin: 0; }
 .old-version .actions { margin: 4px 0 12px; }
 .old-version-text { margin-top: 8px; }
+.hand-quick { display: grid; gap: 6px; justify-items: start; }
+.hand-quick button { min-height: 44px; }
+.hand-quick p { margin: 0; }
 .restore-confirm, .hand-off, .hand-status { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--panel); min-width: 0; }
 .restore-confirm h2, .hand-off h2, .hand-status h2 { margin: 0; font-size: 1.1rem; }
 .hand-off { margin: 16px 0; }
