@@ -202,6 +202,10 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	}
 	var localFront *restweb.LocalFront
 	if config.WebUI.SetupDirectory != "" {
+		if err := restweb.ValidateUIHostname(os.Getenv("FACTORY_UI_HOSTNAME")); err != nil {
+			closeStore()
+			return err
+		}
 		localFront = restweb.LocalFrontFromEnvironment()
 		if localFront != nil && localFront.SignInNote != "" {
 			logger.Print(localFront.SignInNote)
