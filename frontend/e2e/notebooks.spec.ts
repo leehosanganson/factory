@@ -17,6 +17,7 @@ const widths = [
   { name: '390', width: 390, height: 844 },
 ];
 const staleText = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
+const unavailableText = "Factory's helper (the Worker) isn't connected, so notebooks can't open yet. It normally connects a few seconds after Factory starts; if it doesn't, run make up in the Factory folder to start it with your projects folder mounted, then try again.";
 const leaveText = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
 const discardText = 'Discard your unsaved text?';
 const planText = [
@@ -143,9 +144,9 @@ async function serveNotebooks(route: Route, mock: Mock) {
   return route.fulfill({ json: { page: pageInfo(file, body.content) } });
 }
 
-async function open(page: Page, mock: Mock) {
+async function open(page: Page, mock: Mock, answer: (route: Route) => unknown = (route) => serveNotebooks(route, mock)) {
   const runtime = await fixture();
-  await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveNotebooks(route, mock));
+  await page.route('**/ui/api/v1/folder/notebooks**', (route) => answer(route));
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -471,15 +472,22 @@ test('save errors from the server show a plain message and keep the text', async
   const mock = freshMock();
   await open(page, mock);
   await openPlan(page);
+  // A 503 unavailable answer is retried, so it is answered on every attempt of one save; the other answers are not retried.
   const failures = [
-    { status: 503, code: 'notebook_unavailable', message: "Factory can't reach your notebooks right now. Your text is kept. Try Save again in a moment." },
-    { status: 504, code: 'notebook_timeout', message: 'Saving took too long. Your text is kept. Try Save again.' },
-    { status: 409, code: 'notebook_busy', message: 'Another save is still running for this notebook. Try Save again in a moment.' },
+    { status: 503, code: 'notebook_unavailable', message: unavailableText, attempts: 3 },
+    { status: 504, code: 'notebook_timeout', message: 'Saving took too long. Your text is kept. Try Save again.', attempts: 1 },
+    { status: 409, code: 'notebook_busy', message: 'Another save is still running for this notebook. Try Save again in a moment.', attempts: 1 },
   ];
   let next = 0;
+  let answered = 0;
   await page.route('**/ui/api/v1/folder/notebooks/house-plan/pages/plan.md', (route) => {
     if (route.request().method() !== 'PUT') return route.fallback();
-    const failure = failures[next++];
+    const failure = failures[next];
+    answered += 1;
+    if (answered === failure.attempts) {
+      next += 1;
+      answered = 0;
+    }
     return route.fulfill({ status: failure.status, json: { error: { code: failure.code, message: failure.message } } });
   });
   await page.getByRole('button', { name: 'Edit page', exact: true }).click();
@@ -487,7 +495,7 @@ test('save errors from the server show a plain message and keep the text', async
   await page.getByLabel('Page text').fill(typed);
   for (const failure of failures) {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('alert')).toHaveText(failure.message);
+    await expect(page.getByRole('alert')).toHaveText(failure.message, { timeout: 15_000 });
     await expect(page.getByLabel('Page text')).toHaveValue(typed);
     await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCount(0);
   }
@@ -616,6 +624,53 @@ test('a notebook list that cannot load says so, and Try again loads it', async (
   await alert.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
   await expect(alert).toHaveCount(0);
+});
+
+test('a notebook call answered unavailable once is retried, and the list and page load with no error', async ({ page }) => {
+  const mock = freshMock();
+  const seen = new Set<string>();
+  // The first GET of the notebook list and of the page is refused as unavailable, as when the Worker has just restarted.
+  await open(page, mock, (route) => {
+    const request = route.request();
+    const key = `${request.method()} ${new URL(request.url()).pathname}`;
+    if (request.method() === 'GET' && !seen.has(key)) {
+      seen.add(key);
+      return route.fulfill({ status: 503, json: { error: { code: 'notebook_unavailable', message: unavailableText } } });
+    }
+    return serveNotebooks(route, mock);
+  });
+  await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
+  await openPlan(page);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(seen.size).toBeGreaterThanOrEqual(2);
+});
+
+test('repeated unavailable answers end in the plain message after the bounded retries', async ({ page }) => {
+  const mock = freshMock();
+  const runtime = await fixture();
+  let failing = false;
+  let pageCalls = 0;
+  await page.route('**/ui/api/v1/folder/notebooks**', (route) => {
+    const request = route.request();
+    if (failing && request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/house-plan/pages')) {
+      pageCalls += 1;
+      return route.fulfill({ status: 503, json: { error: { code: 'notebook_unavailable', message: unavailableText } } });
+    }
+    return serveNotebooks(route, mock);
+  });
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
+  failing = true;
+  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: unavailableText })).toBeVisible({ timeout: 15_000 });
+  // One call and two retries, about six seconds in all, and no further attempts after the message.
+  expect(pageCalls).toBe(3);
+  await page.waitForTimeout(500);
+  expect(pageCalls).toBe(3);
 });
 
 // The editor preview: a formatted copy of the draft beside the text on a wide screen, and a Write / Preview switch on a phone.
