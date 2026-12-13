@@ -82,6 +82,7 @@ test('the check button sends one follow-up with the fixed text and disables whil
   });
 
   const button = page.getByRole('button', { name: checkButton, exact: true });
+  await expect(button).not.toHaveClass(/secondary/);
   await button.click();
   await expect(button).toBeDisabled();
   release();

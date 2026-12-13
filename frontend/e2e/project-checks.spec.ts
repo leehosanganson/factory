@@ -51,6 +51,28 @@ test('the operator sees the check choice on an unchecked result and saves a pres
   await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future requests in this project. This result stays as it is.');
 });
 
+// The operator is usually the only user, so they get the same one-click check as a submitter, as the main button and
+// before the longer-term check choice.
+test('the operator can ask Factory to check an unchecked result, as the main button before the check choice', async ({ page }, testInfo) => {
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
+  await expect(page.locator('.check-next')).toContainText('If you are unsure, ask Factory to check this work.');
+  const ask = page.getByRole('button', { name: 'Ask Factory to check this work', exact: true });
+  await expect(ask).toBeVisible();
+  await expect(ask).not.toHaveClass(/secondary/);
+  await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveClass(/secondary/);
+  const askBox = await ask.boundingBox();
+  const choiceBox = await page.getByRole('button', { name: checkButton, exact: true }).boundingBox();
+  expect(askBox && choiceBox && askBox.y < choiceBox.y).toBe(true);
+  let posted: { repository?: string; task?: string } = {};
+  await page.route(`**/ui/api/v1/threads/${threadID}/jobs`, async (route) => {
+    posted = route.request().postDataJSON() as { repository?: string; task?: string };
+    await route.fulfill({ json: { job: { id: 'project-checks-followup' }, replayed: false } });
+  });
+  await ask.click();
+  await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  expect(posted).toEqual({ repository: 'fixture', task: 'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.' });
+});
+
 test('a choice that cannot be read says so, and Try again reads it', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 1);
   await page.getByRole('button', { name: checkButton, exact: true }).click();
