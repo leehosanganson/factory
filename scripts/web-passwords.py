@@ -29,8 +29,8 @@ def write_private(path, content):
 def account(username, principal_id, password):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", username):
         raise ValueError("username must contain 1-64 letters, digits, underscores or hyphens")
-    if not 12 <= len(password.encode()) <= 1024:
-        raise ValueError("password must contain 12-1024 UTF-8 bytes")
+    if not 16 <= len(password.encode()) <= 1024:
+        raise ValueError("password must contain 16-1024 UTF-8 bytes")
     salt = secrets.token_bytes(16)
     return {"username": username, "principal_id": principal_id, "salt": salt.hex(),
             "password_hash": hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000).hex()}
