@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import type { Runtime } from './runtime.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 
@@ -19,19 +20,24 @@ const handOffs = [
   { notebook: 'house-plan', job_id: 'job-review-1', thread_id: 'thread-2', status: 'succeeded', changes_waiting: true, request: 'Compare two roofers' },
 ];
 
-async function serveFolder(route: Route, hand_offs: unknown[], failWorking: () => boolean = () => false, more = false) {
+// A count summary of every hand-off the list reads, as the server reports it. Omitted counts leave the line out.
+type Counts = { total: number; running: number; ready_to_review: number; finished: number; failed: number; partial: boolean };
+const mixedCounts: Counts = { total: 4, running: 2, ready_to_review: 1, finished: 0, failed: 1, partial: false };
+const summary = (page: import('@playwright/test').Page) => page.locator('.working-summary');
+
+async function serveFolder(route: Route, hand_offs: unknown[], failWorking: () => boolean = () => false, more = false, counts?: Counts) {
   const path = new URL(route.request().url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
   if (path === '') return route.fulfill({ json: { notebooks } });
   if (path === '/working') {
     if (failWorking()) return route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Unavailable.' } } });
-    return route.fulfill({ json: { hand_offs, more } });
+    return route.fulfill({ json: counts ? { hand_offs, more, counts } : { hand_offs, more } });
   }
   return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
 }
 
-async function openNotebooks(page: import('@playwright/test').Page, hand_offs: unknown[], failWorking: () => boolean = () => false, more = false) {
+async function openNotebooks(page: import('@playwright/test').Page, hand_offs: unknown[], failWorking: () => boolean = () => false, more = false, counts?: Counts) {
   const runtime = await fixture();
-  await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveFolder(route, hand_offs, failWorking, more));
+  await page.route('**/ui/api/v1/folder/notebooks**', (route) => serveFolder(route, hand_offs, failWorking, more, counts));
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -136,4 +142,63 @@ test('a hand-off without request text is labelled with its notebook name', async
   const item = page.getByRole('list', { name: 'Working on', exact: true }).locator('li');
   await expect(item.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
   await expect(item.locator('.working-notebook')).toHaveCount(0);
+});
+
+test('the Working on line counts running, finished and failed hand-offs, and links to the failed requests', async ({ page }) => {
+  await openNotebooks(page, handOffs, () => false, false, mixedCounts);
+  await expect(summary(page)).toHaveText('2 of 4 hand-offs are still running; 1 is ready to review; 1 failed or stopped. See failed requests');
+  await expect(summary(page).getByRole('link', { name: 'See failed requests', exact: true })).toHaveAttribute('href', '#threads-title');
+});
+
+test('the Working on line says when all hand-offs finished', async ({ page }) => {
+  await openNotebooks(page, [], () => false, false, { total: 3, running: 0, ready_to_review: 0, finished: 3, failed: 0, partial: false });
+  await expect(summary(page)).toHaveText('All 3 hand-offs finished');
+});
+
+test('the Working on line uses the singular verb for one hand-off still running', async ({ page }) => {
+  await openNotebooks(page, handOffs.slice(0, 1), () => false, false, { total: 2, running: 1, ready_to_review: 1, finished: 0, failed: 0, partial: false });
+  await expect(summary(page)).toHaveText('1 of 2 hand-offs is still running; 1 is ready to review');
+});
+
+test('the Working on line uses plural failures when some have failed and none are running', async ({ page }) => {
+  await openNotebooks(page, [], () => false, false, { total: 3, running: 0, ready_to_review: 0, finished: 1, failed: 2, partial: false });
+  await expect(summary(page)).toHaveText('1 of 3 hand-offs finished; 2 failed or stopped. See failed requests');
+});
+
+test('the Working on line says hand-offs are ready to review when none is running', async ({ page }) => {
+  await openNotebooks(page, handOffs.slice(2, 3), () => false, false, { total: 3, running: 0, ready_to_review: 2, finished: 1, failed: 0, partial: false });
+  await expect(summary(page)).toHaveText('1 of 3 hand-offs finished; 2 are ready to review');
+});
+
+test('the Working on line says ready to review when only ready hand-offs are counted', async ({ page }) => {
+  await openNotebooks(page, handOffs.slice(2, 3), () => false, false, { total: 2, running: 0, ready_to_review: 2, finished: 0, failed: 0, partial: false });
+  await expect(summary(page)).toHaveText('2 of 2 hand-offs are ready to review');
+});
+
+test('the Working on line says at least when the count is partial', async ({ page }) => {
+  await openNotebooks(page, [], () => false, true, { total: 2, running: 0, ready_to_review: 0, finished: 2, failed: 0, partial: true });
+  await expect(summary(page)).toHaveText('At least 2 hand-offs finished');
+});
+
+test('the Working on line is left out when there is one hand-off or none', async ({ page }) => {
+  await openNotebooks(page, handOffs.slice(0, 1), () => false, false, { total: 1, running: 1, ready_to_review: 0, finished: 0, failed: 0, partial: false });
+  await expect(page.getByRole('heading', { name: 'Working on (1)', exact: true, level: 2 })).toBeVisible();
+  await expect(summary(page)).toHaveCount(0);
+});
+
+test('the Working on line follows the list as hand-offs finish', async ({ page }) => {
+  await openNotebooks(page, handOffs, () => false, false, mixedCounts);
+  await expect(summary(page)).toHaveText('2 of 4 hand-offs are still running; 1 is ready to review; 1 failed or stopped. See failed requests');
+  await page.route('**/ui/api/v1/folder/notebooks/working**', (route) => route.fulfill({
+    json: { hand_offs: [], more: false, counts: { total: 3, running: 0, ready_to_review: 0, finished: 3, failed: 0, partial: false } },
+  }));
+  await expect(summary(page)).toHaveText('All 3 hand-offs finished', { timeout: 15000 });
+});
+
+test('the Working on line fits at 390 and 1280, in light and dark', async ({ page }) => {
+  const shotDir = resolve(process.cwd(), '..', '.local', 'handoff-count-shots');
+  await openNotebooks(page, handOffs, () => false, false, mixedCounts);
+  await expect(summary(page)).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await checkScreen(page, 'handoff-count', { dark: true, dir: shotDir });
 });
