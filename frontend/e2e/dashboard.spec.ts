@@ -163,6 +163,40 @@ test('AI model settings picks the AI service and model from the Worker list', { 
   await expect(page.getByText(/does not list an AI service named/)).toHaveCount(0);
 });
 
+test('a misspelled AI service name offers the listed service it most likely means, and one press uses it', { tag: '@core' }, async ({ page }) => {
+  const fixture = await runtime();
+  const settings = { revision: 1, validation: 0, provider: '', model: '', status: '', confirmed: false };
+  const workerModels = [{ provider: 'anthropic', model: 'sonnet' }, { provider: 'openai', model: 'gpt-6.2-sol' }, { provider: 'openai', model: 'gpt-4o' }];
+  await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings, worker_online: true, execution_ready: false, worker_models: workerModels } }));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openAiModelSettings(page);
+  await page.getByLabel('AI service name', { exact: true }).selectOption('other');
+  const typed = page.getByLabel('Other AI service name', { exact: true });
+  // A name far from every listed service gets the spelling hint but no guess.
+  await typed.fill('my-local-llm');
+  await expect(page.getByText(/does not list an AI service named "my-local-llm"/)).toBeVisible();
+  await expect(page.getByText(/Did you mean/)).toHaveCount(0);
+  // Two swapped letters point to OpenAI, and the typed model is kept when the helper lists it for that service.
+  await typed.fill('openia');
+  await page.getByLabel('Model name', { exact: true }).fill('gpt-4o');
+  await expect(page.getByText('Did you mean OpenAI?')).toBeVisible();
+  const shots = process.env.SERVICE_TYPO_SHOT_DIR;
+  if (shots) {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.locator('.service-suggestion').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${shots}/service-suggestion-${width}.png` });
+    }
+  }
+  await page.getByRole('button', { name: 'Use OpenAI', exact: true }).click();
+  await expect(page.getByLabel('AI service name', { exact: true })).toHaveValue('openai');
+  await expect(page.getByLabel('Other AI service name', { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('gpt-4o');
+  await expect(page.getByText(/Did you mean/)).toHaveCount(0);
+});
+
 test('a saved AI service the Worker does not report keeps every model in the Model list', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   const settings = { revision: 1, validation: 1, provider: 'openia', model: 'gpt-4o', status: 'failed', confirmed: false, failure_reason: 'unknown_provider' };

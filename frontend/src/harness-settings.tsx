@@ -102,6 +102,24 @@ type AgentProps = { csrf: string; snapshot: Snapshot; agentName: string | undefi
 const knownServices = ['anthropic', 'openai', 'google'];
 const serviceNames: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google' };
 const serviceLabel = (name: string) => serviceNames[name] ?? name;
+// typoDistance counts the single-letter edits (including swapping two neighbours) between two names, ignoring case.
+function typoDistance(a: string, b: string) {
+  const x = a.toLowerCase(), y = b.toLowerCase();
+  const d = Array.from({ length: x.length + 1 }, (_, i) => Array.from({ length: y.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= x.length; i++) for (let j = 1; j <= y.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && x[i - 1] === y[j - 2] && x[i - 2] === y[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[x.length][y.length];
+}
+// likelyService is the one listed name a typed name is probably a misspelling of: at most two edits away, and closer than any other.
+export function likelyService(typed: string, names: string[]) {
+  const name = typed.trim();
+  if (name.length < 3) return undefined;
+  const ranked = names.map((item) => ({ item, distance: typoDistance(name, item) })).filter(({ distance }) => distance <= 2).sort((a, b) => a.distance - b.distance);
+  if (ranked.length === 0 || (ranked.length > 1 && ranked[1].distance === ranked[0].distance)) return undefined;
+  return ranked[0].item;
+}
 
 // One agent's form. It is keyed by agent name, so each agent keeps its own unsaved edits and test state.
 function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnapshot }: AgentProps) {
@@ -155,6 +173,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   const typedProvider = otherService || (provider !== '' && !services.includes(provider));
   // A typo is common, so an unlisted service gets a hint. It is still allowed: local or self-hosted services are valid.
   const unlistedProvider = typedProvider && pickList && provider.trim() !== '' && !providerNames.includes(provider.trim());
+  const suggestedService = unlistedProvider ? likelyService(provider, providerNames) : undefined;
   // The Model list shows the chosen service's models. A service the Worker does not report, or none yet, gets every model, so a saved name never hides the list.
   const serviceReported = providerNames.includes(provider);
   const listedModels = workerModels.map((item, index) => ({ item, index })).filter(({ item }) => !serviceReported || item.provider === provider);
@@ -271,6 +290,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
         <input id="harness-provider" list="harness-provider-names" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" aria-describedby={unlistedProvider ? 'harness-provider-hint' : undefined} />
         <datalist id="harness-provider-names">{services.map((name) => <option key={name} value={name} />)}</datalist>
         {unlistedProvider && <p id="harness-provider-hint" className="muted">Factory&apos;s helper does not list an AI service named &quot;{provider.trim()}&quot;. It lists: {providerNames.join(', ')}. Check the spelling, or keep this name only for a local or self-hosted service.</p>}
+        {suggestedService && <p className="service-suggestion">Did you mean {serviceLabel(suggestedService)}? <button type="button" className="secondary" onClick={() => { const keep = workerModels.some((item) => item.provider === suggestedService && item.model === model.trim()); const typed = model.trim(); chooseService(suggestedService); if (keep) setModel(typed); }}>Use {serviceLabel(suggestedService)}</button></p>}
       </>}
       {showModelSelect && <>
         <label htmlFor="harness-choice">Model</label>
