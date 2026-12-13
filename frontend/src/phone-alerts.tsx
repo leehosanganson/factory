@@ -182,7 +182,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   const { status, busy, act, begin, turnOff, note, error, savedPanel } = s;
   if (!status?.configured) return null;
   const host = (status.host || '').toLowerCase().replace(/\.$/, '');
-  const privacy = status.service === 'ntfy' && host === 'ntfy.sh' ? 'Alerts go through the public ntfy.sh service. Anyone who knows the link can read the messages.'
+  const privacy = status.service === 'ntfy' && host === 'ntfy.sh' ? 'Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer.'
     : status.service === 'ntfy' && host ? `Messages go through ${host}, not the public ntfy.sh service. Keep the link private.`
     : status.service === 'slack' ? 'Messages go through Slack. Keep the link private.'
     : status.service === 'discord' ? 'Messages go through Discord. Keep the link private.'
@@ -222,7 +222,7 @@ export function PhoneAlertsSetup({ s }: { s: PhoneAlertsState }) {
         <li>Open the app, tap the + button, and subscribe to a new topic. Give it a name that is hard to guess, like a password, and write the name down.</li>
         <li>Paste the link below. It is <code>https://ntfy.sh/</code> followed by that name.</li>
       </ol>
-      <p className="phone-alerts-privacy"><strong>Keep the link private.</strong> Anyone who knows it can read the messages, and each message includes the request's title. Factory stores the link encrypted and does not show it again.</p>
+      <p className="phone-alerts-privacy"><strong>Keep the link private.</strong> Anyone who knows it can read the messages, and each message includes the request's title, except on ntfy.sh, where messages only say that work finished or needs your answer. Factory stores the link encrypted and does not show it again.</p>
       <label htmlFor="phone-alert-link">Alert link</label>
       <input ref={field} id="phone-alert-link" name="url" type="url" required maxLength={2048} placeholder="https://ntfy.sh/your-topic-name" autoComplete="off" spellCheck={false}/>
       <p className="muted phone-alerts-hint">Your team uses Slack or Discord? Paste the link the chat gives you for incoming messages (its "webhook" link) instead.</p>

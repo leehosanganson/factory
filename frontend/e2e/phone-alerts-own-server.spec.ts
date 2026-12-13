@@ -43,11 +43,11 @@ const ownServerLink = /^https:\/\/ntfy\.example\.com\/factory-[A-Za-z0-9_-]{22,}
 test('one tap with the public ntfy.sh default keeps the public warning in the card and the saved panel', async ({ page }) => {
   const posted = await openRequests(page);
   const card = phoneCard(page);
-  await expect(card.getByText('Alerts go through the public ntfy.sh service, and anyone who knows the link can read the messages.')).toBeVisible();
+  await expect(card.getByText('Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer.')).toBeVisible();
   await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   expect(posted[0]?.url).toMatch(/^https:\/\/ntfy\.sh\/factory-[A-Za-z0-9_-]{22,}$/);
-  await expect(card.getByText('Alerts go through the public ntfy.sh service. Anyone who knows the link can read the messages.')).toBeVisible();
+  await expect(card.getByText('Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer.')).toBeVisible();
   await expect(card.getByText('Messages go through', { exact: false })).toHaveCount(0);
 });
 
@@ -94,7 +94,7 @@ test('an address that is not a plain server address gets a plain error and nothi
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
 });
 
-const publicWarning = 'Alerts go through the public ntfy.sh service. Anyone who knows the link can read the messages.';
+const publicWarning = 'Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer.';
 
 // The server may report the host as it was written. The saved panel must word it truthfully.
 const savedPrivacy: [string, { service: string; host: string }, string][] = [
