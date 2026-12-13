@@ -84,6 +84,9 @@ type Config struct {
 	// People names the configured principals. Owners are chosen from the enabled
 	// submitters and operators here, and their names are shown to teammates.
 	People []Person
+	// LivePeople, when set, returns the current people instead of People, for
+	// accounts that change while the server runs.
+	LivePeople func() []Person
 }
 
 // Handler serves the REST API using the supplied manager and immutable API key.

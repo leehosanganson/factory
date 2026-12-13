@@ -1,0 +1,220 @@
+package restweb
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+const (
+	teammatesPath      = "/ui/api/v1/teammates"
+	teammateResetPath  = "/ui/api/v1/teammates/reset"
+	teammateRemovePath = "/ui/api/v1/teammates/remove"
+	changePasswordPath = "/ui/api/v1/account/password"
+)
+
+func isAccountPath(path string) bool {
+	switch path {
+	case teammatesPath, teammateResetPath, teammateRemovePath, changePasswordPath:
+		return true
+	}
+	return false
+}
+
+// serveAccounts handles the operator's teammate calls and a teammate's password
+// change. Operator calls are hidden from everyone else, and a teammate's password
+// change is the only call a session that must change its password may make.
+func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
+	current, ok := h.getSession(r)
+	if !ok {
+		writeAccountError(w, http.StatusUnauthorized, "unauthorized", "Sign in to continue.")
+		return
+	}
+	if r.URL.RawQuery != "" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && (!validCSRF(r, current) || !sameOrigin(r)) {
+		writeAccountError(w, http.StatusForbidden, "request_rejected", "Request rejected.")
+		return
+	}
+	operator := current.principal.Role == "operator"
+	switch {
+	case r.URL.Path == teammatesPath && r.Method == http.MethodGet && operator:
+		h.listTeammates(w)
+	case r.URL.Path == teammatesPath && r.Method == http.MethodPost && operator:
+		h.addTeammate(w, r)
+	case r.URL.Path == teammateResetPath && r.Method == http.MethodPost && operator:
+		h.resetTeammate(w, r)
+	case r.URL.Path == teammateRemovePath && r.Method == http.MethodPost && operator:
+		h.removeTeammate(w, r)
+	case r.URL.Path == changePasswordPath && r.Method == http.MethodPost && current.principal.Role == "submitter":
+		h.changePassword(w, r, current)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+type teammateView struct {
+	Username           string `json:"username"`
+	Name               string `json:"name"`
+	PrincipalID        string `json:"principal_id"`
+	Enabled            bool   `json:"enabled"`
+	MustChangePassword bool   `json:"must_change_password"`
+	CreatedAt          string `json:"created_at,omitempty"`
+}
+
+func viewTeammate(teammate restserver.Teammate) teammateView {
+	return teammateView{Username: teammate.Username, Name: teammate.Name, PrincipalID: teammate.PrincipalID, Enabled: teammate.Enabled, MustChangePassword: teammate.MustChangePassword, CreatedAt: teammate.CreatedAt}
+}
+
+func (h *Handler) listTeammates(w http.ResponseWriter) {
+	teammates := h.accounts.Teammates()
+	views := make([]teammateView, 0, len(teammates))
+	for _, teammate := range teammates {
+		views = append(views, viewTeammate(teammate))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"teammates": views})
+}
+
+func (h *Handler) addTeammate(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Name     string `json:"name"`
+		Username string `json:"username"`
+	}
+	if !decodeAccountBody(w, r, &input) {
+		return
+	}
+	teammate, password, err := h.accounts.AddTeammate(input.Name, input.Username)
+	if err != nil {
+		writeAccountFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"teammate": viewTeammate(teammate), "starting_password": password})
+}
+
+func (h *Handler) resetTeammate(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Username string `json:"username"`
+	}
+	if !decodeAccountBody(w, r, &input) {
+		return
+	}
+	teammate, password, err := h.accounts.ResetTeammate(input.Username)
+	h.endSessions(input.Username)
+	if err != nil {
+		writeAccountFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate), "starting_password": password})
+}
+
+func (h *Handler) removeTeammate(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Username string `json:"username"`
+	}
+	if !decodeAccountBody(w, r, &input) {
+		return
+	}
+	teammate, err := h.accounts.RemoveTeammate(input.Username)
+	h.endSessions(input.Username)
+	if err != nil {
+		writeAccountFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"teammate": viewTeammate(teammate)})
+}
+
+func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request, current session) {
+	var input struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	if !decodeAccountBody(w, r, &input) {
+		return
+	}
+	release, allowed := h.passwordCheckSlot(w)
+	if !allowed {
+		return
+	}
+	defer release()
+	credential, err := h.accounts.ChangePassword(current.username, input.CurrentPassword, input.NewPassword)
+	if err != nil {
+		writeAccountFailure(w, err)
+		return
+	}
+	h.moveSessionToCredential(r, current.username, credential)
+	writeJSON(w, http.StatusOK, map[string]any{"must_change_password": h.mustChangePassword(current)})
+}
+
+// moveSessionToCredential gives this session the account's new credential after a
+// password change. The account's other sessions keep the old one and end on their next request.
+func (h *Handler) moveSessionToCredential(r *http.Request, username, credential string) {
+	cookie, err := r.Cookie(cookieName)
+	if err != nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if current, ok := h.sessions[cookie.Value]; ok && current.username == username {
+		current.credential = credential
+		h.sessions[cookie.Value] = current
+	}
+}
+
+// endSessions ends every live session of the account username.
+func (h *Handler) endSessions(username string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id, current := range h.sessions {
+		if current.username == username {
+			delete(h.sessions, id)
+		}
+	}
+}
+
+func decodeAccountBody(w http.ResponseWriter, r *http.Request, into any) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeAccountError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send the request as JSON.")
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 8192)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(into); err != nil || dec.Decode(new(struct{})) != io.EOF {
+		writeAccountError(w, http.StatusBadRequest, "invalid_request", "The request is not valid for this action.")
+		return false
+	}
+	return true
+}
+
+// writeAccountFailure reports an account refusal with its status and plain-language message.
+func writeAccountFailure(w http.ResponseWriter, err error) {
+	var accountErr *restserver.AccountError
+	if !errors.As(err, &accountErr) {
+		writeAccountError(w, http.StatusServiceUnavailable, "unavailable", "Factory could not save the account change. Reload and try again.")
+		return
+	}
+	status := http.StatusConflict
+	switch accountErr.Code {
+	case "invalid_name", "invalid_username", "invalid_password", "same_password":
+		status = http.StatusBadRequest
+	case "wrong_password":
+		status = http.StatusForbidden
+	case "not_found":
+		status = http.StatusNotFound
+	case "unavailable":
+		status = http.StatusServiceUnavailable
+	}
+	writeAccountError(w, status, accountErr.Code, accountErr.Message)
+}
+
+// writeAccountError uses the error shape the REST API uses, so the UI reads one format.
+func writeAccountError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, map[string]map[string]string{"error": {"code": code, "message": message}})
+}

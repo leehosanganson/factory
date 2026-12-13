@@ -30,7 +30,9 @@ type PasswordAccounts struct {
 	principals map[string]Principal
 }
 
-func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID string) (*PasswordAccounts, error) {
+// readPasswordFile reads the account file only when it is an owner-only regular
+// file that is not a symbolic link and fits the size limit.
+func readPasswordFile(path string) ([]byte, error) {
 	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, errors.New("web password file unavailable")
@@ -49,13 +51,21 @@ func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID 
 	if err != nil || len(data) > 1<<20 {
 		return nil, errors.New("web password file unavailable")
 	}
+	return data, nil
+}
+
+func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID string) (*PasswordAccounts, error) {
+	data, err := readPasswordFile(path)
+	if err != nil {
+		return nil, err
+	}
 	var doc struct {
 		Version  int               `json:"version"`
 		Accounts []passwordAccount `json:"accounts"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if validatePasswordJSON(data) != nil || dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || doc.Version != 1 || len(doc.Accounts) == 0 || len(doc.Accounts) > 100 {
+	if validatePasswordJSON(data, false) != nil || dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || doc.Version != 1 || len(doc.Accounts) == 0 || len(doc.Accounts) > 100 {
 		return nil, errors.New("invalid web password file")
 	}
 	result := &PasswordAccounts{accounts: map[string]passwordAccount{}, principals: map[string]Principal{}}
@@ -78,7 +88,9 @@ func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID 
 }
 
 // Version 1 fixes PBKDF2-HMAC-SHA256 at PasswordIterations with a 16-byte salt.
-func validatePasswordJSON(data []byte) error {
+// Version 2 adds the teammate fields in the setup-directory account file only;
+// extended is false for the strict server-JSON password file, which stays version 1.
+func validatePasswordJSON(data []byte, extended bool) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	var object func(bool) error
 	object = func(account bool) error {
@@ -98,16 +110,26 @@ func validatePasswordJSON(data []byte) error {
 			}
 			seen[name] = true
 			if account {
-				if name != "username" && name != "principal_id" && name != "salt" && name != "password_hash" {
+				if name != "username" && name != "principal_id" && name != "salt" && name != "password_hash" && !(extended && teammateFieldNames[name]) {
 					return errors.New("unknown account field")
 				}
 				value, err := dec.Token()
-				if _, ok := value.(string); err != nil || !ok {
-					return errors.New("expected string")
+				if err != nil {
+					return errors.New("expected value")
+				}
+				switch name {
+				case "enabled", "must_change_password":
+					if _, ok := value.(bool); !ok {
+						return errors.New("expected boolean")
+					}
+				default:
+					if _, ok := value.(string); !ok {
+						return errors.New("expected string")
+					}
 				}
 			} else if name == "version" {
 				value, err := dec.Token()
-				if err != nil || value != float64(1) {
+				if err != nil || value != float64(1) && (!extended || value != float64(2)) {
 					return errors.New("invalid version")
 				}
 			} else if name == "accounts" {
