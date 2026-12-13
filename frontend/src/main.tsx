@@ -9,6 +9,7 @@ import { GitHubSettings } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { FirstRunCard } from './first-run-card';
+import { DraftSetup } from './draft-setup';
 import { StartChoice } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
@@ -571,7 +572,11 @@ function App() {
         if (!response.ok || !active || !mounted.current) return false;
         const current: Session = await response.json();
         if (!active || !mounted.current) return false;
-        if (current.authenticated && current.role === session.role && current.csrf === session.csrf) return true;
+        if (current.authenticated && current.role === session.role && current.csrf === session.csrf) {
+          // A submitter cannot change settings, but the operator's setup changes whether their sends are blocked, so the same check re-reads it.
+          if (typeof current.execution_ready === 'boolean') { const ready = current.execution_ready; setSession((previous) => previous.execution_ready === ready ? previous : { ...previous, execution_ready: ready }); }
+          return true;
+        }
         // Another tab may have replaced the shared cookie. Do not carry this tab's state, including unsent text, into that session.
         clearUnsentText();
         window.location.reload();
@@ -830,7 +835,7 @@ function App() {
     <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
       <div className="section-heading"><h2 id="threads-title">{boardScope === 'project' ? 'Requests on this project' : 'Your requests'}</h2></div>
       <div className={`board-review-layout${thread ? ' has-selection' : ''}`}><div className="board-surface">
-      <ThreadBoard key={session.csrf} threads={boardScope === 'project' ? projectThreads : threads} scope={boardScope} onScope={session.role === 'submitter' ? chooseScope : undefined} agents={session.agents} selectedID={thread?.id} onSelect={selectThread} onQueue={queueDraft} queueBlocked={session.role === 'operator' && session.execution_ready === false} repositories={session.repositories}/>
+      <ThreadBoard key={session.csrf} threads={boardScope === 'project' ? projectThreads : threads} scope={boardScope} onScope={session.role === 'submitter' ? chooseScope : undefined} agents={session.agents} selectedID={thread?.id} onSelect={selectThread} onQueue={queueDraft} queueBlocked={session.execution_ready === false} queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness}/>} repositories={session.repositories}/>
       {boardScope === 'mine' && <div className="thread-pagination">
         {(threadPagination.page.has_more || threadPagination.extended) && <button className="secondary" type="button"
           aria-disabled={Boolean(threadLoading || threadPagination.expired || !threadPagination.page.has_more)}
