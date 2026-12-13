@@ -34,6 +34,7 @@ const (
 	maxAlertURLBytes      = 2048
 	maxAlertFileBytes     = 16 << 10
 	maxAlertTitleRunes    = 120
+	maxAlertNotebookRunes = 60
 	alertSendTimeout      = 10 * time.Second
 	alertBatch            = 10
 	alertAttemptsPerEntry = 3
@@ -452,7 +453,7 @@ func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer, name
 	}); ok {
 		if snapshot, err := store.GetThreadForPrincipal(threadID, owner); err == nil {
 			if label := restjobs.ThreadTitle(snapshot.Jobs); label != "" && named {
-				title = `"` + cleanAlertText(label, maxAlertTitleRunes) + `"`
+				title = alertSubject(label, h.notebookHandOffTitle(owner, snapshot.Jobs))
 			}
 			if n := len(snapshot.Jobs); n > 0 {
 				switch snapshot.Jobs[n-1].Status {
@@ -486,6 +487,36 @@ func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer, name
 		message.Title, message.Body = title+" is finished", "Check the result before you use it."
 	}
 	return message
+}
+
+// alertSubject quotes a request's title. For a hand-off to a notebook it names the notebook after the
+// title, and the request part is shortened so the whole subject stays within maxAlertTitleRunes.
+func alertSubject(request, notebook string) string {
+	name := cleanAlertText(notebook, maxAlertNotebookRunes)
+	if name == "" {
+		return `"` + cleanAlertText(request, maxAlertTitleRunes) + `"`
+	}
+	place := " in " + name
+	return `"` + cleanAlertText(request, maxAlertTitleRunes-len([]rune(place))-2) + `"` + place
+}
+
+// notebookHandOffTitle is the display title of the notebook that the Thread's latest hand-off went to. It is
+// empty unless the owner is the operator, since notebook names are for the operator only, and unless that
+// notebook is ready in a fresh folder report. The folder report is already in memory, so no Worker call is made.
+func (h *Handler) notebookHandOffTitle(owner string, jobs []restjobs.Snapshot) string {
+	if owner == "" || h.config.DashboardOperatorID == "" || owner != h.config.DashboardOperatorID || len(jobs) == 0 {
+		return ""
+	}
+	repository := jobs[len(jobs)-1].Request.Repository
+	for _, notebook := range h.readyNotebooks() {
+		if notebook.Name == repository {
+			if cleanAlertText(notebook.Title, maxAlertNotebookRunes) != "" {
+				return notebook.Title
+			}
+			return notebook.Name
+		}
+	}
+	return ""
 }
 
 // notebookReviewLink is the link to the review of the operator's latest hand-off to a notebook when it
