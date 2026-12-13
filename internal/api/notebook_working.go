@@ -35,6 +35,20 @@ type workingHandOff struct {
 type workingResponse struct {
 	HandOffs []workingHandOff `json:"hand_offs"`
 	More     bool             `json:"more"`
+	Counts   workingCounts    `json:"counts"`
+}
+
+// workingCounts summarizes the operator's hand-offs to ready notebooks, including settled and failed ones
+// the list leaves out. Running counts queued and running hand-offs; Failed counts failed and canceled ones.
+// Partial is true when the counts may miss hand-offs: Threads past the page cap were not read, or a
+// notebook's Worker did not say which of its succeeded hand-offs still wait.
+type workingCounts struct {
+	Total         int  `json:"total"`
+	Running       int  `json:"running"`
+	ReadyToReview int  `json:"ready_to_review"`
+	Finished      int  `json:"finished"`
+	Failed        int  `json:"failed"`
+	Partial       bool `json:"partial"`
 }
 
 // workingRequestRunes bounds the request text shown in the Working on list.
@@ -132,21 +146,38 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	items := []workingHandOff{}
+	counts := workingCounts{Partial: more}
 	for _, item := range found {
+		set, answered := waiting[item.name]
 		for i := len(item.thread.Jobs) - 1; i >= 0; i-- {
 			job := item.thread.Jobs[i]
 			if job.Request.Repository != item.name {
 				continue
 			}
-			switch {
-			case job.Status == restjobs.StatusQueued || job.Status == restjobs.StatusRunning:
+			switch job.Status {
+			case restjobs.StatusQueued, restjobs.StatusRunning:
+				counts.Total++
+				counts.Running++
 				items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, Request: workingRequestLabel(job.Request.Task)})
-			case job.Status == restjobs.StatusSucceeded && len(job.ID) >= 8 && waiting[item.name][job.ID[:8]]:
-				items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, ChangesWaiting: true, Request: workingRequestLabel(job.Request.Task)})
+			case restjobs.StatusFailed, restjobs.StatusCanceled:
+				counts.Total++
+				counts.Failed++
+			case restjobs.StatusSucceeded:
+				if !answered {
+					counts.Partial = true
+					continue
+				}
+				counts.Total++
+				if len(job.ID) >= 8 && set[job.ID[:8]] {
+					counts.ReadyToReview++
+					items = append(items, workingHandOff{Notebook: item.name, JobID: job.ID, ThreadID: item.thread.Thread.ID, Status: job.Status, ChangesWaiting: true, Request: workingRequestLabel(job.Request.Task)})
+				} else {
+					counts.Finished++
+				}
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, workingResponse{HandOffs: items, More: more})
+	writeJSON(w, http.StatusOK, workingResponse{HandOffs: items, More: more, Counts: counts})
 }
 
 // notebookWaitingShortIDs asks one notebook's Worker which results still wait for review, by the
