@@ -105,9 +105,8 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
     await act({ action: 'test' }, () => 'Saved. A test alert was sent. Check your phone or chat.', 'Saved, but the test alert was not sent: ');
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const url = String(new FormData(event.currentTarget).get('url') || '').trim();
+  // saveLink saves a link the person typed or pasted, then sends the test alert.
+  async function saveLink(url: string) {
     setSetupLink('');
     moveTo.current = 'saved';
     if (!await act({ action: 'save', url, origin: window.location.origin }, () => '')) {
@@ -116,6 +115,11 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
     }
     setOpen(false);
     await act({ action: 'test' }, () => 'Saved. A test alert was sent. Check your phone or chat.', 'Saved, but the test alert was not sent: ');
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await saveLink(String(new FormData(event.currentTarget).get('url') || '').trim());
   }
 
   async function turnOff() {
@@ -127,7 +131,7 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   function begin() { setOpen(true); setNote(''); setError(''); }
   function cancel() { setOpen(false); setError(''); }
 
-  return { status, linked: Boolean(status?.configured), open, busy, note, error, setupLink, hideSetupLink: () => setSetupLink(''), field, savedPanel, setupButton, act, oneTap, save, turnOff, begin, cancel };
+  return { status, linked: Boolean(status?.configured), open, busy, note, error, setupLink, hideSetupLink: () => setSetupLink(''), field, savedPanel, setupButton, act, oneTap, save, saveLink, turnOff, begin, cancel };
 }
 
 export type PhoneAlertsState = ReturnType<typeof usePhoneAlerts>;
@@ -145,6 +149,74 @@ export function PhoneAlertsSetupCode({ s, link }: { s: PhoneAlertsState; link: s
     <div className="notify-address"><code>{link}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
     <div className="notify-actions"><button className="secondary" type="button" onClick={s.hideSetupLink}>Hide code</button></div>
   </div>;
+}
+
+// chatLinkIsWebhook reports whether a link is a Slack or Discord webhook, matching the
+// server: a Slack link is on hooks.slack.com, and a Discord link is on discord.com or
+// discordapp.com under /api/webhooks/. Other links are saved as ntfy links, so the
+// hint does not block them.
+export function chatLinkIsWebhook(raw: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw.trim());
+  } catch {
+    return false;
+  }
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  if (host === 'hooks.slack.com') return true;
+  return (host === 'discord.com' || host === 'discordapp.com') && parsed.pathname.startsWith('/api/webhooks/');
+}
+
+const chatLinkHint = 'This is not a Slack or Discord webhook link. Slack links start with https://hooks.slack.com/ and Discord links start with https://discord.com/api/webhooks/. Factory saves any other https link as an ntfy link.';
+const chatLinkMissing = 'Paste the webhook link from Slack or Discord. It starts with https://hooks.slack.com/ or https://discord.com/api/webhooks/.';
+
+// PhoneAlertsChat is the Slack or Discord option, shown beside the one-tap button. It
+// takes a webhook link, which names each request or notebook in the chat channel.
+export function PhoneAlertsChat({ s }: { s: PhoneAlertsState }) {
+  const [open, setOpen] = useState(false);
+  const [link, setLink] = useState('');
+  const [problem, setProblem] = useState('');
+  const field = useRef<HTMLInputElement | null>(null);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!open && returnFocus.current) {
+      returnFocus.current = false;
+      button.current?.focus();
+    }
+  }, [open]);
+  if (!open) return <button className="secondary" type="button" ref={button} disabled={s.busy} onClick={() => setOpen(true)}>Use Slack or Discord</button>;
+  function cancel() {
+    returnFocus.current = true;
+    setProblem('');
+    setOpen(false);
+  }
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const url = link.trim();
+    if (!url) {
+      setProblem(chatLinkMissing);
+      field.current?.focus();
+      return;
+    }
+    setProblem('');
+    void s.saveLink(url);
+  }
+  const hint = link.trim() && !chatLinkIsWebhook(link) ? chatLinkHint : '';
+  return <form className="phone-alerts-form phone-alerts-chat" onSubmit={submit} aria-labelledby="chat-alerts-title">
+    <h3 id="chat-alerts-title">Send alerts to Slack or Discord</h3>
+    <p>Works anywhere you use Slack or Discord, and each message names the request or notebook.</p>
+    <ol>
+      <li><strong>Slack:</strong> In Slack, add the Incoming Webhooks app to a channel, then copy its Webhook URL. It starts with https://hooks.slack.com/.</li>
+      <li><strong>Discord:</strong> In Discord, open the channel's settings, choose Integrations, then Webhooks, create one and press Copy Webhook URL. It starts with https://discord.com/api/webhooks/.</li>
+    </ol>
+    <p className="phone-alerts-privacy">Keep the link private. Anyone who has it can post to that channel. Factory stores it encrypted and does not show it again.</p>
+    <label htmlFor="chat-webhook-link">Webhook link</label>
+    <input ref={field} id="chat-webhook-link" name="url" type="text" inputMode="url" value={link} onChange={(event) => setLink(event.currentTarget.value)} maxLength={2048} placeholder="https://hooks.slack.com/services/…" autoComplete="off" spellCheck={false} aria-describedby="chat-webhook-hint" autoFocus/>
+    <p className="muted phone-alerts-hint" id="chat-webhook-hint" aria-live="polite">{hint}</p>
+    {problem && <p className="phone-alerts-failure" role="alert">{problem}</p>}
+    <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={cancel}>Cancel</button></div>
+  </form>;
 }
 
 // PhoneAlertsOwnServer is the operator's own ntfy server option, shown beside the one-tap
@@ -196,7 +268,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   const { status, busy, act, begin, turnOff, note, error, savedPanel } = s;
   if (!status?.configured) return null;
   const host = (status.host || '').toLowerCase().replace(/\.$/, '');
-  const privacy = status.service === 'ntfy' && host === 'ntfy.sh' ? 'Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer.'
+  const privacy = status.service === 'ntfy' && host === 'ntfy.sh' ? 'Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer. They reach your phone anywhere it has internet.'
     : status.service === 'ntfy' && host ? ownServerPrivacy(host)
     : status.service === 'slack' ? 'Messages go through Slack. Keep the link private.'
     : status.service === 'discord' ? 'Messages go through Discord. Keep the link private.'
