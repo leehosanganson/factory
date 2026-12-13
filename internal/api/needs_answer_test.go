@@ -10,14 +10,14 @@ import (
 
 func TestNeedsAnswerAlertSaysRequestNeedsAnswerWithoutQuestion(t *testing.T) {
 	handler := &Handler{}
-	message := handler.alertForThread("alice", "00000000-0000-4000-8000-000000000009", "https://factory.example.test/ui/", true)
+	message := handler.alertForThread("alice", "00000000-0000-4000-8000-000000000009", "https://factory.example.test/ui/", true, true)
 	if message.Title != "A request needs your answer" {
 		t.Fatalf("alert title = %q; want the needs-answer wording", message.Title)
 	}
 	if strings.Contains(message.Title+message.Body, "private question") {
 		t.Fatalf("alert exposed agent question: %+v", message)
 	}
-	finished := handler.alertForThread("alice", "00000000-0000-4000-8000-000000000009", "https://factory.example.test", false)
+	finished := handler.alertForThread("alice", "00000000-0000-4000-8000-000000000009", "https://factory.example.test", false, true)
 	if finished.Title == message.Title {
 		t.Fatalf("finished alert reused needs-answer title: %+v", finished)
 	}

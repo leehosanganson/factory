@@ -213,6 +213,13 @@ func alertService(raw string) (service, host string) {
 	}
 }
 
+// publicAlertRelay reports whether link posts to the public ntfy.sh service, where anyone who
+// knows the link can read the messages. Messages sent there never name the request.
+func publicAlertRelay(link string) bool {
+	service, host := alertService(link)
+	return service == "ntfy" && host == "ntfy.sh"
+}
+
 type alertMessage struct {
 	Title string
 	Body  string
@@ -434,8 +441,9 @@ func (h *Handler) newestNotification(ctx context.Context, owner string) (int64, 
 }
 
 // alertForThread words a message about one finished request. Only the owner's
-// own request is described, so the title is theirs to see.
-func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer bool) alertMessage {
+// own request is described, so the title is theirs to see. Without named, the
+// message says only what happened: no request title and no notebook name in the link.
+func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer, named bool) alertMessage {
 	title := "A request"
 	outcome := "finished"
 	review := ""
@@ -443,7 +451,7 @@ func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer bool)
 		GetThreadForPrincipal(id, principalID string) (restjobs.ThreadSnapshot, error)
 	}); ok {
 		if snapshot, err := store.GetThreadForPrincipal(threadID, owner); err == nil {
-			if label := restjobs.ThreadTitle(snapshot.Jobs); label != "" {
+			if label := restjobs.ThreadTitle(snapshot.Jobs); label != "" && named {
 				title = `"` + cleanAlertText(label, maxAlertTitleRunes) + `"`
 			}
 			if n := len(snapshot.Jobs); n > 0 {
@@ -454,7 +462,7 @@ func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer bool)
 					outcome = "canceled"
 				}
 			}
-			if !needsAnswer {
+			if !needsAnswer && named {
 				review = h.notebookReviewLink(owner, link, snapshot.Jobs)
 			}
 		}
@@ -535,7 +543,7 @@ func (h *Handler) SendPhoneAlerts(ctx context.Context) error {
 		}
 	}
 	for _, entry := range pending {
-		sendErr := alerts.send(ctx, target.URL, h.alertForThread(target.Owner, entry.ThreadID, phoneLink(target.Origin), entry.NeedsAnswer))
+		sendErr := alerts.send(ctx, target.URL, h.alertForThread(target.Owner, entry.ThreadID, phoneLink(target.Origin), entry.NeedsAnswer, !publicAlertRelay(target.URL)))
 		alerts.mu.Lock()
 		if alerts.target == nil || alerts.target.URL != target.URL || alerts.target.SavedAt != target.SavedAt {
 			alerts.mu.Unlock()

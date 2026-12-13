@@ -78,3 +78,46 @@ func TestPhoneAlertFromLoopbackOriginSendsNoLinkButKeepsText(t *testing.T) {
 		t.Fatalf("message body mentions the loopback address: %q", got[0].body)
 	}
 }
+
+func TestPhoneAlertOnPublicNtfyNeverNamesTheRequest(t *testing.T) {
+	service := &fakeAlertService{}
+	server := httptest.NewServer(service)
+	defer server.Close()
+	h, inbox, _ := newAlertHandler(t, 10)
+	h.alerts.client = &http.Client{Transport: redirectTransport{strings.TrimPrefix(server.URL, "http://")}}
+	admin := namedPrincipalToken("admin")
+
+	if response := postAlerts(t, h, admin, `{"action":"save","url":"https://NTFY.sh./public-topic-secret","origin":"https://factory.example.test"}`); response.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", response.Code, response.Body.String())
+	}
+	inbox.finish("admin", 1, "Fix the menu colours", restjobs.StatusSucceeded)
+	if err := h.SendPhoneAlerts(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	got := service.messages()
+	if len(got) != 1 {
+		t.Fatalf("want one message, got %+v", got)
+	}
+	if got[0].title != "A request is finished" || strings.Contains(got[0].title+got[0].body+got[0].click, "menu") {
+		t.Fatalf("a message through public ntfy.sh named the request: %+v", got[0])
+	}
+	if got[0].click != "https://factory.example.test/ui/" {
+		t.Fatalf("click link = %q; want the Factory front page", got[0].click)
+	}
+}
+
+func TestPublicAlertRelayIsOnlyNtfySh(t *testing.T) {
+	cases := map[string]bool{
+		"https://ntfy.sh/topic":                       true,
+		"https://NTFY.SH./topic":                      true,
+		"https://ntfy.example.com/topic":              false,
+		"https://ntfy.sh.example.com/topic":           false,
+		"https://hooks.slack.com/services/a/b/c":      false,
+		"https://discord.com/api/webhooks/1/abcdefgh": false,
+	}
+	for link, want := range cases {
+		if got := publicAlertRelay(link); got != want {
+			t.Errorf("publicAlertRelay(%q) = %v; want %v", link, got, want)
+		}
+	}
+}

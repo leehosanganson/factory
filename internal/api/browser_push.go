@@ -322,7 +322,7 @@ func (h *Handler) sendBrowserPushTo(ctx context.Context, push *browserPush, sub 
 	}
 	endpoint := sub.Subscription.Endpoint
 	for _, entry := range pending {
-		message := h.alertForThread(sub.Owner, entry.ThreadID, pageLink(sub.Origin), entry.NeedsAnswer)
+		message := h.alertForThread(sub.Owner, entry.ThreadID, pageLink(sub.Origin), entry.NeedsAnswer, true)
 		sendErr := push.deliver(ctx, sub.Subscription, pushPayload{Title: message.Title, Body: message.Body, URL: message.Link, Tag: entry.ThreadID})
 		push.mu.Lock()
 		i := push.findLocked(endpoint)
