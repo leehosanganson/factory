@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
 // Markdown renders the small subset notebook pages use: headings, paragraphs, bullet and numbered
-// lists, block quotes, fenced code, emphasis, strong, inline code and links. It builds React
+// lists, block quotes, fenced code, pipe tables, emphasis, strong, inline code and links. It builds React
 // elements only, so page text is escaped by React and never parsed as HTML. Every block carries the
 // 1-based source lines it came from, in data-line-start and data-line-end, for later highlighting.
 
@@ -12,7 +12,9 @@ type Block =
   | { kind: 'paragraph'; text: string; start: number; end: number }
   | { kind: 'list'; ordered: boolean; items: ListItem[]; start: number; end: number }
   | { kind: 'quote'; blocks: Block[]; start: number; end: number }
-  | { kind: 'code'; text: string; start: number; end: number };
+  | { kind: 'code'; text: string; start: number; end: number }
+  | { kind: 'table'; align: Align[]; header: string[]; rows: string[][]; start: number; end: number };
+type Align = 'left' | 'center' | 'right' | undefined;
 
 // Each line pattern matches only a short anchored prefix and never a rest-of-line run. The rest of the
 // line is taken with slice and trim, so a long line of spaces or line-separator characters costs one pass.
@@ -24,6 +26,44 @@ const itemLine = /^\s{0,3}([-*+]|\d{1,9}[.)])\s/;
 
 function startsBlock(line: string, quotes: boolean): boolean {
   return headingLine.test(line) || fenceLine.test(line) || (quotes && quoteLine.test(line)) || itemLine.test(line);
+}
+
+// A pipe table is a header row, a delimiter row such as | --- | :---: |, and any rows after it, as GitHub
+// writes them. Cells split on | that is not escaped as \|. A table has at most maxTableColumns columns;
+// a wider one stays ordinary text. Each row is split by one pass over its characters.
+const maxTableColumns = 20;
+function tableCells(line: string): string[] {
+  let text = line.trim();
+  if (text.startsWith('|')) text = text.slice(1);
+  if (text.endsWith('|') && !text.endsWith('\\|')) text = text.slice(0, -1);
+  const cells: string[] = [];
+  let cell = '';
+  for (let k = 0; k < text.length; k++) {
+    if (text[k] === '\\' && text[k + 1] === '|') {
+      cell += '|';
+      k++;
+    } else if (text[k] === '|') {
+      cells.push(cell.trim());
+      cell = '';
+    } else {
+      cell += text[k];
+    }
+  }
+  cells.push(cell.trim());
+  return cells;
+}
+function delimiterAlign(line: string | undefined): Align[] | undefined {
+  if (line === undefined || !line.includes('-') || !line.includes('|')) return undefined;
+  const cells = tableCells(line);
+  if (cells.length > maxTableColumns || !cells.every((cell) => /^:?-+:?$/.test(cell))) return undefined;
+  return cells.map((cell) => cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : cell.startsWith(':') ? 'left' : undefined);
+}
+// tableStart is the delimiter row's alignment when lines[i] starts a table, with a header of the same width.
+// A list item line stays a list item even when it holds a pipe.
+function tableStart(lines: string[], i: number): Align[] | undefined {
+  if (!lines[i].includes('|') || itemLine.test(lines[i])) return undefined;
+  const align = delimiterAlign(lines[i + 1]);
+  return align && tableCells(lines[i]).length === align.length ? align : undefined;
 }
 
 // parseBlocks reads lines whose first line is numbered first (1-based) and returns the blocks.
@@ -66,6 +106,20 @@ function parseBlocks(lines: string[], first: number, depth: number): Block[] {
       i = j;
       continue;
     }
+    const align = tableStart(lines, i);
+    if (align) {
+      // Each row has the header's number of cells: extra cells are dropped and missing ones are empty.
+      const fit = (cells: string[]) => align.map((_, column) => cells[column] ?? '');
+      const rows: string[][] = [];
+      let j = i + 2;
+      while (j < lines.length && lines[j].trim() !== '' && lines[j].includes('|') && !startsBlock(lines[j], quotes)) {
+        rows.push(fit(tableCells(lines[j])));
+        j++;
+      }
+      blocks.push({ kind: 'table', align, header: tableCells(raw), rows, start: line, end: first + j - 1 });
+      i = j;
+      continue;
+    }
     const item = itemLine.exec(raw);
     if (item) {
       const ordered = /\d/.test(item[1]);
@@ -90,7 +144,7 @@ function parseBlocks(lines: string[], first: number, depth: number): Block[] {
     }
     const parts = [raw.trim()];
     let j = i + 1;
-    while (j < lines.length && lines[j].trim() !== '' && !startsBlock(lines[j], quotes)) {
+    while (j < lines.length && lines[j].trim() !== '' && !startsBlock(lines[j], quotes) && !tableStart(lines, j)) {
       parts.push(lines[j].trim());
       j++;
     }
@@ -174,6 +228,18 @@ function renderBlock(block: Block, index: number, shift: number): ReactNode {
       return <blockquote key={key} {...lines}>{block.blocks.map((inner, innerIndex) => renderBlock(inner, innerIndex, shift))}</blockquote>;
     case 'code':
       return <pre key={key} {...lines}><code>{block.text}</code></pre>;
+    case 'table':
+      // A wide table scrolls inside its own frame, which a keyboard can focus, so the page never scrolls sideways.
+      return (
+        <div key={key} className="markdown-table" role="region" aria-label="Table" tabIndex={0} {...lines}>
+          <table>
+            <thead><tr>{block.header.map((cell, column) => <th key={column} scope="col" style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-h${column}`)}</th>)}</tr></thead>
+            <tbody>{block.rows.map((row, rowIndex) => (
+              <tr key={rowIndex}>{row.map((cell, column) => <td key={column} style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-${rowIndex}-${column}`)}</td>)}</tr>
+            ))}</tbody>
+          </table>
+        </div>
+      );
   }
 }
 

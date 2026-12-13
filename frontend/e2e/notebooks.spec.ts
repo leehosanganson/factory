@@ -274,6 +274,75 @@ test('the rendered page refuses unsafe links and stays bounded on unusual input'
   await expectNoBannedNotebookWords(page);
 });
 
+// A pipe table, as the house renovation template's Budget page writes one, shows as a table with a header row.
+// It keeps its source lines, honours column alignment and escaped pipes, and a wide table scrolls in its own frame.
+test('a page shows a Markdown table as a table, and a wide one scrolls inside its frame', async ({ page }) => {
+  const mock = freshMock();
+  mock.notebooks['house-plan'].pages['budget.md'] = [
+    '# Budget',
+    'Estimated costs.',
+    '| Item | Estimate | Paid |',
+    '| --- | ---: | :---: |',
+    '| Materials | 4,000 | **yes** |',
+    '| Tiles \\| grout | 600 |',
+    '| Permits | | no | extra |',
+    '',
+    'After the table.',
+    '',
+    `| ${Array.from({ length: 12 }, (_, n) => `Column ${n + 1} long heading`).join(' | ')} |`,
+    `|${' --- |'.repeat(12)}`,
+    `| ${Array.from({ length: 12 }, (_, n) => `value ${n + 1}`).join(' | ')} |`,
+    '',
+    'a | b',
+    'not a delimiter',
+    '',
+    '- list | item',
+    '| --- | --- |',
+  ].join('\n');
+  await open(page, mock);
+  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+  await page.getByRole('link', { name: 'Budget', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Budget', exact: true, level: 1 })).toBeVisible();
+  const markdown = page.locator('.markdown');
+  // The text line just above a table stays a paragraph; the table starts on its own line.
+  await expect(markdown.locator('p').first()).toHaveText('Estimated costs.');
+  const tables = markdown.getByRole('table');
+  await expect(tables).toHaveCount(2);
+  const budget = tables.first();
+  await expect(budget.getByRole('columnheader')).toHaveText(['Item', 'Estimate', 'Paid']);
+  const rows = budget.locator('tbody tr');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0).getByRole('cell')).toHaveText(['Materials', '4,000', 'yes']);
+  await expect(rows.nth(0).locator('strong')).toHaveText('yes');
+  // An escaped pipe stays in its cell, a short row gets an empty cell, and an extra cell is dropped.
+  await expect(rows.nth(1).getByRole('cell')).toHaveText(['Tiles | grout', '600', '']);
+  await expect(rows.nth(2).getByRole('cell')).toHaveText(['Permits', '', 'no']);
+  expect(await rows.nth(0).getByRole('cell').nth(1).evaluate((cell) => getComputedStyle(cell).textAlign)).toBe('right');
+  expect(await rows.nth(0).getByRole('cell').nth(2).evaluate((cell) => getComputedStyle(cell).textAlign)).toBe('center');
+  const frame = markdown.locator('.markdown-table').first();
+  await expect(frame).toHaveAttribute('data-line-start', '3');
+  await expect(frame).toHaveAttribute('data-line-end', '7');
+  await expect(markdown.getByText('After the table.', { exact: true })).toBeVisible();
+  // A pipe with no delimiter row under it is ordinary text.
+  await expect(markdown.locator('p').nth(2)).toHaveText('a | b not a delimiter');
+  // A list item that holds a pipe stays a list item, even with a dashes row under it, and no third table appears.
+  await expect(markdown.getByRole('listitem')).toHaveText(['list | item']);
+  await expect(markdown.locator('p').last()).toHaveText('| --- | --- |');
+  await expect(tables).toHaveCount(2);
+  // A wide table keeps whole words in its cells and scrolls inside its frame, at both widths.
+  const wide = markdown.locator('.markdown-table').nth(1);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await wide.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+    const heading = wide.getByRole('columnheader').first();
+    const lineHeight = await heading.evaluate((cell) => parseFloat(getComputedStyle(cell).lineHeight));
+    const box = await heading.boundingBox();
+    expect(box && box.height).toBeLessThan(lineHeight * 4 + 20);
+  }
+  await expect(wide).toHaveAttribute('tabindex', '0');
+  await checkAt(page, 'table');
+});
+
 test('the notebook list shows skipped files with their plain reason', async ({ page }) => {
   await open(page, freshMock());
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
