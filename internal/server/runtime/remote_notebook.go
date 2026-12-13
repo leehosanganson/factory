@@ -128,6 +128,9 @@ func sleepNotebook(ctx context.Context, wait time.Duration) bool {
 // would be too large is replaced by a page_too_large answer.
 const notebookResultMaxBytes = 900 << 10
 
+// notebookResultOverheadBytes is room for a result's id, status and message around its data.
+const notebookResultOverheadBytes = 4 << 10
+
 // runNotebookDelivery runs one delivered call. The call is refused as timed out when it waited
 // too long on the Controller or on this Worker, measured from when this Worker received it.
 func runNotebookDelivery(ctx context.Context, root string, call notebookCall, received time.Time) notebookResult {
@@ -211,6 +214,24 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(map[string]any{"page": notebookPageFor(page), "content": content})
+	case "export_pages":
+		pages, err := folder.ExportPages(ctx, call.Notebook)
+		if err != nil {
+			return nil, err
+		}
+		files := make([]map[string]string, 0, len(pages))
+		for _, page := range pages {
+			files = append(files, map[string]string{"file": page.File, "content": page.Content})
+		}
+		data, err := json.Marshal(map[string]any{"pages": files})
+		if err != nil {
+			return nil, err
+		}
+		// The result also carries its id and status, so the page text must leave room for them.
+		if len(data) > notebookResultMaxBytes-notebookResultOverheadBytes {
+			return nil, projectsfolder.ErrNotebookTooLarge
+		}
+		return data, nil
 	case "save_page":
 		var args struct {
 			Path     string `json:"path"`
@@ -384,6 +405,8 @@ func notebookMessage(err error) (string, string) {
 		return "page_too_large", projectsfolder.ErrPageTooLarge.Error()
 	case errors.Is(err, projectsfolder.ErrPageUnsupported):
 		return "unsupported", projectsfolder.ErrPageUnsupported.Error()
+	case errors.Is(err, projectsfolder.ErrNotebookTooLarge):
+		return "notebook_too_large", projectsfolder.ErrNotebookTooLarge.Error()
 	case errors.Is(err, projectsfolder.ErrNotebookFull):
 		return "notebook_full", projectsfolder.ErrNotebookFull.Error()
 	case errors.Is(err, projectsfolder.ErrResultKept):
