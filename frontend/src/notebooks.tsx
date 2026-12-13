@@ -28,6 +28,7 @@ export const notebookTemplates = [
   { id: 'house-renovation', label: 'House renovation' },
   { id: 'property-purchase', label: 'Property purchase' },
   { id: 'product-research', label: 'Product research' },
+  { id: 'compare-options', label: 'Compare options' },
   { id: 'diary', label: 'Diary' },
 ];
 
@@ -76,6 +77,8 @@ const highlightBytes = 12 << 10;
 const excerptLimit = 240;
 const quoteLimit = 120;
 const selectionAnnounced = 'Hand this to an agent is available below.';
+// compareInstruction fills an empty hand-off box for a comparison table. The person still sends it themselves.
+const compareInstruction = 'Compare the options in this notebook against what matters in the question. Put the result in a Markdown table with one row per option and a Source column that links where each fact came from. Then add a short recommendation under the table, and say what you could not check.';
 const selectionHelp = "The agent may read the whole notebook. The highlighted words, your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
 const tooLongMessage = 'This request is too long for Factory to send. Shorten what you wrote, then send it again.';
 // A refusal for an invalid request is read as too long only when the request is this large, so the plain message is not shown for other refusals.
@@ -876,6 +879,13 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
         <label htmlFor="hand-off-task">{highlight ? 'What should the agent do with this part?' : 'What should the agent do?'}</label>
         <textarea id="hand-off-task" ref={area} className="page-textarea" rows={5} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
         <p id="hand-off-help" className="muted">{highlight ? selectionHelp : handHelp}</p>
+        {!highlight && (
+          <div className="hand-quick">
+            {/* Filling the box disables this button, so focus moves to the box to keep the keyboard in place. */}
+            <button type="button" className="secondary" onClick={() => { onText(compareInstruction); area.current?.focus(); }} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Compare options</button>
+            {text.trim() !== '' && <p id="hand-quick-hint" className="muted">Clear the box first to use this.</p>}
+          </div>
+        )}
         {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
         {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
         {error && <p role="alert" className="notebook-error">{error}</p>}

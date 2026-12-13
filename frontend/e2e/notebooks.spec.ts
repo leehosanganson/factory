@@ -181,6 +181,17 @@ test('lists notebooks, creates one from a template, and opens it', async ({ page
   expect(mock.created).toEqual(['Garden plan|product-research']);
 });
 
+test('New notebook offers Compare options, and creates from it', async ({ page }) => {
+  const mock = freshMock();
+  await open(page, mock);
+  await page.getByRole('button', { name: 'New notebook', exact: true }).click();
+  await page.getByLabel('Notebook title').fill('Kettle choice');
+  await page.getByLabel('Start from').selectOption({ label: 'Compare options' });
+  await page.getByRole('button', { name: 'Create notebook', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Kettle choice', exact: true, level: 1 })).toBeVisible();
+  expect(mock.created).toEqual(['Kettle choice|compare-options']);
+});
+
 test('a page renders from Markdown, hides the repeated title, and keeps each block source lines', async ({ page }) => {
   await open(page, freshMock());
   await openPlan(page);

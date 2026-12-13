@@ -133,6 +133,7 @@ test('the request names the instruction, page, path, exact quote, source lines a
   await expect(form.locator('blockquote')).toHaveText(highlighted);
   await expect(form.getByLabel('What should the agent do with this part?')).toBeVisible();
   await expect(form.locator('#hand-off-help')).toContainText(selectionHelp);
+  await expect(form.getByRole('button', { name: 'Compare options', exact: true })).toHaveCount(0);
   await form.getByLabel('What should the agent do with this part?').fill(instruction);
   await form.getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();

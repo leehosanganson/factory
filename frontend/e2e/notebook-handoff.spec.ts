@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import type { Runtime } from './runtime.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 import { expectNoBannedNotebookWords } from './notebook-wording.js';
@@ -101,6 +102,44 @@ test('the hand-off form explains what the agent may read and what is sent, and s
   await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
   await expect(status.getByRole('link', { name: 'Requests', exact: true })).toHaveAttribute('href', '#threads-title');
   await expectNoBannedNotebookWords(page);
+});
+
+const compareInstruction = 'Compare the options in this notebook against what matters in the question. Put the result in a Markdown table with one row per option and a Source column that links where each fact came from. Then add a short recommendation under the table, and say what you could not check.';
+const compareShotDir = resolve(process.cwd(), '..', '.local', 'compare-options-shots');
+
+test('the Compare options quick start fills an empty hand-off box, and sends nothing', async ({ page }) => {
+  const posted: Posted[] = [];
+  await mockJobs(page, posted);
+  await openPage(page);
+  await openHandOff(page);
+  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  const box = form.getByLabel('What should the agent do?');
+  await form.getByRole('button', { name: 'Compare options', exact: true }).click();
+  await expect(box).toHaveValue(compareInstruction);
+  await expect(box).toBeFocused();
+  await expect(form.getByRole('button', { name: 'Compare options', exact: true })).toBeDisabled();
+  expect(posted).toHaveLength(0);
+});
+
+test('the Compare options quick start is disabled while the hand-off box has text, and keeps that text', async ({ page }) => {
+  await mockJobs(page, []);
+  await openPage(page);
+  await openHandOff(page);
+  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  const box = form.getByLabel('What should the agent do?');
+  await box.fill(task);
+  const quick = form.getByRole('button', { name: 'Compare options', exact: true });
+  await expect(quick).toBeDisabled();
+  await expect(quick).toHaveAccessibleDescription('Clear the box first to use this.');
+  await expect(box).toHaveValue(task);
+});
+
+test('the Compare options quick start fits at 390 and 1280, in light and dark', async ({ page }) => {
+  await mockJobs(page, []);
+  await openPage(page);
+  await openHandOff(page);
+  await expect(page.getByRole('button', { name: 'Compare options', exact: true })).toBeVisible();
+  await checkScreen(page, 'compare-options-hand-off', { dark: true, dir: compareShotDir });
 });
 
 test('unsent hand-off text asks before leaving the page, and Cancel asks before discarding it', async ({ page }) => {

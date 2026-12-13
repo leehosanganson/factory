@@ -30,7 +30,7 @@ func notebookDirFor(root, name string) string { return filepath.Join(root, name)
 func TestNewNotebookCreatesEachTemplate(t *testing.T) {
 	root := t.TempDir()
 	folder := openFolder(t, root, plentyLimits())
-	wantIDs := []string{"blank", "diary", "house-renovation", "product-research", "property-purchase"}
+	wantIDs := []string{"blank", "compare-options", "diary", "house-renovation", "product-research", "property-purchase"}
 	if got := NotebookTemplateIDs(); !slices.Equal(got, wantIDs) {
 		t.Fatalf("template IDs = %v, want %v", got, wantIDs)
 	}
