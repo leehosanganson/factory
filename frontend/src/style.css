@@ -481,7 +481,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   .thread-owner-actions, .thread-owner-actions button { width: 100%; }
 }
 @media (max-width: 760px) {
-  .request-templates-panel .actions button, .save-template > button { width: 100%; }
+  .request-templates-panel .actions button, .save-template > button, .repeat-schedule > button { width: 100%; }
 }
 
 /* Mine and Everyone on this project are one segmented control: the pressed option has the accent fill. */
@@ -923,3 +923,6 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   .notebook-page.page-view:not(.old-version):not(.is-editing) .markdown a { color: #000; text-decoration: underline; }
   .notebook-page.page-view:not(.old-version):not(.is-editing) .markdown pre { white-space: pre-wrap; overflow: visible; border: 1px solid #999; background: #fff; }
 }
+.repeat-schedule { margin: 8px 0 0; }
+.repeat-schedule > button { min-height: 44px; }
+.schedule-prefill { margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-tint); border-radius: 0 8px 8px 0; }
