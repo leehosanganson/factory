@@ -1,12 +1,11 @@
 # Factory
 
-Factory is building a Compose-deployable service for long-running, agent-driven work. Users submit work in a browser; a **Controller** manages Threads, Jobs, schedules, Workers, and outcomes; separate **Workers** execute assigned Jobs using their locally configured harnesses; PostgreSQL stores durable state.
+Factory lets you hand work to an AI agent from your browser and get back a result you can check. You describe a change in plain words, such as a fix to your code, an update to your website, or research for a notebook. Factory runs a coding agent on it, checks the result, and shows you what changed and how it was checked. You then keep the result or send it back with a reply. It runs on your own computer or server, with the AI service you choose.
 
-```text
-Browser → Controller ↔ PostgreSQL
-                    ↕
-                  Workers → configured harness
-```
+- **Requests:** write one in plain words, reply in its thread, and get an alert on your phone when it finishes. Schedules repeat a request, and a GitHub issue with a chosen label can become one.
+- **Results:** each finished request says what changed and how it was checked. With GitHub connected it opens a pull request; without GitHub it is saved as a branch in a projects-folder project, or offered as a download of the changed files for a linked public repository.
+- **Notebooks:** keep plans and research as pages, ask for help on any part of a page, and review the changes before they are saved.
+- **Goals:** group related requests and see their progress together.
 
 ## Quick start
 
@@ -21,6 +20,16 @@ The Worker runs Claude Code with your login from `~/.claude/.credentials.json`, 
 Open the printed address (default `https://localhost:8443/ui`) and accept the local certificate. On Linux, Factory opens straight away: browsers on this computer need no password, so other people and programs on this computer can use it too; on a shared computer, set `FACTORY_SIGN_IN=required`. On Docker Desktop (macOS, Windows), or when you set `FACTORY_SIGN_IN=required`, you create an account first; no token or terminal step is needed. Then choose a model in **AI model settings** and queue your first task on the board. GitHub is not required. `make down` stops the stack and keeps its data.
 
 The [local Compose guide](docs/features/compose-local-control-plane.md) explains what `make up` creates, how to point the Worker at your own repository, and the everyday commands.
+
+## How it works
+
+The browser talks to a **Controller**, which keeps Threads, Jobs, schedules, Workers, and outcomes, and stores durable state in PostgreSQL. Separate **Workers** run assigned Jobs with their locally configured coding agent (the harness).
+
+```text
+Browser → Controller ↔ PostgreSQL
+                    ↕
+                  Workers → configured harness
+```
 
 ## Run Factory's local CLI
 

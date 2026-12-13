@@ -1602,11 +1602,17 @@ func TestFactoryExecutorPullRequestBodyListsWhatChangedWhenPublishing(t *testing
 		return restprovider.Outcome{Provider: "github", Repository: "acme/widget", Number: 7, URL: "https://github.com/acme/widget/pull/7", Branch: request.Branch, State: "open"}, nil
 	})
 	// Execute alone: Complete needs the coordinator to persist the provider outcome first.
-	if result := executor.Execute(context.Background(), executorJob("add a greeting"), executorAttempt()); result.Err != nil || result.ProviderOutcome == nil {
+	job := executorJob("add a greeting")
+	job.Request.IssueProvenance = &restjobs.IssueProvenance{Tracker: "github", SourceRepository: "acme/issues", IssueNumber: 12}
+	if result := executor.Execute(context.Background(), job, executorAttempt()); result.Err != nil || result.ProviderOutcome == nil {
 		t.Fatalf("Execute() = %+v, want a published provider outcome", result)
 	}
 	if !strings.Contains(summary, "## What changed\n\nChanged 1 file: added 3 lines to `hello.txt`.\n") {
 		t.Fatalf("in-process pull request body does not list what changed:\n%s", summary)
+	}
+	// The issue the job came from is named, so GitHub links the pull request on that issue.
+	if !strings.Contains(summary, "\nFrom issue acme/issues#12.\n") {
+		t.Fatalf("in-process pull request body does not name the source issue:\n%s", summary)
 	}
 }
 
