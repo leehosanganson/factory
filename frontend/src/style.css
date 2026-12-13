@@ -268,6 +268,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .phone-alerts-form { display: grid; gap: 10px; max-width: 640px; margin-top: 10px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .phone-alerts-form a { color: var(--accent); font-weight: 650; }
 .phone-alerts-privacy { padding: 10px 12px; border-left: 3px solid var(--warn); border-radius: 0 8px 8px 0; background: var(--warn-tint); }
+.phone-alerts-privacy.calm { border-left-color: var(--accent); background: var(--accent-tint); }
 .phone-alerts-hint { font-size: .86rem; }
 .welcome.requests-welcome { align-items: flex-start; }
 .phone-alerts-form h2 { margin: 0; font-size: 1.05rem; }

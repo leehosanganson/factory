@@ -40,7 +40,7 @@ function phoneCard(page: Page): Locator {
 
 const slackLink = 'https://hooks.slack.com/services/T000/B000/XXXXXXXXXXXXXXXX';
 const discordLink = 'https://discord.com/api/webhooks/123456789012345678/abcDEF_ghiJKL-mnoPQR';
-const publicWarning = 'Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer. They reach your phone anywhere it has internet.';
+const publicWarning = 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with the link can read them, and they never name your request or notebook: they only say that work finished or needs your answer. For alerts that name the request, choose Use Slack or Discord.';
 const hintText = 'This is not a Slack or Discord webhook link. Slack links start with https://hooks.slack.com/ and Discord links start with https://discord.com/api/webhooks/. Factory saves any other https link as an ntfy link.';
 
 test('the phone card names the Slack or Discord option beside the own-server button and keeps the anywhere sentence on ntfy.sh', async ({ page }) => {
