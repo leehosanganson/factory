@@ -736,6 +736,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .review h1, .review h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
 .review-intro, .review-open, .review-notice { margin: 0; }
 .review-notice { color: var(--ok); font-weight: 650; }
+.review-summary { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
 .review-open a, .review-links a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 650; overflow-wrap: anywhere; }
 .review-pages { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
 .review-page { display: grid; gap: 8px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--line); }
