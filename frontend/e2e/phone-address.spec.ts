@@ -62,10 +62,10 @@ test('phoneWay tells the cause apart: address, this browser, or the iPhone step'
 
 // A private or local host is one a phone on another network usually cannot reach.
 test('private, local and single-label hosts are named as private, and public names are not', () => {
-  for (const host of ['10.1.2.3', '172.25.0.2', '172.16.0.1', '172.31.255.255', '192.168.1.20', '127.0.0.1', 'localhost', 'nas.local', 'api.internal', '::1', '[::1]', 'fd12:3456::1', 'fc00::1', 'fe80::1', 'febf::1', 'nas', 'Factory-Box']) {
+  for (const host of ['10.1.2.3', '172.25.0.2', '172.16.0.1', '172.31.255.255', '192.168.1.20', '127.0.0.1', 'localhost', 'nas.local', 'api.internal', '::1', '[::1]', 'fd12:3456::1', 'fc00::1', 'fe80::1', 'febf::1', 'nas', 'Factory-Box', 'localhost.', 'NAS.LOCAL.', 'FD00::1', '[fe80::1]']) {
     expect(isPrivateHost(host), host).toBe(true);
   }
-  for (const host of ['ntfy.example.com', 'ntfy.sh', '8.8.8.8', '172.15.0.1', '172.32.0.1', '11.0.0.1', '2001:db8::1', 'fec0::1', 'example.localhost.com', 'ntfy.sh.']) {
+  for (const host of ['ntfy.example.com', 'ntfy.sh', '8.8.8.8', '172.15.0.1', '172.32.0.1', '11.0.0.1', '2001:db8::1', 'fec0::1', 'example.localhost.com', 'ntfy.sh.', 'fd::1', 'fc::1', 'fd0::1', 'fe8::1']) {
     expect(isPrivateHost(host), host).toBe(false);
   }
 });
