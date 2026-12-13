@@ -349,7 +349,7 @@ func dashboardSubmitterRoute(path, method string) bool {
 		if method == http.MethodPost {
 			return len(parts) == 2 && parts[0] != "" && parts[1] == "cancel"
 		}
-		return method == http.MethodGet && (len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && parts[1] == "download")
+		return method == http.MethodGet && (len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && (parts[1] == "download" || parts[1] == "files"))
 	}
 	return false
 }
@@ -418,7 +418,7 @@ func dashboardRoute(path, method string) bool {
 	if len(parts) == 1 && parts[0] != "" {
 		return method == http.MethodGet
 	}
-	return len(parts) == 2 && parts[0] != "" && ((parts[1] == "history" || parts[1] == "events" || parts[1] == "download") && method == http.MethodGet || parts[1] == "cancel" && method == http.MethodPost)
+	return len(parts) == 2 && parts[0] != "" && ((parts[1] == "history" || parts[1] == "events" || parts[1] == "download" || parts[1] == "files") && method == http.MethodGet || parts[1] == "cancel" && method == http.MethodPost)
 }
 
 func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticated *restserver.Principal) {
@@ -687,6 +687,11 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			h.serveJobDownload(w, r, parts[0], caller.ID)
 			return
 		}
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "files" {
+			// Only the person who asked for the change can preview its files.
+			h.serveJobFile(w, r, parts[0], caller.ID)
+			return
+		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "provider-recovery" {
 			if r.Method != http.MethodGet {
 				methodNotAllowed(w, http.MethodGet)
@@ -829,7 +834,7 @@ func submitterRoute(path, method string) bool {
 	if method != http.MethodGet {
 		return false
 	}
-	return len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "events" || parts[1] == "issue-provenance" || parts[1] == "download")
+	return len(parts) == 1 && parts[0] != "" || len(parts) == 2 && parts[0] != "" && (parts[1] == "history" || parts[1] == "events" || parts[1] == "issue-provenance" || parts[1] == "download" || parts[1] == "files")
 }
 
 func (h *Handler) listWorkerSessions(w http.ResponseWriter, r *http.Request) {

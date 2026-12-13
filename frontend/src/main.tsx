@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Fragment, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -181,6 +181,50 @@ function isUnfinishedJob(job: Job) {
   return job.status === 'failed' || job.status === 'canceled';
 }
 
+// htmlPreviewable is true for a changed text web page, the only kind of change the owner can preview as a page.
+const htmlPreviewable = (file: ChangedFile) => !file.binary && /\.html?$/i.test(file.path);
+const htmlPreviewNote = 'Preview of the changed page. Scripts are off, and nothing loads from other files or websites, so some pictures or styles may not show.';
+// htmlPreviewPolicy blocks every request the page could make, except inline styles and data: pictures and fonts. Browsers intersect policies, so the page cannot loosen it. The doctype comes first so the page still renders in standards mode.
+const htmlPreviewPolicy = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">';
+type HtmlPreviewState = { status: 'closed' } | { status: 'loading' } | { status: 'ready'; html: string } | { status: 'failed' };
+
+// HtmlPreview shows a changed web page the way it will look. The page is loaded into an empty sandbox, so its scripts never run and it cannot reach Factory.
+// Close returns focus to the Preview button, which stays in place while the panel is open.
+function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
+  const [state, setState] = useState<HtmlPreviewState>({ status: 'closed' });
+  const previewButton = useRef<HTMLButtonElement>(null);
+  const attempt = useRef(0);
+  const panelID = `html-preview-${useId()}`;
+  const open = state.status !== 'closed';
+  async function openPreview() {
+    const current = ++attempt.current;
+    setState({ status: 'loading' });
+    try {
+      const response = await fetch(`/ui/api/v1/jobs/${encodeURIComponent(jobID)}/files?path=${encodeURIComponent(file.path)}`, { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) throw new Error(`Request failed (${response.status}).`);
+      const html = await response.text();
+      if (current === attempt.current) setState({ status: 'ready', html });
+    } catch {
+      if (current === attempt.current) setState({ status: 'failed' });
+    }
+  }
+  function close() {
+    attempt.current++;
+    setState({ status: 'closed' });
+    previewButton.current?.focus();
+  }
+  return <div className="html-preview-row">
+    <button ref={previewButton} type="button" className="secondary" aria-expanded={open} aria-controls={open ? panelID : undefined} onClick={() => (open ? close() : void openPreview())}>Preview</button>
+    {open && <section id={panelID} className="html-preview" aria-label={`Preview of ${file.path}`}>
+      <p className="html-preview-title"><strong>Preview: {file.path}</strong></p>
+      <p className="muted">{htmlPreviewNote}</p>
+      {state.status === 'loading' && <p role="status">Loading the preview…</p>}
+      {state.status === 'failed' && <p role="alert">The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.</p>}
+      {state.status === 'ready' && <iframe className="html-preview-frame" sandbox="" srcDoc={htmlPreviewPolicy + state.html} title={`Preview of ${file.path}`}/>}
+      <p><button type="button" className="secondary" onClick={close}>Close preview</button></p>
+    </section>}
+  </div>;
+}
 // teammate is true on a request a teammate made: the follow-up hint is the owner's to read, so it is left out.
 function ChangedFiles({ job, teammate = false, operator = false, source, singleAttempt = false }: { job: Job; teammate?: boolean; operator?: boolean; source?: ProjectSource; singleAttempt?: boolean }) {
   if (!job.changes?.length && !job.pull_request) return null;
@@ -195,7 +239,7 @@ function ChangedFiles({ job, teammate = false, operator = false, source, singleA
     {previews && <p className="muted diff-intro">Green lines (+) were added; red lines (−) were removed.</p>}
     {!!job.changes?.length && <ul className="changed-files">{job.changes.map((file, index) => <li key={file.path}>{file.preview
       ? <details open={index < openPreviews}><summary><FileSummary file={file}/></summary><DiffPreview file={file}/></details>
-      : <FileSummary file={file}/>}</li>)}</ul>}
+      : <FileSummary file={file}/>}{job.download && htmlPreviewable(file) && <HtmlPreview jobID={job.id} file={file}/>}</li>)}</ul>}
     {job.changes_truncated && <p className="muted">The list is cut short: only the first {job.changes?.length} files are shown.{job.download ? ' Download the changed files (.zip) below to get the rest.' : ''}</p>}
     {/* The zip is how the owner gets the whole change, so its button is the main action below the list. */}
     {!job.pull_request && (job.download || job.folder_result) && <DeliveryLine jobs={[job]} operator={operator} source={source} singleAttempt={singleAttempt}/>}
