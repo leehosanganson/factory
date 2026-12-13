@@ -272,7 +272,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   const { status, busy, act, begin, turnOff, note, error, savedPanel } = s;
   if (!status?.configured) return null;
   const host = (status.host || '').toLowerCase().replace(/\.$/, '');
-  const privacy = status.service === 'ntfy' && host === 'ntfy.sh' ? 'Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer. They reach your phone anywhere it has internet.'
+  const privacy = status.service === 'ntfy' && host === 'ntfy.sh' ? 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your request or notebook: they only say that work finished or needs your answer. For alerts that name the request, choose Change link and paste a Slack or Discord link.'
     : status.service === 'ntfy' && host ? ownServerPrivacy(host)
     : status.service === 'slack' ? 'Messages go through Slack. Keep the link private.'
     : status.service === 'discord' ? 'Messages go through Discord. Keep the link private.'
@@ -284,7 +284,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
       <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>
       <button className="secondary phone-alerts-off" type="button" disabled={busy} onClick={() => void turnOff()}>Turn off</button>
     </div>
-    {privacy && <p className="phone-alerts-privacy">{privacy}</p>}
+    {privacy && <p className={`phone-alerts-privacy${status.service === 'ntfy' && host === 'ntfy.sh' ? ' calm' : ''}`}>{privacy}</p>}
     {status.last_failure && !s.open && <p className="phone-alerts-failure">The last alert was not sent{status.last_failure_at ? ` (${new Date(status.last_failure_at).toLocaleString()})` : ''}: {status.last_failure} Check the link, then use Send a test.</p>}
     {note && <p className="phone-alerts-note" role="status">{note}</p>}
     {error && <p className="phone-alerts-failure" role="alert">{error}</p>}
