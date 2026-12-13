@@ -129,6 +129,36 @@ test.describe('weekly digest reminders', () => {
     expect(text).not.toContain(moreNote);
   });
 
+  test('a week with no requests but dated lines says No requests, not Nothing happened, and hides Group by owner', async ({ page }) => {
+    await openDigest(page, currentWeek);
+    await expect(page.getByRole('heading', { name: 'No requests this week' })).toBeVisible();
+    await expect(page.getByText('Nothing happened')).toHaveCount(0);
+    await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
+    await expect(page.getByLabel('Group by owner')).toHaveCount(0);
+    await shoot(page, 'digest-desktop-coming-up-empty-week.png');
+  });
+
+  test('copy as text keeps the owner suffix on a request and the Coming up block', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const owned = { ...thisWeek, counts: { ...emptyCounts, finished: 1 }, finished: [{ id: 'owned-1', status: 'done', created_at: '2026-12-08T09:00:00Z', finished_at: '2026-12-08T10:00:00Z', title: 'Book the tiler', owner: 'carol', owner_name: 'Carol Chen' }] };
+    await openDigest(page, () => owned);
+    await page.getByRole('button', { name: 'Copy as text' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    expect(text).toContain('Book the tiler');
+    expect(text).toContain('· Owner: Carol Chen');
+    expect(text).toContain('Coming up\n- Pay the tiler deposit · Thu 3 Dec · Home plan, Bathroom · Overdue since Thu 3 Dec\n- Plumber arrives · Fri 18 Dec · Home plan, Plan');
+  });
+
+  test('Group by owner keeps the Coming up list above the owner groups', async ({ page }) => {
+    const owned = { ...thisWeek, counts: { ...emptyCounts, finished: 1 }, finished: [{ id: 'owned-1', status: 'done', created_at: '2026-12-08T09:00:00Z', finished_at: '2026-12-08T10:00:00Z', title: 'Book the tiler', owner: 'carol', owner_name: 'Carol Chen' }] };
+    await openDigest(page, () => owned);
+    await page.getByLabel('Group by owner').check();
+    await expect(page.getByRole('heading', { name: 'Carol Chen 1' })).toBeVisible();
+    await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
+    await shoot(page, 'digest-desktop-coming-up-group-by-owner.png');
+  });
+
   test('says when more dated notes exist than the list shows', async ({ page }) => {
     await openDigest(page, () => ({ ...thisWeek, reminders_truncated: true }));
     await expect(comingUp(page).getByText(moreNote)).toBeVisible();
@@ -169,5 +199,15 @@ test.describe('weekly digest reminders in dark mode', () => {
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(results.violations).toEqual([]);
     await shoot(page, 'digest-desktop-dark.png');
+  });
+
+  test('a phone in dark mode shows the Coming up list and passes the axe checks', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDigest(page, currentWeek);
+    await expect(comingUp(page).getByText('Pay the tiler deposit')).toBeVisible();
+    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(results.violations).toEqual([]);
+    await shoot(page, 'digest-phone-dark.png');
   });
 });

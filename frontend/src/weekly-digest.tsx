@@ -237,7 +237,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       {!empty && <label className="digest-group-toggle"><input type="checkbox" checked={groupByOwner} onChange={(event) => setGroupByOwner(event.currentTarget.checked)}/> Group by owner</label>}
       {empty ? <div className="digest-empty">{digest.truncated
         ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
-        : <><h2>{`Nothing happened ${weekPhrase(digest)}`}</h2><p className="muted">No requests finished, needed you, were in progress, or were waiting to start {weekPhrase(digest)}. Use Previous week to look back.</p></>}</div> : <>
+        : <><h2>{`No requests ${weekPhrase(digest)}`}</h2><p className="muted">No requests finished, needed you, were in progress, or were waiting to start {weekPhrase(digest)}. Use Previous week to look back.</p></>}</div> : <>
         {groupByOwner ? digestOwnerGroups(digest).map((group, index) => <section className="digest-group" key={group.key || 'none'} aria-labelledby={`digest-owner-${index}`}>
           <h2 id={`digest-owner-${index}`}>{group.name} <span className="digest-count">{group.entries.length}</span></h2>
           <ul className="digest-list">{group.entries.map(({ item, status }) => <li key={`${status}-${item.id}`} data-digest-id={item.id}><Line title={threadLabel(item)} meta={[status]}/></li>)}</ul>
