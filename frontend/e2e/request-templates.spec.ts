@@ -92,12 +92,16 @@ async function openWorkbench(page: Page) {
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
 
+// Sign-in answers from /ui/login and later reads from /ui/session, so both carry the two agents.
+// Mocking only /ui/session left the Agent field waiting for a later session read.
 async function mockSessionAgents(page: Page) {
-  await page.route('**/ui/session', async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    await route.fulfill({ response, json: { ...body, agents } });
-  });
+  for (const path of ['**/ui/session', '**/ui/login']) {
+    await page.route(path, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, agents } });
+    });
+  }
 }
 
 test('starting from a saved request fills the task and agent, and both stay editable', async ({ page }) => {
