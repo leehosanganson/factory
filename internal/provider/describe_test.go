@@ -194,3 +194,28 @@ func TestChangeSummaryFitsTheProviderLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestChangeSummaryNamesTheSourceIssueSoGitHubLinksIt(t *testing.T) {
+	summary := Change{JobID: testJobID, Task: "fix the footer", SourceRepository: "acme/issues", IssueNumber: 12, Files: []restjobs.ChangedFile{{Path: "a.txt", Added: 1}}}.Summary()
+	if !strings.Contains(summary, "> fix the footer\n\nFrom issue acme/issues#12.\n\n## What changed") {
+		t.Fatalf("summary does not name the source issue after the task:\n%s", summary)
+	}
+	for _, word := range []string{"Closes", "Fixes", "Resolves"} {
+		if strings.Contains(summary, word) {
+			t.Fatalf("summary uses %q, which would close the issue on merge:\n%s", word, summary)
+		}
+	}
+}
+
+func TestChangeSummaryLeavesOutAnInvalidOrMissingIssue(t *testing.T) {
+	for _, change := range []Change{
+		{JobID: testJobID, Task: "tidy"},
+		{JobID: testJobID, Task: "tidy", SourceRepository: "acme/issues"},
+		{JobID: testJobID, Task: "tidy", SourceRepository: "not a repo", IssueNumber: 3},
+		{JobID: testJobID, Task: "tidy", SourceRepository: "acme/issues", IssueNumber: -1},
+	} {
+		if summary := change.Summary(); strings.Contains(summary, "From issue") {
+			t.Fatalf("summary names an issue for %+v:\n%s", change, summary)
+		}
+	}
+}

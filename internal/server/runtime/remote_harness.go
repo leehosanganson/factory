@@ -162,6 +162,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err == nil && claim.Publication != nil && claim.Publication.Provider != "" {
 		var commit string
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
+		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" {
+			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
+		}
 		// The Worker names checks in the pull request only; Controller evidence
 		// keeps the check-NN or detected-ID names.
 		for i, check := range evidence.Checks {
