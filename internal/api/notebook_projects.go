@@ -42,7 +42,7 @@ const (
 	notebookDefaultTemplate   = "blank"
 	notebookTimeoutMessage    = "Factory couldn't reach your notebook folder in time. Try again."
 	notebookBusyMessage       = "Factory is still working on this notebook. Try again in a moment."
-	notebookUnavailable       = "Notebooks need Factory's Docker Compose setup with a Worker that has your projects folder mounted."
+	notebookUnavailable       = "Factory's helper (the Worker) isn't connected, so notebooks can't open yet. It normally connects a few seconds after Factory starts; if it doesn't, run make up in the Factory folder to start it with your projects folder mounted, then try again."
 	notebookFailedMessage     = "Factory couldn't finish this. Try again."
 )
 

@@ -184,25 +184,34 @@ export function selectionTask(input: { instruction: string; highlight: Highlight
   return lines.join('\n');
 }
 
-// notebookCall sends one request to the notebook routes. Changes send the CSRF token.
+// notebookRetryDelays waits before each retry of a call the Worker refused as not connected yet: three tries in
+// about six seconds. A refused call was never queued, so the same call can be sent again with its Idempotency-Key.
+const notebookRetryDelays = [2000, 4000];
+
+// notebookCall sends one request to the notebook routes. Changes send the CSRF token. A refusal as not connected
+// (503 notebook_unavailable) is retried a few times; any other failure is thrown at once.
 async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: unknown, key?: string): Promise<T> {
   const headers: Record<string, string> = {};
   if (key) headers['Idempotency-Key'] = key;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
-  const response = await fetch(`${base}${path}`, {
-    method,
-    headers,
-    credentials: 'same-origin',
-    cache: 'no-store',
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const value = await response.json().catch(() => ({}));
-  if (!response.ok) {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const value = await response.json().catch(() => ({}));
+    if (response.ok) return value as T;
+    if (response.status === 503 && value.error?.code === 'notebook_unavailable' && attempt < notebookRetryDelays.length) {
+      await new Promise((resolve) => window.setTimeout(resolve, notebookRetryDelays[attempt]));
+      continue;
+    }
     const pages = Array.isArray(value.error?.pages) ? value.error.pages.filter((page: unknown): page is string => typeof page === 'string') : [];
     throw new NotebookError(value.error?.code ?? '', value.error?.message || "Factory couldn't finish this. Try again.", pages);
   }
-  return value as T;
 }
 
 // saveFile starts a browser download of text or a zip under the name the person sees. The link is removed and the
