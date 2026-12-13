@@ -715,6 +715,16 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .hand-quick { display: grid; gap: 6px; justify-items: start; }
 .hand-quick button { min-height: 44px; }
 .hand-quick p { margin: 0; }
+.several-questions { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); min-width: 0; }
+.several-questions h3 { margin: 0; font-size: 1rem; }
+.several-questions p { margin: 0; }
+/* A row is its label over the field and a quiet Remove beside it; the Remove wraps under the field only when there is no room. */
+.several-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.several-row label { flex: 0 0 100%; }
+.several-row input { flex: 1 1 160px; min-width: 0; min-height: 44px; margin: 0; }
+.hand-off .several-row button { flex: 0 0 auto; width: auto; min-height: 44px; }
+.several-actions button { min-height: 44px; justify-self: start; }
+.several-actions { display: grid; gap: 6px; justify-items: start; }
 .restore-confirm, .hand-off, .hand-status { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--panel); min-width: 0; }
 .restore-confirm h2, .hand-off h2, .hand-status h2 { margin: 0; font-size: 1.1rem; }
 .hand-off { margin: 16px 0; }
