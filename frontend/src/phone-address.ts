@@ -7,6 +7,21 @@ export function isLoopbackHost(hostname: string) {
   return /^::ffff:127\.\d+\.\d+\.\d+$/.test(host) || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(host);
 }
 
+// isPrivateHost is a host a phone on another network usually cannot reach: a private or
+// local IPv4 or IPv6 address, localhost, a .local or .internal name, or a single-label name.
+export function isPrivateHost(hostname: string) {
+  const host = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '');
+  if (isLoopbackHost(host) || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return true;
+  if (host.includes(':')) return host === '::1' || /^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host);
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(host);
+  if (ipv4) {
+    const first = Number(ipv4[1]);
+    const second = Number(ipv4[2]);
+    return first === 10 || first === 127 || (first === 172 && second >= 16 && second <= 31) || (first === 192 && second === 168);
+  }
+  return !host.includes('.');
+}
+
 export type PhoneWay = 'local' | 'ready' | 'home-screen' | 'no-push' | 'insecure';
 
 // phoneWay says what a phone can do with the address this page was opened at.

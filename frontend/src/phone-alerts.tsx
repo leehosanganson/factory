@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { QrCode } from './qr-code';
+import { isPrivateHost } from './phone-address';
 
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
@@ -176,6 +177,19 @@ export function PhoneAlertsOwnServer({ s }: { s: PhoneAlertsState }) {
   </form>;
 }
 
+// ownServerPrivacy names the operator's own ntfy server by its address. A private or local
+// address also needs the phone on the same network, so that sentence is added for it.
+function ownServerPrivacy(host: string) {
+  let name = host;
+  try {
+    name = new URL(`http://${host}`).hostname;
+  } catch {
+    // Keep the address as written; the private check then works on that text.
+  }
+  const line = `Messages go through your own ntfy server (${host}), not the public ntfy.sh service. Keep the link private.`;
+  return isPrivateHost(name) ? `${line} Your phone must be on the same network as this server, or reach it another way, to get alerts.` : line;
+}
+
 // PhoneAlertsSaved is the saved panel, shown inside the phone card once a link is set.
 // The privacy line follows the host that was saved, so it never names ntfy.sh for another server.
 export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
@@ -183,7 +197,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   if (!status?.configured) return null;
   const host = (status.host || '').toLowerCase().replace(/\.$/, '');
   const privacy = status.service === 'ntfy' && host === 'ntfy.sh' ? 'Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer.'
-    : status.service === 'ntfy' && host ? `Messages go through ${host}, not the public ntfy.sh service. Keep the link private.`
+    : status.service === 'ntfy' && host ? ownServerPrivacy(host)
     : status.service === 'slack' ? 'Messages go through Slack. Keep the link private.'
     : status.service === 'discord' ? 'Messages go through Discord. Keep the link private.'
     : '';
@@ -191,7 +205,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
     <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
     {privacy && <p className="phone-alerts-privacy">{privacy}</p>}
     <div className="phone-alerts-links">
-      <button className="secondary" type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
+      <button type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
       <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>
       <button className="secondary phone-alerts-off" type="button" disabled={busy} onClick={() => void turnOff()}>Turn off</button>
     </div>
