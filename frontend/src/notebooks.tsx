@@ -1182,7 +1182,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   }
 
   return (
-    <section className="notebook-page page-view" aria-labelledby="notebook-page-title">
+    <section className={`notebook-page page-view${editing ? ' is-editing' : ''}`} aria-labelledby="notebook-page-title">
       <a className="back-link" href={notebookHref(name)}>Back to pages</a>
       <h1 id="notebook-page-title">{loaded.page.title || loaded.page.file}</h1>
       {notice && <p role="status" className="notebook-status">{notice}</p>}
@@ -1202,8 +1202,10 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
             <button type="button" className="page-tool primary-tool" onClick={startEditing} disabled={handing}>Edit page</button>
             <a className="page-tool" href={historyHref(name, file)}>History</a>
             <button type="button" className="page-tool" onClick={() => { if (loaded) saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file); }}>Download this page (.md)</button>
+            <button type="button" className="page-tool" onClick={() => window.print()}>Print or save as PDF</button>
             <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
           </div>
+          <p className="muted print-help">To make a PDF, choose Save as PDF as the destination in the print dialog.</p>
           {highlight && !handing && (
             // The action sits right after the page tools in the tab order, so a keyboard user reaches it with one Tab.
             // It is fixed to the bottom of the screen, so it does not move the text when it appears.
