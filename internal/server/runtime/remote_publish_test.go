@@ -68,6 +68,9 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}, Attempt: remoteWorkerAttempt{JobID: "00000000-0000-4000-8000-000000000002", Generation: 1, OwnerToken: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", WorkerID: "worker-a", BootID: "boot-a"}}
 	claim.Job.Request.Repository = "widget"
 	claim.Job.Request.Task = "add a verified result file"
+	if err := json.Unmarshal([]byte(`{"tracker":"github","source_repository":"acme/issues","issue_number":12}`), &claim.Job.Request.IssueProvenance); err != nil {
+		t.Fatal(err)
+	}
 	heartbeat := make(chan remoteHeartbeatResult, 1)
 	heartbeat <- remoteHeartbeatResult{}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human Operator", CommitEmail: "human@example.test", VerificationChecks: [][]string{{"test", "-f", "verified-result"}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
@@ -96,7 +99,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged 
 	if len(operations) != 2 || filepath.Base(operations[0]) != "provider-intent" || filepath.Base(operations[1]) != "finish" || finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
 		t.Fatalf("wrong execution order/evidence: %+v %+v", operations, finished)
 	}
-	if got := publisher.last; got.Title != "Add a verified result file" || !strings.Contains(got.Summary, "## Summary\n\nchanged") || !strings.Contains(got.Summary, "> add a verified result file") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") {
+	if got := publisher.last; got.Title != "Add a verified result file" || !strings.Contains(got.Summary, "## Summary\n\nchanged") || !strings.Contains(got.Summary, "> add a verified result file") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") || !strings.Contains(got.Summary, "\nFrom issue acme/issues#12.\n") {
 		t.Fatalf("pull request does not describe the change: %q\n%s", got.Title, got.Summary)
 	}
 }

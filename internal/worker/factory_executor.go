@@ -364,6 +364,9 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	}
 	if e.provider != nil {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task}
+		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" {
+			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
+		}
 		if e.changedFiles != nil {
 			change.Files, change.FilesTruncated = e.changedFiles(jobCtx, workspace.WorktreePath)
 		}

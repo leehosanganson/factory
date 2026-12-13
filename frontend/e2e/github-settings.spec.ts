@@ -478,6 +478,7 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await expect(region.getByRole('alert').filter({ hasText: 'GitHub needs a new token. Create one, then disconnect and paste it.' })).toBeVisible();
   await expect(region.getByRole('link')).toHaveCount(0);
   await expect(region.getByText('When the request is created, Factory removes factory from the issue.', { exact: false })).toBeVisible();
+  await expect(region.getByText("names the issue, so GitHub links the pull request on the issue's page.", { exact: false })).toBeVisible();
 });
 
 test('issue intake explains a label already owned by another process, and leaves the toggle off', { tag: '@core' }, async ({ page }) => {

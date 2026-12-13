@@ -38,6 +38,19 @@ type Change struct {
 	// NoChecksReason is a plain sentence saying why no checks ran. It is shown
 	// only when Checks is empty; when empty, the pull request says no checks are set up.
 	NoChecksReason string
+	// SourceRepository and IssueNumber name the GitHub issue the poller admitted the job from, if any. The pull request
+	// names that issue, so GitHub links the pull request on the issue's timeline. It does not close the issue.
+	SourceRepository string
+	IssueNumber      int
+}
+
+// issueReference is the issue as GitHub links it across repositories, such as acme/widget#12, or an empty
+// text when the job did not come from a valid issue.
+func (c Change) issueReference() string {
+	if c.IssueNumber < 1 || !ValidRepository(c.SourceRepository) {
+		return ""
+	}
+	return fmt.Sprintf("%s#%d", c.SourceRepository, c.IssueNumber)
 }
 
 // Title turns the task's first line into a short pull request title.
@@ -85,6 +98,9 @@ func (c Change) Summary() string {
 	body.WriteString("## Task\n\n")
 	for _, line := range strings.Split(clip(neutralize(strings.TrimSpace(c.Task)), maxTaskBytes), "\n") {
 		body.WriteString(strings.TrimRight("> "+line, " ") + "\n")
+	}
+	if issue := c.issueReference(); issue != "" {
+		body.WriteString("\nFrom issue " + issue + ".\n")
 	}
 	if len(c.Files) > 0 {
 		body.WriteString("\n## What changed\n\n" + changedSentence(c.Files, c.FilesTruncated) + "\n")
