@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Runtime } from './runtime.js';
 
-// "How it was checked" says what an operator's configured check ran. The server sends the command
-// only to operators; everyone else sees the plain "Project check N" wording. The mocked responses
+// "How it was checked" leads every check with plain words ("Project check 1 passed."). The server sends
+// the command only to operators, who find it under "Show the commands these checks ran". The mocked responses
 // below mirror what the server sends to each role.
 // CHECK_DESCRIPTION_SHOTS, when set to a folder, saves the block at both widths and both colour schemes.
 const shotDir = process.env.CHECK_DESCRIPTION_SHOTS;
@@ -50,16 +50,23 @@ async function shot(page: Page, name: string, block: Locator, scheme: string) {
   await block.screenshot({ path: join(shotDir, `${name}-${page.viewportSize()?.width ?? 0}-${scheme}.png`) });
 }
 
-test('operator sees the command each configured check ran', async ({ page }, testInfo) => {
+test('operator reads plain check outcomes first and finds each command one press away', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openRequest(page, fixture, fixture.token, checkedJob([
     { name: 'check-01', outcome: 'passed', description: 'npm test' },
     { name: 'check-02', outcome: 'failed', description: 'make lint' },
+    { name: 'tests', outcome: 'passed' },
   ]));
   const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
-  await expect(block.getByText('Ran npm test: passed.', { exact: true })).toBeVisible();
-  await expect(block.getByText('Ran make lint: failed.', { exact: true })).toBeVisible();
-  await expect(block.getByText('Project check 1', { exact: false })).toHaveCount(0);
+  await expect(block.getByText('Project check 1 passed.', { exact: true })).toBeVisible();
+  await expect(block.getByText('Project check 2 failed.', { exact: true })).toBeVisible();
+  await expect(block.getByText('Project tests passed.', { exact: true })).toBeVisible();
+  const commands = block.locator('details.check-commands');
+  await expect(block.locator('code').first()).toBeHidden();
+  const toggle = commands.getByText('Show the commands these checks ran', { exact: true });
+  expect((await toggle.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await toggle.click();
+  await expect(commands.getByRole('listitem')).toHaveText(['Project check 1: npm test', 'Project check 2: make lint']);
 });
 
 test('teammates and submitters see plain check wording without the command', async ({ page }, testInfo) => {
@@ -72,6 +79,7 @@ test('teammates and submitters see plain check wording without the command', asy
   await expect(block.getByText('Project check 1 passed.', { exact: true })).toBeVisible();
   await expect(block.getByText('Project check 2 failed.', { exact: true })).toBeVisible();
   await expect(block.locator('code')).toHaveCount(0);
+  await expect(block.locator('details.check-commands')).toHaveCount(0);
 });
 
 // The screenshot matrix: operator (command) and submitter (plain wording) at both widths and colour schemes.
@@ -89,8 +97,10 @@ for (const width of [1280, 390]) {
           { name: 'website', outcome: 'passed' },
         ]));
         const block = page.locator('.safe-outcome').filter({ has: page.getByRole('heading', { name: 'How it was checked', exact: true }) });
-        await expect(block.getByText('Ran npm test: passed.', { exact: true })).toBeVisible();
+        await expect(block.getByText('Project check 1 passed.', { exact: true })).toBeVisible();
         await expect(block.getByText('Website pages and links passed.', { exact: true })).toBeVisible();
+        await block.getByText('Show the commands these checks ran', { exact: true }).click();
+        await expect(block.locator('details.check-commands code')).toHaveCount(3);
         const box = await block.boundingBox();
         for (const code of await block.locator('code').all()) {
           const inner = await code.boundingBox();
