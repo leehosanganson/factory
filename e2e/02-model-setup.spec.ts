@@ -37,17 +37,27 @@ test("before a model is set up, new work is blocked with a pointer to AI model s
 test("a model the Worker cannot use fails with a specific reason and is not used", async ({ page }) => {
   await openAiModelSettings(page);
   await page.getByLabel("Model", { exact: true }).selectOption({ label: "Type a different model…" });
-  // The Worker's names are a select, so a typo is only possible through the Other path.
-  await page.getByLabel("AI service name", { exact: true }).selectOption("other");
-  await page.getByLabel("Other AI service name", { exact: true }).fill("openia");
-  await expect(page.getByText(/does not list an AI service named "openia"/)).toBeVisible();
+  // The Worker's names are a select, so a typo is only possible through the Other path. The typo swaps the last two
+  // letters of a service this harness lists, so the page offers the listed name before anything is saved.
+  const services = page.getByLabel("AI service name", { exact: true });
+  const listed = (await services.locator("option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))).filter((value) => value && value !== "other");
+  expect(listed.length).toBeGreaterThan(0);
+  const service = listed[0];
+  const typo = `${service.slice(0, -2)}${service.slice(-1)}${service.slice(-2, -1)}`;
+  await services.selectOption("other");
+  await page.getByLabel("Other AI service name", { exact: true }).fill(typo);
+  await expect(page.getByText(`does not list an AI service named "${typo}"`, { exact: false })).toBeVisible();
+  await expect(page.getByText(/^Did you mean /)).toBeVisible();
+  await expect(page.locator(".service-suggestion").getByRole("button", { name: /^Use / })).toBeVisible();
+  await shot(page, "05-model-typo-hint");
+
+  // Saving the typo anyway is tested, so the failure reason is plain and the model is not used.
   await page.getByLabel("Model name").fill("gpt-4o");
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
-
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
-  await expect(page.getByText(/does not know an AI service named openia\./)).toBeVisible();
+  await expect(page.getByText(`does not know an AI service named ${typo}.`, { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Use this model for new work" })).toHaveCount(0);
-  await shot(page, "05-model-check-failed");
+  await shot(page, "05b-model-check-failed");
 });
 
 // The fake model accepts only the Worker's own key, "fake-key". A different key
