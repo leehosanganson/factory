@@ -1,17 +1,22 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Runtime } from './runtime.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 
-// Downloading one page as Markdown and a whole notebook as a zip, against mocked folder routes.
+// Downloading one page as Markdown and a whole notebook as a zip, and printing a page, against mocked folder routes.
 // NOTEBOOK_EXPORT_SHOTS names a folder for screenshots of the two controls at 1280 and 390, in light and dark.
 const shotDir = process.env.NOTEBOOK_EXPORT_SHOTS;
-const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.\n';
+// printShotDir receives the print-media screenshots and the page.pdf() file from the print test.
+const printShotDir = process.env.PRINT_SHOTS ?? resolve(process.cwd(), '..', '.local', 'print-shots');
+const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.\n\n| Item | Contractor | Cost |\n| --- | --- | --- |\n| Cabinets | Lee Joinery | $8,400 |\n';
 const created = '2026-12-10T09:00:00Z';
 const pageControl = 'Download this page (.md)';
 const notebookControl = 'Download the whole notebook (.zip)';
+const printControl = 'Print or save as PDF';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
 
 async function fixture(): Promise<Runtime> {
@@ -106,3 +111,81 @@ test('a zip that cannot be made shows the Factory message and saves nothing', as
   await expect(page.getByRole('button', { name: notebookControl, exact: true })).toBeEnabled();
   expect(saved).toBe(false);
 });
+
+test('printing another notebook screen keeps the app chrome', async ({ page }) => {
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.locator('.workspace-rail')).toBeVisible();
+  await expect(page.getByRole('button', { name: printControl, exact: true })).toHaveCount(0);
+  await page.emulateMedia({ media: 'screen' });
+});
+
+test('a page prints or saves as PDF from the page tools', async ({ page }) => {
+  await page.addInitScript(() => {
+    const stub = window as unknown as { __printCalls: number };
+    stub.__printCalls = 0;
+    window.print = () => { stub.__printCalls += 1; };
+  });
+  await openPage(page);
+  await checkScreen(page, 'print-page', { shoot: false });
+  await expect(page.getByText('To make a PDF, choose Save as PDF as the destination in the print dialog.')).toBeVisible();
+  const control = page.getByRole('button', { name: printControl, exact: true });
+  await expect(control).toBeVisible();
+  await control.click();
+  expect(await page.evaluate(() => (window as unknown as { __printCalls: number }).__printCalls)).toBe(1);
+
+  mkdirSync(printShotDir, { recursive: true });
+  // The screen view: the tools and the help line at 1280 and 390, in light and dark, with animations off and focus cleared.
+  const help = page.getByText('To make a PDF, choose Save as PDF as the destination in the print dialog.');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ media: 'screen', colorScheme: scheme });
+    for (const size of [{ name: '1280', width: 1280, height: 900 }, { name: '390', width: 390, height: 844 }]) {
+      await page.setViewportSize({ width: size.width, height: size.height });
+      await page.locator('.page-tools').scrollIntoViewIfNeeded();
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await page.mouse.move(0, 0);
+      const tools = await page.locator('.page-tools').boundingBox();
+      const note = await help.boundingBox();
+      if (!tools || !note) throw new Error('The page tools or the help line is not laid out');
+      await page.screenshot({
+        path: `${printShotDir}/screen-${scheme}-${size.name}.png`,
+        animations: 'disabled',
+        clip: { x: 0, y: tools.y - 12, width: size.width, height: note.y + note.height - tools.y + 24 },
+      });
+    }
+  }
+  await page.emulateMedia({ media: 'screen', colorScheme: 'light' });
+
+  // The print view: the app chrome is gone, and the title, text and table remain.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.topbar')).toBeHidden();
+  await expect(page.locator('.workspace-rail')).toBeHidden();
+  await expect(page.locator('.page-tools')).toBeHidden();
+  await expect(page.getByRole('button', { name: printControl, exact: true })).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+  await expect(page.getByText('The kitchen needs new cabinets.')).toBeVisible();
+  await expect(page.locator('.page-body table')).toBeVisible();
+  await expect(page.getByRole('cell', { name: '$8,400' })).toBeVisible();
+  await page.screenshot({ path: `${printShotDir}/print-media-1280.png`, fullPage: true, animations: 'disabled' });
+  await page.emulateMedia({ media: 'screen' });
+
+  // Printing while the page is being edited is not changed: the app chrome and the editor stay as they are.
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await expect(page.getByLabel('Page text')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.getByLabel('Page text')).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.emulateMedia({ media: 'print' });
+
+  const pdfPath = `${printShotDir}/page.pdf`;
+  await page.pdf({ path: pdfPath, format: 'A4', printBackground: true });
+  expect((await stat(pdfPath)).size).toBeGreaterThan(0);
+  expect((await readFile(pdfPath)).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  await page.emulateMedia({ media: 'screen' });
+});
+
