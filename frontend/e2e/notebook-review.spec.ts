@@ -13,6 +13,15 @@ const jobID = 'review-job-1';
 const created = '2026-12-10T09:00:00Z';
 const task = 'Add the builder questions and the kitchen sink to the plan.';
 const reviewHash = `#notebook/house-plan/result/${jobID}`;
+const askThread = 'review-thread';
+const askJobID = 'review-job-2';
+const askShots = resolve(process.cwd(), '..', '.local', 'ask-changes-shots');
+const askShotsOn = Boolean(process.env.ASK_CHANGES_SHOTS);
+const askInstruction = 'Compare these two mortgages again with a 25-year term.';
+const askHelp = 'The agent tries again from your notebook as it is now and sees the most recent earlier result in this request that changed this notebook. Its new result will wait for review. This result stays here until you keep or discard it.';
+const askSent = 'Sent. When the new result is ready, find it under Working on or on the Requests page.';
+const finishedWords = "This request is finished, so it can't take more changes. Start a new request from the notebook.";
+const reviewHandOff = { notebook: 'house-plan', job_id: jobID, thread_id: askThread, status: 'succeeded', changes_waiting: true, request: task };
 const reviewShots = resolve(process.cwd(), '..', '.local', 'notebooks-f1');
 const cantKeepShots = resolve(process.cwd(), '..', '.local', 'review', 'notebook-cant-keep');
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
@@ -40,6 +49,11 @@ type Mock = {
   load?: Refusal;
   delayMs?: number;
   pages: ReviewPage[];
+  // handOffs is the Working on list the review reads to find its Thread. ask refuses a follow-up request; asks records each one.
+  handOffs?: object[];
+  working?: Refusal;
+  ask?: Refusal;
+  asks: { key: string; body: unknown }[];
 };
 const reviewKeptHelp = 'You kept these changes. You can restore the version before this from here or from History.';
 const restoreHelp = 'This puts the changed pages back the way they were before you kept them.';
@@ -70,6 +84,7 @@ function freshMock(): Mock {
     gone: false,
     truncated: false,
     calls: [],
+    asks: [],
     pages: [
       {
         path: 'pages/questions.md',
@@ -129,6 +144,10 @@ async function serveNotebook(route: Route, mock: Mock) {
   const path = new URL(request.url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
   const parts = path.split('/').filter(Boolean).map((part) => decodeURIComponent(part));
   if (parts.length === 0) return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
+  if (parts[0] === 'working') {
+    if (mock.working) return route.fulfill({ status: mock.working.status, json: { error: { code: mock.working.code, message: mock.working.message } } });
+    return route.fulfill({ json: { hand_offs: mock.handOffs ?? [], more: false } });
+  }
   if (parts[0] !== 'house-plan' || parts[1] !== 'results' || parts[2] !== jobID) {
     return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This result is not in this notebook.' } } });
   }
@@ -154,6 +173,14 @@ async function serveNotebook(route: Route, mock: Mock) {
   if (action === 'discard') mock.gone = true;
   if (action === 'restore-before') mock.kept = false;
   return route.fulfill({ json: { done: true } });
+}
+
+// serveAsk records each follow-up sent on the Thread, with its Idempotency-Key, and refuses it while mock.ask is set.
+async function serveAsk(route: Route, mock: Mock) {
+  const request = route.request();
+  mock.asks.push({ key: request.headers()['idempotency-key'] ?? '', body: request.postDataJSON() });
+  if (mock.ask) return route.fulfill({ status: mock.ask.status, json: { error: { code: mock.ask.code, message: mock.ask.message } } });
+  return route.fulfill({ status: 201, json: { thread: { id: askThread }, job: { id: askJobID, status: 'queued' } } });
 }
 
 // openResult signs in and opens the result's own review page.
@@ -638,4 +665,169 @@ test('a mixed result that the server refuses to keep shows the message and keeps
   expect(mock.kept).toBe(false);
   expect(mock.calls).toEqual(['review', 'keep-rest']);
   await expect(page.getByRole('button', { name: keepRestButton, exact: true })).toBeVisible();
+});
+
+// askRoutes answers the follow-up route of the review's Thread for one page.
+async function askRoutes(page: Page, mock: Mock) {
+  await page.route(`**/ui/api/v1/threads/${askThread}/jobs`, (route) => serveAsk(route, mock));
+}
+
+test('an operator can ask for changes on an open result, and the change goes to the same Thread', async ({ page }) => {
+  const mock = keepableMock();
+  mock.handOffs = [reviewHandOff];
+  await askRoutes(page, mock);
+  await openResult(page, mock);
+  const ask = page.getByRole('button', { name: 'Ask for changes', exact: true });
+  await expect(ask).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await ask.click();
+  const field = page.getByLabel('What should change?', { exact: true });
+  await expect(field).toBeFocused();
+  await expect(page.getByText(askHelp, { exact: true })).toBeVisible();
+  await field.fill(askInstruction);
+  await checkScreen(page, 'ask-open', { shoot: askShotsOn, dir: askShots });
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await expect(page.getByLabel('What should change?', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
+  expect(mock.asks).toHaveLength(1);
+  expect(mock.asks[0].body).toEqual({ repository: 'house-plan', task: askInstruction });
+  expect(mock.asks[0].key).not.toBe('');
+  await checkScreen(page, 'ask-sent', { shoot: askShotsOn, dir: askShots });
+});
+
+test('Cancel closes the change form and returns focus to Ask for changes', async ({ page }) => {
+  const mock = freshMock();
+  mock.handOffs = [reviewHandOff];
+  await askRoutes(page, mock);
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
+  await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByLabel('What should change?', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ask for changes', exact: true })).toBeFocused();
+  expect(mock.asks).toHaveLength(0);
+});
+
+test('a refused change keeps its text, and an identical retry reuses the same Idempotency-Key', async ({ page }) => {
+  const mock = freshMock();
+  mock.handOffs = [reviewHandOff];
+  mock.ask = { status: 503, code: 'queue_full', message: 'Job queue is full.' };
+  await askRoutes(page, mock);
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
+  const field = page.getByLabel('What should change?', { exact: true });
+  await field.fill(askInstruction);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Job queue is full.' })).toBeVisible();
+  await expect(field).toHaveValue(askInstruction);
+  await expect(page.getByRole('status').filter({ hasText: askSent })).toHaveCount(0);
+  delete mock.ask;
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  expect(mock.asks).toHaveLength(2);
+  expect(mock.asks[1].key).toBe(mock.asks[0].key);
+  expect(mock.asks[1].body).toEqual(mock.asks[0].body);
+});
+
+test('a result that is kept no longer offers Ask for changes', async ({ page }) => {
+  const mock = keepableMock();
+  mock.handOffs = [reviewHandOff];
+  await askRoutes(page, mock);
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ask for changes', exact: true })).toHaveCount(0);
+  expect(mock.asks).toHaveLength(0);
+});
+
+test('the review on a request offers Ask for changes to the operator, and a submitter gets none', async ({ page }) => {
+  const mock = freshMock();
+  const runtime = await fixture();
+  await askRoutes(page, mock);
+  await openThread(page, runtime.token, mock);
+  const review = page.locator('.thread-result');
+  await review.getByRole('button', { name: 'Ask for changes', exact: true }).click();
+  await review.getByLabel('What should change?', { exact: true }).fill(askInstruction);
+  await review.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(review.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  expect(mock.asks[0].body).toEqual({ repository: 'house-plan', task: askInstruction });
+});
+
+test('a submitter does not see Ask for changes on a request review', async ({ page }) => {
+  const mock = freshMock();
+  mock.handOffs = [reviewHandOff];
+  const runtime = await fixture();
+  await askRoutes(page, mock);
+  await openThread(page, runtime.submitterToken, mock);
+  await expect(page.locator('.thread-result').getByRole('button', { name: 'Ask for changes', exact: true })).toHaveCount(0);
+  expect(mock.asks).toHaveLength(0);
+});
+
+test('a follow-up refused because the request is finished says so in plain words and keeps the text', async ({ page }) => {
+  const mock = freshMock();
+  mock.handOffs = [reviewHandOff];
+  mock.ask = { status: 409, code: 'thread_closed', message: 'Thread is already completed.' };
+  await askRoutes(page, mock);
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
+  const field = page.getByLabel('What should change?', { exact: true });
+  await field.fill(askInstruction);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: finishedWords })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Thread' })).toHaveCount(0);
+  await expect(field).toHaveValue(askInstruction);
+  expect(mock.asks).toHaveLength(1);
+});
+
+test('Keep after a sent change shows no Sent line, and reopening the form clears it', async ({ page }) => {
+  const mock = keepableMock();
+  mock.handOffs = [reviewHandOff];
+  await askRoutes(page, mock);
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
+  await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: askSent })).toHaveCount(0);
+  await expect(page.getByText(askSent, { exact: false })).toHaveCount(0);
+});
+
+test('reopening Ask for changes after a sent change clears the Sent line', async ({ page }) => {
+  const mock = freshMock();
+  mock.handOffs = [reviewHandOff];
+  await askRoutes(page, mock);
+  await openResult(page, mock);
+  await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
+  await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
+  await expect(page.getByLabel('What should change?', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: askSent })).toHaveCount(0);
+});
+
+test('a result with no matching hand-off in Working on offers no Ask for changes, and Keep still works', async ({ page }) => {
+  const mock = keepableMock();
+  mock.handOffs = [{ ...reviewHandOff, job_id: 'other-job-9' }];
+  await askRoutes(page, mock);
+  await openResult(page, mock);
+  await expect(page.getByRole('button', { name: 'Ask for changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  expect(mock.asks).toHaveLength(0);
+});
+
+test('a failed Working on lookup offers no Ask for changes, and the review still loads', async ({ page }) => {
+  const mock = keepableMock();
+  mock.working = { status: 503, code: 'working_unavailable', message: 'Could not read what is being worked on. Try again.' };
+  await askRoutes(page, mock);
+  await openResult(page, mock);
+  await expect(page.getByRole('button', { name: 'Ask for changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  expect(mock.asks).toHaveLength(0);
 });

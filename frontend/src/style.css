@@ -735,6 +735,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .hand-status p { margin: 0; }
 .hand-status-link { color: var(--accent); font-weight: 650; }
 .hand-status .hand-more { max-width: none; margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--line); }
+.review-ask { max-width: none; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .hand-status button:disabled { background: var(--hover); color: var(--ink-soft); border: 1px solid var(--line-strong); opacity: 1; cursor: not-allowed; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .hand-status-quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
