@@ -287,6 +287,13 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .job-changes .diff-intro { margin: 0 0 4px; font-size: .9rem; }
 .job-changes .change-summary { margin: 4px 0 6px; }
 .job-changes .secondary-action { margin: 8px 0 0; }
+.job-changes .unfinished-caution { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid var(--bad); background: var(--bad-tint); border-radius: 0 8px 8px 0; font-weight: 650; }
+.job-changes .unfinished-changes { margin-top: 8px; }
+.job-changes .unfinished-changes > summary { cursor: pointer; display: list-item; min-height: 44px; padding: 10px 12px; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); font-weight: 650; text-decoration: underline; text-underline-offset: .2em; }
+.job-changes .unfinished-changes > summary:hover { background: var(--accent-tint-strong); }
+.job-changes .unfinished-changes > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.job-changes .unfinished-changes[open] { padding-left: 12px; }
+.job-changes .unfinished-changes[open] > summary { margin-bottom: 12px; }
 .diff-preview { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 8px; overflow-x: auto; font: .82rem/1.5 var(--font-mono); background: var(--panel); }
 /* Long lines wrap beside the +/− column, so nothing is hidden off to the side. */
 .diff-line { display: grid; grid-template-columns: 1.4em minmax(0, 1fr); padding: 0 10px; color: var(--ink); }
