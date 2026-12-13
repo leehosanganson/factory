@@ -343,6 +343,85 @@ test('a page shows a Markdown table as a table, and a wide one scrolls inside it
   await checkAt(page, 'table');
 });
 
+const scrollCue = 'Scroll sideways to see more columns';
+const tableShotDir = resolve(process.cwd(), '..', '.local', 'table-cue-shots');
+
+// The four long headings need more width than a phone frame but fit a desktop one; the two-column table fits both.
+async function openScrollCueBudget(page: Page) {
+  const mock = freshMock();
+  const headers = ['Materials', 'Contractors', 'Electrician', 'Plumbing', 'Inspections'];
+  mock.notebooks['house-plan'].pages['budget.md'] = [
+    '# Budget',
+    '| Item | Cost |',
+    '| --- | --- |',
+    '| Tiles | 600 |',
+    '',
+    `| ${headers.join(' | ')} |`,
+    `|${' --- |'.repeat(headers.length)}`,
+    `| ${headers.map((_, n) => `${n + 1}00`).join(' | ')} |`,
+  ].join('\n');
+  await open(page, mock);
+  await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
+  await page.getByRole('link', { name: 'Budget', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Budget', exact: true, level: 1 })).toBeVisible();
+}
+
+test('a wide table shows a scroll cue on a phone, a narrow table shows none, and the cue follows the width', async ({ page }) => {
+  await openScrollCueBudget(page);
+  const markdown = page.locator('.markdown');
+  const narrow = markdown.locator('.markdown-table').first();
+  const wide = markdown.locator('.markdown-table').nth(1);
+  const cue = markdown.getByText(scrollCue, { exact: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(cue).toHaveCount(1);
+  await expect(wide.locator('xpath=following-sibling::*[1]')).toHaveText(scrollCue);
+  await expect(wide).toHaveAttribute('aria-describedby', /.+/);
+  await expect(cue).toHaveAttribute('id', (await wide.getAttribute('aria-describedby')) ?? '');
+  await expect(narrow).not.toHaveAttribute('aria-describedby');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(cue).toHaveCount(0);
+  await expect(wide).not.toHaveAttribute('aria-describedby');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(cue).toHaveCount(1);
+  await checkAt(page, 'table-cue', false);
+});
+
+test('a wide table stays keyboard scrollable, and the scroll cue is not printed', async ({ page }) => {
+  await openScrollCueBudget(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const wide = page.locator('.markdown .markdown-table').nth(1);
+  const cue = page.locator('.markdown').getByText(scrollCue, { exact: true });
+  // A click focuses the frame; the arrow keys then scroll it sideways, as they would for a keyboard user.
+  await wide.click({ position: { x: 40, y: 20 } });
+  await expect(wide).toBeFocused();
+  for (let press = 0; press < 10; press++) await page.keyboard.press('ArrowRight');
+  await expect.poll(() => wide.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await expect(cue).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(cue).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
+  await expect(cue).toBeVisible();
+});
+
+test('the scroll cue is captured at 390 in light and dark and at 1280 in light, for review', async ({ page }) => {
+  await openScrollCueBudget(page);
+  const shoot = async (name: string) => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    mkdirSync(tableShotDir, { recursive: true });
+    await page.screenshot({ path: `${tableShotDir}/${name}.png`, fullPage: true, animations: 'disabled' });
+  };
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('.markdown').getByText(scrollCue, { exact: true })).toBeVisible();
+    await shoot(`390-${scheme}`);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('.markdown').getByText(scrollCue, { exact: true })).toHaveCount(0);
+  await shoot('1280-light');
+});
+
 test('the notebook list shows skipped files with their plain reason', async ({ page }) => {
   await open(page, freshMock());
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();

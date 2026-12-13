@@ -1,4 +1,4 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 // Markdown renders the small subset notebook pages use: headings, paragraphs, bullet and numbered
@@ -231,16 +231,42 @@ function renderBlock(block: Block, index: number, shift: number): ReactNode {
     case 'table':
       // A wide table scrolls inside its own frame, which a keyboard can focus, so the page never scrolls sideways.
       return (
-        <div key={key} className="markdown-table" role="region" aria-label="Table" tabIndex={0} {...lines}>
+        <MarkdownTable key={key} lines={lines}>
           <table>
             <thead><tr>{block.header.map((cell, column) => <th key={column} scope="col" style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-h${column}`)}</th>)}</tr></thead>
             <tbody>{block.rows.map((row, rowIndex) => (
               <tr key={rowIndex}>{row.map((cell, column) => <td key={column} style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-${rowIndex}-${column}`)}</td>)}</tr>
             ))}</tbody>
           </table>
-        </div>
+        </MarkdownTable>
       );
   }
+}
+
+// MarkdownTable frames a pipe table so a wide one scrolls sideways inside its own frame. When the table is
+// wider than the frame, a muted line under it says so. The frame stays focusable, so a keyboard can scroll it too.
+function MarkdownTable({ lines, children }: { lines: { 'data-line-start': number; 'data-line-end': number }; children: ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const cueID = useId();
+  const [overflowing, setOverflowing] = useState(false);
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const measure = () => setOverflowing(element.scrollWidth > element.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    for (const child of Array.from(element.children)) observer.observe(child);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <Fragment>
+      <div ref={frame} className="markdown-table" role="region" aria-label="Table" tabIndex={0} aria-describedby={overflowing ? cueID : undefined} {...lines}>
+        {children}
+      </div>
+      {overflowing && <div id={cueID} className="markdown-table-cue">Scroll sideways to see more columns</div>}
+    </Fragment>
+  );
 }
 
 // shift moves every heading down that many levels, so a page with its own title keeps one h1.
