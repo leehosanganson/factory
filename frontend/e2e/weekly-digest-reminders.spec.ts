@@ -1,0 +1,173 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Runtime } from './runtime.js';
+
+// The operator's dated notebook lines show in a "Coming up" list. These specs mock /ui/api/v1/digest, so the
+// viewer's current week is 2026-12-07 and the lines are fixed.
+const moreNote = 'More dated notes exist than this list shows.';
+
+const emptyCounts = { finished: 0, needs_attention: 0, in_progress: 0, waiting: 0 };
+
+const thisWeek = {
+  truncated: false,
+  week_start: '2026-12-07',
+  week_end: '2026-12-14',
+  previous_week_start: '2026-11-30',
+  next_week_start: '2026-12-14',
+  current_week_start: '2026-12-07',
+  timezone: 'UTC',
+  counts: emptyCounts,
+  finished: [],
+  needs_attention: [],
+  in_progress: [],
+  waiting: [],
+  reminders: [
+    { notebook: 'home-plan', notebook_title: 'Home plan', page: 'bathroom.md', page_title: 'Bathroom', line: 4, text: 'Pay the tiler deposit', date: '2026-12-03', overdue: true },
+    { notebook: 'home-plan', notebook_title: 'Home plan', page: 'plan.md', page_title: 'Plan', line: 9, text: 'Plumber arrives', date: '2026-12-18' },
+  ],
+};
+
+const lastWeek = {
+  truncated: false,
+  week_start: '2026-11-30',
+  week_end: '2026-12-07',
+  previous_week_start: '2026-11-23',
+  next_week_start: '2026-12-07',
+  current_week_start: '2026-12-07',
+  timezone: 'UTC',
+  counts: emptyCounts,
+  finished: [],
+  needs_attention: [],
+  in_progress: [],
+  waiting: [],
+  // The 3 Dec line sits inside last week, so it is a plain dated line there, not an overdue one.
+  reminders: [{ notebook: 'home-plan', notebook_title: 'Home plan', page: 'bathroom.md', page_title: 'Bathroom', line: 4, text: 'Pay the tiler deposit', date: '2026-12-03', overdue: false }],
+};
+
+const noReminders = { ...thisWeek, reminders: undefined };
+
+const weeks: Record<string, object> = { '2026-12-07': thisWeek, '2026-11-30': lastWeek };
+const currentWeek = (weekStart: string | null) => (weekStart ? weeks[weekStart] ?? noReminders : thisWeek);
+
+// openDigest signs in with the fixture token and opens This week. respond maps week_start (null for the current week) to a digest.
+async function openDigest(page: Page, respond: (weekStart: string | null) => object) {
+  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
+  await page.route('**/ui/api/v1/digest**', (route: Route) => {
+    const weekStart = new URL(route.request().url()).searchParams.get('week_start');
+    return route.fulfill({ json: respond(weekStart) });
+  });
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'This week', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'What got done' })).toBeVisible();
+}
+
+// shoot saves a full-page screenshot with animations off into the local review folder, creating it first.
+async function shoot(page: Page, name: string) {
+  const dir = join(process.cwd(), '..', '.local', 'reminder-shots');
+  await mkdir(dir, { recursive: true });
+  await page.screenshot({ path: join(dir, name), fullPage: true, animations: 'disabled' });
+}
+
+const comingUp = (page: Page) => page.locator('#digest-coming-up').locator('..');
+
+test.describe('weekly digest reminders', () => {
+  test.use({ locale: 'en-US', timezoneId: 'UTC', viewport: { width: 1280, height: 900 } });
+
+  test('shows the Coming up list with each line, its day and its notebook and page', async ({ page }) => {
+    await openDigest(page, currentWeek);
+    const section = comingUp(page);
+    await expect(section.getByRole('heading', { name: 'Coming up' })).toBeVisible();
+    await expect(section.getByText('Plumber arrives')).toBeVisible();
+    await expect(section).toContainText('Fri 18 Dec · Home plan, Plan');
+    await expect(section).toContainText('Thu 3 Dec · Home plan, Bathroom');
+    await shoot(page, 'digest-desktop-light.png');
+  });
+
+  test('hides the Coming up list when no dated lines exist', async ({ page }) => {
+    await openDigest(page, () => noReminders);
+    await expect(page.locator('#digest-coming-up')).toHaveCount(0);
+    await expect(page.getByText('Coming up')).toHaveCount(0);
+  });
+
+  test('marks an overdue line with an Overdue tag that gives the day it was due', async ({ page }) => {
+    await openDigest(page, currentWeek);
+    const overdue = comingUp(page).locator('li', { hasText: 'Pay the tiler deposit' });
+    await expect(overdue.locator('.digest-tag')).toHaveText('Overdue since Thu 3 Dec');
+    await expect(comingUp(page).locator('li', { hasText: 'Plumber arrives' }).locator('.digest-tag')).toHaveCount(0);
+  });
+
+  test('a previous week shows its dated lines without any Overdue tag', async ({ page }) => {
+    await openDigest(page, currentWeek);
+    await page.getByRole('button', { name: 'Previous week' }).click();
+    await expect(page.locator('.review-kicker')).toHaveText('Last week');
+    await expect(comingUp(page).getByText('Pay the tiler deposit')).toBeVisible();
+    await expect(page.locator('.digest-tag')).toHaveCount(0);
+    await expect(comingUp(page)).not.toContainText('Plumber arrives');
+  });
+
+  test('each line links to its page in the notebook', async ({ page }) => {
+    await openDigest(page, currentWeek);
+    const row = comingUp(page).locator('li', { hasText: 'Plumber arrives' });
+    await expect(row.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', '#notebook/home-plan/plan.md');
+    await expect(comingUp(page).locator('a[href="#notebook/home-plan/bathroom.md"]')).toHaveCount(1);
+  });
+
+  test('copy as text includes the Coming up block with the overdue day', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openDigest(page, currentWeek);
+    await page.getByRole('button', { name: 'Copy as text' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+    const text = await page.evaluate(() => navigator.clipboard.readText());
+    expect(text).toContain('Coming up\n- Pay the tiler deposit · Thu 3 Dec · Home plan, Bathroom · Overdue since Thu 3 Dec\n- Plumber arrives · Fri 18 Dec · Home plan, Plan');
+    expect(text).not.toContain(moreNote);
+  });
+
+  test('says when more dated notes exist than the list shows', async ({ page }) => {
+    await openDigest(page, () => ({ ...thisWeek, reminders_truncated: true }));
+    await expect(comingUp(page).getByText(moreNote)).toBeVisible();
+  });
+
+  test('a phone shows the list without horizontal scroll and with tap targets at least 44px tall', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openDigest(page, currentWeek);
+    await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+    const link = comingUp(page).getByRole('link', { name: 'Open page' }).first();
+    expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await shoot(page, 'digest-phone-light.png');
+  });
+
+  test('the list has no horizontal scroll on a desktop screen either', async ({ page }) => {
+    await openDigest(page, currentWeek);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
+  test('has no WCAG 2.0 A or AA violations with the list shown', async ({ page }) => {
+    await openDigest(page, currentWeek);
+    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(results.violations).toEqual([]);
+  });
+});
+
+test.describe('weekly digest reminders in dark mode', () => {
+  test.use({ locale: 'en-US', timezoneId: 'UTC', viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
+
+  test('shows the Coming up list in dark mode and passes the axe checks', async ({ page }) => {
+    await openDigest(page, currentWeek);
+    await expect(comingUp(page).getByText('Pay the tiler deposit')).toBeVisible();
+    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(results.violations).toEqual([]);
+    await shoot(page, 'digest-desktop-dark.png');
+  });
+});

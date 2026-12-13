@@ -171,19 +171,32 @@ func (h *Handler) notebookWaitingShortIDs(r *http.Request, name string) (map[str
 
 // readyNotebookNames lists the ready notebooks in the folder report, or returns nil when the report is stale.
 func (h *Handler) readyNotebookNames() []string {
+	notebooks := h.readyNotebooks()
+	if notebooks == nil {
+		return nil
+	}
+	names := []string{}
+	for _, notebook := range notebooks {
+		names = append(names, notebook.Name)
+	}
+	return names
+}
+
+// readyNotebooks lists the ready notebooks in the folder report, or returns nil when the report is stale.
+func (h *Handler) readyNotebooks() []FolderProject {
 	f := h.folders
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.freshLocked() {
 		return nil
 	}
-	names := []string{}
+	notebooks := []FolderProject{}
 	for _, project := range f.projects {
 		if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) {
-			names = append(names, project.Name)
+			notebooks = append(notebooks, project)
 		}
 	}
-	return names
+	return notebooks
 }
 
 // hasSucceededJob reports whether one of a notebook's hand-offs in a Thread has succeeded.

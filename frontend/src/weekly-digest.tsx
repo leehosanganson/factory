@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { threadLabel } from './thread-board';
-import { notebookResultHref } from './notebooks';
+import { notebookPageHref, notebookResultHref } from './notebooks';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
 export type DigestItem = { id: string; status: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string };
+// DigestReminder is a dated line from one of the operator's notebooks. Overdue is true when its date is before the viewed week, which is the current week.
+export type DigestReminder = { notebook: string; notebook_title: string; page: string; page_title: string; line: number; text: string; date: string; overdue?: boolean };
 export type Digest = {
   truncated: boolean;
   week_start: string;
@@ -19,12 +21,19 @@ export type Digest = {
   needs_attention: DigestItem[];
   in_progress: DigestItem[];
   waiting: DigestItem[];
+  reminders?: DigestReminder[];
+  reminders_truncated?: boolean;
 };
 
 // dayFrom reads a YYYY-MM-DD week day as a local calendar day, so the label matches the viewer's zone.
 function dayFrom(value: string) {
   const [year, month, day] = value.split('-').map(Number);
   return new Date(year, month - 1, day);
+}
+
+// reminderDay names a reminder's date as "Fri 18 Dec", whatever the viewer's language.
+function reminderDay(value: string) {
+  return dayFrom(value).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 const dayWords: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' };
@@ -68,12 +77,22 @@ export function countSentence(counts: Digest['counts']) {
 }
 
 const truncatedNote = 'Only the most recent requests were checked, so older ones may be missing from this week.';
+const remindersTruncatedNote = 'More dated notes exist than this list shows.';
 
 // digestText is the plain-text summary for "Copy as text", with titles and pull request links, for chat or email.
 export function digestText(digest: Digest) {
   const phrase = weekPhrase(digest);
   const lines = [`Factory: what got done, ${weekLabel(digest)}`, countSentence(digest.counts), ''];
   if (digest.truncated) lines.push(truncatedNote, '');
+  if (digest.reminders?.length) {
+    lines.push('Coming up');
+    for (const reminder of digest.reminders) {
+      const overdue = reminder.overdue ? ` · Overdue since ${reminderDay(reminder.date)}` : '';
+      lines.push(`- ${reminder.text} · ${reminderDay(reminder.date)} · ${reminder.notebook_title}, ${reminder.page_title}${overdue}`);
+    }
+    if (digest.reminders_truncated) lines.push(remindersTruncatedNote);
+    lines.push('');
+  }
   const section = (heading: string, items: DigestItem[], describe: (item: DigestItem) => string) => {
     lines.push(heading);
     if (!items.length) lines.push(`- Nothing ${phrase}`);
@@ -176,6 +195,18 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     {digest && <>
       <p className="digest-counts" aria-live="polite">{countSentence(digest.counts)}</p>
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
+      {!!digest.reminders?.length && <section className="digest-group" aria-labelledby="digest-coming-up">
+        <h2 id="digest-coming-up">Coming up <span className="digest-count">{digest.reminders.length}</span></h2>
+        <ul className="digest-list">{digest.reminders.map((reminder) => <li key={`${reminder.notebook}/${reminder.page}/${reminder.line}`} data-reminder>
+          <Line title={reminder.text} meta={[
+            reminderDay(reminder.date),
+            `${reminder.notebook_title}, ${reminder.page_title}`,
+            reminder.overdue && <span className="digest-tag" key="overdue">{`Overdue since ${reminderDay(reminder.date)}`}</span>,
+            <a href={notebookPageHref(reminder.notebook, reminder.page)}>Open page</a>,
+          ]} />
+        </li>)}</ul>
+        {digest.reminders_truncated && <p className="muted">{remindersTruncatedNote}</p>}
+      </section>}
       {empty ? <div className="digest-empty">{digest.truncated
         ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
         : <><h2>{`Nothing happened ${weekPhrase(digest)}`}</h2><p className="muted">No requests finished, needed you, were in progress, or were waiting to start {weekPhrase(digest)}. Use Previous week to look back.</p></>}</div> : <>
