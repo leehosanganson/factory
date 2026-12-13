@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Fragment, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ThreadBoard, statusWords, threadLabel } from './thread-board';
+import { ThreadBoard, statusWords, threadLabel, threadWords } from './thread-board';
 import { ThreadOwnerControl, usePeople, type OwnerFields } from './thread-owner';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
@@ -64,6 +64,11 @@ function progressLine(job: Job) {
 const checkWords: Record<string, string> = { passed: 'passed', failed: 'failed', not_completed: 'did not finish', canceled: 'was canceled' };
 // Named project checks the Worker detected get plain labels. Generated check names (check-01) become "Project check 1" for everyone; operators also see the command each one ran.
 const namedCheckWords: Record<string, string> = { tests: 'Project tests', lint: 'Project lint check', vet: 'Go code check', build: 'Project build', website: 'Website pages and links' };
+// jobCheckWarning names the board's check warning for a finished request from its latest Job, with the same rule the server applies to the thread list.
+function jobCheckWarning(job: Job | undefined): string | undefined {
+  if (!job || job.status !== 'succeeded' || checkVerdict(job).tone !== 'unchecked') return undefined;
+  return (job.verification?.checks ?? []).length ? 'check_failed' : 'not_checked';
+}
 // Leads "How it was checked" with what was verified, so an unchecked result never reads as a pass.
 // isNotebookJob is true when the job ran in a notebook. An operator matches the job's project against their notebook
 // names, which works while the job runs. The Worker's limitation is the fallback, and it appears once the job has finished.
@@ -1234,11 +1239,7 @@ function App() {
                     className={`status ${threadStopping ? 'stopping' : threadWaiting && thread.status === 'in_progress' ? 'queued' : thread.status}`}
                   >
                     {'Request status: '}
-                    {threadStopping
-                      ? 'Stopping'
-                      : threadWaiting && thread.status === 'in_progress'
-                        ? 'Waiting to start'
-                        : statusWords(thread.status)}
+                    {threadWords({ status: thread.status, stopping: threadStopping, queued: threadWaiting, check: jobCheckWarning(latestJob) })}
                   </p>
                   {threadWaiting && latestJob && progressLine(latestJob) && (
                     <p className="muted" role="status">

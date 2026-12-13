@@ -22,6 +22,8 @@ type dashboardThreadResponse struct {
 	Queued bool `json:"queued,omitempty"`
 	// PullRequest is the pull request a succeeded Job published. Owners only.
 	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
+	// Check is "not_checked" or "check_failed" for a finished Thread whose check is not a clean pass; omitted otherwise.
+	Check string `json:"check,omitempty"`
 	// threadOwnerFields names the person responsible for the request. It is a label only.
 	threadOwnerFields
 }
@@ -132,7 +134,7 @@ type dashboardThreadAppendResponse struct {
 func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID string) []dashboardThreadResponse {
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, threadOwnerFields: h.threadOwner(thread.Owner, ownerID)}
+		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Check: thread.Check, threadOwnerFields: h.threadOwner(thread.Owner, ownerID)}
 		if ownerID != "" && thread.Submitter == ownerID {
 			row.Title = thread.Title
 			row.Stopping, row.Queued = thread.Stopping, thread.Queued
@@ -153,10 +155,12 @@ func threadTitleFor(snapshot restjobs.ThreadSnapshot, ownerID string) string {
 	return restjobs.ThreadTitle(snapshot.Jobs)
 }
 
-func (h *Handler) projectDashboardThread(thread restjobs.Thread, title, callerID string) dashboardThreadResponse {
+func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title, callerID string) dashboardThreadResponse {
+	thread := snapshot.Thread
 	return dashboardThreadResponse{
 		ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
-		Completed: thread.CompletedAt, Title: title, threadOwnerFields: h.threadOwner(thread.Owner, callerID),
+		Completed: thread.CompletedAt, Title: title, Check: restjobs.ThreadCheck(snapshot.Jobs, thread.Status),
+		threadOwnerFields: h.threadOwner(thread.Owner, callerID),
 	}
 }
 

@@ -3,6 +3,7 @@ package restjobs
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -65,6 +66,43 @@ type ThreadSummary struct {
 	Queued   bool `json:"-"`
 	// PullRequest is the pull request the latest succeeded Job published, if any. Owner-scoped projection input.
 	PullRequest *ThreadPullRequest `json:"-"`
+	// Check is the check warning of a finished Thread, see ThreadCheck. Empty means no warning.
+	Check string `json:"-"`
+}
+
+// Check warnings a finished Thread can carry. A clean pass carries none.
+const (
+	ThreadCheckNotChecked = "not_checked"
+	ThreadCheckFailed     = "check_failed"
+)
+
+// ThreadCheck names the check warning of a finished Thread from its latest Job. It is
+// ThreadCheckNotChecked when that Job ran no checks, and ThreadCheckFailed when a check
+// did not pass. It is empty for a clean pass, a deliberate choice to check it yourself,
+// a notebook, and a Thread that is not finished.
+func ThreadCheck(jobs []Snapshot, status ThreadStatus) string {
+	if status != ThreadStatusDone || len(jobs) == 0 || jobs[len(jobs)-1].Status != StatusSucceeded {
+		return ""
+	}
+	var evidence VerificationEvidence
+	if verification := jobs[len(jobs)-1].Verification; verification != nil {
+		evidence = *verification
+	}
+	if slices.Contains(evidence.Limitations, LimitationNotebookChecksSkipped) {
+		return ""
+	}
+	if len(evidence.Checks) == 0 {
+		if slices.Contains(evidence.Limitations, LimitationChecksChosenNone) {
+			return ""
+		}
+		return ThreadCheckNotChecked
+	}
+	for _, check := range evidence.Checks {
+		if check.Outcome != VerificationPassed {
+			return ThreadCheckFailed
+		}
+	}
+	return ""
 }
 
 // ThreadPullRequest is the published pull request of a Thread's succeeded Job.
@@ -290,6 +328,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	if len(snapshot.Jobs) > 0 {
 		summary.Repository = snapshot.Jobs[0].Request.Repository
 	}
+	summary.Check = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
 	for _, job := range snapshot.Jobs {
 		if job.Status == StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
 			summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
