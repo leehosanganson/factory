@@ -249,8 +249,10 @@ export function PhoneAlertsOwnServer({ s }: { s: PhoneAlertsState }) {
   </form>;
 }
 
-// ownServerPrivacy names the operator's own ntfy server by its address. A private or local
-// address also needs the phone on the same network, so that sentence is added for it.
+// ownServerPrivacy names the operator's own ntfy server by its name. A bare IP address means
+// nothing to a person reading on a phone, so it is described as a server on their network
+// instead. A private or local address also needs the phone on the same network, so that
+// sentence is added for it.
 function ownServerPrivacy(host: string) {
   let name = host;
   try {
@@ -258,7 +260,9 @@ function ownServerPrivacy(host: string) {
   } catch {
     // Keep the address as written; the private check then works on that text.
   }
-  const line = `Messages go through your own ntfy server (${host}), not the public ntfy.sh service. Keep the link private.`;
+  const numeric = /^\d{1,3}(\.\d{1,3}){3}$/.test(name) || name.includes(':');
+  const line = numeric ? 'Messages go through your own ntfy server on your network, not the public ntfy.sh service. Keep the link private.'
+    : `Messages go through your own ntfy server (${host}), not the public ntfy.sh service. Keep the link private.`;
   return isPrivateHost(name) ? `${line} Your phone must be on the same network as this server, or reach it another way, to get alerts.` : line;
 }
 
@@ -275,12 +279,12 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
     : '';
   return <div className="phone-alerts phone-alerts-saved" ref={savedPanel} tabIndex={-1}>
     <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
-    {privacy && <p className="phone-alerts-privacy">{privacy}</p>}
     <div className="phone-alerts-links">
       <button type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
       <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>
       <button className="secondary phone-alerts-off" type="button" disabled={busy} onClick={() => void turnOff()}>Turn off</button>
     </div>
+    {privacy && <p className="phone-alerts-privacy">{privacy}</p>}
     {status.last_failure && !s.open && <p className="phone-alerts-failure">The last alert was not sent{status.last_failure_at ? ` (${new Date(status.last_failure_at).toLocaleString()})` : ''}: {status.last_failure} Check the link, then use Send a test.</p>}
     {note && <p className="phone-alerts-note" role="status">{note}</p>}
     {error && <p className="phone-alerts-failure" role="alert">{error}</p>}

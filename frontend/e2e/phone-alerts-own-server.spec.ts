@@ -96,12 +96,15 @@ test('an address that is not a plain server address gets a plain error and nothi
 
 const publicWarning = 'Alerts go through the public ntfy.sh service, where anyone who knows the link can read them, so alerts never name your request or notebook. They only say that work finished or needs your answer. They reach your phone anywhere it has internet.';
 
-// The server may report the host as it was written. The saved panel must word it truthfully.
+// The server may report the host as it was written. The saved panel must word it truthfully, and a bare IP
+// address, which means nothing to a person, is not shown.
 const savedPrivacy: [string, { service: string; host: string }, string][] = [
   ['upper-case NTFY.SH', { service: 'ntfy', host: 'NTFY.SH' }, publicWarning],
   ['ntfy.sh with a trailing dot', { service: 'ntfy', host: 'ntfy.sh.' }, publicWarning],
   ['ntfy.sh.evil.com', { service: 'ntfy', host: 'ntfy.sh.evil.com' }, 'Messages go through your own ntfy server (ntfy.sh.evil.com), not the public ntfy.sh service. Keep the link private.'],
   ['a host with a port', { service: 'ntfy', host: 'ntfy.example.com:8443' }, 'Messages go through your own ntfy server (ntfy.example.com:8443), not the public ntfy.sh service. Keep the link private.'],
+  ['a bare public IP address', { service: 'ntfy', host: '203.0.113.7:8080' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service. Keep the link private.'],
+  ['a private IPv6 address', { service: 'ntfy', host: 'fd00::1' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service. Keep the link private. Your phone must be on the same network as this server, or reach it another way, to get alerts.'],
   ['a Slack webhook', { service: 'slack', host: 'hooks.slack.com' }, 'Messages go through Slack. Keep the link private.'],
   ['a Discord webhook', { service: 'discord', host: 'discord.com' }, 'Messages go through Discord. Keep the link private.'],
 ];
@@ -204,7 +207,17 @@ test('a private-address own server says the phone must be on the same network', 
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   expect(posted[0]?.url).toMatch(/^https:\/\/172\.25\.0\.2\/factory-[A-Za-z0-9_-]{22,}$/);
-  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server (172.25.0.2), not the public ntfy.sh service. Keep the link private. ${privateNetworkLine}`);
+  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server on your network, not the public ntfy.sh service. Keep the link private. ${privateNetworkLine}`);
+});
+
+test('a private named own server keeps its name and says the phone must be on the same network', async ({ page }) => {
+  await openRequests(page);
+  const card = phoneCard(page);
+  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByLabel('Server address').fill('https://ntfy.home.internal');
+  await card.getByRole('button', { name: 'Save and send a test' }).click();
+  await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
+  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server (ntfy.home.internal), not the public ntfy.sh service. Keep the link private. ${privateNetworkLine}`);
 });
 
 test('a public own-server hostname does not say the phone must be on the same network', async ({ page }) => {
@@ -232,6 +245,10 @@ test('after setup, Send a test is the filled primary button and the others are s
   const fills = await card.locator('.phone-alerts-links button').evaluateAll((buttons) => buttons.map((b) => getComputedStyle(b).backgroundColor));
   expect(fills[0]).not.toBe(fills[1]);
   expect(fills[1]).toBe(fills[2]);
+  // The buttons come before the privacy note, so the next step is not pushed down by the warning.
+  const buttonsBox = await card.locator('.phone-alerts-links').boundingBox();
+  const privacyBox = await card.locator('p.phone-alerts-privacy').boundingBox();
+  expect(buttonsBox && privacyBox && buttonsBox.y < privacyBox.y).toBe(true);
 });
 
 test('the own-server saved state, blurred, at both widths and both colour schemes', async ({ page }) => {
