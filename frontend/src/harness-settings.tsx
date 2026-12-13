@@ -289,7 +289,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
         <label htmlFor="harness-provider">Other AI service name</label>
         <input id="harness-provider" list="harness-provider-names" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" aria-describedby={unlistedProvider ? 'harness-provider-hint' : undefined} />
         <datalist id="harness-provider-names">{services.map((name) => <option key={name} value={name} />)}</datalist>
-        {unlistedProvider && <p id="harness-provider-hint" className="muted">Factory&apos;s helper does not list an AI service named &quot;{provider.trim()}&quot;. It lists: {providerNames.join(', ')}. Check the spelling, or keep this name only for a local or self-hosted service.</p>}
+        {unlistedProvider && <p id="harness-provider-hint" className="muted">Factory&apos;s helper does not list an AI service named &quot;{provider.trim()}&quot;. It lists: {providerNames.map(serviceLabel).join(', ')}. To use one of those, choose it under AI service name. Keep this name only for a local or self-hosted service.</p>}
         {suggestedService && <p className="service-suggestion">Did you mean {serviceLabel(suggestedService)}? <button type="button" className="secondary" onClick={() => { const keep = workerModels.some((item) => item.provider === suggestedService && item.model === model.trim()); const typed = model.trim(); chooseService(suggestedService); if (keep) setModel(typed); }}>Use {serviceLabel(suggestedService)}</button></p>}
       </>}
       {showModelSelect && <>
