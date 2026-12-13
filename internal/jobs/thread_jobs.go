@@ -367,21 +367,27 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID s
 		}
 		jobs = append(jobs, job)
 	}
-	threadQuery := `SELECT id,submitter,created_at,completed_at,completed_by FROM factory_threads WHERE id=?`
+	threadQuery := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at FROM factory_threads WHERE id=?`
 	if postgres {
-		threadQuery = `SELECT id,submitter,created_at,completed_at,completed_by FROM factory_threads WHERE id=$1`
+		threadQuery = `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at FROM factory_threads WHERE id=$1`
 	}
 	var thread Thread
 	if postgres {
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &thread.CompletedAt, &thread.CompletedBy); errors.Is(err, sql.ErrNoRows) {
+		var ownerAt sql.NullTime
+		var ownerBy sql.NullString
+		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &thread.CompletedAt, &thread.CompletedBy, &thread.Owner, &ownerBy, &ownerAt); errors.Is(err, sql.ErrNoRows) {
 			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
 		} else if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, errors.New("read Thread record")
 		}
+		thread.OwnerChangedBy = ownerBy.String
+		if ownerAt.Valid {
+			thread.OwnerChangedAt = &ownerAt.Time
+		}
 	} else {
 		var createdAt string
-		var completedAt, completedBy sql.NullString
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy); errors.Is(err, sql.ErrNoRows) {
+		var completedAt, completedBy, ownerBy, ownerAt sql.NullString
+		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt); errors.Is(err, sql.ErrNoRows) {
 			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
 		} else if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, errors.New("read SQLite Thread record")
@@ -399,6 +405,14 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID s
 				return ThreadSnapshot{}, Snapshot{}, errors.New("decode SQLite Thread completion timestamp")
 			}
 			thread.CompletedAt = &completed
+		}
+		thread.OwnerChangedBy = ownerBy.String
+		if ownerAt.Valid {
+			changed, parseErr := time.Parse(time.RFC3339Nano, ownerAt.String)
+			if parseErr != nil {
+				return ThreadSnapshot{}, Snapshot{}, errors.New("decode SQLite Thread owner timestamp")
+			}
+			thread.OwnerChangedAt = &changed
 		}
 	}
 	thread.JobIDs = make([]string, len(jobs))

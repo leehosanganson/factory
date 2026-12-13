@@ -28,8 +28,9 @@ type digestPullRequest struct {
 }
 
 // digestItem is one request in the weekly digest. Title, project and pull request are owner-only;
-// other viewers get the ID, status and times that the board already shows them.
+// other viewers get the ID, status, times and owner label that the board already shows them.
 type digestItem struct {
+	threadOwnerFields
 	ID          string                `json:"id"`
 	Status      restjobs.ThreadStatus `json:"status"`
 	CreatedAt   time.Time             `json:"created_at"`
@@ -217,7 +218,7 @@ func (w digestWindow) contains(at time.Time) bool {
 // buildDigest groups the Threads visible to caller. Summaries are the caller's listing, so visibility
 // is already applied; snapshot loads a Thread's Jobs and is called only for Threads finished in the window.
 // notebooks is nil unless the caller is the operator, so notebook fields never reach a submitter.
-func buildDigest(caller restserver.Principal, window digestWindow, summaries []restjobs.ThreadSummary, notebooks *digestNotebooks, snapshot func(id string) (restjobs.ThreadSnapshot, error)) (digestResponse, error) {
+func buildDigest(caller restserver.Principal, window digestWindow, summaries []restjobs.ThreadSummary, notebooks *digestNotebooks, owners func(owner, callerID string) threadOwnerFields, snapshot func(id string) (restjobs.ThreadSnapshot, error)) (digestResponse, error) {
 	response := digestResponse{
 		WeekStart:      window.start.Format(digestDateLayout),
 		WeekEnd:        window.end.Format(digestDateLayout),
@@ -231,13 +232,14 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 	}
 	for _, summary := range summaries {
 		owner := caller.ID != "" && summary.Submitter == caller.ID
+		ownerFields := owners(summary.Owner, caller.ID)
 		switch summary.Status {
 		case restjobs.ThreadStatusDone:
 			finishedAt := digestFinishedAt(summary)
 			if !window.contains(finishedAt) {
 				continue
 			}
-			item := digestItemFor(summary, owner, &finishedAt)
+			item := digestItemFor(summary, owner, ownerFields, &finishedAt)
 			if owner {
 				thread, err := snapshot(summary.ID)
 				if err != nil {
@@ -251,14 +253,14 @@ func buildDigest(caller restserver.Principal, window digestWindow, summaries []r
 			response.Finished = append(response.Finished, item)
 		case restjobs.ThreadStatusNeedAttention, restjobs.ThreadStatusNeedsAnswer:
 			if summary.CreatedAt.Before(window.end) {
-				item := digestItemFor(summary, owner, nil)
+				item := digestItemFor(summary, owner, ownerFields, nil)
 				item.NeedsAnswer = summary.Status == restjobs.ThreadStatusNeedsAnswer
 				digestNotebookName(&item, summary.Repository, owner, notebooks)
 				response.NeedsAttention = append(response.NeedsAttention, item)
 			}
 		case restjobs.ThreadStatusInProgress:
 			if summary.CreatedAt.Before(window.end) {
-				item := digestItemFor(summary, owner, nil)
+				item := digestItemFor(summary, owner, ownerFields, nil)
 				digestNotebookName(&item, summary.Repository, owner, notebooks)
 				// Queued is shown only to the owner, as on the board.
 				if owner && summary.Queued {
@@ -325,8 +327,8 @@ func (h *Handler) digestNotebooksFor(r *http.Request, caller restserver.Principa
 }
 
 // digestItemFor returns the fields every viewer may see. The title is added only for the owner.
-func digestItemFor(summary restjobs.ThreadSummary, owner bool, finishedAt *time.Time) digestItem {
-	item := digestItem{ID: summary.ID, Status: summary.Status, CreatedAt: summary.CreatedAt, FinishedAt: finishedAt}
+func digestItemFor(summary restjobs.ThreadSummary, owner bool, ownerFields threadOwnerFields, finishedAt *time.Time) digestItem {
+	item := digestItem{threadOwnerFields: ownerFields, ID: summary.ID, Status: summary.Status, CreatedAt: summary.CreatedAt, FinishedAt: finishedAt}
 	if owner {
 		item.Title = summary.Title
 	}
@@ -403,7 +405,7 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 		return
 	}
 	notebooks := h.digestNotebooksFor(r, caller, summaries, window)
-	digest, err := buildDigest(caller, window, summaries, notebooks, func(id string) (restjobs.ThreadSnapshot, error) {
+	digest, err := buildDigest(caller, window, summaries, notebooks, h.threadOwner, func(id string) (restjobs.ThreadSnapshot, error) {
 		if caller.Role == "submitter" {
 			return threadStore.GetThreadForPrincipal(id, caller.ID)
 		}

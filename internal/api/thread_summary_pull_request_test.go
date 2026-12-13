@@ -34,7 +34,7 @@ func TestThreadListingPullRequestIsOwnerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ownerRows := projectDashboardThreadSummaries(page.Threads, "alice")
+	ownerRows := (&Handler{}).projectDashboardThreadSummaries(page.Threads, "alice")
 	owner, err := json.Marshal(ownerRows)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestThreadListingPullRequestIsOwnerOnly(t *testing.T) {
 	}
 
 	for _, viewer := range []string{"", "bob"} {
-		body, err := json.Marshal(projectDashboardThreadSummaries(page.Threads, viewer))
+		body, err := json.Marshal((&Handler{}).projectDashboardThreadSummaries(page.Threads, viewer))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,7 @@ func TestThreadListingPullRequestIsOwnerOnly(t *testing.T) {
 		t.Fatalf("listing summary lacks the pull request, so the teammate check would prove nothing: %+v", page.Threads)
 	}
 	for _, viewer := range []string{"alice", "bob"} {
-		body, err := json.Marshal(projectTeammateThreadRow(page.Threads[0], viewer))
+		body, err := json.Marshal((&Handler{}).projectTeammateThreadRow(page.Threads[0], viewer))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -123,6 +125,32 @@ type PrincipalConfig struct {
 	Role      string `json:"role"`
 	TokenFile string `json:"token_file"`
 	Enabled   bool   `json:"enabled"`
+	// DisplayName is the name shown for the principal, such as an owner on a
+	// request. When omitted, the principal ID is shown instead.
+	DisplayName string `json:"display_name,omitempty"`
+}
+
+// principalDisplayNameMaxRunes caps a principal display name.
+const principalDisplayNameMaxRunes = 80
+
+// validatePrincipalDisplayName accepts an omitted name or one that is already
+// trimmed, 1 to 80 runes, and free of control characters.
+func validatePrincipalDisplayName(name string) error {
+	if name == "" {
+		return nil
+	}
+	if strings.TrimSpace(name) != name {
+		return errors.New("must not start or end with spaces")
+	}
+	if utf8.RuneCountInString(name) > principalDisplayNameMaxRunes {
+		return fmt.Errorf("must be at most %d characters", principalDisplayNameMaxRunes)
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return errors.New("must not contain control characters")
+		}
+	}
+	return nil
 }
 
 type WebUIConfig struct {
@@ -539,6 +567,9 @@ func (c Config) Validate() error {
 		if !filepath.IsAbs(principal.TokenFile) || strings.TrimSpace(principal.TokenFile) == "" || strings.ContainsRune(principal.TokenFile, 0) {
 			return fmt.Errorf("principals[%d].token_file must be an absolute path", index)
 		}
+		if err := validatePrincipalDisplayName(principal.DisplayName); err != nil {
+			return fmt.Errorf("principals[%d].display_name %v", index, err)
+		}
 		if principal.Enabled && principal.Role == "operator" {
 			hasEnabledOperator = true
 		}
@@ -783,7 +814,7 @@ func configFieldAllowed(parent, key string) bool {
 	case "parallel_subtasks":
 		fields = map[string]struct{}{"enabled": {}, "max_concurrency": {}}
 	case "principals":
-		fields = map[string]struct{}{"id": {}, "role": {}, "token_file": {}, "enabled": {}}
+		fields = map[string]struct{}{"id": {}, "role": {}, "token_file": {}, "enabled": {}, "display_name": {}}
 	case "persistence":
 		fields = map[string]struct{}{"backend": {}, "path": {}, "dsn": {}}
 	case "web_ui":
@@ -892,6 +923,9 @@ func validateRequiredConfigFields(data []byte) error {
 			if _, ok := principal[field]; !ok {
 				return fmt.Errorf("required principal %d field %q is missing", index, field)
 			}
+		}
+		if raw, ok := principal["display_name"]; ok && string(raw) == `""` {
+			return fmt.Errorf("principal %d field \"display_name\" must not be empty; omit it to show the principal ID", index)
 		}
 	}
 	if raw, exists := fields["remote_worker_api"]; exists {
