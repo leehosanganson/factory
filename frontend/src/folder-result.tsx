@@ -4,8 +4,9 @@ import { explain, runFolderResultAction } from './folder-settings';
 export type FolderResult = { project: string; branch: string; applied: boolean; undone: boolean };
 
 // FolderResultLine says where a folder job's change is kept. Operators also get
-// Apply and Undo; teammates see the line only.
-export function FolderResultLine({ jobID, result, operator, csrf, refresh }: { jobID: string; result: FolderResult; operator: boolean; csrf: string; refresh: () => void }) {
+// Apply and Undo; teammates see the line only. For unfinished work (failed or
+// stopped) Apply is not offered, but Undo stays so an applied result can be taken back.
+export function FolderResultLine({ jobID, result, operator, csrf, refresh, unfinished = false }: { jobID: string; result: FolderResult; operator: boolean; csrf: string; refresh: () => void; unfinished?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -27,7 +28,7 @@ export function FolderResultLine({ jobID, result, operator, csrf, refresh }: { j
   return <div className="folder-result">
     <p className="folder-result-line">Your changes are saved in {result.project} on branch {result.branch}.</p>
     {operator && <p className="folder-result-actions">
-      <button type="button" className="secondary" disabled={busy || result.applied} onClick={() => void act('apply')}>Apply to project</button>
+      {!unfinished && <button type="button" className="secondary" disabled={busy || result.applied} onClick={() => void act('apply')}>Apply to project</button>}
       <button type="button" className="secondary" disabled={busy || result.undone} onClick={() => void act('undo')}>Undo</button>
     </p>}
     {note && <p className="muted" role="status">{note}</p>}

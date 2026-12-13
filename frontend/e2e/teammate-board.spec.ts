@@ -126,3 +126,39 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     });
   });
 }
+
+// A teammate's failed request shows the same caution and closed disclosure, and still no owner controls.
+const failedTeammateID = 'teammate-failed-thread';
+const failedTeammate = { id: failedTeammateID, title: 'Tidy the README', status: 'need_attention', created_at: created, updated_at: created, mine: false, project: 'fixture' };
+const failedDetail = {
+  thread: failedTeammate,
+  read_only: true,
+  jobs: [{
+    id: 'teammate-failed-job', status: 'failed', created_at: created, updated_at: created, changes, reply: 'Partway through.',
+    verification: { checks: [{ name: 'tests', outcome: 'not_completed' }], limitations: ['Agent-reported completion is not an independent correctness verdict.'] },
+  }],
+};
+
+test('a teammate failed request shows the unfinished caution behind a closed disclosure, with no controls', async ({ page }, testInfo) => {
+  const fixture = await runtimeFixture(testInfo);
+  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [ownThread] } }));
+  await page.route('**/ui/api/v1/threads?scope=project', (route) => route.fulfill({ json: { threads: [ownThread, otherThread, waitingThread, failedTeammate], has_more: false } }));
+  await page.route(`**/ui/api/v1/threads/${failedTeammateID}`, (route) => route.fulfill({ json: failedDetail }));
+  await signIn(page, fixture.url, fixture.submitterToken);
+  await page.reload();
+  await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Requests on this project', exact: true })).toBeVisible();
+  await page.locator(`[data-thread-id="${failedTeammateID}"]`).click();
+  const review = page.getByRole('region', { name: 'Request review', exact: true });
+  await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
+  await expect(review.locator('.unfinished-caution')).toHaveText("Don't use these changes yet. They are unfinished.");
+  await expect(review.locator('.unfinished-changes')).not.toHaveAttribute('open', '');
+  await expect(review.locator('.changed-files')).toBeHidden();
+  await review.getByText('Show the unfinished changes', { exact: true }).click();
+  await expect(review.locator('.changed-files')).toContainText('hello.txt');
+  for (const control of ['Stop', 'Ask Factory to check this work', 'Apply to project', 'Undo', 'Save for reuse']) {
+    await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
+  }
+  await expect(review.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toHaveCount(0);
+  await expect(review.getByLabel('Follow-up task', { exact: true })).toHaveCount(0);
+});

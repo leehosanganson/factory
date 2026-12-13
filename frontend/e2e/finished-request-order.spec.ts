@@ -247,3 +247,100 @@ test('a finished change on a project that is not a website shows no website step
   await expect(page.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toBeVisible();
   await expect(page.locator('.website-steps')).toHaveCount(0);
 });
+
+// A failed or stopped request's changes are unfinished and were not checked, so they sit behind a closed disclosure under a caution.
+const unfinishedCaution = "Don't use these changes yet. They are unfinished.";
+
+for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as const) {
+  test(`a ${label} request shows the unfinished caution and hides its changes behind a closed disclosure`, async ({ page }) => {
+    const fixture = await runtime();
+    await openThread(page, fixture, [attempt(`${status}-changes`, { status, download: true, reply: 'Partway through.', verification: failedEvidence })], 'need_attention');
+    const job = page.locator('.thread-job');
+    const caution = job.locator('.unfinished-caution');
+    await expect(caution).toHaveText(unfinishedCaution);
+    const disclosure = job.getByText('Show the unfinished changes', { exact: true });
+    await expect(disclosure).toBeVisible();
+    expect((await disclosure.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect(job.locator('.unfinished-changes')).not.toHaveAttribute('open', '');
+    const download = job.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
+    await expect(job.locator('.download-link')).toBeHidden();
+    await expect(job.locator('.changed-files')).toBeHidden();
+    expect(await top(job.locator('.check-next'))).toBeLessThan(await top(caution));
+    await disclosure.click();
+    await expect(job.locator('.unfinished-changes')).toHaveAttribute('open', '');
+    await expect(job.locator('.changed-files')).toContainText('footer.html');
+    await expect(download).toBeVisible();
+    await expect(download).toHaveAttribute('href', `/ui/api/v1/jobs/${status}-changes/download`);
+    expect(await top(caution)).toBeLessThan(await top(download));
+  });
+}
+
+test('an unfinished request in the projects folder offers no save line or Apply to project', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [attempt('folder-failed', { status: 'failed', download: true, reply: 'Partway through.', verification: failedEvidence, folder_result: { project: 'site', branch: 'factory/folder-f', applied: false, undone: false } })], 'need_attention', 'operator');
+  const job = page.locator('.thread-job');
+  await expect(job.locator('.unfinished-caution')).toHaveText(unfinishedCaution);
+  await expect(job.getByText('Your changes are saved in', { exact: false })).toHaveCount(0);
+  await expect(job.getByRole('button', { name: 'Apply to project', exact: true })).toHaveCount(0);
+  await expect(job.locator('.folder-result')).toHaveCount(0);
+});
+
+test('an unfinished request whose folder result was applied offers Undo but not Apply', async ({ page }) => {
+  const fixture = await runtime();
+  await page.route('**/ui/api/v1/folder/projects/site/undo', (route) => route.fulfill({ status: 202, json: { id: 'act-undo', status: 'queued', message: '' } }));
+  await page.route('**/ui/api/v1/folder/actions/act-undo', (route) => route.fulfill({ json: { id: 'act-undo', status: 'done', message: 'Undone.' } }));
+  await openThread(page, fixture, [attempt('folder-applied', { status: 'failed', reply: 'Partway through.', verification: failedEvidence, folder_result: { project: 'site', branch: 'factory/folder-a', applied: true, undone: false } })], 'need_attention', 'operator');
+  const job = page.locator('.thread-job');
+  await expect(job.getByText('Your changes are saved in site on branch factory/folder-a.', { exact: true })).toBeVisible();
+  await expect(job.getByRole('button', { name: 'Apply to project', exact: true })).toHaveCount(0);
+  const undo = job.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeEnabled();
+  const undoRequest = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/ui/api/v1/folder/projects/site/undo'));
+  await undo.click();
+  await undoRequest;
+  await expect(job.getByText('Undone.', { exact: true })).toBeVisible();
+});
+
+test('a finished request shows its changes and download without the caution or disclosure', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [attempt('finished-unchanged', { status: 'succeeded', download: true, reply: 'Done.', verification: passedCheck })]);
+  const job = page.locator('.thread-job');
+  await expect(job.locator('.unfinished-caution')).toHaveCount(0);
+  await expect(job.locator('.unfinished-changes')).toHaveCount(0);
+  await expect(job.locator('.changed-files')).toContainText('footer.html');
+  await expect(job.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toBeVisible();
+});
+
+// The unfinished-work screenshots are written to the worktree's .local folder unless FAILED_CAUTION_SHOT_DIR names another one.
+const cautionShotDir = process.env.FAILED_CAUTION_SHOT_DIR ?? resolve(process.cwd(), '..', '.local', 'failed-caution-shots');
+
+test('screenshots of an unfinished request collapsed and expanded, and a finished request', async ({ page }) => {
+  await mkdir(cautionShotDir, { recursive: true });
+  const fixture = await runtime();
+  const review = page.getByRole('region', { name: 'Request review', exact: true });
+  const widths = [['1280', { width: 1280, height: 900 }], ['390', { width: 390, height: 844 }]] as const;
+  await openThread(page, fixture, [attempt('caution-failed', { status: 'failed', download: true, reply: 'The build broke.', verification: failedEvidence })], 'need_attention', 'operator');
+  const disclosure = page.getByText('Show the unfinished changes', { exact: true });
+  for (const [width, viewport] of widths) {
+    await page.setViewportSize(viewport);
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await review.screenshot({ animations: 'disabled', path: join(cautionShotDir, `failed-collapsed-${width}-${scheme}.png`) });
+      await disclosure.click();
+      await review.screenshot({ animations: 'disabled', path: join(cautionShotDir, `failed-expanded-${width}-${scheme}.png`) });
+      await disclosure.click();
+    }
+  }
+  const finished = await page.context().newPage();
+  await openThread(finished, fixture, [attempt('caution-finished', { status: 'succeeded', download: true, reply: 'Updated the footer links.', verification: passedCheck })], 'done', 'operator');
+  const finishedReview = finished.getByRole('region', { name: 'Request review', exact: true });
+  for (const [width, viewport] of widths) {
+    await finished.setViewportSize(viewport);
+    for (const scheme of ['light', 'dark'] as const) {
+      await finished.emulateMedia({ colorScheme: scheme });
+      await finishedReview.screenshot({ animations: 'disabled', path: join(cautionShotDir, `finished-unchanged-${width}-${scheme}.png`) });
+    }
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+});
