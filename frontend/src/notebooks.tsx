@@ -79,6 +79,16 @@ const quoteLimit = 120;
 const selectionAnnounced = 'Hand this to an agent is available below.';
 // compareInstruction fills an empty hand-off box for a comparison table. The person still sends it themselves.
 const compareInstruction = 'Compare the options in this notebook against what matters in the question. Put the result in a Markdown table with one row per option and a Source column that links where each fact came from. Then add a short recommendation under the table, and say what you could not check.';
+// Several questions in one hand-off: at least 2 filled-in questions, and at most 8 question fields.
+const severalMinimum = 2;
+const severalLimit = 8;
+const severalIntro = 'Answer each of these questions about this notebook. Add one section to the notebook for each question, in the same order. Each section has a heading that repeats the question, a Markdown table with one row per fact and a source link for each fact, a one-line answer, and a line saying what you could not check.';
+// composeSeveralQuestions numbers the filled-in questions under the instruction. It is empty when fewer than two are filled in.
+export function composeSeveralQuestions(questions: string[]): string {
+  const filled = questions.map((question) => question.trim()).filter((question) => question !== '');
+  if (filled.length < severalMinimum) return '';
+  return `${severalIntro}\n\nQuestions:\n${filled.map((question, index) => `${index + 1}. ${question}`).join('\n')}`;
+}
 const selectionHelp = "The agent may read the whole notebook. The highlighted words, your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
 const tooLongMessage = 'This request is too long for Factory to send. Shorten what you wrote, then send it again.';
 // A refusal for an invalid request is read as too long only when the request is this large, so the plain message is not shown for other refusals.
@@ -803,6 +813,76 @@ function OldVersion({ csrf, name, file, version }: { csrf: string; name: string;
   );
 }
 
+// SeveralQuestions lists the questions for one hand-off. Use these questions writes them into the instruction box,
+// where the person can still edit them before sending; Stop asking several questions drops the list.
+function SeveralQuestions({ boxText, onUse, onStop }: { boxText: string; onUse: (instruction: string) => void; onStop: () => void }) {
+  const [fields, setFields] = useState([{ id: 0, text: '' }, { id: 1, text: '' }]);
+  const [error, setError] = useState('');
+  const boxHasText = boxText.trim() !== '';
+  // An edit to the box or a question clears the alert, so a message does not outlive the text it was about.
+  useEffect(() => {
+    setError('');
+  }, [boxText]);
+  const nextID = useRef(2);
+  const inputs = useRef(new Map<number, HTMLInputElement>());
+  // focusID is the question field to focus after the list changes: the first one when it opens.
+  const focusID = useRef<number | null>(0);
+  useEffect(() => {
+    if (focusID.current !== null) inputs.current.get(focusID.current)?.focus();
+    focusID.current = null;
+  });
+  function add() {
+    const id = nextID.current++;
+    focusID.current = id;
+    setError('');
+    setFields([...fields, { id, text: '' }]);
+  }
+  function remove(index: number) {
+    const remaining = fields.filter((_, position) => position !== index);
+    // Focus moves to the question that took the removed one's place, or to the last one.
+    focusID.current = remaining[Math.min(index, remaining.length - 1)].id;
+    setError('');
+    setFields(remaining);
+  }
+  function type(id: number, text: string) {
+    setError('');
+    setFields(fields.map((field) => (field.id === id ? { ...field, text } : field)));
+  }
+  function use() {
+    const instruction = composeSeveralQuestions(fields.map((field) => field.text));
+    if (instruction === '') {
+      setError(`Fill in at least ${severalMinimum} questions to ask several at once.`);
+      return;
+    }
+    // The box is replaced, so text typed into it since the list opened is not overwritten silently.
+    if (boxHasText) {
+      setError('Clear the box first to use these questions.');
+      return;
+    }
+    onUse(instruction);
+  }
+  return (
+    <section className="several-questions" aria-labelledby="several-title">
+      <h3 id="several-title">Several questions</h3>
+      <p className="muted">The agent adds one section and table for each question. Empty questions are ignored.</p>
+      {fields.map((field, index) => (
+        <div className="several-row" key={field.id}>
+          <label htmlFor={`several-question-${field.id}`}>{`Question ${index + 1}`}</label>
+          <input id={`several-question-${field.id}`} type="text" ref={(element) => { if (element) inputs.current.set(field.id, element); else inputs.current.delete(field.id); }} value={field.text} onChange={(event) => type(field.id, event.target.value)} />
+          <button type="button" className="quiet" onClick={() => remove(index)} disabled={fields.length === 1} aria-label={`Remove question ${index + 1}`}>Remove</button>
+        </div>
+      ))}
+      <div className="several-actions">
+        <button type="button" className="secondary" onClick={add} disabled={fields.length >= severalLimit} aria-describedby={fields.length >= severalLimit ? 'several-limit' : undefined}>Add a question</button>
+        {fields.length >= severalLimit && <p id="several-limit" className="muted">Up to {severalLimit} questions.</p>}
+        <button type="button" onClick={use}>Use these questions</button>
+        <button type="button" className="quiet" onClick={onStop}>Stop asking several questions</button>
+      </div>
+      {error && <p role="alert" className="notebook-error">{error}</p>}
+    </section>
+  );
+}
+
 // HandToAgent asks for one job on this notebook. Its text stays in the page until it is sent or the person cancels.
 // With a highlight, the form is in selection mode: the highlighted words are shown read-only and the request
 // names them. Without one, the form asks for work on the whole page.
@@ -824,6 +904,14 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   // queue a second job. A changed request gets a new key.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const [several, setSeveral] = useState(false);
+  const askButton = useRef<HTMLButtonElement>(null);
+  // Stop returns focus to the button that opened the list, once the button is shown again.
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!several && returnFocus.current) askButton.current?.focus();
+    returnFocus.current = false;
+  }, [several]);
   const hadHighlight = useRef(highlight !== null);
   const hint = text.trim() === '' ? 'hand-off-hint' : undefined;
   const described = [hint && 'hand-off-hint', setup.blocked && 'hand-off-setup-reason'].filter(Boolean).join(' ') || undefined;
@@ -883,8 +971,13 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
           <div className="hand-quick">
             {/* Filling the box disables this button, so focus moves to the box to keep the keyboard in place. */}
             <button type="button" className="secondary" onClick={() => { onText(compareInstruction); area.current?.focus(); }} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Compare options</button>
+            {/* The list replaces this button while it is open, so the button does not look unavailable beside it. */}
+            {!several && <button ref={askButton} type="button" className="secondary" onClick={() => setSeveral(true)} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Ask several questions</button>}
             {text.trim() !== '' && <p id="hand-quick-hint" className="muted">Clear the box first to use this.</p>}
           </div>
+        )}
+        {!highlight && several && (
+          <SeveralQuestions boxText={text} onUse={(instruction) => { onText(instruction); setSeveral(false); area.current?.focus(); }} onStop={() => { returnFocus.current = true; setSeveral(false); }} />
         )}
         {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
         {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
