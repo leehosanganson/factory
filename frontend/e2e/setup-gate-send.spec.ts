@@ -105,8 +105,22 @@ test('a notebook hand-off that the server refuses as not ready says so in plain 
   await openHandOff(page, url, token);
   await page.getByLabel('What should the agent do?').fill(handTask);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(`${reason} Nothing was sent, and your text is kept.`);
+  await expect(page.getByRole('alert')).toHaveText('Factory is starting up or busy. Nothing was sent, and your text is kept.');
   await expect(page.getByRole('alert')).not.toContainText('not_ready');
+  await expect(page.getByLabel('What should the agent do?')).toHaveValue(handTask);
+});
+
+test('a not-ready refusal that comes from unfinished AI model setup shows the reason and the setup in place', async ({ page }) => {
+  const { url, token } = await fixture();
+  const setup = await mockAISetup(page, { ready: true });
+  await mockSends(page, [], notReady);
+  await openHandOff(page, url, token);
+  await page.getByLabel('What should the agent do?').fill(handTask);
+  setup.makeNotReady();
+  await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
+  await expect(page.getByText(reason)).toBeVisible();
+  await expect(page.getByRole('button', { name: finish, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeDisabled();
   await expect(page.getByLabel('What should the agent do?')).toHaveValue(handTask);
 });
 
@@ -192,6 +206,9 @@ test.describe('setup gate screenshots', () => {
         await page.locator('#task').fill(requestTask);
         await expect(page.getByRole('button', { name: 'Send request', exact: true })).toBeDisabled();
         await page.locator('section.admission').screenshot({ path: `${shotFolder}/tasks-not-ready-${scheme}-${width}.png` });
+        await page.getByRole('button', { name: finish, exact: true }).click();
+        await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
+        await page.locator('section.admission').screenshot({ path: `${shotFolder}/tasks-setup-open-${scheme}-${width}.png` });
       });
     }
   }

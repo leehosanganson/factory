@@ -761,7 +761,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
       attempt.current = null;
       onSent(created.thread.id, created.job, highlight ? shortened(highlight.text, quoteLimit) : null);
     } catch (caught) {
-      // A not_ready answer means the helper is not set up after all, so the page re-reads readiness and shows the reason.
+      // A not_ready answer may also mean AI model setup is not finished after all, so readiness is re-read and the reason shows if so.
       if (caught instanceof NotebookError && caught.code === 'not_ready') setup.refresh();
       setError(refusalMessage(caught, task));
     } finally {
@@ -796,7 +796,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
         {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
         {error && <p role="alert" className="notebook-error">{error}</p>}
         <div className="actions">
-          <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} aria-describedby={described}>{busy ? 'Sending…' : 'Send to the agent'}</button>
+          <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-describedby={described}>{busy ? 'Sending…' : 'Send to the agent'}</button>
           {highlight && <button type="button" className="quiet" onClick={onClear} disabled={busy}>Clear the selection</button>}
           <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
         </div>
@@ -808,7 +808,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
 
 // refusalMessage says a refused request in plain words. An invalid request this large is almost always one that is too long.
 function refusalMessage(caught: unknown, task: string): string {
-  if (caught instanceof NotebookError && caught.code === 'not_ready') return `${setupBlockedReason} Nothing was sent, and your text is kept.`;
+  if (caught instanceof NotebookError && caught.code === 'not_ready') return 'Factory is starting up or busy. Nothing was sent, and your text is kept.';
   if (caught instanceof NotebookError && caught.code === 'invalid_request' && new TextEncoder().encode(task).length >= tooLongBytes) return tooLongMessage;
   return messageOf(caught);
 }
