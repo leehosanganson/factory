@@ -12,6 +12,7 @@ var (
 	ErrPageTooLarge      = errors.New("This page is too large. Pages can be up to 256 KB.")
 	ErrPageUnsupported   = errors.New("Factory can't open this page. It is not plain text or a regular file. Check it in your notebook folder.")
 	ErrNotebookFull      = errors.New("This notebook is full (200 pages).")
+	ErrNotebookTooLarge  = errors.New("This notebook is too large to download as one file. You can still download each page on its own.")
 	ErrBadPageName       = errors.New("That page name cannot be used. Use lowercase letters, numbers, dashes and dots, ending in .md.")
 	ErrBadTitle          = errors.New("Give the notebook a name of 1 to 80 characters.")
 	ErrUnknownTemplate   = errors.New("That template is not available.")

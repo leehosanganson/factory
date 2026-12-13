@@ -26,6 +26,12 @@ Each page has a history, listed newest first by `GET /v1/folder/notebooks/{noteb
 
 `POST /v1/folder/notebooks/{notebook}/pages/{file}/history/{version}/restore` saves that version's content as a new save by the person. Its body is `{"base_hash": "<hash of the page the person is looking at>"}`, which is required. The restore uses the same stale check as a save, so when the page changed since, the answer is 409 `page_changed` and nothing is written. Restoring content the page already has makes no change.
 
+## Downloads
+
+`GET /v1/folder/notebooks/{notebook}/download` answers the notebook's pages as one zip file, named `<notebook>.zip`, with the Content-Type `application/zip` and an attachment Content-Disposition. The zip holds one entry per page, named by its file name, such as `plan.md`, with the page's saved text. It holds the same pages the page list shows, and skips the same entries. Its history, metadata, and other folders are never included. A notebook whose pages hold more than 768 KB of text answers 413 `notebook_too_large`, and a notebook with more than 200 valid pages is refused the same way, so a download never leaves pages out silently.
+
+On the dashboard, **Download the whole notebook (.zip)** under a notebook's page list saves that zip, and **Download this page (.md)** on a page saves the page's text as `<file>.md`, such as `plan.md`. The page download uses the text the page last loaded or saved, so it is the saved version. The page's download button is not shown while the page is being edited.
+
 ## Reaching the Worker
 
 The Controller does not touch the folder itself. Browser requests under `/v1/folder/notebooks` queue a call, and the Worker picks it up from `POST /v1/worker/notebook/sync`. The Worker polls every 2 seconds, or every second while the Controller is hot after a browser call, runs the calls it was handed in order, then posts each call's result separately. A result the Controller refuses is logged and dropped, so the browser request times out and the person reloads the page.
