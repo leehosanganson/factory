@@ -281,6 +281,7 @@ func remoteDownloadReadme(title string, deleted, notIncluded []string) string {
 			b.WriteString("   - " + path + "\n")
 		}
 	}
+	b.WriteString("\nIf this project is a website: upload each file in the files/ folder to the same place on your web host, with its file manager or the app you use to upload your site, and delete there any file listed above as removed. Then open your site and check the changed pages.\n")
 	b.WriteString("\nFor developers: changes.patch holds the same change as a git patch against the base commit. From your project folder, run: git apply changes.patch\n")
 	return b.String()
 }
