@@ -926,7 +926,68 @@ function App() {
   const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Next step: choose an AI model</h2><p>Tasks can start once an AI model is set up. <a href="#harness">Open AI model settings</a> to choose, check, and confirm it.</p><p className="muted">Never paste passwords or API keys (secret keys for online services) into a task.</p></section> : null;
 
   if (!sessionLoaded) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a></div></header><main><p className="session-opening" role="status">Opening Factory…</p></main></>;
-  if (!session.authenticated) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>Sign in</span></div></header><main><section className="panel narrow" aria-labelledby="login-title"><p className="eyebrow">FACTORY ACCESS</p><h1 id="login-title">Sign in</h1>{loginHint && <p className="notice success" role="status">{loginHint}</p>}<p className="muted">{session.password_login ? 'Use your Factory username and password.' : 'Use your enabled account token. It is held only in this form and is not saved.'}</p><form onSubmit={login}>{session.password_login && <><label htmlFor="username">Username</label><input id="username" name="username" autoComplete="username" required maxLength={64} value={username} onChange={(e) => setUsername(e.target.value)} /></>}<label htmlFor="token">{session.password_login ? 'Password' : 'Access token'}</label><input id="token" name={session.password_login ? 'password' : 'token'} type="password" autoComplete="current-password" maxLength={1024} required value={token} onChange={(e) => setToken(e.target.value)} /><button type="submit" disabled={loginPending}>Sign in</button></form><p className="error" role="alert">{loginError}</p></section></main></>;
+  if (!session.authenticated)
+    return (
+      <>
+        <header className="topbar">
+          <div className="brand-group">
+            <a className="brand" href="/ui">
+              Factory
+            </a>
+            <span>Sign in</span>
+          </div>
+        </header>
+        <main>
+          <section className="panel narrow" aria-labelledby="login-title">
+            <p className="eyebrow">FACTORY ACCESS</p>
+            <h1 id="login-title">Sign in</h1>
+            {loginHint && (
+              <p className="notice success" role="status">
+                {loginHint}
+              </p>
+            )}
+            <p className="muted">
+              {session.password_login
+                ? 'Use your Factory username and password.'
+                : 'Use your enabled account token. It is held only in this form and is not saved.'}
+            </p>
+            <form onSubmit={login}>
+              {session.password_login && (
+                <>
+                  <label htmlFor="username">Username</label>
+                  <input
+                    id="username"
+                    name="username"
+                    autoComplete="username"
+                    required
+                    maxLength={64}
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                  />
+                </>
+              )}
+              <label htmlFor="token">{session.password_login ? 'Password' : 'Access token'}</label>
+              <input
+                id="token"
+                name={session.password_login ? 'password' : 'token'}
+                type="password"
+                autoComplete="current-password"
+                maxLength={1024}
+                required
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+              />
+              <button type="submit" disabled={loginPending}>
+                Sign in
+              </button>
+            </form>
+            <p className="error" role="alert">
+              {loginError}
+            </p>
+          </section>
+        </main>
+      </>
+    );
 
   const current: Route = session.role === 'submitter' && route !== 'digest' && route !== 'goals' && route !== 'goal' ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
@@ -934,45 +995,579 @@ function App() {
   const pages: [Route, string][] = [['workbench', 'Workbench'], ['goals', 'Goals'], ['notebooks', 'Notebooks'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const folderNames = session.folder_projects ?? [];
-  const frame = (content: ReactNode) => <FolderProjectsContext.Provider value={folderNames}><div className="workbench"><aside className="workspace-rail" aria-label="Workspace navigation"><a className="workspace-logo" href="/ui" aria-label="Factory home">f<span>Factory</span></a>{(current === 'workbench' || session.role === 'submitter') && <><p className="rail-caption">Workspace</p><a className={`rail-link${current === 'workbench' ? ' is-current' : ''}`} href="#threads-title" aria-current={current === 'workbench' ? 'page' : undefined}>Requests <span>01</span></a>{session.role === 'submitter' && <a className="rail-link" href="#inbox-title">Inbox <span>02</span></a>}</>}{session.role === 'submitter' && <a className={`rail-link${navPage === 'goals' ? ' is-current' : ''}`} href="#goals" aria-current={navPage === 'goals' ? 'page' : undefined}>Goals</a>}{session.role === 'submitter' && <a className={`rail-link${current === 'digest' ? ' is-current' : ''}`} href="#digest" aria-current={current === 'digest' ? 'page' : undefined}>This week</a>}<div className="rail-footer"><span className="workspace-dot"/>Personal workspace<p>Describe the work you need, then follow it here.</p></div></aside><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a><span>{pages.find(([key]) => key === navPage)?.[1]}</span></div>{session.role === 'operator' && <nav className="page-nav" aria-label="Pages">{pages.map(([key, label]) => <a key={key} href={`#${key}`} aria-current={navPage === key ? 'page' : undefined}>{label}</a>)}</nav>}{session.sign_in_off ? <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">Sign-in is off on this computer</span> : <button className="quiet" type="button" onClick={() => { if (allowLeave()) void logout(); }}>Sign out</button>}</header><main>{setupNotice && <p className="notice success" role="status">{setupNotice}</p>}{content}</main></div></FolderProjectsContext.Provider>;
+  const frame = (content: ReactNode) => (
+    <FolderProjectsContext.Provider value={folderNames}>
+      <div className="workbench">
+        <aside className="workspace-rail" aria-label="Workspace navigation">
+          <a className="workspace-logo" href="/ui" aria-label="Factory home">
+            f<span>Factory</span>
+          </a>
+          {(current === 'workbench' || session.role === 'submitter') && (
+            <>
+              <p className="rail-caption">Workspace</p>
+              <a
+                className={`rail-link${current === 'workbench' ? ' is-current' : ''}`}
+                href="#threads-title"
+                aria-current={current === 'workbench' ? 'page' : undefined}
+              >
+                Requests <span>01</span>
+              </a>
+              {session.role === 'submitter' && (
+                <a className="rail-link" href="#inbox-title">
+                  Inbox <span>02</span>
+                </a>
+              )}
+            </>
+          )}
+          {session.role === 'submitter' && (
+            <a
+              className={`rail-link${navPage === 'goals' ? ' is-current' : ''}`}
+              href="#goals"
+              aria-current={navPage === 'goals' ? 'page' : undefined}
+            >
+              Goals
+            </a>
+          )}
+          {session.role === 'submitter' && (
+            <a
+              className={`rail-link${current === 'digest' ? ' is-current' : ''}`}
+              href="#digest"
+              aria-current={current === 'digest' ? 'page' : undefined}
+            >
+              This week
+            </a>
+          )}
+          <div className="rail-footer">
+            <span className="workspace-dot" />
+            Personal workspace<p>Describe the work you need, then follow it here.</p>
+          </div>
+        </aside>
+        <header className="topbar">
+          <div className="brand-group">
+            <a className="brand" href="/ui">
+              Factory
+            </a>
+            <span>{pages.find(([key]) => key === navPage)?.[1]}</span>
+          </div>
+          {session.role === 'operator' && (
+            <nav className="page-nav" aria-label="Pages">
+              {pages.map(([key, label]) => (
+                <a key={key} href={`#${key}`} aria-current={navPage === key ? 'page' : undefined}>
+                  {label}
+                </a>
+              ))}
+            </nav>
+          )}
+          {session.sign_in_off ? (
+            <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">
+              Sign-in is off on this computer
+            </span>
+          ) : (
+            <button
+              className="quiet"
+              type="button"
+              onClick={() => {
+                if (allowLeave()) void logout();
+              }}
+            >
+              Sign out
+            </button>
+          )}
+        </header>
+        <main>
+          {setupNotice && (
+            <p className="notice success" role="status">
+              {setupNotice}
+            </p>
+          )}
+          {content}
+        </main>
+      </div>
+    </FolderProjectsContext.Provider>
+  );
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={goalHash} setup={{ role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
-  if (current === 'workbench') return frame(<>{session.role === 'operator' && readiness}
-    {session.role === 'operator' && <StartChoice repositories={session.repositories ?? []} folders={session.folder_projects ?? []} fallback={!(session.repositories ?? []).some((name) => name !== 'local') ? <FirstRunCard/> : null}/>}
-    <div className="welcome requests-welcome"><div><h1>Requests</h1><p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p></div><button className="secondary" type="button" onClick={() => { void refreshThreads(); if (thread) void inspectThread(thread.id); }}>Refresh</button></div>
-    <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'}/>
-    <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
-    <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
-      <div className="section-heading"><h2 id="threads-title">{boardScope === 'project' ? 'Requests on this project' : 'Your requests'}</h2></div>
-      <div className={`board-review-layout${thread ? ' has-selection' : ''}`}><div className="board-surface">
-      <ThreadBoard key={session.csrf} threads={boardScope === 'project' ? projectThreads : threads} people={people} morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more} scope={boardScope} onScope={session.role === 'submitter' ? chooseScope : undefined} agents={session.agents} selectedID={thread?.id} onSelect={selectThread} onQueue={queueDraft} queueBlocked={session.execution_ready === false} queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness}/>} repositories={session.repositories}/>
-      {boardScope === 'mine' && <div className="thread-pagination">
-        {(threadPagination.page.has_more || threadPagination.extended) && <button className="secondary" type="button"
-          aria-disabled={Boolean(threadLoading || threadPagination.expired || !threadPagination.page.has_more)}
-          onClick={() => { if (!threadLoading) void refreshThreads('older'); }}>Load older requests</button>}
-        <span role="status" className="muted">{threadLoading || threadPageError || (threadPagination.expired
-          ? 'This page link expired. Select Refresh to restart from the newest requests.'
-          : threadPagination.extended && !threadPagination.page.has_more ? `No older requests in this view. ${threads.length} loaded.`
-          : threadPagination.extended ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.` : '')}</span>
-      </div>}
-      {boardScope === 'project' && <div className="thread-pagination">
-        {projectHasMore && <button className="secondary" type="button" disabled={!!projectStatus} onClick={() => void loadProjectThreads(true)}>Load older requests</button>}
-        <span role="status" className="muted">{projectStatus || threadPageError}</span>
-      </div>}
-      </div><section className="thread-review" aria-label="Request review">
-      <div className="thread-result" aria-live="polite">{thread && <><div className="review-header"><p className="review-kicker">Request</p><button type="button" className="secondary review-close" aria-label="Close request review" onClick={() => { const id = thread.id; activeThreadID.current = ''; threadSelection.current = null; setThreadFocus(null); setThread(null); setThreadJobs([]); window.requestAnimationFrame(() => { document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus(); }); }}>Back to board</button></div><h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>{threadLabel(thread)}</h2><p className={`status ${threadStopping ? 'stopping' : threadWaiting && thread.status === 'in_progress' ? 'queued' : thread.status}`}>Request status: {threadStopping ? 'Stopping' : threadWaiting && thread.status === 'in_progress' ? 'Waiting to start' : statusWords(thread.status)}</p>{threadWaiting && latestJob && progressLine(latestJob) && <p className="muted" role="status">{progressLine(latestJob)}</p>}{thread && <ThreadOwnerControl threadID={thread.id} fields={thread} people={people} canChange={!threadReadOnly || session.role === 'operator' || thread.owner_mine === true} csrf={session.csrf || ''} changed={(fields: OwnerFields) => applyOwner(thread.id, fields)}/>}{threadReadOnly ? <TeammateJobs jobs={threadJobs}/> : threadJobs.map((job, index) => { const askForCheck = !threadReadOnly && !thread.completed_at && !!threadRepository && index === threadJobs.length - 1 && job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer; const jobStopping = !!job.stopping && (job.status === 'running' || job.status === 'queued'); const pendingAnswer = !!job.awaiting_answer && index === threadJobs.length - 1 && !thread.completed_at; const answered = !!job.awaiting_answer && index < threadJobs.length - 1; const stoppedHere = (job.status === 'failed' || job.status === 'canceled') && index === threadJobs.length - 1; return <article className="thread-job" key={job.id}><strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>{(threadJobs.length > 1 || job.status !== 'succeeded' || pendingAnswer) && <span className={`status ${jobStopping ? 'stopping' : pendingAnswer ? 'needs_answer' : job.status === 'succeeded' ? 'finished' : job.status}`}>{jobStopping ? 'Stopping' : pendingAnswer ? 'Needs your answer' : workStatus(job.status)}</span>}{progressLine(job) && !(job.status === 'queued' && index === threadJobs.length - 1) && <p className="muted">{progressLine(job)}</p>}{job.agent && <p className="job-agent">Done by {job.agent}</p>}{session.role === 'submitter' && index === threadJobs.length - 1 && (job.status === 'queued' || job.status === 'running') && <StopRequest key={job.id} job={job} busy={threadPending} cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)} readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)} sendFollowup={(text, notice) => sendFollowup({ repository: threadRepository, task: text }, undefined, notice)} refresh={() => inspectThread(thread.id)}/>}{isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && job.specification && <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} operator={session.role === 'operator'} level={3} threadID={thread.id}/>}{job.specification && <section className="submitted-specification"><h3>What you asked for</h3><p className="muted">{isNotebookJob(job) ? 'Notebook' : 'Project'}: {job.specification.repository}</p><p className="specification-text">{job.specification.task}</p></section>}{job.reply && <div className="safe-outcome"><h3>Agent's reply</h3><p className="task-reply">{job.reply}</p>{job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}{job.awaiting_answer && pendingAnswer && session.role === 'submitter' && <AnswerBox question={job.awaiting_answer.question} busy={threadPending} send={(text) => sendFollowup({ repository: threadRepository, task: text }, undefined, 'Answer sent. The agent is working on it.')}/>}{job.awaiting_answer && answered && <section className="answer-request answered" aria-label="Answer sent"><h3>Answer sent</h3><p className="answer-question">{job.awaiting_answer.question}</p><p>You answered: <strong>{threadJobs[index + 1]?.specification?.task}</strong></p></section>}{job.verification && !isNotebookJob(job) && <div className="safe-outcome"><h3>How it was checked</h3><p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>{job.verification.checks?.map((check) => <Fragment key={check.name}><p>{checkSentence(check, false)}</p>{check.detail && <p className="check-detail">{check.detail}</p>}</Fragment>)}<CheckCommands checks={job.verification.checks}/>{shownLimitations(job).map((limitation) => <p className="muted" key={limitation}>{limitationWords[limitation] ?? limitation}</p>)}{job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer && <p className="check-next"><strong>What to do next:</strong> {uncheckedNextStep(job, askForCheck)}</p>}{stoppedHere && <p className="check-next"><strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at)}</p>}</div>}{stoppedHere && !(job.verification && !isNotebookJob(job)) && <p className="check-next"><strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at)}</p>}{askForCheck && <p><button type="button" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: checkRequestTask })}>Ask Factory to check this work</button></p>}{session.role === 'operator' && job.status === 'succeeded' && !!job.specification && checkVerdict(job).tone === 'unchecked' && !(job.verification?.checks?.length) && !!job.verification?.limitations?.some((limitation) => limitation === noProjectChecksLimitation || limitation === noWebPagesLimitation) && <ProjectChecksChoice project={job.specification.repository} csrf={session.csrf || ''}/>}{job.folder_result && !isNotebookJob(job) && (!isUnfinishedJob(job) || (session.role === 'operator' && (job.folder_result.applied || job.folder_result.undone))) && <FolderResultLine jobID={job.id} result={job.folder_result} operator={session.role === 'operator'} unfinished={isUnfinishedJob(job)} csrf={session.csrf || ''} refresh={() => void inspectThread(thread.id)}/>}{!isNotebookJob(job) && <ChangedFiles job={job} operator={session.role === 'operator'} source={projectSource} singleAttempt={threadJobs.length === 1}/>}{(session.role === 'submitter' || session.role === 'operator') && index === threadJobs.length - 1 && job.status === 'succeeded' && job.specification && <SaveAsTemplate csrf={session.csrf || ''} project={job.specification.repository} task={job.specification.task} agent={job.requested_agent ?? ''} agents={session.agents}/>}{session.role === 'operator' && !threadReadOnly && index === threadJobs.length - 1 && job.status === 'succeeded' && job.specification && !isNotebookJob(job) && <p className="repeat-schedule"><button type="button" className="secondary" onClick={() => repeatOnSchedule(job.specification!.repository, (threadJobs[0].specification ?? job.specification!).task)}>Repeat on a schedule</button></p>}<details className="technical-details"><summary>More details</summary><p className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</p><p className="job-meta"><span className="job-id">ID {job.id}</span>{index === 0 && <> · Request <code>{thread.id}</code></>}</p></details></article>; })}</>}</div>
-      {thread && !threadReadOnly && !thread.completed_at && !answerPending && <section className="thread-controls" aria-label="Current request actions">{threadWaiting && followupOpen !== thread.id ? (threadStopping ? <p className="muted">You can send new instructions once the request has stopped.</p> : <button type="button" className="secondary" onClick={() => setFollowupOpen(thread.id)}>Send more instructions</button>) : <><h3>Continue this request</h3><form key={`${thread.id}/${threadRepository}/${threadAgent}`} className="thread-form" onSubmit={appendThread}><RepositoryField id="thread-append-repository" label="Follow-up project" repositories={session.repositories} defaultValue={threadRepository} disabled={threadStopping}/><AgentField id="thread-append-agent" agents={session.agents} defaultValue={threadAgent} disabled={threadStopping}/><label htmlFor="thread-append-task">Follow-up task</label><textarea id="thread-append-task" name="task" rows={3} maxLength={262144} required disabled={threadStopping} ref={restoreFollowup} onChange={(event) => { if (thread) saveFollowup(thread.id, event.currentTarget.value); }}/>{threadStopping && <p className="muted" id="followup-stopping-reason">You can send new instructions once the request has stopped.</p>}<button type="submit" disabled={threadPending || threadStopping} aria-describedby={threadStopping ? 'followup-stopping-reason' : undefined}>Send follow-up</button></form></>}</section>}
-      {session.role === 'operator' && thread && !thread.completed_at && <section className="thread-controls" aria-label="Operator request actions"><h3>Complete this request</h3><p className="muted">Marks this request complete. Work already done is kept.</p><button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>Mark request complete</button></section>}{thread && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} owner={!threadReadOnly} changed={setThreadGoal}/>}
-      {!thread && <div className="review-placeholder"><p className="review-kicker">Request review</p><h3>No request selected</h3><p>{boardScope === 'project' ? 'Select a card on the board to see its outcome. Teammate requests are read only.' : 'Select a card on the board to see its task, replies, and outcome, and to send a follow-up.'}</p></div>}
-      </section></div>
-
-    </section>
-<RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents}/>
-    {session.role === 'submitter' && <section className="panel threads-panel" aria-labelledby="inbox-title"><div className="section-heading"><h2 id="inbox-title">Inbox</h2></div><div className="notification-list" aria-live="polite">{notifications.length ? notifications.map((item) => <article className="thread-row" key={item.id}><button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>{notificationLabel(item)}</button><span className={`status ${item.status}`}>{statusWords(item.status)}</span><span className="job-meta">Completed {date(item.created_at)}</span></article>) : <p className="empty">No finished requests yet. A notice appears here when all the work on a request is done.</p>}</div></section>}
-  </>);
+  if (current === 'workbench') return frame(
+    <>
+      {session.role === 'operator' && readiness}
+      {session.role === 'operator' && (
+        <StartChoice
+          repositories={session.repositories ?? []}
+          folders={session.folder_projects ?? []}
+          fallback={!(session.repositories ?? []).some((name) => name !== 'local') ? <FirstRunCard /> : null}
+        />
+      )}
+      <div className="welcome requests-welcome">
+        <div>
+          <h1>Requests</h1>
+          <p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p>
+        </div>
+        <button
+          className="secondary"
+          type="button"
+          onClick={() => {
+            void refreshThreads();
+            if (thread) void inspectThread(thread.id);
+          }}
+        >
+          Refresh
+        </button>
+      </div>
+      <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} />
+      <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
+        {notice}
+      </div>
+      <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
+        <div className="section-heading">
+          <h2 id="threads-title">{boardScope === 'project' ? 'Requests on this project' : 'Your requests'}</h2>
+        </div>
+        <div className={`board-review-layout${thread ? ' has-selection' : ''}`}>
+          <div className="board-surface">
+            <ThreadBoard
+              key={session.csrf}
+              threads={boardScope === 'project' ? projectThreads : threads}
+              people={people}
+              morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
+              scope={boardScope}
+              onScope={session.role === 'submitter' ? chooseScope : undefined}
+              agents={session.agents}
+              selectedID={thread?.id}
+              onSelect={selectThread}
+              onQueue={queueDraft}
+              queueBlocked={session.execution_ready === false}
+              queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
+              repositories={session.repositories}
+            />
+            {boardScope === 'mine' && (
+              <div className="thread-pagination">
+                {(threadPagination.page.has_more || threadPagination.extended) && (
+                  <button
+                    className="secondary"
+                    type="button"
+                    aria-disabled={Boolean(threadLoading || threadPagination.expired || !threadPagination.page.has_more)}
+                    onClick={() => {
+                      if (!threadLoading) void refreshThreads('older');
+                    }}
+                  >
+                    Load older requests
+                  </button>
+                )}
+                <span role="status" className="muted">
+                  {threadLoading ||
+                    threadPageError ||
+                    (threadPagination.expired
+                      ? 'This page link expired. Select Refresh to restart from the newest requests.'
+                      : threadPagination.extended && !threadPagination.page.has_more
+                        ? `No older requests in this view. ${threads.length} loaded.`
+                        : threadPagination.extended
+                          ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.`
+                          : '')}
+                </span>
+              </div>
+            )}
+            {boardScope === 'project' && (
+              <div className="thread-pagination">
+                {projectHasMore && (
+                  <button className="secondary" type="button" disabled={!!projectStatus} onClick={() => void loadProjectThreads(true)}>
+                    Load older requests
+                  </button>
+                )}
+                <span role="status" className="muted">
+                  {projectStatus || threadPageError}
+                </span>
+              </div>
+            )}
+          </div>
+          <section className="thread-review" aria-label="Request review">
+            <div className="thread-result" aria-live="polite">
+              {thread && (
+                <>
+                  <div className="review-header">
+                    <p className="review-kicker">Request</p>
+                    <button
+                      type="button"
+                      className="secondary review-close"
+                      aria-label="Close request review"
+                      onClick={() => {
+                        const id = thread.id;
+                        activeThreadID.current = '';
+                        threadSelection.current = null;
+                        setThreadFocus(null);
+                        setThread(null);
+                        setThreadJobs([]);
+                        window.requestAnimationFrame(() => {
+                          document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus();
+                        });
+                      }}
+                    >
+                      Back to board
+                    </button>
+                  </div>
+                  <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
+                    {threadLabel(thread)}
+                  </h2>
+                  <p
+                    className={`status ${threadStopping ? 'stopping' : threadWaiting && thread.status === 'in_progress' ? 'queued' : thread.status}`}
+                  >
+                    {'Request status: '}
+                    {threadStopping
+                      ? 'Stopping'
+                      : threadWaiting && thread.status === 'in_progress'
+                        ? 'Waiting to start'
+                        : statusWords(thread.status)}
+                  </p>
+                  {threadWaiting && latestJob && progressLine(latestJob) && (
+                    <p className="muted" role="status">
+                      {progressLine(latestJob)}
+                    </p>
+                  )}
+                  {thread && (
+                    <ThreadOwnerControl
+                      threadID={thread.id}
+                      fields={thread}
+                      people={people}
+                      canChange={!threadReadOnly || session.role === 'operator' || thread.owner_mine === true}
+                      csrf={session.csrf || ''}
+                      changed={(fields: OwnerFields) => applyOwner(thread.id, fields)}
+                    />
+                  )}
+                  {threadReadOnly ? (
+                    <TeammateJobs jobs={threadJobs} />
+                  ) : (
+                    threadJobs.map((job, index) => {
+                      const askForCheck =
+                        !threadReadOnly &&
+                        !thread.completed_at &&
+                        !!threadRepository &&
+                        index === threadJobs.length - 1 &&
+                        job.status === 'succeeded' &&
+                        checkVerdict(job).tone === 'unchecked' &&
+                        !job.awaiting_answer;
+                      const jobStopping = !!job.stopping && (job.status === 'running' || job.status === 'queued');
+                      const pendingAnswer = !!job.awaiting_answer && index === threadJobs.length - 1 && !thread.completed_at;
+                      const answered = !!job.awaiting_answer && index < threadJobs.length - 1;
+                      const stoppedHere = (job.status === 'failed' || job.status === 'canceled') && index === threadJobs.length - 1;
+                      return (
+                        <article className="thread-job" key={job.id}>
+                          <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
+                          {(threadJobs.length > 1 || job.status !== 'succeeded' || pendingAnswer) && (
+                            <span
+                              className={`status ${jobStopping ? 'stopping' : pendingAnswer ? 'needs_answer' : job.status === 'succeeded' ? 'finished' : job.status}`}
+                            >
+                              {jobStopping ? 'Stopping' : pendingAnswer ? 'Needs your answer' : workStatus(job.status)}
+                            </span>
+                          )}
+                          {progressLine(job) && !(job.status === 'queued' && index === threadJobs.length - 1) && (
+                            <p className="muted">{progressLine(job)}</p>
+                          )}
+                          {job.agent && <p className="job-agent">Done by {job.agent}</p>}
+                          {session.role === 'submitter' &&
+                            index === threadJobs.length - 1 &&
+                            (job.status === 'queued' || job.status === 'running') && (
+                              <StopRequest
+                                key={job.id}
+                                job={job}
+                                busy={threadPending}
+                                cancel={(id) =>
+                                  api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)
+                                }
+                                readStatus={(id) =>
+                                  api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)
+                                }
+                                sendFollowup={(text, notice) =>
+                                  sendFollowup({ repository: threadRepository, task: text }, undefined, notice)
+                                }
+                                refresh={() => inspectThread(thread.id)}
+                              />
+                            )}
+                          {isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && job.specification && (
+                            <NotebookReview
+                              name={job.specification.repository}
+                              jobID={job.id}
+                              csrf={session.csrf || ''}
+                              operator={session.role === 'operator'}
+                              level={3}
+                              threadID={thread.id}
+                            />
+                          )}
+                          {job.specification && (
+                            <section className="submitted-specification">
+                              <h3>What you asked for</h3>
+                              <p className="muted">
+                                {isNotebookJob(job) ? 'Notebook' : 'Project'}: {job.specification.repository}
+                              </p>
+                              <p className="specification-text">{job.specification.task}</p>
+                            </section>
+                          )}
+                          {job.reply && (
+                            <div className="safe-outcome">
+                              <h3>Agent's reply</h3>
+                              <p className="task-reply">{job.reply}</p>
+                              {job.reply_truncated && <p className="muted">Reply truncated.</p>}
+                            </div>
+                          )}
+                          {job.awaiting_answer && pendingAnswer && session.role === 'submitter' && (
+                            <AnswerBox
+                              question={job.awaiting_answer.question}
+                              busy={threadPending}
+                              send={(text) =>
+                                sendFollowup(
+                                  { repository: threadRepository, task: text },
+                                  undefined,
+                                  'Answer sent. The agent is working on it.',
+                                )
+                              }
+                            />
+                          )}
+                          {job.awaiting_answer && answered && (
+                            <section className="answer-request answered" aria-label="Answer sent">
+                              <h3>Answer sent</h3>
+                              <p className="answer-question">{job.awaiting_answer.question}</p>
+                              <p>
+                                You answered: <strong>{threadJobs[index + 1]?.specification?.task}</strong>
+                              </p>
+                            </section>
+                          )}
+                          {job.verification && !isNotebookJob(job) && (
+                            <div className="safe-outcome">
+                              <h3>How it was checked</h3>
+                              <p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>
+                              {job.verification.checks?.map((check) => (
+                                <Fragment key={check.name}>
+                                  <p>{checkSentence(check, false)}</p>
+                                  {check.detail && <p className="check-detail">{check.detail}</p>}
+                                </Fragment>
+                              ))}
+                              <CheckCommands checks={job.verification.checks} />
+                              {shownLimitations(job).map((limitation) => (
+                                <p className="muted" key={limitation}>
+                                  {limitationWords[limitation] ?? limitation}
+                                </p>
+                              ))}
+                              {job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer && (
+                                <p className="check-next">
+                                  <strong>What to do next:</strong> {uncheckedNextStep(job, askForCheck)}
+                                </p>
+                              )}
+                              {stoppedHere && (
+                                <p className="check-next">
+                                  <strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at)}
+                                </p>
+                              )}
+                            </div>
+                          )}
+                          {stoppedHere && !(job.verification && !isNotebookJob(job)) && (
+                            <p className="check-next">
+                              <strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at)}
+                            </p>
+                          )}
+                          {askForCheck && (
+                            <p>
+                              <button
+                                type="button"
+                                disabled={threadPending}
+                                onClick={() => void sendFollowup({ repository: threadRepository, task: checkRequestTask })}
+                              >
+                                Ask Factory to check this work
+                              </button>
+                            </p>
+                          )}
+                          {session.role === 'operator' &&
+                            job.status === 'succeeded' &&
+                            !!job.specification &&
+                            checkVerdict(job).tone === 'unchecked' &&
+                            !job.verification?.checks?.length &&
+                            !!job.verification?.limitations?.some(
+                              (limitation) => limitation === noProjectChecksLimitation || limitation === noWebPagesLimitation,
+                            ) && <ProjectChecksChoice project={job.specification.repository} csrf={session.csrf || ''} />}
+                          {job.folder_result &&
+                            !isNotebookJob(job) &&
+                            (!isUnfinishedJob(job) ||
+                              (session.role === 'operator' && (job.folder_result.applied || job.folder_result.undone))) && (
+                              <FolderResultLine
+                                jobID={job.id}
+                                result={job.folder_result}
+                                operator={session.role === 'operator'}
+                                unfinished={isUnfinishedJob(job)}
+                                csrf={session.csrf || ''}
+                                refresh={() => void inspectThread(thread.id)}
+                              />
+                            )}
+                          {!isNotebookJob(job) && (
+                            <ChangedFiles
+                              job={job}
+                              operator={session.role === 'operator'}
+                              source={projectSource}
+                              singleAttempt={threadJobs.length === 1}
+                            />
+                          )}
+                          {(session.role === 'submitter' || session.role === 'operator') &&
+                            index === threadJobs.length - 1 &&
+                            job.status === 'succeeded' &&
+                            job.specification && (
+                              <SaveAsTemplate
+                                csrf={session.csrf || ''}
+                                project={job.specification.repository}
+                                task={job.specification.task}
+                                agent={job.requested_agent ?? ''}
+                                agents={session.agents}
+                              />
+                            )}
+                          {session.role === 'operator' &&
+                            !threadReadOnly &&
+                            index === threadJobs.length - 1 &&
+                            job.status === 'succeeded' &&
+                            job.specification &&
+                            !isNotebookJob(job) && (
+                              <p className="repeat-schedule">
+                                <button
+                                  type="button"
+                                  className="secondary"
+                                  onClick={() =>
+                                    repeatOnSchedule(
+                                      job.specification!.repository,
+                                      (threadJobs[0].specification ?? job.specification!).task,
+                                    )
+                                  }
+                                >
+                                  Repeat on a schedule
+                                </button>
+                              </p>
+                            )}
+                          <details className="technical-details">
+                            <summary>More details</summary>
+                            <p className="job-meta">
+                              Started {date(job.created_at)} · Updated {date(job.updated_at)}
+                            </p>
+                            <p className="job-meta">
+                              <span className="job-id">ID {job.id}</span>
+                              {index === 0 && (
+                                <>
+                                  {' · Request '}<code>{thread.id}</code>
+                                </>
+                              )}
+                            </p>
+                          </details>
+                        </article>
+                      );
+                    })
+                  )}
+                </>
+              )}
+            </div>
+            {thread && !threadReadOnly && !thread.completed_at && !answerPending && (
+              <section className="thread-controls" aria-label="Current request actions">
+                {threadWaiting && followupOpen !== thread.id ? (
+                  threadStopping ? (
+                    <p className="muted">You can send new instructions once the request has stopped.</p>
+                  ) : (
+                    <button type="button" className="secondary" onClick={() => setFollowupOpen(thread.id)}>
+                      Send more instructions
+                    </button>
+                  )
+                ) : (
+                  <>
+                    <h3>Continue this request</h3>
+                    <form key={`${thread.id}/${threadRepository}/${threadAgent}`} className="thread-form" onSubmit={appendThread}>
+                      <RepositoryField
+                        id="thread-append-repository"
+                        label="Follow-up project"
+                        repositories={session.repositories}
+                        defaultValue={threadRepository}
+                        disabled={threadStopping}
+                      />
+                      <AgentField id="thread-append-agent" agents={session.agents} defaultValue={threadAgent} disabled={threadStopping} />
+                      <label htmlFor="thread-append-task">Follow-up task</label>
+                      <textarea
+                        id="thread-append-task"
+                        name="task"
+                        rows={3}
+                        maxLength={262144}
+                        required
+                        disabled={threadStopping}
+                        ref={restoreFollowup}
+                        onChange={(event) => {
+                          if (thread) saveFollowup(thread.id, event.currentTarget.value);
+                        }}
+                      />
+                      {threadStopping && (
+                        <p className="muted" id="followup-stopping-reason">
+                          You can send new instructions once the request has stopped.
+                        </p>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={threadPending || threadStopping}
+                        aria-describedby={threadStopping ? 'followup-stopping-reason' : undefined}
+                      >
+                        Send follow-up
+                      </button>
+                    </form>
+                  </>
+                )}
+              </section>
+            )}
+            {session.role === 'operator' && thread && !thread.completed_at && (
+              <section className="thread-controls" aria-label="Operator request actions">
+                <h3>Complete this request</h3>
+                <p className="muted">Marks this request complete. Work already done is kept.</p>
+                <button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>
+                  Mark request complete
+                </button>
+              </section>
+            )}
+            {thread && (
+              <ThreadGoalControl
+                threadID={thread.id}
+                repository={threadRepository}
+                goal={threadGoal}
+                csrf={session.csrf || ''}
+                owner={!threadReadOnly}
+                changed={setThreadGoal}
+              />
+            )}
+            {!thread && (
+              <div className="review-placeholder">
+                <p className="review-kicker">Request review</p>
+                <h3>No request selected</h3>
+                <p>
+                  {boardScope === 'project'
+                    ? 'Select a card on the board to see its outcome. Teammate requests are read only.'
+                    : 'Select a card on the board to see its task, replies, and outcome, and to send a follow-up.'}
+                </p>
+              </div>
+            )}
+          </section>
+        </div>
+      </section>
+      <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />
+      {session.role === 'submitter' && (
+        <section className="panel threads-panel" aria-labelledby="inbox-title">
+          <div className="section-heading">
+            <h2 id="inbox-title">Inbox</h2>
+          </div>
+          <div className="notification-list" aria-live="polite">
+            {notifications.length ? (
+              notifications.map((item) => (
+                <article className="thread-row" key={item.id}>
+                  <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
+                    {notificationLabel(item)}
+                  </button>
+                  <span className={`status ${item.status}`}>{statusWords(item.status)}</span>
+                  <span className="job-meta">Completed {date(item.created_at)}</span>
+                </article>
+              ))
+            ) : (
+              <p className="empty">No finished requests yet. A notice appears here when all the work on a request is done.</p>
+            )}
+          </div>
+        </section>
+      )}
+    </>,
+  );
 
   if (route === 'harness') return frame(<>
     <HarnessSettings key={session.csrf} csrf={session.csrf || ''} />
@@ -984,17 +1579,154 @@ function App() {
     {session.role === 'operator' && <IssueIntakeSettings key={session.csrf} csrf={session.csrf || ''} />}
     {session.role === 'operator' && <ProjectChecksSettings key={session.csrf} csrf={session.csrf || ''} projects={session.repositories ?? []}/>}
   </>);
-  return frame(<>{readiness}
-    <div className="welcome"><div><h1>Tasks and schedules</h1><p className="muted">Send one-off requests, check recent requests and schedules, and look into anything that needs attention.</p></div><button className="secondary" type="button" onClick={() => { void refreshJobs(); void refreshSchedules(); setRecoveryRefresh((current) => current + 1); }}>Refresh</button></div>
-    <div className={`notice ${noticeTone}`} role="status" aria-live="polite">{notice}</div>
-    <div className="layout"><section className="panel admission" aria-labelledby="admit-title"><h2 id="admit-title">Send a request</h2><form onSubmit={admit}><RepositoryField id="repository" label="Project" repositories={session.repositories}/><StartFromTemplate id="template"/><AgentField id="agent" agents={session.agents}/><label htmlFor="task">Task</label><textarea id="task" name="task" rows={6} maxLength={262144} required/><button type="submit" disabled={admissionPending || session.execution_ready === false} className={session.execution_ready === false ? 'setup-blocked' : undefined} aria-describedby={session.execution_ready === false ? 'job-setup-help' : undefined}>{admissionPending ? 'Sending…' : 'Send request'}</button>{session.execution_ready === false && <p id="job-setup-help" className="muted disabled-reason">{setupBlockedReason}</p>}</form>{session.execution_ready === false && <DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} kept="Your request stays as it is."/>}</section>
-    <section className="panel jobs-panel" aria-labelledby="jobs-title"><div className="section-heading"><h2 id="jobs-title">Recent requests</h2><span className="muted" role="status">{loading}</span></div><div className="job-list" aria-live="polite">{jobs.length ? jobs.map((job) => <article className="job-row" key={job.id}><a className="job-link" href={`#job-${encodeURIComponent(job.id)}`} title={job.id} onClick={(e) => { e.preventDefault(); void inspect(job.id); }}>{jobLabel(job)}</a><span className={`status ${job.status}`}>{workStatus(job.status)}</span><span className="job-meta">{date(job.created_at)} · Updated {date(job.updated_at)}</span></article>) : <p className="empty">No requests yet. Send a task to create the first request.</p>}</div></section></div>
-    <RecoveryCount refresh={recoveryRefresh} csrf={session.csrf || ''} />
-    <section className="panel schedules-panel" aria-labelledby="schedules-title"><div className="section-heading"><h2 id="schedules-title">Schedules</h2><span className="muted" role="status">{scheduleLoading}</span></div><p className="muted">A schedule sends the same task again and again, for example every weekday morning. Each run appears under Recent runs.</p>{schedulePrefill && <p className="schedule-prefill" role="status">Filled in from your request. Choose how often it runs, then select Create schedule.</p>}<form key={scheduleFormKey} className="schedule-form" onSubmit={createSchedule}><SchedulePicker id="schedule"/><RepositoryField id="schedule-repository" label="Project" repositories={session.repositories} defaultValue={schedulePrefill?.repository}/><label htmlFor="schedule-task">Task</label><textarea id="schedule-task" name="task" rows={4} maxLength={262144} required defaultValue={schedulePrefill?.task}/><button id="schedule-submit" type="submit" disabled={schedulePending}>Create schedule</button></form>
-      <div className="schedule-list" aria-live="polite">{schedules.length ? schedules.map((schedule) => <ScheduleCard key={schedule.id} schedule={schedule} repositories={session.repositories} revision={scheduleRevision} csrf={session.csrf || ''} onInspect={(id) => void inspect(id)} onRefresh={refreshSchedules} onError={setNotice}/> ) : <p className="empty">No schedules are configured.</p>}</div></section>
-    {detail && <JobDetail key={detail.job.id} job={detail.job} history={detail.history} csrf={session.csrf || ''} onRefresh={() => { void refreshJobs(); }} onError={setNotice} />}
-    <WorkerSessions csrf={session.csrf || ''} />
-  </>);
+  return frame(
+    <>
+      {readiness}
+      <div className="welcome">
+        <div>
+          <h1>Tasks and schedules</h1>
+          <p className="muted">Send one-off requests, check recent requests and schedules, and look into anything that needs attention.</p>
+        </div>
+        <button
+          className="secondary"
+          type="button"
+          onClick={() => {
+            void refreshJobs();
+            void refreshSchedules();
+            setRecoveryRefresh((current) => current + 1);
+          }}
+        >
+          Refresh
+        </button>
+      </div>
+      <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
+        {notice}
+      </div>
+      <div className="layout">
+        <section className="panel admission" aria-labelledby="admit-title">
+          <h2 id="admit-title">Send a request</h2>
+          <form onSubmit={admit}>
+            <RepositoryField id="repository" label="Project" repositories={session.repositories} />
+            <StartFromTemplate id="template" />
+            <AgentField id="agent" agents={session.agents} />
+            <label htmlFor="task">Task</label>
+            <textarea id="task" name="task" rows={6} maxLength={262144} required />
+            <button
+              type="submit"
+              disabled={admissionPending || session.execution_ready === false}
+              className={session.execution_ready === false ? 'setup-blocked' : undefined}
+              aria-describedby={session.execution_ready === false ? 'job-setup-help' : undefined}
+            >
+              {admissionPending ? 'Sending…' : 'Send request'}
+            </button>
+            {session.execution_ready === false && (
+              <p id="job-setup-help" className="muted disabled-reason">
+                {setupBlockedReason}
+              </p>
+            )}
+          </form>
+          {session.execution_ready === false && (
+            <DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} kept="Your request stays as it is." />
+          )}
+        </section>
+        <section className="panel jobs-panel" aria-labelledby="jobs-title">
+          <div className="section-heading">
+            <h2 id="jobs-title">Recent requests</h2>
+            <span className="muted" role="status">
+              {loading}
+            </span>
+          </div>
+          <div className="job-list" aria-live="polite">
+            {jobs.length ? (
+              jobs.map((job) => (
+                <article className="job-row" key={job.id}>
+                  <a
+                    className="job-link"
+                    href={`#job-${encodeURIComponent(job.id)}`}
+                    title={job.id}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void inspect(job.id);
+                    }}
+                  >
+                    {jobLabel(job)}
+                  </a>
+                  <span className={`status ${job.status}`}>{workStatus(job.status)}</span>
+                  <span className="job-meta">
+                    {date(job.created_at)} · Updated {date(job.updated_at)}
+                  </span>
+                </article>
+              ))
+            ) : (
+              <p className="empty">No requests yet. Send a task to create the first request.</p>
+            )}
+          </div>
+        </section>
+      </div>
+      <RecoveryCount refresh={recoveryRefresh} csrf={session.csrf || ''} />
+      <section className="panel schedules-panel" aria-labelledby="schedules-title">
+        <div className="section-heading">
+          <h2 id="schedules-title">Schedules</h2>
+          <span className="muted" role="status">
+            {scheduleLoading}
+          </span>
+        </div>
+        <p className="muted">
+          A schedule sends the same task again and again, for example every weekday morning. Each run appears under Recent runs.
+        </p>
+        {schedulePrefill && (
+          <p className="schedule-prefill" role="status">
+            Filled in from your request. Choose how often it runs, then select Create schedule.
+          </p>
+        )}
+        <form key={scheduleFormKey} className="schedule-form" onSubmit={createSchedule}>
+          <SchedulePicker id="schedule" />
+          <RepositoryField
+            id="schedule-repository"
+            label="Project"
+            repositories={session.repositories}
+            defaultValue={schedulePrefill?.repository}
+          />
+          <label htmlFor="schedule-task">Task</label>
+          <textarea id="schedule-task" name="task" rows={4} maxLength={262144} required defaultValue={schedulePrefill?.task} />
+          <button id="schedule-submit" type="submit" disabled={schedulePending}>
+            Create schedule
+          </button>
+        </form>
+        <div className="schedule-list" aria-live="polite">
+          {schedules.length ? (
+            schedules.map((schedule) => (
+              <ScheduleCard
+                key={schedule.id}
+                schedule={schedule}
+                repositories={session.repositories}
+                revision={scheduleRevision}
+                csrf={session.csrf || ''}
+                onInspect={(id) => void inspect(id)}
+                onRefresh={refreshSchedules}
+                onError={setNotice}
+              />
+            ))
+          ) : (
+            <p className="empty">No schedules are configured.</p>
+          )}
+        </div>
+      </section>
+      {detail && (
+        <JobDetail
+          key={detail.job.id}
+          job={detail.job}
+          history={detail.history}
+          csrf={session.csrf || ''}
+          onRefresh={() => {
+            void refreshJobs();
+          }}
+          onError={setNotice}
+        />
+      )}
+      <WorkerSessions csrf={session.csrf || ''} />
+    </>,
+  );
 }
 
 // TeammateJobs shows a teammate's request: the pull request, What changed and the checks. It shows no reply, question, agent, progress or controls.
@@ -1162,15 +1894,89 @@ function WorkerSessions({ csrf }: { csrf: string }) {
 
   // The table is folded away by default, so the page starts with the forms people use. The count is the rows loaded so far.
   const count = loaded ? ` (${sessions.length}${hasMore ? '+' : ''})` : '';
-  return <section className="panel worker-sessions-panel" aria-labelledby="worker-sessions-title"><details className="worker-sessions-disclosure">
-    <summary><h2 id="worker-sessions-title">Helper sessions{count}</h2></summary>
-    <span className="muted" role="status">{loading ? 'Loading…' : ''}</span>
-    <p className="muted">Helpers that have connected to Factory. The time last seen is a hint only; it does not prove a helper is running now.</p>
-    {error && <p className="error" role="alert">Could not load helper sessions: {error} <button className="secondary" type="button" disabled={loading} onClick={() => void load()}>Retry</button></p>}
-    {loaded && sessions.length === 0 && !error && <p className="empty">No separately started helpers. A helper that runs inside this server has no session to list.</p>}
-    {sessions.length > 0 && <div className="worker-session-table-wrap"><table className="worker-session-table" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Owner</th><th scope="col" role="columnheader">Session</th><th scope="col" role="columnheader">Status</th><th scope="col" role="columnheader">Connected</th><th scope="col" role="columnheader">Stopped</th><th scope="col" role="columnheader">Last seen (hint)</th></tr></thead><tbody role="rowgroup">{sessions.map((session) => <tr key={session.id} role="row"><td data-label="Owner" role="cell">{session.principal_id}</td><td data-label="Session" role="cell">{session.id}</td><td data-label="Status" role="cell">{session.status}</td><td data-label="Connected" role="cell"><time dateTime={session.created_at}>{session.created_at}</time></td><td data-label="Stopped" role="cell">{session.retired_at ? <time dateTime={session.retired_at}>{session.retired_at}</time> : '—'}</td><td data-label="Last seen (hint)" role="cell">{session.heartbeat_at ? <time dateTime={session.heartbeat_at}>{session.heartbeat_at}</time> : '—'}</td></tr>)}</tbody></table></div>}
-    {hasMore && <button className="secondary" type="button" disabled={loading} onClick={() => void load(true)}>Load older sessions</button>}
-  </details></section>;
+  return (
+    <section className="panel worker-sessions-panel" aria-labelledby="worker-sessions-title">
+      <details className="worker-sessions-disclosure">
+        <summary>
+          <h2 id="worker-sessions-title">Helper sessions{count}</h2>
+        </summary>
+        <span className="muted" role="status">
+          {loading ? 'Loading…' : ''}
+        </span>
+        <p className="muted">
+          Helpers that have connected to Factory. The time last seen is a hint only; it does not prove a helper is running now.
+        </p>
+        {error && (
+          <p className="error" role="alert">
+            Could not load helper sessions: {error}{' '}
+            <button className="secondary" type="button" disabled={loading} onClick={() => void load()}>
+              Retry
+            </button>
+          </p>
+        )}
+        {loaded && sessions.length === 0 && !error && (
+          <p className="empty">No separately started helpers. A helper that runs inside this server has no session to list.</p>
+        )}
+        {sessions.length > 0 && (
+          <div className="worker-session-table-wrap">
+            <table className="worker-session-table" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">
+                    Owner
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Session
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Status
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Connected
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Stopped
+                  </th>
+                  <th scope="col" role="columnheader">
+                    Last seen (hint)
+                  </th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                {sessions.map((session) => (
+                  <tr key={session.id} role="row">
+                    <td data-label="Owner" role="cell">
+                      {session.principal_id}
+                    </td>
+                    <td data-label="Session" role="cell">
+                      {session.id}
+                    </td>
+                    <td data-label="Status" role="cell">
+                      {session.status}
+                    </td>
+                    <td data-label="Connected" role="cell">
+                      <time dateTime={session.created_at}>{session.created_at}</time>
+                    </td>
+                    <td data-label="Stopped" role="cell">
+                      {session.retired_at ? <time dateTime={session.retired_at}>{session.retired_at}</time> : '—'}
+                    </td>
+                    <td data-label="Last seen (hint)" role="cell">
+                      {session.heartbeat_at ? <time dateTime={session.heartbeat_at}>{session.heartbeat_at}</time> : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {hasMore && (
+          <button className="secondary" type="button" disabled={loading} onClick={() => void load(true)}>
+            Load older sessions
+          </button>
+        )}
+      </details>
+    </section>
+  );
 }
 
 function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRefresh, onError }: { schedule: Schedule; repositories?: string[]; revision: number; csrf: string; onInspect: (id: string) => void; onRefresh: () => Promise<Schedule[]>; onError: (message: string, tone?: 'error' | 'success') => void }) {
@@ -1232,7 +2038,127 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
       } else onError(failure.message);
     } finally { if (mounted.current) setBusy(false); }
   }
-  return <article className="schedule-row"><div className="schedule-heading"><h3 title={`Stored as ${schedule.cron} (UTC)`}>{describeCron(schedule.cron)}</h3><span className={`status ${schedule.status}`}>{schedule.status.charAt(0).toUpperCase() + schedule.status.slice(1)}</span></div><span className="schedule-id" title={schedule.id} hidden/>{schedule.pending_occurrence_at && <p className="schedule-summary">Waiting to start: the run due {new Date(schedule.pending_occurrence_at).toLocaleString()}</p>}{schedule.skipped_occurrences && <p className="schedule-summary">Skipped {schedule.skipped_occurrences.count} run{schedule.skipped_occurrences.count === 1 ? '' : 's'}, from {new Date(schedule.skipped_occurrences.first_at).toLocaleString()} to {new Date(schedule.skipped_occurrences.last_at).toLocaleString()}</p>}<div className="actions" aria-label={`Schedule ${schedule.id} controls`}><button className="secondary" type="button" disabled={busy || schedule.status === 'removed'} onClick={() => void openEdit()}>Edit</button>{schedule.status !== 'removed' && <button className="secondary" type="button" disabled={busy} onClick={() => void runNow()}>Run now</button>}{schedule.status !== 'removed' && <button className="secondary" type="button" disabled={busy} onClick={() => void mutate(schedule.status === 'paused' ? 'resume' : 'pause')}>{schedule.status === 'paused' ? 'Resume' : 'Pause'}</button>}{schedule.status !== 'removed' && <button className="danger" type="button" disabled={busy} onClick={() => { if (window.confirm('Remove this schedule? Requests it already started are not changed.')) void mutate('remove'); }}>Remove</button>}</div>{edit && <form className="schedule-form schedule-edit" aria-label={`Edit schedule ${schedule.id}`} onSubmit={(event) => { event.preventDefault(); void mutate('edit', event.currentTarget); }}><h4>Edit schedule</h4><SchedulePicker id={`edit-${schedule.id}`} initialCron={edit.cron}/><RepositoryField id={`edit-repository-${schedule.id}`} label="Project" repositories={repositories} value={edit.repository} onChange={(repository) => setEdit({ ...edit, repository })}/><label htmlFor={`edit-task-${schedule.id}`}>Task</label><textarea id={`edit-task-${schedule.id}`} name="task" rows={4} maxLength={262144} required value={edit.task} onChange={(event) => setEdit({ ...edit, task: event.target.value })}/><div className="actions"><button type="submit" disabled={busy}>Save schedule</button><button className="secondary" type="button" disabled={busy} onClick={() => { setEdit(null); setEditETag(''); }}>Cancel</button></div></form>}<h4 className="schedule-runs-title">Recent runs</h4>{runs.length === 0 ? <p className="muted">No runs yet.</p> : <ul className="schedule-runs">{runs.map((run) => <li key={run.job_id}><span className="schedule-run-time">{new Date(run.occurrence_at).toLocaleString()}</span><span className={`status ${run.status}`}>{workStatus(run.status)}</span><a className="schedule-run-link" href={`#job-${encodeURIComponent(run.job_id)}`} aria-label={`Open request ${run.job_id}`} onClick={(e) => { e.preventDefault(); onInspect(run.job_id); }}>Open</a></li>)}</ul>}</article>;
+  return (
+    <article className="schedule-row">
+      <div className="schedule-heading">
+        <h3 title={`Stored as ${schedule.cron} (UTC)`}>{describeCron(schedule.cron)}</h3>
+        <span className={`status ${schedule.status}`}>{schedule.status.charAt(0).toUpperCase() + schedule.status.slice(1)}</span>
+      </div>
+      <span className="schedule-id" title={schedule.id} hidden />
+      {schedule.pending_occurrence_at && (
+        <p className="schedule-summary">Waiting to start: the run due {new Date(schedule.pending_occurrence_at).toLocaleString()}</p>
+      )}
+      {schedule.skipped_occurrences && (
+        <p className="schedule-summary">
+          Skipped {schedule.skipped_occurrences.count} run{schedule.skipped_occurrences.count === 1 ? '' : 's'}{', from '}
+          {new Date(schedule.skipped_occurrences.first_at).toLocaleString()}{' to '}
+          {new Date(schedule.skipped_occurrences.last_at).toLocaleString()}
+        </p>
+      )}
+      <div className="actions" aria-label={`Schedule ${schedule.id} controls`}>
+        <button className="secondary" type="button" disabled={busy || schedule.status === 'removed'} onClick={() => void openEdit()}>
+          Edit
+        </button>
+        {schedule.status !== 'removed' && (
+          <button className="secondary" type="button" disabled={busy} onClick={() => void runNow()}>
+            Run now
+          </button>
+        )}
+        {schedule.status !== 'removed' && (
+          <button
+            className="secondary"
+            type="button"
+            disabled={busy}
+            onClick={() => void mutate(schedule.status === 'paused' ? 'resume' : 'pause')}
+          >
+            {schedule.status === 'paused' ? 'Resume' : 'Pause'}
+          </button>
+        )}
+        {schedule.status !== 'removed' && (
+          <button
+            className="danger"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm('Remove this schedule? Requests it already started are not changed.')) void mutate('remove');
+            }}
+          >
+            Remove
+          </button>
+        )}
+      </div>
+      {edit && (
+        <form
+          className="schedule-form schedule-edit"
+          aria-label={`Edit schedule ${schedule.id}`}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void mutate('edit', event.currentTarget);
+          }}
+        >
+          <h4>Edit schedule</h4>
+          <SchedulePicker id={`edit-${schedule.id}`} initialCron={edit.cron} />
+          <RepositoryField
+            id={`edit-repository-${schedule.id}`}
+            label="Project"
+            repositories={repositories}
+            value={edit.repository}
+            onChange={(repository) => setEdit({ ...edit, repository })}
+          />
+          <label htmlFor={`edit-task-${schedule.id}`}>Task</label>
+          <textarea
+            id={`edit-task-${schedule.id}`}
+            name="task"
+            rows={4}
+            maxLength={262144}
+            required
+            value={edit.task}
+            onChange={(event) => setEdit({ ...edit, task: event.target.value })}
+          />
+          <div className="actions">
+            <button type="submit" disabled={busy}>
+              Save schedule
+            </button>
+            <button
+              className="secondary"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setEdit(null);
+                setEditETag('');
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      <h4 className="schedule-runs-title">Recent runs</h4>
+      {runs.length === 0 ? (
+        <p className="muted">No runs yet.</p>
+      ) : (
+        <ul className="schedule-runs">
+          {runs.map((run) => (
+            <li key={run.job_id}>
+              <span className="schedule-run-time">{new Date(run.occurrence_at).toLocaleString()}</span>
+              <span className={`status ${run.status}`}>{workStatus(run.status)}</span>
+              <a
+                className="schedule-run-link"
+                href={`#job-${encodeURIComponent(run.job_id)}`}
+                aria-label={`Open request ${run.job_id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onInspect(run.job_id);
+                }}
+              >
+                Open
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </article>
+  );
 }
 function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; history: History; csrf: string; onRefresh: () => void; onError: (message: string) => void }) {
   const [busy, setBusy] = useState(false);
@@ -1251,7 +2177,84 @@ function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; histo
       if (mounted.current) setBusy(false);
     }
   }
-  return <section id="detail" className="panel detail" aria-labelledby="detail-title" aria-live="polite"><p className="eyebrow">Request details</p><h2 id="detail-title">{jobLabel(job)}</h2><details className="technical-details"><summary>More details</summary><p>ID <span className="job-id">{job.id}</span></p></details><div className="detail-grid">{field('Status', workStatus(job.status))}{field('Recovery', recoveryLabel)}{field('Submitted by', job.submitted_by)}{field('Created', date(job.created_at))}{field('Updated', date(job.updated_at))}{job.worker && field("Factory's helper", job.worker.worker_id)}{job.worker && field('Helper start ID', job.worker.boot_id)}{job.progress && field('Stage', `${job.progress.stage} · ${job.progress.state}`)}{job.provider && field('Pull request', `${job.provider.repository}#${job.provider.number}`)}</div>{job.recovery_state === 'needs_operator' && <p className="muted">Investigate this request before taking action. This signal does not prove the process stopped or that retrying is safe.</p>}{job.status === 'running' && job.progress && <><p>Current stage: {job.progress.stage} — {job.progress.state}</p><div className="progress-track"><span/></div></>}{job.verification && <><h3>Verification</h3>{(job.verification.checks || []).map((check) => <p key={check.name}>{checkSentence(check, true)}</p>)}{(job.verification.limitations || []).map((limitation) => <p className="muted" key={limitation}>{limitationWords[limitation] ?? limitation}</p>)}</>}{job.provider?.url && <a href={job.provider.url} target="_blank" rel="noopener noreferrer">Open pull request</a>}<h3>Lifecycle</h3>{history.events?.length ? <ol className="event-list">{history.events.map((event, index) => <li key={`${event.at}-${index}`}>{date(event.at)} · {event.type}{event.stage ? ` · ${event.stage} ${event.state || ''}` : ''}</li>)}</ol> : <p className="muted">No retained lifecycle events.</p>}{!['succeeded', 'failed', 'canceled'].includes(job.status) && <div className="actions">{['queued', 'running'].includes(job.status) && <button className="danger" type="button" disabled={busy} onClick={() => void cancel()}>Request cancellation</button>}</div>}</section>;
+  return (
+    <section id="detail" className="panel detail" aria-labelledby="detail-title" aria-live="polite">
+      <p className="eyebrow">Request details</p>
+      <h2 id="detail-title">{jobLabel(job)}</h2>
+      <details className="technical-details">
+        <summary>More details</summary>
+        <p>
+          ID <span className="job-id">{job.id}</span>
+        </p>
+      </details>
+      <div className="detail-grid">
+        {field('Status', workStatus(job.status))}
+        {field('Recovery', recoveryLabel)}
+        {field('Submitted by', job.submitted_by)}
+        {field('Created', date(job.created_at))}
+        {field('Updated', date(job.updated_at))}
+        {job.worker && field("Factory's helper", job.worker.worker_id)}
+        {job.worker && field('Helper start ID', job.worker.boot_id)}
+        {job.progress && field('Stage', `${job.progress.stage} · ${job.progress.state}`)}
+        {job.provider && field('Pull request', `${job.provider.repository}#${job.provider.number}`)}
+      </div>
+      {job.recovery_state === 'needs_operator' && (
+        <p className="muted">
+          Investigate this request before taking action. This signal does not prove the process stopped or that retrying is safe.
+        </p>
+      )}
+      {job.status === 'running' && job.progress && (
+        <>
+          <p>
+            Current stage: {job.progress.stage} — {job.progress.state}
+          </p>
+          <div className="progress-track">
+            <span />
+          </div>
+        </>
+      )}
+      {job.verification && (
+        <>
+          <h3>Verification</h3>
+          {(job.verification.checks || []).map((check) => (
+            <p key={check.name}>{checkSentence(check, true)}</p>
+          ))}
+          {(job.verification.limitations || []).map((limitation) => (
+            <p className="muted" key={limitation}>
+              {limitationWords[limitation] ?? limitation}
+            </p>
+          ))}
+        </>
+      )}
+      {job.provider?.url && (
+        <a href={job.provider.url} target="_blank" rel="noopener noreferrer">
+          Open pull request
+        </a>
+      )}
+      <h3>Lifecycle</h3>
+      {history.events?.length ? (
+        <ol className="event-list">
+          {history.events.map((event, index) => (
+            <li key={`${event.at}-${index}`}>
+              {date(event.at)} · {event.type}
+              {event.stage ? ` · ${event.stage} ${event.state || ''}` : ''}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="muted">No retained lifecycle events.</p>
+      )}
+      {!['succeeded', 'failed', 'canceled'].includes(job.status) && (
+        <div className="actions">
+          {['queued', 'running'].includes(job.status) && (
+            <button className="danger" type="button" disabled={busy} onClick={() => void cancel()}>
+              Request cancellation
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
 }
 
 // jobLabel names a recent request by its task's first line, or by the time it was made when the task has no text.
