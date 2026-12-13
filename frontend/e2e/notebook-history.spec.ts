@@ -131,6 +131,10 @@ test('an old version opens read-only, labelled as an old version', async ({ page
   await expect(text.locator('em')).toHaveText('rough');
   await expect(page.getByRole('region', { name: 'Old version notice' })).toContainText('This is not the current page.');
   await expect(page.getByLabel('Page text')).toHaveCount(0);
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Old version notice' })).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
   await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toHaveCount(0);
   await checkScreen(page, 'old-version');
 });
