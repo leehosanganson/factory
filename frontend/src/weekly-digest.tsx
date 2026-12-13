@@ -5,7 +5,8 @@ import { notebookResultHref } from './notebooks';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
-export type DigestItem = { id: string; status: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string };
+// Owner fields are the request's owner label, shown to the same viewers the board shows it to; an unassigned request has none.
+export type DigestItem = { id: string; status: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
 export type Digest = {
   truncated: boolean;
   week_start: string;
@@ -69,6 +70,11 @@ export function countSentence(counts: Digest['counts']) {
 
 const truncatedNote = 'Only the most recent requests were checked, so older ones may be missing from this week.';
 
+// ownerSuffix adds "Owner: <name>" to a line of the copy text, and nothing for an unassigned request.
+function ownerSuffix(item: DigestItem) {
+  return item.owner ? ` · Owner: ${item.owner_name || item.owner}` : '';
+}
+
 // digestText is the plain-text summary for "Copy as text", with titles and pull request links, for chat or email.
 export function digestText(digest: Digest) {
   const phrase = weekPhrase(digest);
@@ -87,11 +93,11 @@ export function digestText(digest: Digest) {
     if (item.review_job_id) parts.push('waiting for your review');
     if (item.finished_at) parts.push(`finished ${finishedWords(item.finished_at)}`);
     if (item.pull_request) parts.push(`PR #${item.pull_request.number} ${item.pull_request.url}`);
-    return parts.join(' · ');
+    return parts.join(' · ') + ownerSuffix(item);
   });
-  section('Needs attention', digest.needs_attention, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''} · ${item.needs_answer ? 'needs your answer' : 'needs your attention'}`);
-  section('In progress', digest.in_progress, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''}`);
-  section('Waiting to start', digest.waiting, (item) => threadLabel(item));
+  section('Needs attention', digest.needs_attention, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''} · ${item.needs_answer ? 'needs your answer' : 'needs your attention'}${ownerSuffix(item)}`);
+  section('In progress', digest.in_progress, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''}${ownerSuffix(item)}`);
+  section('Waiting to start', digest.waiting, (item) => `${threadLabel(item)}${ownerSuffix(item)}`);
   return lines.join('\n').trimEnd() + '\n';
 }
 
@@ -102,6 +108,26 @@ function Line({ title, meta }: { title: string; meta: ReactNode[] }) {
     <span className="digest-title">{title}</span>
     {parts.length > 0 && <span className="digest-meta">{parts.map((part, index) => <span key={index}>{index > 0 && ' · '}{part}</span>)}</span>}
   </>;
+}
+
+// digestOwnerGroups regroups the four lists by owner: owners by name, with the unassigned requests last.
+function digestOwnerGroups(digest: Digest) {
+  const entries: { item: DigestItem; status: string }[] = [
+    ...digest.finished.map((item) => ({ item, status: 'Finished' })),
+    ...digest.needs_attention.map((item) => ({ item, status: item.needs_answer ? 'Needs your answer' : 'Needs your attention' })),
+    ...digest.in_progress.map((item) => ({ item, status: 'Working' })),
+    ...digest.waiting.map((item) => ({ item, status: 'Waiting to start' })),
+  ];
+  const groups = new Map<string, { name: string; entries: { item: DigestItem; status: string }[] }>();
+  for (const entry of entries) {
+    const key = entry.item.owner ?? '';
+    const group = groups.get(key) ?? { name: entry.item.owner_name || entry.item.owner || 'No owner', entries: [] };
+    group.entries.push(entry);
+    groups.set(key, group);
+  }
+  return [...groups.entries()]
+    .sort(([a, x], [b, y]) => (a === '' ? 1 : b === '' ? -1 : x.name.localeCompare(y.name)))
+    .map(([key, group]) => ({ key, ...group }));
 }
 
 function DigestRows({ items, heading, empty, describe }: { items: DigestItem[]; heading: string; empty: string; describe: (item: DigestItem) => ReactNode }) {
@@ -120,6 +146,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [groupByOwner, setGroupByOwner] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -176,9 +203,14 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     {digest && <>
       <p className="digest-counts" aria-live="polite">{countSentence(digest.counts)}</p>
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
+      {!empty && <label className="digest-group-toggle"><input type="checkbox" checked={groupByOwner} onChange={(event) => setGroupByOwner(event.currentTarget.checked)}/> Group by owner</label>}
       {empty ? <div className="digest-empty">{digest.truncated
         ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
         : <><h2>{`Nothing happened ${weekPhrase(digest)}`}</h2><p className="muted">No requests finished, needed you, were in progress, or were waiting to start {weekPhrase(digest)}. Use Previous week to look back.</p></>}</div> : <>
+        {groupByOwner ? digestOwnerGroups(digest).map((group, index) => <section className="digest-group" key={group.key || 'none'} aria-labelledby={`digest-owner-${index}`}>
+          <h2 id={`digest-owner-${index}`}>{group.name} <span className="digest-count">{group.entries.length}</span></h2>
+          <ul className="digest-list">{group.entries.map(({ item, status }) => <li key={`${status}-${item.id}`} data-digest-id={item.id}><Line title={threadLabel(item)} meta={[status]}/></li>)}</ul>
+        </section>) : <>
         <DigestRows items={digest.finished} heading="Finished" empty={`Nothing finished ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[
           item.notebook && `Notebook ${item.notebook}`,
           !item.notebook && item.project && `Project ${item.project}`,
@@ -189,6 +221,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
         <DigestRows items={digest.needs_attention} heading="Needs attention" empty={`Nothing needs you ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
         <DigestRows items={digest.in_progress} heading="In progress" empty={`Nothing was being worked on ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, 'Working']} />}/>
         <DigestRows items={digest.waiting} heading="Waiting to start" empty={`Nothing was waiting to start ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={['Waiting to start']} />}/>
+        </>}
       </>}
     </>}
   </section>;

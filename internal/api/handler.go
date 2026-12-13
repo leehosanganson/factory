@@ -80,6 +80,10 @@ type Config struct {
 	GitHubWebhook          GitHubWebhookConfig
 	RemoteWorkerAPI        *RemoteWorkerAPIConfig
 	WorkerMappingStatus    func() restserver.WorkerMappingStatus
+
+	// People names the configured principals. Owners are chosen from the enabled
+	// submitters and operators here, and their names are shown to teammates.
+	People []Person
 }
 
 // Handler serves the REST API using the supplied manager and immutable API key.
@@ -325,6 +329,9 @@ func dashboardSubmitterRoute(path, method string) bool {
 	if path == "/v1/digest" {
 		return method == http.MethodGet
 	}
+	if path == "/v1/people" {
+		return method == http.MethodGet
+	}
 	if path == "/v1/notifications" {
 		return method == http.MethodGet
 	}
@@ -334,7 +341,8 @@ func dashboardSubmitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
-			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost
+			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
+			len(parts) == 2 && parts[0] != "" && parts[1] == "owner" && method == http.MethodPut
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
@@ -372,7 +380,7 @@ func dashboardRoute(path, method string) bool {
 	if path == "/v1/harness" || path == "/v1/phone-alerts" || path == "/v1/browser-push" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == "/v1/worker-sessions" || path == "/v1/operations" || path == "/v1/digest" {
+	if path == "/v1/worker-sessions" || path == "/v1/operations" || path == "/v1/digest" || path == "/v1/people" {
 		return method == http.MethodGet
 	}
 	if isTemplatesPath(path) {
@@ -400,7 +408,8 @@ func dashboardRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
-			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost)
+			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
+			(len(parts) == 2 && parts[0] != "" && parts[1] == "owner" && method == http.MethodPut)
 	}
 	if !strings.HasPrefix(path, "/v1/jobs/") {
 		return false
@@ -448,7 +457,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		h.receiveGitHubIssueWebhook(w, r)
 		return
 	}
-	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && !isGoalsPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isGitLinkPath(r.URL.Path) && !isFolderPath(r.URL.Path) && !isIntakePath(r.URL.Path) && !isProjectChecksPath(r.URL.Path) {
+	if !isJobsPath(r.URL.Path) && !isThreadsPath(r.URL.Path) && !isSchedulesPath(r.URL.Path) && !isTemplatesPath(r.URL.Path) && !isGoalsPath(r.URL.Path) && r.URL.Path != "/v1/operations" && r.URL.Path != "/v1/digest" && r.URL.Path != "/v1/people" && r.URL.Path != "/v1/notifications" && r.URL.Path != "/v1/worker-sessions" && r.URL.Path != "/v1/harness" && r.URL.Path != "/v1/phone-alerts" && r.URL.Path != "/v1/browser-push" && !isGitHubPath(r.URL.Path) && !isGitLinkPath(r.URL.Path) && !isFolderPath(r.URL.Path) && !isIntakePath(r.URL.Path) && !isProjectChecksPath(r.URL.Path) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -552,6 +561,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			return
 		}
 		h.getDigest(w, r, caller)
+	case path == "/v1/people":
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w, http.MethodGet)
+			return
+		}
+		h.listPeople(w)
 	case path == "/v1/threads":
 		if r.Method == http.MethodGet {
 			if caller.Role == "submitter" {
@@ -591,6 +606,14 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 				return
 			}
 			h.setThreadGoal(w, r, parts[0], caller)
+			return
+		}
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "owner" {
+			if r.Method != http.MethodPut {
+				methodNotAllowed(w, http.MethodPut)
+				return
+			}
+			h.assignThreadOwner(w, r, parts[0], caller)
 			return
 		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "complete" {
@@ -785,13 +808,13 @@ func submitterRoute(path, method string) bool {
 	if path == "/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == "/v1/digest" {
+	if path == "/v1/digest" || path == "/v1/people" {
 		return method == http.MethodGet
 	}
 	if strings.HasPrefix(path, "/v1/threads/") {
 		tail := strings.TrimPrefix(path, "/v1/threads/")
 		parts := strings.Split(tail, "/")
-		return method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete")
+		return method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && parts[1] == "owner"
 	}
 	if path == "/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
@@ -1186,7 +1209,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	id := snapshot.Thread.ID
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
 		writeJSON(w, http.StatusAccepted, dashboardThreadCreateResponse{
-			Thread: projectDashboardThread(snapshot.Thread, ""), Job: projectDashboardThreadJob(snapshot.Jobs[0]), Replayed: replayed,
+			Thread: h.projectDashboardThread(snapshot.Thread, "", caller.ID), Job: projectDashboardThreadJob(snapshot.Jobs[0]), Replayed: replayed,
 		})
 		return
 	}
@@ -1233,14 +1256,14 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	}
 	goal := h.threadGoalRef(caller, snapshot.Thread.ID)
 	if teammateView {
-		response := projectTeammateThreadDetail(snapshot)
+		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
 		response.Goal = goal
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
 	if isDashboardOperator(r) {
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: h.markDownloads(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())), Goal: goal,
+			Thread: h.projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: h.markDownloads(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())), Goal: goal,
 		})
 		return
 	}
@@ -1252,7 +1275,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 			projected.Download = h.jobHasDownload(job)
 			jobs = append(jobs, projected)
 		}
-		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID)), Jobs: jobs, Goal: goal})
+		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: h.projectDashboardThread(snapshot.Thread, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: jobs, Goal: goal})
 		return
 	}
 	writeJSON(w, http.StatusOK, threadSnapshotWithGoal{ThreadSnapshot: snapshot, Goal: goal})

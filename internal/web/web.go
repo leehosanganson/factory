@@ -482,12 +482,13 @@ func dashboardProxyAllowed(path, method string) bool {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
 		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
-			(len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut)
+			(len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut) ||
+			(len(parts) == 2 && parts[0] != "" && parts[1] == "owner" && method == http.MethodPut)
 	}
 	if path == "/ui/api/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == "/ui/api/v1/worker-sessions" || path == "/ui/api/v1/operations" || path == "/ui/api/v1/digest" {
+	if path == "/ui/api/v1/worker-sessions" || path == "/ui/api/v1/operations" || path == "/ui/api/v1/digest" || path == "/ui/api/v1/people" {
 		return method == http.MethodGet
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
@@ -536,7 +537,7 @@ func submitterProxyAllowed(path, method string) bool {
 	if path == "/ui/api/v1/threads" {
 		return method == http.MethodGet || method == http.MethodPost
 	}
-	if path == "/ui/api/v1/notifications" || path == "/ui/api/v1/digest" {
+	if path == "/ui/api/v1/notifications" || path == "/ui/api/v1/digest" || path == "/ui/api/v1/people" {
 		return method == http.MethodGet
 	}
 	if path == "/ui/api/v1/goals" || strings.HasPrefix(path, "/ui/api/v1/goals/") {
@@ -549,7 +550,8 @@ func submitterProxyAllowed(path, method string) bool {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
 			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
-			len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut
+			len(parts) == 2 && parts[0] != "" && parts[1] == "goal" && method == http.MethodPut ||
+			len(parts) == 2 && parts[0] != "" && parts[1] == "owner" && method == http.MethodPut
 	}
 	if strings.HasPrefix(path, "/ui/api/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/jobs/"), "/")
