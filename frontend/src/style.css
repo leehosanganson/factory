@@ -774,6 +774,8 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .review-text > .markdown > :first-child { margin-top: 0; }
 .review-text > .markdown > :last-child { margin-bottom: 0; }
 .review-links { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.review-kept-pages { display: grid; gap: 8px; min-width: 0; margin-top: 20px; padding-top: 16px; border-top: 2px solid var(--line); }
+.review-kept-pages .review-links { gap: 4px; padding-left: 20px; list-style: disc; }
 .review-choices { display: grid; gap: 12px; min-width: 0; }
 .review-choices > p { margin: 0; }
 .review-choice-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
