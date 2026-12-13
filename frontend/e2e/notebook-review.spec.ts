@@ -34,6 +34,7 @@ type Mock = {
   truncated: boolean;
   calls: string[];
   keep?: Refusal;
+  keepSome?: Refusal;
   discard?: Refusal;
   restore?: Refusal;
   load?: Refusal;
@@ -55,6 +56,12 @@ const cantKeepSentences = {
   unread: "Factory couldn't read this page's changes. Discard these changes, then ask the agent again.",
 };
 const keepRefusedUnsupported = "Factory can't keep this result. It changes files outside the notebook's pages, or a page Factory cannot read. Discard it instead.";
+const keepRestShots = resolve(process.cwd(), '..', '.local', 'keep-rest-shots');
+const keepRestButton = 'Keep the 3 pages that can be kept';
+const keepRestAsk = "Keep the 3 pages that can be kept? Shared links can't be kept, so it is left out and not changed. You can restore the version before this from History.";
+const keepRestYes = 'Yes, keep the 3 pages';
+const keepRestNotice = 'Kept 3 pages. Shared links was left out, so it is not in your notebook.';
+const keepRestLeftOut = "This page is a link to another file, which Factory can't show or keep. It will be left out if you keep the rest.";
 
 // freshMock is a result with a new page, a changed page, a removed page and a page Factory cannot keep.
 function freshMock(): Mock {
@@ -93,6 +100,13 @@ function freshMock(): Mock {
   };
 }
 
+// keepableMock is freshMock without the page Factory cannot keep, so the whole result can be kept.
+function keepableMock(): Mock {
+  const mock = freshMock();
+  mock.pages = mock.pages.filter((item) => !item.problem);
+  return mock;
+}
+
 // reviewBody is the review as the Worker sends it through the server, including its truncation fields.
 function reviewBody(mock: Mock) {
   return {
@@ -119,7 +133,10 @@ async function serveNotebook(route: Route, mock: Mock) {
     return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'This result is not in this notebook.' } } });
   }
   const action = parts[3] ?? '';
-  mock.calls.push(action || 'review');
+  // A Keep whose body asks to keep the pages that can be kept is recorded as keep-rest, so a test can tell it apart.
+  const body = request.postData() ? request.postDataJSON() : null;
+  const keepRest = action === 'keep' && body?.skip_pages_with_problems === true;
+  mock.calls.push(keepRest ? 'keep-rest' : action || 'review');
   if (action === '') {
     // A load with no code answers with the raw message as plain text, which is not an error body the page can read.
     if (mock.load && !mock.load.code) return route.fulfill({ status: mock.load.status, contentType: 'text/plain', body: mock.load.message });
@@ -127,7 +144,7 @@ async function serveNotebook(route: Route, mock: Mock) {
     if (mock.gone) return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: goneMessage } } });
     return route.fulfill({ json: reviewBody(mock) });
   }
-  const refusal = action === 'keep' ? mock.keep : action === 'discard' ? mock.discard : mock.restore;
+  const refusal = keepRest ? mock.keepSome : action === 'keep' ? mock.keep : action === 'discard' ? mock.discard : mock.restore;
   // A slow answer keeps the action in progress, so a second click can land while it is busy.
   if (mock.delayMs) await new Promise((resolve) => setTimeout(resolve, mock.delayMs));
   if (refusal) {
@@ -210,12 +227,13 @@ test('the review shows new, changed and removed pages as readable Before and Aft
   await expect(removed.locator('.review-label', { hasText: 'Removed' })).toHaveCount(0);
   await expect(removed).toContainText('Check the boiler.');
   const problem = list.locator(':scope > li').filter({ hasText: 'Shared links' });
-  await expect(problem.locator('.review-status')).toHaveText("Can't keep");
-  await expect(problem.locator('.review-problem')).toHaveText(cantKeepSentences.link);
-  await expect(page.locator('.review-cannot-keep')).toHaveText("1 page can't be kept. Factory keeps a result only when every page in it can be kept, so Keep won't save any of these changes. Discard these changes, then hand the work to an agent again.");
+  await expect(problem.locator('.review-status')).toHaveText('Will be left out');
+  await expect(problem.locator('.review-problem')).toHaveText(keepRestLeftOut);
+  await expect(page.locator('.review-cannot-keep')).toHaveText("1 page can't be kept (Shared links), so it will be left out if you keep the rest. The other 3 pages can be kept.");
   await expect(page.locator('.review code, .review pre')).toHaveCount(0);
   await expect(page.getByText('Some of this review is left out.')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: keepRestButton, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
   await checkScreen(page, 'review', { dir: reviewShots });
 });
@@ -231,15 +249,13 @@ test('each reason a page cannot be kept gives its sentence, and a summary sits a
     { title: 'Long page', problem: cantKeepSentences.large, path: 'pages/long.md' },
     { title: 'Unreadable page', problem: cantKeepSentences.unread, path: 'pages/unreadable.md' },
   ];
-  mock.pages = [
-    ...reasons.map((reason) => ({ path: reason.path, title: reason.title, status: 'changed', problem: reason.problem, regions: [] })),
-    freshMock().pages[0],
-  ];
+  // Every page has a problem, so no page can be kept and the plain Keep is the one offered.
+  mock.pages = reasons.map((reason) => ({ path: reason.path, title: reason.title, status: 'changed', problem: reason.problem, regions: [] }));
   mock.keep = { status: 422, code: 'result_unsupported', message: keepRefusedUnsupported };
   await openResult(page, mock);
   const list = page.getByRole('list', { name: 'Changed pages', exact: true });
-  await expect(list.locator(':scope > li')).toHaveCount(6);
-  await expect(page.locator('.review-summary')).toHaveText('This result adds 1 page (Questions for the builder) and changes 5 pages (Outside pages, Shared link page, Picture page and 2 more).');
+  await expect(list.locator(':scope > li')).toHaveCount(5);
+  await expect(page.locator('.review-summary')).toHaveText('This result changes 5 pages (Outside pages, Shared link page, Picture page and 2 more).');
   for (const reason of reasons) {
     const item = list.locator(':scope > li').filter({ hasText: reason.title });
     await expect(item.locator('.review-status')).toHaveText("Can't keep");
@@ -280,7 +296,7 @@ test('a truncated review says so and gives the reason in plain words', async ({ 
 });
 
 test('Keep asks first, then keeps the result, names the changed pages and offers Restore the version before this', async ({ page }) => {
-  const mock = freshMock();
+  const mock = keepableMock();
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await expect(page.getByText('Keep these changes in your notebook. You can restore the version before this from History.')).toBeVisible();
@@ -304,7 +320,7 @@ test('Keep asks first, then keeps the result, names the changed pages and offers
 });
 
 test('Keep refused because some pages changed names the pages, offers Discard, and keeps nothing', async ({ page }) => {
-  const mock = freshMock();
+  const mock = keepableMock();
   mock.keep = {
     status: 409,
     code: 'notebook_changes_clash',
@@ -325,7 +341,7 @@ test('Keep refused because some pages changed names the pages, offers Discard, a
 });
 
 test('Keep refused because the result is already kept shows the server message and offers Restore', async ({ page }) => {
-  const mock = freshMock();
+  const mock = keepableMock();
   mock.keep = { status: 409, code: 'result_kept', message: 'This result is already kept. Use Restore instead.' };
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
@@ -474,7 +490,7 @@ test('a code project job still shows its folder result with Apply and Undo, and 
 });
 
 test('Keep refused because the result was restored shows the server message and keeps nothing', async ({ page }) => {
-  const mock = freshMock();
+  const mock = keepableMock();
   mock.keep = { status: 409, code: 'result_restored', message: 'This result was kept and then restored. Hand the work to an agent again to redo it.' };
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
@@ -498,7 +514,7 @@ test('Discard refused because the result was restored shows the server message a
 });
 
 test('Keep refused as unsupported shows the server message and offers Discard', async ({ page }) => {
-  const mock = freshMock();
+  const mock = keepableMock();
   const message = "Factory can't keep this result. It changes files outside the notebook's pages, or a page Factory cannot read. Discard it instead.";
   mock.keep = { status: 422, code: 'result_unsupported', message };
   await openResult(page, mock);
@@ -520,7 +536,7 @@ test('Restore refused because the result is not kept shows the server message', 
 });
 
 test('Keep refused because the notebook is full shows the server message and keeps nothing', async ({ page }) => {
-  const mock = freshMock();
+  const mock = keepableMock();
   mock.keep = { status: 409, code: 'notebook_full', message: 'This notebook is full (200 pages).' };
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
@@ -530,7 +546,7 @@ test('Keep refused because the notebook is full shows the server message and kee
 });
 
 test('a review that fails to load says so and retries when asked', async ({ page }) => {
-  const mock = freshMock();
+  const mock = keepableMock();
   mock.load = { status: 503, code: '', message: 'service unavailable' };
   await openResult(page, mock);
   await expect(page.getByRole('alert')).toHaveText(loadFailure);
@@ -549,11 +565,77 @@ test('an answer the page cannot read shows the plain load failure, not a raw err
 });
 
 test('a double click on Yes, keep sends one request', async ({ page }) => {
-  const mock = freshMock();
+  const mock = keepableMock();
   mock.delayMs = 400;
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).dblclick();
   await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
   expect(mock.calls.filter((call) => call === 'keep')).toHaveLength(1);
+});
+
+// A mixed result offers Keep of the pages that can be kept. It asks first and names the page left out, then keeps
+// only the pages that can be kept as one version. The screenshots show the mixed review, the confirm panel and the
+// result after Keep, in both colour schemes at both widths.
+test('a mixed result offers Keep the pages that can be kept, asks first, and keeps only those pages', async ({ page }) => {
+  const mock = freshMock();
+  await openResult(page, mock);
+  await checkScreen(page, 'mixed-before', { dark: true, dir: keepRestShots });
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: keepRestButton, exact: true }).click();
+  await expect(page.getByText(keepRestAsk, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: keepRestYes, exact: true })).toBeFocused();
+  expect(mock.calls).toEqual(['review']);
+  await checkScreen(page, 'mixed-confirm', { dark: true, dir: keepRestShots });
+  await page.getByRole('button', { name: keepRestYes, exact: true }).click();
+  const notice = page.getByRole('status').filter({ hasText: keepRestNotice });
+  await expect(notice).toBeVisible();
+  await expect(notice).toBeFocused();
+  expect(mock.calls).toEqual(['review', 'keep-rest']);
+  expect(mock.kept).toBe(true);
+  const links = page.getByRole('list', { name: 'Changed pages in your notebook', exact: true });
+  await expect(links.locator(':scope > li')).toHaveCount(2);
+  await expect(links.getByRole('link', { name: 'Questions for the builder', exact: true })).toHaveAttribute('href', '#notebook/house-plan/questions.md');
+  await expect(links.getByRole('link', { name: 'Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md');
+  await expect(links.getByRole('link', { name: 'Shared links', exact: true })).toHaveCount(0);
+  const left = page.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li').filter({ hasText: 'Shared links' });
+  await expect(left.locator('.review-status')).toHaveText('Left out');
+  await expect(page.locator('.review-problem')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: keepRestButton, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
+  await checkScreen(page, 'mixed-kept', { dark: true, dir: keepRestShots });
+});
+
+// A problem outside pages/ refuses the whole result, so Keep of the pages that can be kept is not offered. The old
+// all-or-nothing summary and the plain Keep stay, and the server's refusal is shown if it is pressed.
+test('a mixed result with a file outside pages/ does not offer Keep of the pages that can be kept', async ({ page }) => {
+  const mock = freshMock();
+  mock.pages.push({ path: 'notes.txt', title: 'Outside pages', status: 'added', problem: cantKeepSentences.outside, regions: [] });
+  mock.keep = { status: 422, code: 'result_unsupported', message: keepRefusedUnsupported };
+  await openResult(page, mock);
+  await expect(page.locator('.review-summary')).toHaveText('This result adds 2 pages (Questions for the builder and Outside pages), changes 2 pages (Renovation plan and Shared links) and removes 1 page (Old notes).');
+  await expect(page.locator('.review-cannot-keep')).toHaveText("2 pages can't be kept. Factory keeps a result only when every page in it can be kept, so Keep won't save any of these changes. Discard these changes, then hand the work to an agent again.");
+  await expect(page.getByRole('button', { name: keepRestButton, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /that can be kept/ })).toHaveCount(0);
+  const outside = page.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li').filter({ hasText: 'Outside pages' });
+  await expect(outside.locator('.review-status')).toHaveText("Can't keep");
+  await expect(outside.locator('.review-problem')).toHaveText(cantKeepSentences.outside);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
+  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(keepRefusedUnsupported);
+  expect(mock.kept).toBe(false);
+  expect(mock.calls).toEqual(['review', 'keep']);
+});
+
+// The server checks a Keep of the pages that can be kept again. A refusal shows its message and keeps nothing.
+test('a mixed result that the server refuses to keep shows the message and keeps nothing', async ({ page }) => {
+  const mock = freshMock();
+  mock.keepSome = { status: 422, code: 'result_unsupported', message: keepRefusedUnsupported };
+  await openResult(page, mock);
+  await page.getByRole('button', { name: keepRestButton, exact: true }).click();
+  await page.getByRole('button', { name: keepRestYes, exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText(keepRefusedUnsupported);
+  expect(mock.kept).toBe(false);
+  expect(mock.calls).toEqual(['review', 'keep-rest']);
+  await expect(page.getByRole('button', { name: keepRestButton, exact: true })).toBeVisible();
 });
