@@ -48,12 +48,12 @@ func TestAlertLinksOpenTheNotebookReviewForTheOperatorOnly(t *testing.T) {
 	if review.Link != wantLink {
 		t.Errorf("notebook alert link = %q, want %q", review.Link, wantLink)
 	}
-	if review.Title != `"Plan the bathroom" is ready for review` || strings.Contains(review.Body, "tiles") {
+	if review.Title != `"Plan the bathroom" in Home plan is ready for review` || strings.Contains(review.Body, "tiles") {
 		t.Errorf("notebook alert = %+v, want the review wording without the request's second line", review)
 	}
 
 	question := handler.alertForThread("admin", notebookThread.Thread.ID, link, true, true)
-	if question.Link != link || question.Title != `"Plan the bathroom" needs your answer` {
+	if question.Link != link || question.Title != `"Plan the bathroom" in Home plan needs your answer` {
 		t.Errorf("question alert = %+v, want the front page link and the existing question wording", question)
 	}
 
@@ -71,5 +71,102 @@ func TestAlertLinksOpenTheNotebookReviewForTheOperatorOnly(t *testing.T) {
 	}
 	if quiet := handler.alertForThread("admin", notebookThread.Thread.ID, "", false, true); quiet.Link != "" {
 		t.Errorf("alert without a link = %q, want none", quiet.Link)
+	}
+}
+
+// TestPhoneAlertsNameTheNotebookForOperatorHandOffs checks that a named alert for the operator's hand-off to a
+// ready notebook names the notebook for every outcome. An unnamed alert, another person's alert, and a
+// request to a project keep the wording they had before the notebook name was added.
+func TestPhoneAlertsNameTheNotebookForOperatorHandOffs(t *testing.T) {
+	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	handler := notebookTestHandler(t, &clock)
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
+		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook", Title: "House renovation plan"},
+		{Name: "widget", State: "ready", Kind: "project"},
+	}})
+	manager := handler.manager.(*restjobs.LocalManager)
+	const link = "https://factory.example/ui/"
+	const task = "Price the kitchen tiles\nwith two quotes"
+
+	finish := func(t *testing.T, key, repository, task string, status restjobs.Status) (threadID, jobID string) {
+		t.Helper()
+		thread, _, err := manager.AdmitThreadAs(key, "admin", restjobs.Request{Repository: repository, Task: task})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := manager.ClaimNextAttempt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := manager.FinishAttempt(claim.Attempt, status); err != nil {
+			t.Fatal(err)
+		}
+		return thread.Thread.ID, claim.Job.ID
+	}
+	const kitchen = `"Price the kitchen tiles" in House renovation plan`
+	reviewThread, reviewJob := finish(t, "name-review", "plan", task, restjobs.StatusSucceeded)
+	failedThread, _ := finish(t, "name-failed", "plan", task, restjobs.StatusFailed)
+	canceledThread, _ := finish(t, "name-canceled", "plan", task, restjobs.StatusCanceled)
+	projectThread, _ := finish(t, "name-project", "widget", "Fix footer\nnow", restjobs.StatusSucceeded)
+
+	named := []struct {
+		name        string
+		thread      string
+		link        string
+		needsAnswer bool
+		wantTitle   string
+		wantLink    string
+	}{
+		{"review", reviewThread, link, false, kitchen + " is ready for review", link + "#notebook/plan/result/" + reviewJob},
+		{"needs answer", reviewThread, link, true, kitchen + " needs your answer", link},
+		{"failed", failedThread, link, false, kitchen + " stopped with a problem", link},
+		{"canceled", canceledThread, link, false, kitchen + " was canceled", link},
+		{"finished without a link", reviewThread, "", false, kitchen + " is finished", ""},
+	}
+	for _, tc := range named {
+		t.Run(tc.name, func(t *testing.T) {
+			message := handler.alertForThread("admin", tc.thread, tc.link, tc.needsAnswer, true)
+			if message.Title != tc.wantTitle || message.Link != tc.wantLink {
+				t.Fatalf("alert = %+v, want title %q and link %q", message, tc.wantTitle, tc.wantLink)
+			}
+		})
+	}
+
+	unnamed := handler.alertForThread("admin", reviewThread, link, false, false)
+	if unnamed.Title != "A request is finished" || unnamed.Link != link {
+		t.Errorf("unnamed alert = %+v, want the unnamed finished wording and the front page link", unnamed)
+	}
+	if strings.Contains(unnamed.Title+unnamed.Body+unnamed.Link, "House") || strings.Contains(unnamed.Title+unnamed.Body+unnamed.Link, "plan") {
+		t.Errorf("unnamed alert named the notebook: %+v", unnamed)
+	}
+
+	other := handler.alertForThread("alice", reviewThread, link, false, true)
+	if strings.Contains(other.Title+other.Body, "House") || other.Link != link {
+		t.Errorf("another person's alert = %+v, want no notebook name and the front page link", other)
+	}
+
+	project := handler.alertForThread("admin", projectThread, link, false, true)
+	if project.Title != `"Fix footer" is finished` || project.Link != link {
+		t.Errorf("project alert = %+v, want the unchanged request wording", project)
+	}
+}
+
+// TestAlertSubjectKeepsTheNotebookAndTheWholeTitleWithinTheLimit checks that a long request title is
+// shortened so the notebook name still shows and the subject stays within maxAlertTitleRunes.
+func TestAlertSubjectKeepsTheNotebookAndTheWholeTitleWithinTheLimit(t *testing.T) {
+	long := strings.Repeat("request ", 30)
+	notebook := strings.Repeat("notebook ", 20)
+	subject := alertSubject(long, notebook)
+	if got := len([]rune(subject)); got > maxAlertTitleRunes {
+		t.Fatalf("subject has %d runes, want at most %d: %q", got, maxAlertTitleRunes, subject)
+	}
+	if !strings.Contains(subject, " in notebook notebook") {
+		t.Fatalf("subject %q does not name the notebook", subject)
+	}
+	if got := alertSubject("Short", " \t\n"); got != `"Short"` {
+		t.Fatalf("blank notebook subject = %q, want the quoted request only", got)
+	}
+	if alertSubject("Short", "") != `"Short"` {
+		t.Fatalf("unnamed subject = %q, want the quoted request only", alertSubject("Short", ""))
 	}
 }
