@@ -1026,7 +1026,9 @@
             "finished": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
             "needs_attention": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
             "in_progress": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
-            "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } }
+            "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/DigestItem" } },
+            "reminders": { "type": "array", "description": "Dated lines from the operator's notebooks that fall in the viewed week, or are overdue when it is the current week. Only for the operator. Omitted when there are none.", "items": { "$ref": "#/components/schemas/DigestReminder" } },
+            "reminders_truncated": { "type": "boolean", "description": "Only for the operator. True when more dated lines exist than the list shows, or when more than 20 notebooks exist and some were not asked." }
           } } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
@@ -1791,6 +1793,20 @@
           "pull_request": { "type": "object", "description": "Only for the Thread's submitter, on finished Threads.", "required": [ "url", "number" ], "properties": { "url": { "type": "string" }, "number": { "type": "integer" } } },
           "notebook": { "type": "string", "description": "Notebook name, for a hand-off to a notebook. Only for the operator who submitted it; project is then empty." },
           "review_job_id": { "type": "string", "description": "The hand-off whose changes wait for the operator's review. Only for the operator who submitted it." }
+        }
+      },
+      "DigestReminder": {
+        "type": "object",
+        "required": [ "notebook", "notebook_title", "page", "page_title", "line", "text", "date" ],
+        "properties": {
+          "notebook": { "type": "string" },
+          "notebook_title": { "type": "string" },
+          "page": { "type": "string", "description": "Page file name, such as plan.md." },
+          "page_title": { "type": "string" },
+          "line": { "type": "integer", "description": "1-based line number in the page." },
+          "text": { "type": "string", "description": "The line without its list prefix and date marker, at most 120 characters." },
+          "date": { "type": "string", "format": "date" },
+          "overdue": { "type": "boolean", "description": "True when the date is before the viewed week, which is the current week." }
         }
       },
       "ThreadNotificationPage": {

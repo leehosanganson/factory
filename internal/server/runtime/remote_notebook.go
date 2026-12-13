@@ -303,6 +303,12 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(map[string][]string{"short_ids": shortIDs})
+	case "reminders":
+		reminders, err := folder.PageReminders(ctx, call.Notebook)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(reminders)
 	case "combine_check":
 		var args struct {
 			ShortID string `json:"short_id"`

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { threadLabel } from './thread-board';
-import { notebookResultHref } from './notebooks';
+import { notebookPageHref, notebookResultHref } from './notebooks';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
 // Owner fields are the request's owner label, shown to the same viewers the board shows it to; an unassigned request has none.
 export type DigestItem = { id: string; status: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
+// DigestReminder is a dated line from one of the operator's notebooks. Overdue is true when its date is before the viewed week, which is the current week.
+export type DigestReminder = { notebook: string; notebook_title: string; page: string; page_title: string; line: number; text: string; date: string; overdue?: boolean };
 export type Digest = {
   truncated: boolean;
   week_start: string;
@@ -20,12 +22,19 @@ export type Digest = {
   needs_attention: DigestItem[];
   in_progress: DigestItem[];
   waiting: DigestItem[];
+  reminders?: DigestReminder[];
+  reminders_truncated?: boolean;
 };
 
 // dayFrom reads a YYYY-MM-DD week day as a local calendar day, so the label matches the viewer's zone.
 function dayFrom(value: string) {
   const [year, month, day] = value.split('-').map(Number);
   return new Date(year, month - 1, day);
+}
+
+// reminderDay names a reminder's date as "Fri 18 Dec", whatever the viewer's language.
+function reminderDay(value: string) {
+  return dayFrom(value).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 const dayWords: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' };
@@ -69,6 +78,7 @@ export function countSentence(counts: Digest['counts']) {
 }
 
 const truncatedNote = 'Only the most recent requests were checked, so older ones may be missing from this week.';
+const remindersTruncatedNote = 'More dated notes exist than this list shows.';
 
 // ownerSuffix adds "Owner: <name>" to a line of the copy text, and nothing for an unassigned request.
 function ownerSuffix(item: DigestItem) {
@@ -80,6 +90,15 @@ export function digestText(digest: Digest) {
   const phrase = weekPhrase(digest);
   const lines = [`Factory: what got done, ${weekLabel(digest)}`, countSentence(digest.counts), ''];
   if (digest.truncated) lines.push(truncatedNote, '');
+  if (digest.reminders?.length) {
+    lines.push('Coming up');
+    for (const reminder of digest.reminders) {
+      const overdue = reminder.overdue ? ` · Overdue since ${reminderDay(reminder.date)}` : '';
+      lines.push(`- ${reminder.text} · ${reminderDay(reminder.date)} · ${reminder.notebook_title}, ${reminder.page_title}${overdue}`);
+    }
+    if (digest.reminders_truncated) lines.push(remindersTruncatedNote);
+    lines.push('');
+  }
   const section = (heading: string, items: DigestItem[], describe: (item: DigestItem) => string) => {
     lines.push(heading);
     if (!items.length) lines.push(`- Nothing ${phrase}`);
@@ -106,7 +125,7 @@ function Line({ title, meta }: { title: string; meta: ReactNode[] }) {
   const parts = meta.filter(Boolean);
   return <>
     <span className="digest-title">{title}</span>
-    {parts.length > 0 && <span className="digest-meta">{parts.map((part, index) => <span key={index}>{index > 0 && ' · '}{part}</span>)}</span>}
+    {parts.length > 0 && <span className="digest-meta">{parts.map((part, index) => <span key={index} className={typeof part === 'string' ? undefined : 'digest-keep'}>{index > 0 && <>{' '}<span aria-hidden="true">{'· '}</span></>}{part}</span>)}</span>}
   </>;
 }
 
@@ -203,10 +222,22 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     {digest && <>
       <p className="digest-counts" aria-live="polite">{countSentence(digest.counts)}</p>
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
+      {!!digest.reminders?.length && <section className="digest-group" aria-labelledby="digest-coming-up">
+        <h2 id="digest-coming-up">Coming up <span className="digest-count">{digest.reminders.length}</span></h2>
+        <ul className="digest-list">{digest.reminders.map((reminder) => <li key={`${reminder.notebook}/${reminder.page}/${reminder.line}`} data-reminder>
+          <Line title={reminder.text} meta={[
+            reminderDay(reminder.date),
+            `${reminder.notebook_title}, ${reminder.page_title}`,
+            reminder.overdue && <span className="digest-tag" key="overdue">Overdue</span>,
+            <a href={notebookPageHref(reminder.notebook, reminder.page)}>Open page</a>,
+          ]} />
+        </li>)}</ul>
+        {digest.reminders_truncated && <p className="muted">{remindersTruncatedNote}</p>}
+      </section>}
       {!empty && <label className="digest-group-toggle"><input type="checkbox" checked={groupByOwner} onChange={(event) => setGroupByOwner(event.currentTarget.checked)}/> Group by owner</label>}
       {empty ? <div className="digest-empty">{digest.truncated
         ? <><h2>Nothing found among the most recent requests</h2><p className="muted">Older requests were not checked, so one may still belong to {weekPhrase(digest)}. Use Previous week to look back.</p></>
-        : <><h2>{`Nothing happened ${weekPhrase(digest)}`}</h2><p className="muted">No requests finished, needed you, were in progress, or were waiting to start {weekPhrase(digest)}. Use Previous week to look back.</p></>}</div> : <>
+        : <><h2>{`No requests ${weekPhrase(digest)}`}</h2><p className="muted">No requests finished, needed you, were in progress, or were waiting to start {weekPhrase(digest)}. Use Previous week to look back.</p></>}</div> : <>
         {groupByOwner ? digestOwnerGroups(digest).map((group, index) => <section className="digest-group" key={group.key || 'none'} aria-labelledby={`digest-owner-${index}`}>
           <h2 id={`digest-owner-${index}`}>{group.name} <span className="digest-count">{group.entries.length}</span></h2>
           <ul className="digest-list">{group.entries.map(({ item, status }) => <li key={`${status}-${item.id}`} data-digest-id={item.id}><Line title={threadLabel(item)} meta={[status]}/></li>)}</ul>

@@ -43,6 +43,11 @@ func TestDigestAsksTheNotebookWhichResultsWaitForReview(t *testing.T) {
 	}
 	data, _ := json.Marshal(map[string][]string{"short_ids": {claim.Job.ID[:8]}})
 	notebookWorkerSync(handler, notebookResultDTO{ID: call.ID, OK: true, Message: "Listed.", Data: data})
+	reminders := awaitNotebookCall(t, handler)
+	if reminders.Kind != "reminders" {
+		t.Fatalf("second call = %+v, want reminders", reminders)
+	}
+	notebookWorkerSync(handler, notebookResultDTO{ID: reminders.ID, OK: true, Message: "Listed.", Data: []byte(`{"reminders":[],"truncated":false}`)})
 	response := <-answered
 	if response.Code != http.StatusOK {
 		t.Fatalf("digest status = %d body = %s", response.Code, response.Body.String())

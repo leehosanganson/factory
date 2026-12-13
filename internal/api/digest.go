@@ -1,7 +1,9 @@
 package restapi
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -76,9 +78,100 @@ type digestResponse struct {
 	NeedsAttention []digestItem `json:"needs_attention"`
 	InProgress     []digestItem `json:"in_progress"`
 	Waiting        []digestItem `json:"waiting"`
+	// Reminders are the operator's dated notebook lines for the viewed week, and overdue ones on the current week. Operator-only.
+	Reminders          []digestReminder `json:"reminders,omitempty"`
+	RemindersTruncated bool             `json:"reminders_truncated,omitempty"`
 }
 
 const digestDateLayout = "2006-01-02"
+
+// digestMaxReminderNotebooks bounds how many notebooks one digest asks for dated lines.
+const digestMaxReminderNotebooks = 20
+
+// digestMaxReminders caps the dated lines one digest shows.
+const digestMaxReminders = 50
+
+// digestRemindersBudget bounds the whole dated-lines pass of one digest load, across every notebook's call.
+// A variable so tests can shorten it.
+var digestRemindersBudget = 3 * time.Second
+
+// digestReminder is a dated line of a notebook page that falls in the viewed week, or that is overdue on the
+// current week. Operator-only.
+type digestReminder struct {
+	Notebook      string `json:"notebook"`
+	NotebookTitle string `json:"notebook_title"`
+	Page          string `json:"page"`
+	PageTitle     string `json:"page_title"`
+	Line          int    `json:"line"`
+	Text          string `json:"text"`
+	Date          string `json:"date"`
+	Overdue       bool   `json:"overdue,omitempty"`
+}
+
+// notebookReminderLine is one dated line as a notebook's Worker answers it.
+type notebookReminderLine struct {
+	Page      string `json:"page"`
+	PageTitle string `json:"page_title"`
+	Line      int    `json:"line"`
+	Text      string `json:"text"`
+	Date      string `json:"date"`
+}
+
+// digestRemindersFor asks each ready notebook, in turn, for its dated lines. A line is shown when its date falls in the
+// viewed week, or when it is before that week and the viewed week is the current one. A notebook whose Worker does
+// not answer contributes nothing. truncated reports that notebooks or lines were left out.
+//
+// The notebooks are asked one at a time, all under one digestRemindersBudget. The first call that does not
+// answer, whether it timed out, found no Worker, or ran out of budget, ends the pass without a notice, so a
+// silent Worker costs one wait rather than one per notebook. The digest then shows the lines it has so far.
+func (h *Handler) digestRemindersFor(r *http.Request, window digestWindow, currentWeek time.Time) ([]digestReminder, bool) {
+	notebooks := h.readyNotebooks()
+	truncated := len(notebooks) > digestMaxReminderNotebooks
+	if truncated {
+		notebooks = notebooks[:digestMaxReminderNotebooks]
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), digestRemindersBudget)
+	defer cancel()
+	probe := r.WithContext(ctx)
+	overdueShown := window.start.Equal(currentWeek)
+	var reminders []digestReminder
+	for _, notebook := range notebooks {
+		data, ok, _ := h.answerNotebookCall(probe, "reminders", notebook.Name, map[string]string{})
+		if !ok {
+			break
+		}
+		var answer struct {
+			Reminders []notebookReminderLine `json:"reminders"`
+			Truncated bool                   `json:"truncated"`
+		}
+		if err := json.Unmarshal(data, &answer); err != nil {
+			continue
+		}
+		truncated = truncated || answer.Truncated
+		for _, line := range answer.Reminders {
+			date, err := time.ParseInLocation(digestDateLayout, line.Date, window.location)
+			if err != nil {
+				continue
+			}
+			overdue := date.Before(window.start)
+			if overdue && !overdueShown || !overdue && !window.contains(date) {
+				continue
+			}
+			reminders = append(reminders, digestReminder{Notebook: notebook.Name, NotebookTitle: notebook.Title, Page: line.Page, PageTitle: line.PageTitle, Line: line.Line, Text: line.Text, Date: line.Date, Overdue: overdue})
+		}
+	}
+	slices.SortFunc(reminders, compareDigestReminders)
+	if len(reminders) > digestMaxReminders {
+		reminders = reminders[:digestMaxReminders]
+		truncated = true
+	}
+	return reminders, truncated
+}
+
+// compareDigestReminders orders reminders by date, then notebook, page and line.
+func compareDigestReminders(a, b digestReminder) int {
+	return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(a.Notebook, b.Notebook), cmp.Compare(a.Page, b.Page), cmp.Compare(a.Line, b.Line))
+}
 
 // digestMaxThreadPages bounds the Thread scan per request: 50 pages of MaxThreadListLimit Threads.
 // Threads are listed by admission order, not by update time, so the week cannot end the scan early.
@@ -335,5 +428,8 @@ func (h *Handler) getDigest(w http.ResponseWriter, r *http.Request, caller rests
 	}
 	digest.Truncated = truncated
 	digest.CurrentWeek = startOfDigestWeek(now, window.location).Format(digestDateLayout)
+	if caller.Role == "operator" {
+		digest.Reminders, digest.RemindersTruncated = h.digestRemindersFor(r, window, startOfDigestWeek(now, window.location))
+	}
 	writeJSON(w, http.StatusOK, digest)
 }

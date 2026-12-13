@@ -141,7 +141,7 @@ test.describe('weekly digest', () => {
     await expect(page.locator('.digest-week')).toContainText('Nov 23, 2026');
     await expect(page.locator('.review-kicker')).toHaveText('Week of Nov 23');
     await expect(page.locator('.digest-counts')).toHaveText('0 finished, 0 need you, 0 in progress, 0 waiting to start');
-    await expect(page.getByRole('heading', { name: 'Nothing happened that week' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No requests that week' })).toBeVisible();
     await expect(page.locator('.digest-empty')).toContainText('finished, needed you, were in progress, or were waiting to start');
     await expect(page.locator('.digest-list')).toHaveCount(0);
     await shoot(page, 'digest-empty-week.png');

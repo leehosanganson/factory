@@ -249,6 +249,11 @@ export function notebookHref(name: string): string {
   return `#notebook/${encodeURIComponent(name)}`;
 }
 
+// notebookPageHref links to one page of a notebook. file is the page file name, such as plan.md.
+export function notebookPageHref(name: string, file: string): string {
+  return `${notebookHref(name)}/${encodeURIComponent(file)}`;
+}
+
 // notebookResultHref links to one agent result's review.
 export function notebookResultHref(name: string, jobID: string): string {
   return `${notebookHref(name)}/result/${encodeURIComponent(jobID)}`;
@@ -1239,7 +1244,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
       {editing && (
         <form className="page-editor" onSubmit={save}>
           <label htmlFor="page-text">Page text</label>
-          <p id="page-text-hint" className="muted page-text-hint">Use # for a heading, - for a list, and **bold** for bold text.</p>
+          <p id="page-text-hint" className="muted page-text-hint">Use # for a heading, - for a list, and **bold** for bold text. Add @2026-12-18 to a line to see it on This week.</p>
           <div className="page-editor-tabs" role="group" aria-label="Editor view">
             <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'write'} onClick={() => setView('write')}>Write</button>
             <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>Preview</button>
