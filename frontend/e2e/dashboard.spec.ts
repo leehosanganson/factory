@@ -90,7 +90,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   const queueJob = page.getByRole('button', { name: 'Send request', exact: true });
   await expect(queueJob).toBeDisabled();
   await expect(queueJob).toHaveClass('setup-blocked');
-  await expect(queueJob).toHaveAccessibleDescription(/You cannot send a request yet/);
+  await expect(queueJob).toHaveAccessibleDescription(/AI model setup is not finished, so this request cannot be sent yet/);
   await expect(page.locator('#task')).toHaveValue('Keep this draft');
   await page.getByRole('link', { name: 'Open AI model settings' }).first().click();
   await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
