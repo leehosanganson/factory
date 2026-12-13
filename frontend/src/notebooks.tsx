@@ -1465,9 +1465,9 @@ const reviewStatusWords: Record<string, string> = { added: 'New page', changed: 
 const reviewCannotKeep = "Can't keep";
 const reviewLeftOut = 'Left out';
 const reviewWillBeLeftOut = 'Will be left out';
-// cannotKeepWords summarises the pages Factory cannot keep, above Keep. The server keeps a result only when
-// every page in it can be kept, so Keep saves none of the result while any page is listed here.
-const cannotKeepWords = (count: number) => `${count === 1 ? '1 page' : `${count} pages`} can't be kept. Factory keeps a result only when every page in it can be kept, so Keep won't save any of these changes. Discard these changes, then hand the work to an agent again.`;
+// cannotKeepWords summarises the pages Factory cannot keep, above Discard. The server keeps a result only when
+// every page in it can be kept, so Keep is not offered while any page is listed here.
+const cannotKeepWords = (count: number) => `${count === 1 ? '1 page' : `${count} pages`} can't be kept. Factory keeps a result only when every page in it can be kept, so this result can't be kept. Discard these changes, then hand the work to an agent again.`;
 // cannotKeepSomeWords is the summary when some pages can be kept: it names the pages that will be left out.
 const cannotKeepSomeWords = (left: ReviewPage[], keepable: number) => `${pageCount(left.length)} can't be kept (${nameList(left.map(pageTitleOf))}), so ${left.length === 1 ? 'it will' : 'they will'} be left out if you keep the rest. The other ${pageCount(keepable)} can be kept.`;
 // keepSomeAsk is the question before Keep of the pages that can be kept, and what happens to the rest.
@@ -1503,6 +1503,7 @@ const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
 const reviewMissingWords = 'This result is no longer saved. It may have been discarded.';
 const reviewHelp = 'Review what the agent changed. Nothing changes in your notebook until you choose Keep.';
+const reviewNoKeepHelp = 'Review what the agent changed. Nothing in this result has changed your notebook.';
 const reviewKeptHelp = 'You kept these changes. You can restore the version before this from here or from History.';
 const reviewRestoreHelp = 'This puts the changed pages back the way they were before you kept them.';
 const keepWords = 'Keep these changes in your notebook. You can restore the version before this from History.';
@@ -1674,6 +1675,8 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   // Some pages can be kept and the rest are pages Factory can leave out: Keep offers the pages that can be kept, and the
   // whole-result Keep is not offered. A problem outside pages/ still refuses the whole result, so the old summary stays.
   const keepSome = cannotKeep > 0 && keepablePages.length > 0 && cannotKeepPages.every(isSkippablePage);
+  // keepNone: the server would refuse the whole result, so Keep is not offered and Discard becomes the main action.
+  const keepNone = cannotKeep > 0 && !keepSome;
   const combining = combineJob !== undefined && (combineJob.status === 'queued' || combineJob.status === 'running' || combineJob.status === 'succeeded');
   const combineEnded = combineJob !== undefined && !combining;
   // Hand choices replace Combine once the combine has failed or has reached its limit.
@@ -1832,7 +1835,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   return (
     <section className="review" aria-labelledby={headingID} ref={sectionRef}>
       {heading}
-      {!closed && <p className="review-intro muted">{kept ? reviewKeptHelp : reviewHelp}</p>}
+      {!closed && <p className="review-intro muted">{kept ? reviewKeptHelp : keepNone && !clash && !elsewhere && !released ? reviewNoKeepHelp : reviewHelp}</p>}
       {review.combined && (
         <div className="review-combined">
           <p>{combinedWords}</p>
@@ -1927,10 +1930,10 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         <>
           {kept && <p className="muted review-restore-help">{reviewRestoreHelp}</p>}
           <div className="review-actions actions">
-            {!kept && !released && !clash && !elsewhere && !keepSome && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
+            {!kept && !released && !clash && !elsewhere && !keepSome && !keepNone && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
             {!kept && !released && !clash && !elsewhere && keepSome && <button type="button" data-action="keep-rest" onClick={() => setPending('keep-rest')} disabled={busy}>Keep the {pageCount(keepablePages.length)} that can be kept</button>}
             {!kept && !released && clash && !elsewhere && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
-            {!kept && <button type="button" className="secondary" data-action="discard" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
+            {!kept && <button type="button" className={keepNone && !clash && !elsewhere && !released ? undefined : 'secondary'} data-action="discard" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
             {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
             {askable && askThread && <button type="button" className="secondary" data-action="ask" ref={askButton} aria-expanded={askOpen} onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Ask for changes</button>}
           </div>

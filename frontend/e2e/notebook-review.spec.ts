@@ -265,9 +265,9 @@ test('the review shows new, changed and removed pages as readable Before and Aft
   await checkScreen(page, 'review', { dir: reviewShots });
 });
 
-// Each reason a page cannot be kept shows its own sentence under Can't keep, and a summary sits above Keep. Keep is
-// still offered, and the server refusal leaves the notebook unchanged.
-test('each reason a page cannot be kept gives its sentence, and a summary sits above Keep', async ({ page }) => {
+// Each reason a page cannot be kept shows its own sentence under Can't keep, and a summary sits above the actions. The
+// server would refuse the whole result, so Keep is not offered and Discard is the main action.
+test('each reason a page cannot be kept gives its sentence, and the result offers Discard instead of Keep', async ({ page }) => {
   const mock = freshMock();
   const reasons = [
     { title: 'Outside pages', problem: cantKeepSentences.outside, path: 'notes.txt' },
@@ -276,7 +276,7 @@ test('each reason a page cannot be kept gives its sentence, and a summary sits a
     { title: 'Long page', problem: cantKeepSentences.large, path: 'pages/long.md' },
     { title: 'Unreadable page', problem: cantKeepSentences.unread, path: 'pages/unreadable.md' },
   ];
-  // Every page has a problem, so no page can be kept and the plain Keep is the one offered.
+  // Every page has a problem, so no page can be kept.
   mock.pages = reasons.map((reason) => ({ path: reason.path, title: reason.title, status: 'changed', problem: reason.problem, regions: [] }));
   mock.keep = { status: 422, code: 'result_unsupported', message: keepRefusedUnsupported };
   await openResult(page, mock);
@@ -290,19 +290,21 @@ test('each reason a page cannot be kept gives its sentence, and a summary sits a
   }
   const summary = page.locator('.review-cannot-keep');
   await expect(summary).toContainText("5 pages can't be kept.");
-  await expect(summary).toContainText("Keep won't save any of these changes.");
-  const keep = page.getByRole('button', { name: 'Keep these changes', exact: true });
-  await expect(keep).toBeVisible();
+  await expect(summary).toContainText("so this result can't be kept.");
+  await expect(page.locator('.review-intro')).toHaveText('Review what the agent changed. Nothing in this result has changed your notebook.');
+  await expect(page.getByRole('button', { name: /^Keep/ })).toHaveCount(0);
+  const discard = page.getByRole('button', { name: 'Discard these changes', exact: true });
+  await expect(discard).toBeVisible();
+  await expect(discard).not.toHaveClass(/secondary/);
   const summaryBox = await summary.boundingBox();
-  const keepBox = await keep.boundingBox();
-  expect(summaryBox && keepBox && summaryBox.y + summaryBox.height <= keepBox.y).toBe(true);
+  const discardBox = await discard.boundingBox();
+  expect(summaryBox && discardBox && summaryBox.y + summaryBox.height <= discardBox.y).toBe(true);
   await checkScreen(page, 'cant-keep', { dark: true, dir: cantKeepShots });
-  await keep.click();
-  await expect(summary).toBeVisible();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(keepRefusedUnsupported);
+  await discard.click();
+  await expect(summary).toHaveCount(0);
+  await page.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
   expect(mock.kept).toBe(false);
-  expect(mock.calls).toEqual(['review', 'keep']);
+  await expect.poll(() => mock.calls).toEqual(['review', 'discard']);
 });
 
 test('a review with no page Factory cannot keep shows no summary', async ({ page }) => {
@@ -633,25 +635,24 @@ test('a mixed result offers Keep the pages that can be kept, asks first, and kee
   await checkScreen(page, 'mixed-kept', { dark: true, dir: keepRestShots });
 });
 
-// A problem outside pages/ refuses the whole result, so Keep of the pages that can be kept is not offered. The old
-// all-or-nothing summary and the plain Keep stay, and the server's refusal is shown if it is pressed.
+// A problem outside pages/ refuses the whole result, so neither Keep of the pages that can be kept nor the plain Keep is
+// offered. The all-or-nothing summary stays, and Discard is the main action.
 test('a mixed result with a file outside pages/ does not offer Keep of the pages that can be kept', async ({ page }) => {
   const mock = freshMock();
   mock.pages.push({ path: 'notes.txt', title: 'Outside pages', status: 'added', problem: cantKeepSentences.outside, regions: [] });
   mock.keep = { status: 422, code: 'result_unsupported', message: keepRefusedUnsupported };
   await openResult(page, mock);
   await expect(page.locator('.review-summary')).toHaveText('This result adds 2 pages (Questions for the builder and Outside pages), changes 2 pages (Renovation plan and Shared links) and removes 1 page (Old notes).');
-  await expect(page.locator('.review-cannot-keep')).toHaveText("2 pages can't be kept. Factory keeps a result only when every page in it can be kept, so Keep won't save any of these changes. Discard these changes, then hand the work to an agent again.");
+  await expect(page.locator('.review-cannot-keep')).toHaveText("2 pages can't be kept. Factory keeps a result only when every page in it can be kept, so this result can't be kept. Discard these changes, then hand the work to an agent again.");
   await expect(page.getByRole('button', { name: keepRestButton, exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /that can be kept/ })).toHaveCount(0);
   const outside = page.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li').filter({ hasText: 'Outside pages' });
   await expect(outside.locator('.review-status')).toHaveText("Can't keep");
   await expect(outside.locator('.review-problem')).toHaveText(cantKeepSentences.outside);
-  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(keepRefusedUnsupported);
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).not.toHaveClass(/secondary/);
   expect(mock.kept).toBe(false);
-  expect(mock.calls).toEqual(['review', 'keep']);
+  expect(mock.calls).toEqual(['review']);
 });
 
 // The server checks a Keep of the pages that can be kept again. A refusal shows its message and keeps nothing.
