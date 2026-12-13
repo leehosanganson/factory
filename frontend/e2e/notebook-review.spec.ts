@@ -187,6 +187,12 @@ test('the review shows new, changed and removed pages as readable Before and Aft
   await openResult(page, mock);
   const list = page.getByRole('list', { name: 'Changed pages', exact: true });
   await expect(list.locator(':scope > li')).toHaveCount(4);
+  // One plain sentence above the pages says what the result does, before any Before and After text.
+  const summary = page.locator('.review-summary');
+  await expect(summary).toHaveText('This result adds 1 page (Questions for the builder), changes 2 pages (Renovation plan and Shared links) and removes 1 page (Old notes).');
+  const summaryBox = await summary.boundingBox();
+  const listBox = await list.boundingBox();
+  expect(summaryBox && listBox && summaryBox.y + summaryBox.height <= listBox.y).toBe(true);
   const added = list.locator(':scope > li').filter({ hasText: 'Questions for the builder' });
   await expect(added.getByText('New page', { exact: true })).toBeVisible();
   await expect(added.getByText('Added', { exact: true })).toBeVisible();
@@ -233,6 +239,7 @@ test('each reason a page cannot be kept gives its sentence, and a summary sits a
   await openResult(page, mock);
   const list = page.getByRole('list', { name: 'Changed pages', exact: true });
   await expect(list.locator(':scope > li')).toHaveCount(6);
+  await expect(page.locator('.review-summary')).toHaveText('This result adds 1 page (Questions for the builder) and changes 5 pages (Outside pages, Shared link page, Picture page and 2 more).');
   for (const reason of reasons) {
     const item = list.locator(':scope > li').filter({ hasText: reason.title });
     await expect(item.locator('.review-status')).toHaveText("Can't keep");
@@ -285,6 +292,7 @@ test('Keep asks first, then keeps the result, names the changed pages and offers
   await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeFocused();
   await expect(page.locator('.review-intro')).toHaveText(reviewKeptHelp);
   await expect(page.getByText('Changed pages:', { exact: true })).toBeVisible();
+  await expect(page.locator('.review-summary')).toHaveCount(0);
   expect(mock.calls).toEqual(['review', 'keep']);
   const links = page.getByRole('list', { name: 'Changed pages in your notebook', exact: true });
   await expect(links.getByRole('link', { name: 'Questions for the builder', exact: true })).toHaveAttribute('href', '#notebook/house-plan/questions.md');
