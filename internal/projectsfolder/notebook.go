@@ -35,6 +35,9 @@ const (
 	MaxPageBytes = 256 << 10
 	// MaxNotebookPages is how many pages a notebook may hold.
 	MaxNotebookPages = 200
+	// MaxExportBytes is the most page text one notebook download holds. It keeps the Worker's answer
+	// under the Controller's limit once the text is encoded as JSON.
+	MaxExportBytes = 768 << 10
 )
 
 // Actor says who made a change to a notebook page. The actor sets the commit's
@@ -342,24 +345,60 @@ func removeStaleSaveFiles(dir string) {
 // ListPages lists a notebook's valid pages in name order. Entries that are not valid pages are
 // returned in Skipped with a plain reason, and do not fail the list.
 func (f *Folder) ListPages(ctx context.Context, name string) (PageList, error) {
+	list, _, err := f.scanPages(ctx, name, false)
+	return list, err
+}
+
+// PageText is one page's file name and text, as a download sends it.
+type PageText struct {
+	File    string
+	Content string
+}
+
+// ExportPages returns the text of each page ListPages lists, in the same order. A notebook with more pages
+// than ListPages shows, or more text than MaxExportBytes, is refused, so a download never leaves pages out.
+func (f *Folder) ExportPages(ctx context.Context, name string) ([]PageText, error) {
+	list, contents, err := f.scanPages(ctx, name, true)
+	if err != nil {
+		return nil, err
+	}
+	if list.Truncated {
+		return nil, ErrNotebookTooLarge
+	}
+	total := 0
+	pages := make([]PageText, 0, len(list.Pages))
+	for _, page := range list.Pages {
+		content := contents[page.Path]
+		total += len(content)
+		if total > MaxExportBytes {
+			return nil, ErrNotebookTooLarge
+		}
+		pages = append(pages, PageText{File: strings.TrimPrefix(page.Path, notebookPagesDir+"/"), Content: content})
+	}
+	return pages, nil
+}
+
+// scanPages lists the valid pages of a notebook. When keep is set, it also returns each listed page's text.
+func (f *Folder) scanPages(ctx context.Context, name string, keep bool) (PageList, map[string]string, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
 	if err != nil {
-		return PageList{}, err
+		return PageList{}, nil, err
 	}
 	list := PageList{Pages: []Page{}, Skipped: []SkippedPage{}}
+	contents := map[string]string{}
 	exists, err := pagesDirExists(dir)
 	if err != nil {
-		return PageList{}, err
+		return PageList{}, nil, err
 	}
 	if !exists {
-		return list, nil
+		return list, contents, nil
 	}
 	removeStaleSaveFiles(dir)
 	entries, err := os.ReadDir(filepath.Join(dir, notebookPagesDir))
 	if err != nil {
-		return PageList{}, ErrUnsupportedLayout
+		return PageList{}, nil, ErrUnsupportedLayout
 	}
 	for _, entry := range entries {
 		if isSaveTemp(entry.Name()) {
@@ -377,7 +416,7 @@ func (f *Folder) ListPages(ctx context.Context, name string) (PageList, error) {
 			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: problemPageName})
 			continue
 		}
-		page, _, err := readPageFile(dir, rel)
+		page, content, err := readPageFile(dir, rel)
 		if err != nil {
 			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: pageProblem(err)})
 			continue
@@ -387,8 +426,11 @@ func (f *Folder) ListPages(ctx context.Context, name string) (PageList, error) {
 			break
 		}
 		list.Pages = append(list.Pages, page)
+		if keep {
+			contents[rel] = content
+		}
 	}
-	return list, nil
+	return list, contents, nil
 }
 
 // pageProblem maps a page read failure to a plain reason.

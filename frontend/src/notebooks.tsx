@@ -40,6 +40,7 @@ const staleMessage = 'This page changed while you were editing. Your text is kep
 const staleRestoreMessage = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
 const restoredNotice = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
 const handFailure = "Factory couldn't send this to an agent. Try again.";
+const downloadFailure = "Factory couldn't prepare this download. Try again.";
 const handHelp = "The agent may read the whole notebook. Your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
 const jobWords: Record<string, string> = {
   queued: 'Waiting for an agent to pick it up.',
@@ -202,6 +203,29 @@ async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: u
     throw new NotebookError(value.error?.code ?? '', value.error?.message || "Factory couldn't finish this. Try again.", pages);
   }
   return value as T;
+}
+
+// saveFile starts a browser download of text or a zip under the name the person sees. The link is removed and the
+// object URL is released once the save has started.
+function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// notebookZip fetches the zip of a notebook's pages. A refusal carries its message, as other notebook calls do.
+async function notebookZip(name: string): Promise<Blob> {
+  const response = await fetch(`${base}/${encodeURIComponent(name)}/download`, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) {
+    const value = await response.json().catch(() => ({}));
+    throw new NotebookError(value.error?.code ?? '', value.error?.message || downloadFailure);
+  }
+  return response.blob();
 }
 
 function decodePart(part: string): string {
@@ -513,6 +537,8 @@ function NotebookPages({ name }: { name: string }) {
   const [title, setTitle] = useState('');
   const [list, setList] = useState<PageList>();
   const [failed, setFailed] = useState('');
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
   useEffect(() => {
     let active = true;
     Promise.all([
@@ -527,6 +553,17 @@ function NotebookPages({ name }: { name: string }) {
       .catch((caught) => { if (active) setFailed(caught instanceof NotebookError && caught.message ? caught.message : loadFailure); });
     return () => { active = false; };
   }, [name]);
+  const downloadNotebook = async () => {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      saveFile(await notebookZip(name), `${name}.zip`);
+    } catch (caught) {
+      setDownloadError(caught instanceof NotebookError && caught.message ? caught.message : downloadFailure);
+    } finally {
+      setDownloading(false);
+    }
+  };
   return (
     <section className="notebook-page" aria-labelledby="notebook-title">
       <p><a className="back-link" href="#notebooks">Back to notebooks</a></p>
@@ -546,6 +583,12 @@ function NotebookPages({ name }: { name: string }) {
               </li>
             ))}
           </ul>
+          <div className="actions notebook-download">
+            <button type="button" className="secondary" disabled={downloading} onClick={() => void downloadNotebook()}>
+              {downloading ? 'Preparing the zip…' : 'Download the whole notebook (.zip)'}
+            </button>
+          </div>
+          {downloadError && <p role="alert" className="notebook-error">{downloadError}</p>}
         </>
       )}
       {list?.truncated && <p className="muted">This notebook has more pages than are listed here.</p>}
@@ -1153,6 +1196,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           <div className="actions page-tools">
             <button type="button" className="page-tool primary-tool" onClick={startEditing} disabled={handing}>Edit page</button>
             <a className="page-tool" href={historyHref(name, file)}>History</a>
+            <button type="button" className="page-tool" onClick={() => { if (loaded) saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file); }}>Download this page (.md)</button>
             <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
           </div>
           {highlight && !handing && (

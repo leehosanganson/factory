@@ -1,8 +1,11 @@
 package restapi
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"slices"
@@ -243,6 +246,8 @@ type notebookRoute struct {
 	resultAction string
 	// working is set for the list of hand-offs an agent is working on or that wait for review.
 	working bool
+	// download is set for the notebook's zip of its pages.
+	download bool
 }
 
 // notebookResultActions are the actions on a result, after its review route.
@@ -262,6 +267,8 @@ func parseNotebookRoute(path string) (notebookRoute, bool) {
 		return notebookRoute{working: true}, true
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "pages":
 		return notebookRoute{name: parts[0]}, true
+	case len(parts) == 2 && parts[0] != "" && parts[1] == "download":
+		return notebookRoute{name: parts[0], download: true}, true
 	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
 		return notebookRoute{name: parts[0], file: parts[2]}, true
 	case len(parts) == 4 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history":
@@ -286,6 +293,8 @@ func notebookRouteAllowed(path, method string) bool {
 	case route.root:
 		return method == http.MethodGet || method == http.MethodPost
 	case route.working:
+		return method == http.MethodGet
+	case route.download:
 		return method == http.MethodGet
 	case route.result != "" && route.resultAction == "":
 		return method == http.MethodGet
@@ -326,6 +335,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 	}
 	if route.result != "" {
 		h.serveNotebookResult(w, r, route)
+		return
+	}
+	if route.download {
+		h.downloadNotebook(w, r, route.name)
 		return
 	}
 	if route.file == "" {
@@ -397,6 +410,54 @@ func keepArgs(job restjobs.Snapshot, args map[string]string) {
 	if combine.Original != combine.Result {
 		args["supersedes"] += "," + combine.Original[:8]
 	}
+}
+
+// notebookExport is the Worker's answer to an export call: each listed page's file name and text.
+type notebookExport struct {
+	Pages []struct {
+		File    string `json:"file"`
+		Content string `json:"content"`
+	} `json:"pages"`
+}
+
+// downloadNotebook sends the notebook's pages as one zip, one entry per page, named as the page list
+// names them. The Worker reads the pages, so only the pages the page list shows are in the zip.
+func (h *Handler) downloadNotebook(w http.ResponseWriter, r *http.Request, name string) {
+	data, ok := h.awaitNotebookCall(w, r, "export_pages", name, map[string]string{})
+	if !ok {
+		return
+	}
+	var export notebookExport
+	if err := json.Unmarshal(data, &export); err != nil {
+		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
+		return
+	}
+	var archive bytes.Buffer
+	zipWriter := zip.NewWriter(&archive)
+	for _, page := range export.Pages {
+		if !projectsfolder.ValidPagePath("pages/" + page.File) {
+			writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
+			return
+		}
+		entry, err := zipWriter.Create(page.File)
+		if err == nil {
+			_, err = entry.Write([]byte(page.Content))
+		}
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
+			return
+		}
+	}
+	if err := zipWriter.Close(); err != nil {
+		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
+		return
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.zip"`, name))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(archive.Bytes())
 }
 
 // serveHistory answers the history routes of one page: the version list, one old version, and
@@ -632,6 +693,8 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusConflict, "notebook_full", message)
 	case "page_too_large":
 		writeError(w, http.StatusRequestEntityTooLarge, "page_too_large", message)
+	case "notebook_too_large":
+		writeError(w, http.StatusRequestEntityTooLarge, "notebook_too_large", message)
 	case "not_notebook", "unsupported":
 		writeError(w, http.StatusUnprocessableEntity, "unsupported", message)
 	case "result_kept":
