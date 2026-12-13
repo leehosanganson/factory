@@ -205,3 +205,45 @@ test('screenshots of a finished request without GitHub and a failed request', as
   await openThread(second, fixture, [attempt('shot-failed', { status: 'failed', reply: 'The build broke.', verification: failedEvidence })], 'need_attention', 'operator');
   await shot(second, 'failed');
 });
+
+// A website owner without GitHub gets plain steps for putting the zip on the live site; other projects do not.
+test('a finished website change offers steps to put it on the website, and other projects do not', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [attempt('website-steps', { status: 'succeeded', download: true, reply: 'Updated the footer links.', verification: { checks: [{ name: 'website', outcome: 'passed' }] } })]);
+  const result = page.locator('.thread-result');
+  const download = result.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
+  const toggle = result.getByText('How to put this on your website', { exact: true });
+  await expect(toggle).toBeVisible();
+  expect(await top(download)).toBeLessThan(await top(toggle));
+  expect((await toggle.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  const steps = result.locator('.website-steps li');
+  await expect(steps.first()).toBeHidden();
+  await toggle.click();
+  await expect(steps).toHaveText([
+    'Download the changed files and open the zip.',
+    "Open your web host's file manager, or the app you use to upload your site.",
+    "Upload each file from the zip's files folder to the same place on your site. It replaces the old file.",
+    'If READ-ME.txt in the zip lists files to delete, delete them on your site too.',
+    'Open your website and check the changed pages.',
+  ]);
+  const shots = process.env.WEBSITE_STEPS_SHOTS;
+  if (shots) {
+    await mkdir(shots, { recursive: true });
+    for (const width of [1280, 390]) {
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme: scheme });
+        await toggle.scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+        await result.locator('.job-changes').screenshot({ path: join(shots, `website-steps-${width}-${scheme}.png`) });
+      }
+    }
+  }
+});
+
+test('a finished change on a project that is not a website shows no website steps', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [attempt('not-website', { status: 'succeeded', download: true, reply: 'Done.', verification: passedCheck })]);
+  await expect(page.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toBeVisible();
+  await expect(page.locator('.website-steps')).toHaveCount(0);
+});
