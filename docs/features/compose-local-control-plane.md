@@ -29,7 +29,7 @@ The first run creates everything Factory needs and never overwrites it afterward
 
 Both are gitignored and private (`0600` files, `0700` directories). `factory compose init` does the generation and can be run on its own.
 
-When the stack is healthy, `make up` prints the address (default `https://localhost:8443/ui`). Open it and accept the local development certificate. Compose sets `FACTORY_SIGN_IN=off`, so on Linux a browser on this computer opens Factory without an account or password, and the header says "Sign-in is off on this computer". The Controller ignores this setting, and asks for an account, when the UI is published beyond loopback (`FACTORY_UI_BIND`) or when it runs on Docker Desktop, because there containers can reach this computer's loopback ports. Set `FACTORY_SIGN_IN=required` in `.env` to always ask for a password. When sign-in is required, create your account; the first visitor on this computer becomes the owner, so open it straight away. Use a password of at least 16 characters. To create the account without the browser, save the password in `.local/factory-runtime/setup/admin-password`, set `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password` in `.env`, and run `make up`; this is required when `FACTORY_UI_BIND` is not a loopback address. Later starts leave an existing account unchanged.
+When the stack is healthy, `make up` prints the address (default `https://localhost:8443/ui`). Open it and accept the local development certificate. Compose sets `FACTORY_SIGN_IN=off`, so on Linux a browser on this computer opens Factory without an account or password, and the header says "Sign-in is off on this computer". The Controller ignores this setting, and asks for an account, when the UI is published beyond loopback (`FACTORY_UI_BIND`), when a teammate name is set (`FACTORY_UI_HOSTNAME`), or when it runs on Docker Desktop, because there containers can reach this computer's loopback ports. Set `FACTORY_SIGN_IN=required` in `.env` to always ask for a password. When sign-in is required, create your account; the first visitor on this computer becomes the owner, so open it straight away. Use a password of at least 16 characters. To create the account without the browser, save the password in `.local/factory-runtime/setup/admin-password`, set `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password` in `.env`, and run `make up`; this is required when `FACTORY_UI_BIND` is not a loopback address. Later starts leave an existing account unchanged.
 
 ## First task
 
@@ -51,6 +51,37 @@ Settings can also add a public `https` repository link without a GitHub connecti
 | `make down` | Stop the stack and keep all data. |
 
 Set `FACTORY_UI_PORT` to use another port and `COMPOSE_PROJECT_NAME` to run a second, isolated stack. `docker compose down --volumes` deletes the database. For a completely fresh installation, run `docker compose down --volumes` and then delete `.env` and `.local/factory-runtime`; the database volume keeps the old password, so delete all three together. They hold your account and credentials.
+
+## Share Factory with teammates
+
+Teammates on other computers can open Factory at a private name on your own network. Do this only on a network you trust; see the cautions at the end of this section.
+
+1. Choose a name for the UI. In `.env`, set `FACTORY_UI_HOSTNAME` to a name that will resolve to this computer on each teammate's computer, such as a name from your home router's DNS (for example `factory.home.arpa`) or a Tailscale MagicDNS name (for example `factory.<tailnet>.ts.net`). Factory does not run DNS; add the name to your router, or to each teammate's hosts file, yourself. The name must be lowercase letters, digits, hyphens and dots, at most 253 characters. An IP address, a scheme, a port, a path or a wildcard is refused. The Controller refuses to start with an invalid name, and the log says why. Leave `FACTORY_UI_HOSTNAME` empty or unset to serve only `localhost`, which is the default.
+2. Run `make up`, open `https://localhost:<port>/ui` on this computer, and sign in, or create your owner account if you have none yet. With a teammate name set, `FACTORY_SIGN_IN=off` is ignored even when the UI is bound to loopback, so everyone, including you, signs in. Browser account creation only works at `localhost` while the UI is bound to this computer, so create the owner account now, before step 4; otherwise create it with `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE` as described above.
+3. Add teammates in **Settings > Teammate accounts**. Pass each starting password to the teammate privately; they choose a new password on their first sign-in.
+4. Publish the UI on an address teammates can reach. In `.env`, set `FACTORY_UI_BIND` to `0.0.0.0` (every interface) or to this computer's LAN or Tailscale address, then run `make up` again. Caddy then serves `https://<name>:<port>/ui` with the same pages and routes as `https://localhost:<port>/ui`.
+5. Keep sign-in required. Do not set `FACTORY_SIGN_IN=off` for a shared address; Factory ignores it anyway.
+6. Trust the certificate once on each teammate's computer. Caddy signs the UI certificate with its own local certificate authority (CA), which is public, so only the root certificate is copied out. Run this in the project folder, where `docker compose` runs:
+
+   ```sh
+   docker compose cp ui:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt
+   ```
+
+   From the desktop launcher or another folder, find the UI container with `docker ps` and run `docker cp <ui-container>:/data/caddy/pki/authorities/local/root.crt factory-root-ca.crt`. Send the file to teammates through a channel you trust, so nobody can swap it for another CA. Only `root.crt` is needed; never copy the CA's private key, `root.key`, which sits beside it in the volume. The root certificate changes only if the `task-board-tls` volume is deleted, and then each teammate must trust the new file.
+   - macOS: run `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain factory-root-ca.crt`, or open the file in Keychain Access, add it to the System keychain, and set it to **Always Trust**.
+   - Windows: run `Import-Certificate -FilePath factory-root-ca.crt -CertStoreLocation Cert:\LocalMachine\Root` in an administrator PowerShell, or double-click the file and install it into **Trusted Root Certification Authorities**.
+   - Linux (Debian or Ubuntu): run `sudo cp factory-root-ca.crt /usr/local/share/ca-certificates/factory-root-ca.crt && sudo update-ca-certificates`. On Fedora or RHEL, copy it to `/etc/pki/ca-trust/source/anchors/` and run `sudo update-ca-trust`.
+   - Firefox keeps its own list: import the file under **Settings > Privacy & Security > Certificates > View Certificates > Authorities**, and tick **Trust this CA to identify websites**.
+7. Check the address. Teammates open `https://<name>:<port>/ui` and should see the sign-in page with no certificate warning.
+
+The desktop launcher reads `FACTORY_UI_BIND` and `FACTORY_UI_HOSTNAME` from the environment it starts from and passes them to its `compose.yaml`, which carries the same settings as `docker-compose.yaml`. This path has not been run end to end on a desktop, so check it with `https://<name>:<port>/ui` before you rely on it.
+
+Cautions:
+
+- Never expose Factory to the public internet. The local CA, the small local rate limit and the single-operator model are for a private network, not for strangers.
+- Allow the UI port only from your teammates' network or Tailscale, with a firewall or the router, and not from the whole internet.
+- A teammate with an account can start work that runs in the Worker on this computer, with the projects folder mounted, so add only people you trust.
+- On Docker Desktop, containers can reach this computer's loopback ports, so sign-in must stay required there as well.
 
 ## Projects folder
 

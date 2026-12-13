@@ -61,6 +61,8 @@ func localFrontFromEnvironment(lookup func(context.Context, string) ([]string, e
 		front.SignInNote = "FACTORY_SIGN_IN must be off or required; sign-in stays required"
 	case !front.Loopback:
 		front.SignInNote = "FACTORY_SIGN_IN=off ignored: the UI is published beyond this computer (FACTORY_UI_BIND)"
+	case sharedUIName() != "":
+		front.SignInNote = "FACTORY_SIGN_IN=off ignored: teammates reach the UI by FACTORY_UI_HOSTNAME"
 	default:
 		// Docker Desktop lets containers, including the Worker that runs agent
 		// code, reach this computer's loopback ports through

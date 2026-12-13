@@ -89,6 +89,9 @@ services:
         condition: service_healthy
     ports:
       - "${FACTORY_UI_BIND:-127.0.0.1}:${FACTORY_UI_PORT:-8443}:443"
+    environment:
+      # The optional name teammates use for the UI (see the compose guide). "localhost" means none.
+      FACTORY_UI_HOSTNAME: ${FACTORY_UI_HOSTNAME:-localhost}
     # Only the browser-facing proxy and the Controller share this network. The
     # Worker runs agent code, so it must not reach the proxy: the Controller
     # trusts requests from the proxy's address for first-run setup.
@@ -105,6 +108,8 @@ services:
       # while the proxy is published on loopback (see the ui service).
       FACTORY_WEB_FRONT_HOST: ui
       FACTORY_UI_BIND: ${FACTORY_UI_BIND:-127.0.0.1}
+      # The optional name teammates use for the UI; the Controller refuses an invalid one. "localhost" means none.
+      FACTORY_UI_HOSTNAME: ${FACTORY_UI_HOSTNAME:-localhost}
       # off: browsers on this computer use Factory without signing in. The
       # Controller ignores it unless the UI is published on loopback, and on
       # Docker Desktop. Set FACTORY_SIGN_IN=required to always ask for a password.
