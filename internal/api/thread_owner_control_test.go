@@ -1,0 +1,148 @@
+package restapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+// ownerControlHandler serves an operator, the submitter alice, the owner bob and the teammate dana, each with a named token.
+func ownerControlHandler(t *testing.T, manager restjobs.Manager) *Handler {
+	t.Helper()
+	return newPrincipalTestHandlerWithPeople(t, manager, ownerTestPeople,
+		restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true},
+		restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true},
+		restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true},
+		restserver.PrincipalConfig{ID: "dana", Role: "submitter", Enabled: true},
+	)
+}
+
+// jsonRequest sends a JSON body as the named principal, through the same routes a client uses.
+func jsonRequest(handler http.Handler, method, path, body, token string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer "+token)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Idempotency-Key", "owner-control-"+method+path)
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, r)
+	return res
+}
+
+// An owner is a label only: the assigned owner gets no request control, and cannot read the request.
+func TestOwnerWhoIsNotTheSubmitterGetsNoControl(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	admitted, _, err := manager.AdmitThreadAs("owner-control", "alice", restjobs.Request{Repository: "widget", Task: "owned work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := manager.GetThread(admitted.Thread.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := snapshot.Jobs[0].ID
+	handler := ownerControlHandler(t, manager)
+	threadPath := "/v1/threads/" + admitted.Thread.ID
+
+	if res := jsonRequest(handler, http.MethodPut, threadPath+"/owner", `{"owner":"bob"}`, namedPrincipalToken("alice")); res.Code != http.StatusOK {
+		t.Fatalf("submitter assigns bob = %d %s", res.Code, res.Body.String())
+	}
+
+	bob := namedPrincipalToken("bob")
+	controls := []struct {
+		name, method, path, body string
+	}{
+		{"complete", http.MethodPost, threadPath + "/complete", ``},
+		{"follow-up", http.MethodPost, threadPath + "/jobs", `{"repository":"widget","task":"follow up"}`},
+		{"stop", http.MethodPost, "/v1/jobs/" + jobID + "/cancel", `{}`},
+		{"download", http.MethodGet, "/v1/jobs/" + jobID + "/download", ``},
+	}
+	for _, control := range controls {
+		if res := jsonRequest(handler, control.method, control.path, control.body, bob); res.Code != http.StatusNotFound {
+			t.Errorf("owner %s = %d %s, want 404", control.name, res.Code, res.Body.String())
+		}
+	}
+
+	res := jsonRequest(handler, http.MethodGet, threadPath, ``, bob)
+	if res.Code == http.StatusOK || strings.Contains(res.Body.String(), "owned work") {
+		t.Errorf("owner read the request: %d %s", res.Code, res.Body.String())
+	}
+
+	if res := jsonRequest(handler, http.MethodPost, threadPath+"/complete", ``, namedPrincipalToken("alice")); res.Code != http.StatusOK {
+		t.Errorf("submitter complete after assignment = %d %s, want 200", res.Code, res.Body.String())
+	}
+}
+
+func TestOwnerAssignmentRejectsOversizedBody(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	created, _, err := manager.AdmitThreadAs("owner-size", "alice", restjobs.Request{Repository: "widget", Task: "owned work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := newOwnerTestHandler(t, manager, ownerTestPeople...)
+	body := `{"owner":"` + strings.Repeat("a", 512) + `"}`
+	req := httptest.NewRequest(http.MethodPut, "/v1/threads/"+created.Thread.ID+"/owner", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(res, req, restserver.Principal{ID: "alice", Role: "submitter"})
+	if res.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized owner body = %d %s, want 413", res.Code, res.Body.String())
+	}
+}
+
+func TestPeopleAndOwnerRoutesThroughKeyAuthSubmitterRoutes(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	admitted, _, err := manager.AdmitThreadAs("owner-key", "alice", restjobs.Request{Repository: "widget", Task: "owned work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := ownerControlHandler(t, manager)
+
+	people := jsonRequest(handler, http.MethodGet, "/v1/people", ``, namedPrincipalToken("alice"))
+	if people.Code != http.StatusOK || !strings.Contains(people.Body.String(), `"id":"bob"`) {
+		t.Errorf("submitter people = %d %s, want 200 with bob", people.Code, people.Body.String())
+	}
+	assign := jsonRequest(handler, http.MethodPut, "/v1/threads/"+admitted.Thread.ID+"/owner", `{"owner":"bob"}`, namedPrincipalToken("alice"))
+	if assign.Code != http.StatusOK || !strings.Contains(assign.Body.String(), `"owner":"bob"`) {
+		t.Errorf("submitter owner route = %d %s, want owner bob", assign.Code, assign.Body.String())
+	}
+	if res := jsonRequest(handler, http.MethodPut, "/v1/threads/"+admitted.Thread.ID+"/owner", `{"owner":"carol"}`, namedPrincipalToken("dana")); res.Code != http.StatusNotFound {
+		t.Errorf("teammate owner route = %d %s, want 404", res.Code, res.Body.String())
+	}
+}
+
+// The digest shows the owner label the board shows: the name for an assigned request, and no owner for an unassigned one.
+func TestDigestOwnerLabelFollowsBoardProjection(t *testing.T) {
+	handler := &Handler{config: Config{People: []Person{{ID: "bob", Name: "Bob Lee", Role: "submitter", Enabled: true}}}}
+	inWeek := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	summaries := []restjobs.ThreadSummary{
+		{ID: "assigned", Status: restjobs.ThreadStatusDone, Submitter: "alice", Owner: "bob", Title: "Assigned work", CreatedAt: inWeek, UpdatedAt: inWeek},
+		{ID: "unassigned", Status: restjobs.ThreadStatusDone, Submitter: "alice", Title: "Unassigned work", CreatedAt: inWeek, UpdatedAt: inWeek},
+	}
+	digest, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, digestTestWindow(t), summaries, nil, handler.threadOwner, digestSnapshotFor(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(digest.Finished) != 2 {
+		t.Fatalf("finished items = %+v, want 2", digest.Finished)
+	}
+	assigned, unassigned := digest.Finished[0], digest.Finished[1]
+	if assigned.Owner != "bob" || assigned.OwnerName != "Bob Lee" || assigned.OwnerMine {
+		t.Errorf("assigned item owner = %+v, want bob named Bob Lee, not mine", assigned.threadOwnerFields)
+	}
+	if unassigned.Owner != "" || unassigned.OwnerName != "" || unassigned.OwnerMine {
+		t.Errorf("unassigned item owner = %+v, want none", unassigned.threadOwnerFields)
+	}
+	body, err := json.Marshal(digest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), `"owner":""`) || strings.Count(string(body), `"owner_mine":false`) != 2 || !strings.Contains(string(body), `"owner_name":"Bob Lee"`) {
+		t.Errorf("digest JSON owner fields = %s", body)
+	}
+}

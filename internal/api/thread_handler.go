@@ -80,7 +80,7 @@ func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller res
 		return
 	}
 	if isDashboardOperator(r) {
-		writeJSON(w, http.StatusOK, dashboardThreadPage{Threads: projectDashboardThreadSummaries(page.Threads, caller.ID), SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
+		writeJSON(w, http.StatusOK, dashboardThreadPage{Threads: h.projectDashboardThreadSummaries(page.Threads, caller.ID), SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
 		return
 	}
 	writeJSON(w, http.StatusOK, page)
@@ -153,12 +153,12 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 	if projectScope {
 		rows := make([]teammateThreadRow, 0, len(page.Threads))
 		for _, thread := range page.Threads {
-			rows = append(rows, projectTeammateThreadRow(thread, principalID))
+			rows = append(rows, h.projectTeammateThreadRow(thread, principalID))
 		}
 		writeJSON(w, http.StatusOK, teammateThreadPage{Threads: rows, HasMore: page.HasMore, NextCursor: cursor})
 		return
 	}
-	writeJSON(w, http.StatusOK, submitterThreadPage{Threads: projectDashboardThreadSummaries(page.Threads, principalID), HasMore: page.HasMore, NextCursor: cursor})
+	writeJSON(w, http.StatusOK, submitterThreadPage{Threads: h.projectDashboardThreadSummaries(page.Threads, principalID), HasMore: page.HasMore, NextCursor: cursor})
 }
 
 type threadListQuery struct {
@@ -236,7 +236,7 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		return
 	}
 	if isDashboardOperator(r) {
-		writeJSON(w, http.StatusOK, dashboardThreadResponse{ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, Completed: snapshot.Thread.CompletedAt})
+		writeJSON(w, http.StatusOK, dashboardThreadResponse{ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, Completed: snapshot.Thread.CompletedAt, threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, caller.ID)})
 		return
 	}
 	writeJSON(w, http.StatusOK, snapshot)
@@ -349,7 +349,7 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
-		writeJSON(w, http.StatusAccepted, dashboardThreadAppendResponse{Thread: projectDashboardThread(snapshot.Thread, ""), Job: projectDashboardThreadJob(job), Replayed: replayed})
+		writeJSON(w, http.StatusAccepted, dashboardThreadAppendResponse{Thread: h.projectDashboardThread(snapshot.Thread, "", caller.ID), Job: projectDashboardThreadJob(job), Replayed: replayed})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, addThreadJobResponse{Thread: snapshot.Thread, Job: job, Replayed: replayed})
