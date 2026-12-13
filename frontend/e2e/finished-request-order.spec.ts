@@ -23,8 +23,8 @@ async function runtime(): Promise<Runtime> {
 
 // openThread mocks one request with the given jobs and opens it from the board. The goals list is mocked so the
 // request page does not show a load error; the operator's GitHub and project-link reads are mocked too.
-async function openThread(page: Page, fixture: Runtime, jobs: Job[], status = 'done', role: Role = 'submitter') {
-  const thread = { id: threadID, title: 'Fix the footer', status, created_at: created, updated_at: created };
+async function openThread(page: Page, fixture: Runtime, jobs: Job[], status = 'done', role: Role = 'submitter', extra: Record<string, unknown> = {}) {
+  const thread = { id: threadID, title: 'Fix the footer', status, created_at: created, updated_at: created, ...extra };
   await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(detailPage, (route) => route.fulfill({ json: { thread, jobs } }));
   await page.route('**/ui/api/v1/goals**', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { goals: [] } }) : route.fallback());
@@ -125,6 +125,45 @@ test('a single failed or canceled attempt keeps its own status beside the reques
   await expect(canceled.locator('.thread-job .status')).toHaveText('Canceled');
 });
 
+// A failed Job's evidence is what the Worker records: the agent-not-verdict limitation and any check it could not finish.
+const failedEvidence = { checks: [{ name: 'check-01', outcome: 'not_completed' }], limitations: ['Agent-reported completion is not an independent correctness verdict.'] };
+
+test('a failed request says it was not finished or checked and gives one next step', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [attempt('failed-evidence', { status: 'failed', reply: 'The build broke.', verification: failedEvidence })], 'need_attention');
+  const job = page.locator('.thread-job');
+  await expect(job.locator('.check-headline')).toHaveText('Factory could not finish this request, so its work was not checked.');
+  await expect(job).toContainText('Project check 1 did not finish.');
+  await expect(job).not.toContainText('The agent says it finished');
+  const next = job.locator('.check-next');
+  await expect(next).toHaveCount(1);
+  await expect(next).toHaveText("What to do next: Read the agent's reply above to see how far it got. To try again, use Continue this request below. You can repeat the request or say what to do differently.");
+  await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();
+});
+
+test('a failed request without recorded evidence still gives the next step, and a stopped one says it was stopped', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [attempt('failed-bare', { status: 'failed' })], 'need_attention');
+  await expect(page.locator('.thread-job .check-next')).toHaveText('What to do next: To try again, use Continue this request below. You can repeat the request or say what to do differently.');
+  const stopped = await page.context().newPage();
+  await openThread(stopped, fixture, [attempt('canceled-evidence', { status: 'canceled', verification: { checks: [{ name: 'tests', outcome: 'canceled' }], limitations: ['Agent-reported completion is not an independent correctness verdict.'] } })], 'need_attention');
+  await expect(stopped.locator('.thread-job .check-headline')).toHaveText('This request was stopped before it finished, so its work was not checked.');
+  await expect(stopped.locator('.thread-job .check-next')).toHaveText('What to do next: To carry on, use Continue this request below.');
+});
+
+test('only the latest failed attempt gets a next step, and a closed request points to a new request', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [
+    attempt('failed-first', { status: 'failed', verification: failedEvidence }),
+    attempt('failed-second', { status: 'failed', verification: failedEvidence }),
+  ], 'need_attention');
+  await expect(page.locator('.thread-job').nth(0).locator('.check-next')).toHaveCount(0);
+  await expect(page.locator('.thread-job').nth(1).locator('.check-next')).toHaveCount(1);
+  const closed = await page.context().newPage();
+  await openThread(closed, fixture, [attempt('failed-closed', { status: 'failed', verification: failedEvidence })], 'need_attention', 'submitter', { completed_at: created });
+  await expect(closed.locator('.thread-job .check-next')).toHaveText('What to do next: This request is closed, so start a new request to try again.');
+});
+
 test('a multi-attempt request still shows each attempt status', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [
@@ -163,6 +202,6 @@ test('screenshots of a finished request without GitHub and a failed request', as
   await openThread(page, fixture, [attempt('shot-finished', { status: 'succeeded', download: true, reply: 'Updated the footer links.', verification: passedCheck })], 'done', 'operator');
   await shot(page, 'finished-no-github');
   const second = await page.context().newPage();
-  await openThread(second, fixture, [attempt('shot-failed', { status: 'failed', reply: 'The build broke.' })], 'need_attention', 'operator');
+  await openThread(second, fixture, [attempt('shot-failed', { status: 'failed', reply: 'The build broke.', verification: failedEvidence })], 'need_attention', 'operator');
   await shot(second, 'failed');
 });

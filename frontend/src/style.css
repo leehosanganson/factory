@@ -316,6 +316,8 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .check-headline { font-weight: 700; }
 .check-headline.unchecked { color: var(--warn); }
 .check-headline.checked { color: var(--ok); }
+.check-headline.stopped { color: var(--bad); }
+.thread-job > .check-next { grid-column: 1 / -1; margin: 8px 0 0; }
 .check-next { margin-top: 8px; color: var(--ink); }
 .status.finished { background: var(--hover); color: var(--ink); }
 .harness-ready { color: var(--ok); font-weight: 700; }
