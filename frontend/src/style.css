@@ -828,3 +828,6 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .draft-setup-card h3 { margin: 0 0 4px; }
 .draft-setup-card .harness-form { margin: 12px 0; }
 .draft-setup-note { margin: 0 0 16px; }
+.hand-off button.setup-blocked:disabled { background: var(--hover); color: var(--muted); border-color: var(--line); }
+.admission .draft-setup { margin: 14px 0 0; }
+.hand-off .draft-setup { margin: 4px 0 0; }
