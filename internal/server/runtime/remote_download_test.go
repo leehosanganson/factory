@@ -120,7 +120,7 @@ func TestRemoteDownloadZipPacksEveryChangeKind(t *testing.T) {
 	if !strings.HasPrefix(readme, "Factory change: Add notes for the team\n") {
 		t.Errorf("READ-ME title line wrong: %q", readme)
 	}
-	for _, want := range []string{"gone.txt", "old-name.txt", "link.txt", "Not included", "git apply changes.patch"} {
+	for _, want := range []string{"gone.txt", "old-name.txt", "link.txt", "Not included", "git apply changes.patch", "If this project is a website: upload each file"} {
 		if !strings.Contains(readme, want) {
 			t.Errorf("READ-ME missing %q:\n%s", want, readme)
 		}
