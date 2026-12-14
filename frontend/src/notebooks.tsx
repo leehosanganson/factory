@@ -1790,7 +1790,7 @@ function namesFile(text: string, file: string): boolean {
 
 // sourcePlaces lists the page or section given right after each place text names file, such as "p. 4" in
 // "(Survey 2026.pdf, p. 4)", once each and in the order they appear.
-const sourcePlacePattern = /^\s*[,:]\s*((?:pp?\.|pages?|sections?|sec\.|§|slides?|rows?|tables?|chapters?|ch\.)\s*\d[\dA-Za-z.]*(?:\s*[-–]\s*\d[\dA-Za-z.]*)?)/i;
+const sourcePlacePattern = /^[`*_]*\s*[,:]?\s*((?:pp?\.|pages?|sections?|sec\.|§|slides?|rows?|tables?|chapters?|ch\.)\s*\d[\dA-Za-z.]*(?:\s*[-–]\s*\d[\dA-Za-z.]*)?)/i;
 function sourcePlaces(text: string, file: string): string[] {
   const places: string[] = [];
   for (let at = text.indexOf(file); at >= 0; at = text.indexOf(file, at + 1)) {
@@ -1833,7 +1833,7 @@ function unsourcedLines(pages: ReviewPage[], sources: string[]): string[] {
         }
         if (fenced || line === '' || earlier.has(line) || line.startsWith('#')) continue;
         if (/^\|?\s*:?-{3,}/.test(line)) continue;
-        if (!/\d/.test(line.replace(/@\d{4}-\d{2}-\d{2}/g, ''))) continue;
+        if (!/\d/.test(line.replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/@\d{4}-\d{2}-\d{2}/g, ''))) continue;
         if (/https?:\/\//i.test(line) || sources.some((file) => namesFile(line, file))) continue;
         const shown = line.startsWith('|') ? line.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()).join(' · ') : line;
         if (!lines.includes(shown)) lines.push(shown);
@@ -1861,7 +1861,7 @@ function ReviewSources({ sources, pages }: { sources: string[]; pages: ReviewPag
       </ul>
       <p className="muted">Named means the file name appears in the changed text. A page or section is shown when the agent wrote one right after the name, such as (paper.pdf, p. 4).</p>
       {unsourced.length === 0 ? (
-        <p className="muted">Every added line with a number names one of these files or a web link.</p>
+        <p className="muted">Every checked added line with a number names one of these files or a web link.</p>
       ) : (
         <details className="review-unsourced">
           <summary>{unsourced.length === 1 ? '1 added line with a number names no source' : `${unsourced.length} added lines with numbers name no source`}</summary>
