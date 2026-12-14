@@ -88,8 +88,8 @@ func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID 
 }
 
 // Version 1 fixes PBKDF2-HMAC-SHA256 at PasswordIterations with a 16-byte salt.
-// Version 2 adds the teammate fields and invites in the setup-directory account
-// file only; extended is false for the strict server-JSON password file, which
+// Version 2 adds the teammate fields, two-step sign-in and invites in the
+// setup-directory account file only; extended is false for the strict server-JSON password file, which
 // stays version 1.
 func validatePasswordJSON(data []byte, extended bool) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -97,6 +97,7 @@ func validatePasswordJSON(data []byte, extended bool) error {
 		fileObject = iota
 		accountObject
 		inviteObject
+		totpObject
 	)
 	array := func(each func() error) error {
 		value, err := dec.Token()
@@ -128,7 +129,38 @@ func validatePasswordJSON(data []byte, extended bool) error {
 				return errors.New("duplicate field")
 			}
 			seen[name] = true
-			if kind == inviteObject {
+			if kind == totpObject {
+				if !totpFieldNames[name] {
+					return errors.New("unknown two-step field")
+				}
+				var err error
+				switch name {
+				case "recovery_codes":
+					err = array(func() error {
+						if value, err := dec.Token(); err != nil {
+							return err
+						} else if _, ok := value.(string); !ok {
+							return errors.New("expected string")
+						}
+						return nil
+					})
+				case "last_step":
+					if value, tokenErr := dec.Token(); tokenErr != nil {
+						err = tokenErr
+					} else if _, ok := value.(float64); !ok {
+						err = errors.New("expected number")
+					}
+				default:
+					if value, tokenErr := dec.Token(); tokenErr != nil {
+						err = tokenErr
+					} else if _, ok := value.(string); !ok {
+						err = errors.New("expected string")
+					}
+				}
+				if err != nil {
+					return err
+				}
+			} else if kind == inviteObject {
 				if !inviteFieldNames[name] {
 					return errors.New("unknown invite field")
 				}
@@ -136,6 +168,10 @@ func validatePasswordJSON(data []byte, extended bool) error {
 					return errors.New("expected value")
 				} else if _, ok := value.(string); !ok {
 					return errors.New("expected string")
+				}
+			} else if kind == accountObject && name == "totp" && extended {
+				if err := object(totpObject); err != nil {
+					return err
 				}
 			} else if kind == accountObject {
 				if name != "username" && name != "principal_id" && name != "salt" && name != "password_hash" && !(extended && teammateFieldNames[name]) {
