@@ -18,6 +18,8 @@ export default defineConfig({
     timezoneId: 'America/New_York',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
+    // The app's service worker stays out of these specs; see 01-first-run.spec.ts.
+    serviceWorkers: 'block',
   },
   outputDir: 'results',
 });
