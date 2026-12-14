@@ -1,0 +1,152 @@
+/* The "can't reach Factory" page. It stands alone, so it repeats the few theme
+   values it needs from the dashboard's style.css instead of loading it. */
+:root {
+  color-scheme: light;
+  --paper: #f4efe4;
+  --ink: #201c17;
+  --ink-soft: #3c352c;
+  --muted: #655b4e;
+  --line: #d6cab3;
+  --action: #1f3f73;
+  --action-strong: #15305c;
+  --on-action: #fbf8f1;
+  --focus: #1f3f73;
+  --warn: #744a0e;
+  --warn-tint: #f5e8cc;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .26 0 0 0 0 .18 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --font-ui: ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 16px/1.55 var(--font-ui);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #201c17;
+    --ink: #f1e9d9;
+    --ink-soft: #ddd4c2;
+    --muted: #b5aa95;
+    --line: #5c5242;
+    /* A step lighter than the dashboard's dark button, so it stands out on this bare page. */
+    --action: #3b62a3;
+    --action-strong: #4872b8;
+    --on-action: #f6efe0;
+    --focus: #cddcf7;
+    --warn: #e9c57f;
+    --warn-tint: #3a2d18;
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .95 0 0 0 0 .9 0 0 0 0 .82 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--paper) var(--grain);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  height: 64px;
+  padding: 0 max(24px, calc((100vw - 1240px) / 2));
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: 1.2rem;
+}
+
+.brand-note {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.offline {
+  width: min(460px, calc(100% - 32px));
+  margin: 8vh auto 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: .75rem;
+  font-weight: 600;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+h1 {
+  margin: .2rem 0 .75rem;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: clamp(1.85rem, 3vw, 2.25rem);
+  line-height: 1.15;
+  letter-spacing: -.01em;
+}
+
+p { margin: 0 0 .75rem; color: var(--ink-soft); text-wrap: pretty; }
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 1rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--warn-tint);
+  color: var(--warn);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.state::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+button {
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 11px 20px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--action);
+  color: var(--on-action);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 180ms cubic-bezier(.2, .7, .2, 1);
+}
+
+button:hover { background: var(--action-strong); }
+button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.note { margin-top: 16px; font-size: .875rem; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .topbar { height: 56px; padding: 0 16px; }
+  .brand-note { display: none; }
+  .offline { margin-top: 26px; }
+}
+
+@media (max-width: 480px) {
+  button { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+}

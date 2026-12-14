@@ -31,13 +31,19 @@ test("the operator can sign in and out", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
 
-// Browser push needs the service worker at /ui/ and the Home Screen manifest.
-test("the dashboard serves the notification worker and Home Screen files", async ({ page }) => {
+// Browser push needs the service worker at /ui/ and the Home Screen manifest;
+// the worker stores the offline page and its files when it installs.
+test("the dashboard serves the notification worker, Home Screen and offline files", async ({ page }) => {
   const files: Record<string, string> = {
     "/ui/sw.js": "text/javascript",
     "/ui/assets/manifest.webmanifest": "application/manifest+json",
     "/ui/assets/icon-192.png": "image/png",
     "/ui/assets/icon-512.png": "image/png",
+    "/ui/assets/icon-maskable-192.png": "image/png",
+    "/ui/assets/icon-maskable-512.png": "image/png",
+    "/ui/assets/offline.html": "text/html",
+    "/ui/assets/offline.css": "text/css",
+    "/ui/assets/offline.js": "javascript",
   };
   for (const [path, type] of Object.entries(files)) {
     const response = await page.request.get(path);

@@ -4,6 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"image/png"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -387,19 +390,24 @@ func TestDashboardWorkerSessionListingUsesPairedCursorAndIsReadOnly(t *testing.T
 func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 	handler := testWebHandler(t)
 	types := map[string]string{
-		"/ui/sw.js":                       "text/javascript; charset=utf-8",
-		"/ui/assets/manifest.webmanifest": "application/manifest+json",
-		"/ui/assets/icon-192.png":         "image/png",
-		"/ui/assets/icon-512.png":         "image/png",
+		"/ui/sw.js":                        "text/javascript; charset=utf-8",
+		"/ui/assets/manifest.webmanifest":  "application/manifest+json",
+		"/ui/assets/icon-192.png":          "image/png",
+		"/ui/assets/icon-512.png":          "image/png",
+		"/ui/assets/icon-maskable-192.png": "image/png",
+		"/ui/assets/icon-maskable-512.png": "image/png",
+		"/ui/assets/offline.html":          "text/html; charset=utf-8",
+		"/ui/assets/offline.css":           "text/css; charset=utf-8",
+		"/ui/assets/offline.js":            "text/javascript; charset=utf-8",
 	}
-	for _, path := range []string{"/ui/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png"} {
+	for _, path := range []string{"/ui/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png", "/ui/assets/icon-maskable-192.png", "/ui/assets/icon-maskable-512.png", "/ui/assets/offline.html", "/ui/assets/offline.css", "/ui/assets/offline.js"} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
 			t.Errorf("GET %s status=%d body=%q", path, recorder.Code, recorder.Body.String())
 		}
-		if path == "/ui/" && (strings.Contains(recorder.Body.String(), "<script>") || strings.Contains(recorder.Body.String(), "<style") || strings.Contains(recorder.Body.String(), "style=")) {
-			t.Error("dashboard entry page contains inline script or style content")
+		if (path == "/ui/" || path == "/ui/assets/offline.html") && (strings.Contains(recorder.Body.String(), "<script>") || strings.Contains(recorder.Body.String(), "<style") || strings.Contains(recorder.Body.String(), "style=")) {
+			t.Errorf("%s contains inline script or style content", path)
 		}
 		if path == "/ui/assets/dashboard.js" && (strings.Contains(recorder.Body.String(), "sourceMappingURL") || strings.Contains(recorder.Body.String(), "react-refresh") || strings.Contains(recorder.Body.String(), "vite/client")) {
 			t.Error("dashboard JavaScript contains development or source-map output")
@@ -472,6 +480,72 @@ func TestManifestNamesTheInstalledAppInsideItsScope(t *testing.T) {
 	}
 	if manifest.Display != "standalone" {
 		t.Fatalf("manifest display=%q, want standalone so the installed app opens in its own window", manifest.Display)
+	}
+}
+
+// Android and other launchers crop an installed app's icon to their own shape, so
+// the manifest offers maskable icons whose glyph stays inside the safe zone: the
+// central circle with a radius of 40% of the icon's width.
+func TestManifestOffersMaskableIconsWithTheGlyphInsideTheSafeZone(t *testing.T) {
+	handler := testWebHandler(t)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/ui/assets/manifest.webmanifest", nil))
+	var manifest struct {
+		Icons []struct {
+			Src     string `json:"src"`
+			Sizes   string `json:"sizes"`
+			Type    string `json:"type"`
+			Purpose string `json:"purpose"`
+		} `json:"icons"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &manifest); err != nil {
+		t.Fatalf("manifest is not JSON: %v", err)
+	}
+	found := map[string]string{}
+	for _, icon := range manifest.Icons {
+		found[icon.Purpose+" "+icon.Sizes] = icon.Src
+		if icon.Type != "image/png" {
+			t.Errorf("icon %s type=%q, want image/png", icon.Src, icon.Type)
+		}
+	}
+	for key, src := range map[string]string{" 192x192": "/ui/assets/icon-192.png", " 512x512": "/ui/assets/icon-512.png", "maskable 192x192": "/ui/assets/icon-maskable-192.png", "maskable 512x512": "/ui/assets/icon-maskable-512.png"} {
+		if found[key] != src {
+			t.Errorf("manifest icon %q src=%q, want %q", key, found[key], src)
+		}
+	}
+	if t.Failed() {
+		return
+	}
+	for _, size := range []int{192, 512} {
+		src := found[fmt.Sprintf("maskable %dx%d", size, size)]
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, src, nil))
+		picture, err := png.Decode(response.Body)
+		if response.Code != http.StatusOK || err != nil {
+			t.Fatalf("GET %s status=%d decode error=%v", src, response.Code, err)
+		}
+		if bounds := picture.Bounds(); bounds.Dx() != size || bounds.Dy() != size {
+			t.Fatalf("%s is %dx%d, want %dx%d", src, bounds.Dx(), bounds.Dy(), size, size)
+		}
+		background := picture.At(0, 0)
+		centre, safe := float64(size)/2, 0.4*float64(size)
+		glyph := 0
+		for y := 0; y < size; y++ {
+			for x := 0; x < size; x++ {
+				if picture.At(x, y) == background {
+					continue
+				}
+				glyph++
+				// The pixel's farthest corner must be inside the safe circle.
+				dx, dy := math.Max(math.Abs(float64(x)-centre), math.Abs(float64(x+1)-centre)), math.Max(math.Abs(float64(y)-centre), math.Abs(float64(y+1)-centre))
+				if math.Hypot(dx, dy) > safe {
+					t.Fatalf("%s draws its glyph at (%d,%d), outside the safe zone", src, x, y)
+				}
+			}
+		}
+		if glyph == 0 {
+			t.Fatalf("%s has no glyph", src)
+		}
 	}
 }
 

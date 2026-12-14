@@ -22,6 +22,13 @@ window.addEventListener('beforeinstallprompt', (event) => {
 });
 window.addEventListener('appinstalled', () => setOffer(null));
 
+// The service worker shows a "can't reach Factory" page when the server cannot be
+// reached, so it is registered on every visit, not only when notifications are
+// turned on. Browsers allow it only on a secure page.
+if (window.isSecureContext && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/ui/sw.js', { scope: '/ui/' }).catch(() => {}); });
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

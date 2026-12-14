@@ -3,6 +3,7 @@ package restweb
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -93,5 +94,34 @@ func TestPublicCaddyfileMatchesLocalAndAddsHSTS(t *testing.T) {
 	}
 	if got, want := strings.Replace(body(public), hsts, "", 1), body(local); got != want {
 		t.Fatalf("public Caddyfile routes drifted from web-service.Caddyfile:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// Caddy serves only the files its @asset matcher names and answers 404 for the
+// rest, so every file the dashboard ships under /ui/assets/ must be listed there.
+// The public Caddyfile is kept in step by the test above.
+func TestCaddyfileServesEveryDashboardAsset(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "scripts", "web-service.Caddyfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if fields := strings.Fields(line); len(fields) > 2 && fields[0] == "@asset" && fields[1] == "path" {
+			listed = fields[2:]
+		}
+	}
+	entries, err := embedded.ReadDir("assets")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		// index.html is served at /ui/ and sw.js at /ui/sw.js, each by its own route.
+		if entry.Name() == "index.html" || entry.Name() == "sw.js" {
+			continue
+		}
+		if !slices.Contains(listed, "/ui/assets/"+entry.Name()) {
+			t.Errorf("web-service.Caddyfile @asset does not list /ui/assets/%s, so Caddy answers 404 for it", entry.Name())
+		}
 	}
 }
