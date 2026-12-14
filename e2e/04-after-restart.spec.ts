@@ -5,7 +5,7 @@ import { addDraft, signIn } from "./helpers";
 test.describe("@after-restart", () => {
   test("earlier Threads, tasks and replies are still there", async ({ page }) => {
     await signIn(page);
-    await page.getByRole("region", { name: "Finished" }).getByRole("article").first().getByRole("button").click();
+    await page.getByRole("region", { name: "Finished" }).getByRole("article").first().locator(".ticket-open").click();
 
     const review = page.getByRole("region", { name: "Request review" });
     await expect(review.getByText("Created hello.txt.", { exact: true })).toBeVisible();

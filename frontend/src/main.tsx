@@ -92,11 +92,24 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean) {
   const look = job.pull_request ? 'Open the pull request and read the changes before you merge it.' : job.changes?.length ? 'Read the changes under "What changed" below and confirm they do what you asked.' : 'Look at the project and confirm the work is there.';
   return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
 }
-// stoppedNextStep gives a failed or stopped request one thing the owner can do now. It only points at Continue this request when that box is on the page.
-function stoppedNextStep(job: Job, canContinue: boolean) {
+// stoppedNextStep gives a failed or stopped request one thing the owner can do now. It only points at Continue this request when that box is on the page, and at Start again when that button is.
+function stoppedNextStep(job: Job, canContinue: boolean, canStartAgain: boolean) {
   const reply = job.reply ? 'Read the agent\'s reply above to see how far it got. ' : '';
   if (!canContinue) return `${reply}This request is closed, so start a new request to try again.`;
+  if (canStartAgain) return job.status === 'canceled' ? `${reply}Select Start again to send the same request again, or use Continue this request below to carry on or say what to do differently.` : `${reply}Select Start again to send the same request again, or use Continue this request below to say what to do differently.`;
   return job.status === 'canceled' ? `${reply}To carry on, use Continue this request below.` : `${reply}To try again, use Continue this request below. You can repeat the request or say what to do differently.`;
+}
+// StartAgain sends a failed or stopped request's own task again as a follow-up, so the owner does not retype it.
+function StartAgain({ busy, start }: { busy: boolean; start: () => Promise<boolean> }) {
+  const [error, setError] = useState('');
+  async function click() {
+    setError('');
+    if (!await start()) setError('Factory could not send the request again. Try again, or use Continue this request below.');
+  }
+  return <div className="start-again">
+    <button type="button" disabled={busy} onClick={() => void click()}>Start again</button>
+    {error && <p className="error" role="alert">{error}</p>}
+  </div>;
 }
 // A finished-by-agent note does not fit a request that did not finish, so it is left out there.
 const shownLimitations = (job: Job) => (job.verification?.limitations ?? []).filter((limitation) => !(isNotebookJob(job) && limitation === notebookChecksSkippedLimitation) && !(job.status !== 'succeeded' && limitation === agentNotVerdictLimitation));
@@ -1313,6 +1326,14 @@ function App() {
                       const pendingAnswer = !!job.awaiting_answer && index === threadJobs.length - 1 && !thread.completed_at;
                       const answered = !!job.awaiting_answer && index < threadJobs.length - 1;
                       const stoppedHere = (job.status === 'failed' || job.status === 'canceled') && index === threadJobs.length - 1;
+                      // Start again shows wherever Continue this request does, and repeats this attempt's own task.
+                      const canStartAgain = stoppedHere && !thread.completed_at && !answerPending && !!threadRepository && !!job.specification?.task;
+                      const startAgain = canStartAgain && (
+                        <StartAgain
+                          busy={threadPending}
+                          start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}
+                        />
+                      );
                       return (
                         <article className="thread-job" key={job.id}>
                           <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
@@ -1417,15 +1438,19 @@ function App() {
                               )}
                               {stoppedHere && (
                                 <p className="check-next">
-                                  <strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at)}
+                                  <strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at, canStartAgain)}
                                 </p>
                               )}
+                              {startAgain}
                             </div>
                           )}
                           {stoppedHere && !(job.verification && !isNotebookJob(job)) && (
-                            <p className="check-next">
-                              <strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at)}
-                            </p>
+                            <>
+                              <p className="check-next">
+                                <strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at, canStartAgain)}
+                              </p>
+                              {startAgain}
+                            </>
                           )}
                           {askForCheck && (
                             <p>
