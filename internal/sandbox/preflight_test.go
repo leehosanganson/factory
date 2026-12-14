@@ -1,0 +1,168 @@
+package sandbox_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/leehosanganson/factory/internal/sandbox"
+)
+
+// hostInfo is `docker info --format={{json .}}` from a Docker 29 host, cut to
+// the fields the preflight reads: seccomp, no AppArmor or SELinux, no gVisor.
+const hostInfo = `{"OSType":"linux","ServerVersion":"29.9.3","SecurityOptions":["name=seccomp,profile=builtin","name=cgroupns"],"Runtimes":{"io.containerd.runc.v2":{"path":"runc"},"runc":{"path":"runc"}},"DefaultRuntime":"runc","DefaultAddressPools":null}`
+
+// preflightSetup is a fake Docker host with the pinned image present.
+func preflightSetup(t *testing.T, mode, info string) (sandbox.DockerConfig, string) {
+	t.Helper()
+	cfg, dir := fakeDockerSetup(t, mode)
+	mustWrite(t, filepath.Join(dir, "info.json"), info, 0o600)
+	_, digest, _ := strings.Cut(testImage, "@")
+	mustWrite(t, filepath.Join(dir, "image-present"), digest+"\n", 0o600)
+	return cfg, dir
+}
+
+func preflightCheck(err error) string {
+	var failed *sandbox.PreflightError
+	if !errors.As(err, &failed) {
+		return ""
+	}
+	return failed.Check
+}
+
+func TestPreflightReadsTheDockerHost(t *testing.T) {
+	withRunsc := strings.Replace(hostInfo, `"runc":{"path":"runc"}`, `"runc":{"path":"runc"},"runsc":{"path":"/usr/local/bin/runsc"}`, 1)
+	withAppArmor := strings.Replace(hostInfo, `"name=cgroupns"`, `"name=apparmor","name=cgroupns"`, 1)
+	rootless := strings.Replace(hostInfo, `"name=cgroupns"`, `"name=rootless","name=cgroupns"`, 1)
+	for _, test := range []struct {
+		name, info, runtime string
+		requireGVisor       bool
+		wantRuntime         string
+		wantGVisor          bool
+		wantRootless        bool
+		wantWarning         string
+		wantCheck           string
+	}{
+		{name: "no gVisor and no LSM", info: hostInfo, wantRuntime: "", wantWarning: "neither AppArmor nor SELinux"},
+		{name: "explicit runc", info: hostInfo, runtime: "runc", wantRuntime: "runc", wantWarning: "neither AppArmor nor SELinux"},
+		{name: "AppArmor without gVisor", info: withAppArmor, wantRuntime: ""},
+		{name: "gVisor found", info: withRunsc, wantRuntime: "runsc", wantGVisor: true},
+		{name: "gVisor required and found", info: withRunsc, runtime: "runsc", requireGVisor: true, wantRuntime: "runsc", wantGVisor: true},
+		{name: "runc chosen though gVisor exists", info: withRunsc, runtime: "runc", wantRuntime: "runc", wantWarning: "neither AppArmor nor SELinux"},
+		{name: "gVisor as the default runtime", info: strings.Replace(withRunsc, `"DefaultRuntime":"runc"`, `"DefaultRuntime":"runsc"`, 1), runtime: "auto", wantRuntime: "runsc", wantGVisor: true},
+		{name: "rootless", info: rootless, wantRuntime: "", wantRootless: true, wantWarning: "neither AppArmor nor SELinux"},
+		{name: "gVisor required but absent", info: hostInfo, requireGVisor: true, wantCheck: "runtime"},
+		{name: "runsc asked for but absent", info: hostInfo, runtime: "runsc", wantCheck: "runtime"},
+		{name: "unknown runtime mode", info: hostInfo, runtime: "kata", wantCheck: "runtime"},
+		{name: "seccomp unconfined", info: strings.Replace(hostInfo, "profile=builtin", "profile=unconfined", 1), wantCheck: "seccomp"},
+		{name: "no seccomp", info: strings.Replace(hostInfo, `"name=seccomp,profile=builtin",`, ``, 1), wantCheck: "seccomp"},
+		{name: "Windows daemon", info: strings.Replace(hostInfo, `"OSType":"linux"`, `"OSType":"windows"`, 1), wantCheck: "docker"},
+		{name: "not JSON", info: "Cannot connect to the Docker daemon", wantCheck: "docker"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			report, err := sandbox.CheckDockerInfo([]byte(test.info), sandbox.PreflightOptions{Runtime: test.runtime, RequireGVisor: test.requireGVisor})
+			if test.wantCheck != "" {
+				if got := preflightCheck(err); got != test.wantCheck {
+					t.Fatalf("Preflight error = %v (check %q), want the %q check to fail", err, got, test.wantCheck)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Preflight: %v", err)
+			}
+			if report.Runtime != test.wantRuntime || report.GVisor != test.wantGVisor || report.Rootless != test.wantRootless {
+				t.Fatalf("report = %+v, want runtime %q gVisor %v rootless %v", report, test.wantRuntime, test.wantGVisor, test.wantRootless)
+			}
+			warnings := strings.Join(report.Warnings, "\n")
+			if test.wantWarning == "" && warnings != "" || !strings.Contains(warnings, test.wantWarning) {
+				t.Fatalf("warnings = %q, want %q", warnings, test.wantWarning)
+			}
+		})
+	}
+}
+
+func TestPreflightCountsAddressPools(t *testing.T) {
+	for pools, want := range map[string]int{
+		"null":                                31,
+		`[{"Base":"10.10.0.0/24","Size":24}]`: 1,
+		`[{"Base":"10.10.0.0/16","Size":24}]`: 256,
+		`[{"Base":"10.0.0.0/8","Size":24},{"Base":"192.168.0.0/16","Size":20}]`: 65536 + 16,
+		`[{"Base":"nonsense","Size":24}]`:                                       0,
+		`[{"Base":"10.10.0.0/16","Size":8}]`:                                    0,
+	} {
+		report, err := sandbox.CheckDockerInfo([]byte(strings.Replace(hostInfo, `"DefaultAddressPools":null`, `"DefaultAddressPools":`+pools, 1)), sandbox.PreflightOptions{})
+		if err != nil || report.AddressPools != want {
+			t.Errorf("pools %s: AddressPools = %d, %v; want %d", pools, report.AddressPools, err, want)
+		}
+	}
+}
+
+func TestPreflightWarnsWhenAddressPoolsRunLow(t *testing.T) {
+	for pools, warn := range map[string]bool{"null": false, `[{"Base":"10.10.0.0/24","Size":24}]`: true} {
+		cfg, _ := preflightSetup(t, "ok", strings.Replace(hostInfo, `"DefaultAddressPools":null`, `"DefaultAddressPools":`+pools, 1))
+		report, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{Runtime: "runc"})
+		if err != nil {
+			t.Fatalf("Preflight: %v", err)
+		}
+		warned := strings.Contains(strings.Join(report.Warnings, "\n"), "default-address-pools")
+		if warned != warn || report.BridgeNetworks != 3 {
+			t.Fatalf("pools %s: report = %+v; want a pool warning %v and 3 bridge networks", pools, report, warn)
+		}
+	}
+}
+
+func TestPreflightPullsAMissingImageAndChecksItsDigest(t *testing.T) {
+	cfg, dir := preflightSetup(t, "ok", hostInfo)
+	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{}); err != nil {
+		t.Fatalf("Preflight with the image present: %v", err)
+	}
+	if fakeCalls(t, dir, "pull") != 0 {
+		t.Fatal("Preflight pulled an image that was present")
+	}
+	if err := os.Remove(filepath.Join(dir, "image-present")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{}); err != nil {
+		t.Fatalf("Preflight with the image missing: %v", err)
+	}
+	if got := fakeCallLines(t, dir, "pull"); len(got) != 1 || got[0] != "pull --quiet "+testImage {
+		t.Fatalf("pull calls = %q, want one pull of the pinned image", got)
+	}
+
+	mustWrite(t, filepath.Join(dir, "image-present"), "sha256:"+strings.Repeat("e", 64)+"\n", 0o600)
+	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{}); preflightCheck(err) != "image" {
+		t.Fatalf("Preflight with another image under the name = %v, want the image check to fail", err)
+	}
+	cfg, dir = fakeDockerSetup(t, "pull-fails")
+	mustWrite(t, filepath.Join(dir, "info.json"), hostInfo, 0o600)
+	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{}); preflightCheck(err) != "image" {
+		t.Fatalf("Preflight with an image that cannot be pulled = %v, want the image check to fail", err)
+	}
+}
+
+func TestPreflightChecksTheGatewayAndAttemptNetworks(t *testing.T) {
+	cfg, dir := preflightSetup(t, "ok", hostInfo)
+	cfg.WorkerID, cfg.Gateway = "worker-a", "factory-model-gateway"
+	checked := false
+	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{CheckGateway: func(context.Context) error { checked = true; return nil }}); err != nil {
+		t.Fatalf("Preflight: %v", err)
+	}
+	if !checked || len(fakeCallLines(t, dir, "network create")) != 1 || len(fakeCallLines(t, dir, "network rm")) != 1 || len(fakeNetworks(t, dir)) != 0 {
+		t.Fatalf("Preflight did not check the gateway and create and remove one network; networks left %v", fakeNetworks(t, dir))
+	}
+
+	down := errors.New("gateway admin /v1/health: connection refused")
+	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{CheckGateway: func(context.Context) error { return down }}); preflightCheck(err) != "gateway" || !errors.Is(err, down) {
+		t.Fatalf("Preflight with the gateway down = %v, want the gateway check to fail", err)
+	}
+	t.Setenv("FACTORY_FAKE_DOCKER_MODE", "connect-fails")
+	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{}); preflightCheck(err) != "network" {
+		t.Fatalf("Preflight when the gateway cannot join = %v, want the network check to fail", err)
+	}
+	if left := fakeNetworks(t, dir); len(left) != 0 {
+		t.Fatalf("networks left behind: %v", left)
+	}
+}

@@ -38,20 +38,30 @@ func fakeDocker(dir, mode string, args []string) int {
 	case "run":
 		return fakeRun(dir, mode, args[1:])
 	case "network":
-		// network inspect --format=... NAME
-		switch name := args[len(args)-1]; {
-		case strings.Contains(name, "missing"):
-			fmt.Fprintln(os.Stderr, "Error response from daemon: network", name, "not found")
-			return 1
-		case strings.Contains(name, "external"):
-			fmt.Println("internal=false ipv6=false inhibit_ipv4=true")
-		case strings.Contains(name, "hostaddr"):
-			fmt.Println("internal=true ipv6=false inhibit_ipv4=<no value>")
-		case strings.Contains(name, "ipv6"):
-			fmt.Println("internal=true ipv6=true inhibit_ipv4=true")
-		default:
-			fmt.Println("internal=true ipv6=false inhibit_ipv4=true")
+		return fakeNetwork(dir, mode, args[1:])
+	case "info":
+		data, err := os.ReadFile(filepath.Join(dir, "info.json"))
+		if err != nil {
+			data = []byte(hostInfo)
 		}
+		os.Stdout.Write(data)
+		return 0
+	case "image":
+		// image inspect --format=... IMAGE
+		if _, err := os.Stat(filepath.Join(dir, "image-present")); err != nil {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: No such image")
+			return 1
+		}
+		digest := strings.TrimSpace(readFile(filepath.Join(dir, "image-present")))
+		fmt.Println("sha256:" + strings.Repeat("f", 64) + " registry.example:5000/factory/sandbox-helper@" + digest)
+		return 0
+	case "pull":
+		if mode == "pull-fails" {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: pull access denied")
+			return 1
+		}
+		_, digest, _ := strings.Cut(args[len(args)-1], "@")
+		appendLine(filepath.Join(dir, "image-present"), digest)
 		return 0
 	case "kill":
 		id := fakeContainerID(args[len(args)-1])
@@ -96,6 +106,138 @@ func fakeDocker(dir, mode string, args []string) int {
 	}
 	fmt.Fprintln(os.Stderr, "fake docker: unknown command", args[0])
 	return 2
+}
+
+// fakeNetwork plays docker network. Networks are directories under networks/
+// holding their labels, their checked properties, and one file per connected
+// container. A network that was not created through it answers inspect by
+// its name: "missing", "external", "hostaddr", or "ipv6" in the name make it
+// unsafe.
+func fakeNetwork(dir, mode string, args []string) int {
+	networks := filepath.Join(dir, "networks")
+	name := args[len(args)-1]
+	switch args[0] {
+	case "create":
+		if mode == "pool-exhausted" {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: could not find an available, non-overlapping IPv4 address pool among the defaults to assign to the network")
+			return 1
+		}
+		var labels []string
+		props := map[string]string{"internal": "false", "ipv6": "false", "inhibit_ipv4": "<no value>"}
+		for _, arg := range args[1 : len(args)-1] {
+			switch {
+			case strings.HasPrefix(arg, "--label="):
+				labels = append(labels, strings.TrimPrefix(arg, "--label="))
+			case arg == "--internal":
+				props["internal"] = "true"
+			case arg == "--opt=com.docker.network.bridge.inhibit_ipv4=true":
+				props["inhibit_ipv4"] = "true"
+			}
+		}
+		if mode == "network-ipv6" {
+			props["ipv6"] = "true"
+		}
+		if err := os.MkdirAll(filepath.Join(networks, name, "endpoints"), 0o700); err != nil {
+			return 125
+		}
+		mustWriteFake(filepath.Join(networks, name, "labels"), strings.Join(labels, "\n")+"\n")
+		mustWriteFake(filepath.Join(networks, name, "props"), "internal="+props["internal"]+" ipv6="+props["ipv6"]+" inhibit_ipv4="+props["inhibit_ipv4"])
+		return 0
+	case "connect":
+		// network connect NETWORK CONTAINER
+		network, container := args[1], args[2]
+		if mode == "connect-fails" {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: No such container:", container)
+			return 1
+		}
+		if _, err := os.Stat(filepath.Join(networks, network)); err != nil {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: network", network, "not found")
+			return 1
+		}
+		mustWriteFake(filepath.Join(networks, network, "endpoints", container), "")
+		return 0
+	case "disconnect":
+		// network disconnect --force NETWORK CONTAINER
+		if err := os.Remove(filepath.Join(networks, args[len(args)-2], "endpoints", name)); err != nil {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: container is not connected")
+			return 1
+		}
+		return 0
+	case "rm":
+		endpoints, err := os.ReadDir(filepath.Join(networks, name, "endpoints"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: network", name, "not found")
+			return 1
+		}
+		if len(endpoints) > 0 || mode == "network-rm-fails" {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: error while removing network: network", name, "has active endpoints")
+			return 1
+		}
+		_ = os.RemoveAll(filepath.Join(networks, name))
+		return 0
+	case "ls":
+		var want []string
+		bridgeOnly := false
+		for _, arg := range args[1:] {
+			if label, ok := strings.CutPrefix(arg, "--filter=label="); ok {
+				want = append(want, label)
+			}
+			bridgeOnly = bridgeOnly || arg == "--filter=driver=bridge"
+		}
+		if bridgeOnly {
+			for i := range 3 {
+				fmt.Printf("%012d\n", i)
+			}
+		}
+		entries, _ := os.ReadDir(networks)
+		for _, entry := range entries {
+			labels := strings.Split(strings.TrimSpace(readFile(filepath.Join(networks, entry.Name(), "labels"))), "\n")
+			if !slices.ContainsFunc(want, func(w string) bool { return !slices.Contains(labels, w) }) {
+				fmt.Println(entry.Name())
+			}
+		}
+		return 0
+	case "inspect":
+		format := args[1]
+		if _, err := os.Stat(filepath.Join(networks, name)); err == nil {
+			if strings.Contains(format, ".Containers") {
+				endpoints, _ := os.ReadDir(filepath.Join(networks, name, "endpoints"))
+				for _, endpoint := range endpoints {
+					fmt.Println(endpoint.Name())
+				}
+				return 0
+			}
+			fmt.Println(readFile(filepath.Join(networks, name, "props")))
+			return 0
+		}
+		switch {
+		case strings.Contains(name, "missing"), strings.HasPrefix(name, "factory-sbx-"):
+			fmt.Fprintln(os.Stderr, "Error response from daemon: network", name, "not found")
+			return 1
+		case strings.Contains(name, "external"):
+			fmt.Println("internal=false ipv6=false inhibit_ipv4=true")
+		case strings.Contains(name, "hostaddr"):
+			fmt.Println("internal=true ipv6=false inhibit_ipv4=<no value>")
+		case strings.Contains(name, "ipv6"):
+			fmt.Println("internal=true ipv6=true inhibit_ipv4=true")
+		default:
+			fmt.Println("internal=true ipv6=false inhibit_ipv4=true")
+		}
+		return 0
+	}
+	fmt.Fprintln(os.Stderr, "fake docker: unknown network command", args[0])
+	return 2
+}
+
+func readFile(path string) string {
+	data, _ := os.ReadFile(path)
+	return string(data)
+}
+
+func mustWriteFake(path, content string) {
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		panic(err)
+	}
 }
 
 func fakeRun(dir, mode string, args []string) int {
@@ -170,7 +312,7 @@ func fakeRun(dir, mode string, args []string) int {
 		os.Stdout.Write(frame.Bytes()[:10])
 		return waitKilled(container)
 	case "oversize":
-		os.Stdout.Write(make([]byte, 40<<20))
+		os.Stdout.Write(make([]byte, 128<<20))
 		return 0
 	default:
 		return waitKilled(container)
@@ -286,7 +428,7 @@ func TestNewDockerRequiresImagePinnedByDigest(t *testing.T) {
 	}
 }
 
-func TestNewDockerRefusesNegativeLimits(t *testing.T) {
+func TestNewDockerRefusesNegativeOrImpossibleLimits(t *testing.T) {
 	for _, cfg := range []sandbox.DockerConfig{
 		{Image: testImage, MemoryBytes: -1},
 		{Image: testImage, ScratchBytes: -1},
@@ -294,6 +436,9 @@ func TestNewDockerRefusesNegativeLimits(t *testing.T) {
 		{Image: testImage, PIDs: -1},
 		{Image: testImage, RunTimeout: -time.Second},
 		{Image: testImage, IdleTimeout: -time.Second},
+		// The scratch tmpfs counts against memory, so it must leave room.
+		{Image: testImage, MemoryBytes: 1 << 30, ScratchBytes: 1 << 30},
+		{Image: testImage, MemoryBytes: 1 << 30},
 	} {
 		if _, err := sandbox.NewDocker(cfg); err == nil {
 			t.Errorf("NewDocker accepted %+v", cfg)
@@ -303,9 +448,10 @@ func TestNewDockerRefusesNegativeLimits(t *testing.T) {
 
 func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "ok")
+	cfg.Runtime, cfg.WorkerID = "runsc", "worker-a"
 	project := t.TempDir()
 	mustWrite(t, filepath.Join(project, "src", "main.go"), "package main\n", 0o644)
-	bundle, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, project, t.TempDir())
+	bundle, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, treeFiles(t, project), t.TempDir())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -329,21 +475,23 @@ func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
 	}
 	want := []string{
 		"--interactive", "--rm", "--pull=never",
+		"--runtime=runsc",
 		"--name=factory-sandbox-" + run,
 		"--label=factory.sandbox=true",
+		"--label=factory.sandbox.worker=worker-a",
 		"--label=factory.sandbox.job=" + testJob.ID,
 		"--label=factory.sandbox.generation=3",
 		"--label=factory.sandbox.run=" + run,
 		"--user=65532:65532",
 		"--read-only",
-		"--tmpfs=/work:rw,noexec,nosuid,nodev,size=1073741824,mode=0700,uid=65532,gid=65532",
+		"--tmpfs=/work:rw,noexec,nosuid,nodev,size=2147483648,mode=0700,uid=65532,gid=65532",
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		"--network=none",
 		"--ipc=private",
 		"--pids-limit=256",
-		"--memory=2147483648",
-		"--memory-swap=2147483648",
+		"--memory=4294967296",
+		"--memory-swap=4294967296",
 		"--cpus=1",
 		"--log-driver=none",
 		testImage,
@@ -361,7 +509,7 @@ func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
 func TestDockerAppliesConfiguredLimits(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "ok")
 	cfg.MemoryBytes, cfg.ScratchBytes, cfg.CPUs, cfg.PIDs = 512<<20, 64<<20, 0.5, 32
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), t.TempDir()); err != nil {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, t.TempDir()); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "run-args"))
@@ -370,6 +518,12 @@ func TestDockerAppliesConfiguredLimits(t *testing.T) {
 		if !slices.Contains(args, want) {
 			t.Errorf("docker run arguments lack %q: %q", want, args)
 		}
+	}
+	// No runtime or worker set: the daemon's default runtime, no worker label.
+	if slices.ContainsFunc(args, func(arg string) bool {
+		return strings.HasPrefix(arg, "--runtime") || strings.HasPrefix(arg, "--label=factory.sandbox.worker")
+	}) {
+		t.Errorf("docker run arguments name a runtime or worker that was not configured: %q", args)
 	}
 	if !slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, ",size=67108864,") }) {
 		t.Errorf("docker run arguments lack the scratch size: %q", args)
@@ -396,7 +550,7 @@ func TestDockerRefusesJobIDUnsafeForLabels(t *testing.T) {
 func TestDockerFailsRunOnNonZeroExitEvenWithValidResult(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "fail")
 	staging := t.TempDir()
-	_, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging)
+	_, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, staging)
 	if err == nil || !strings.Contains(err.Error(), "exit status 3") {
 		t.Fatalf("Run error = %v, want the exit status", err)
 	}
@@ -412,7 +566,7 @@ func TestDockerFailsRunOnNonZeroExitEvenWithValidResult(t *testing.T) {
 func TestDockerFailsRunOnTruncatedResult(t *testing.T) {
 	cfg, _ := fakeDockerSetup(t, "truncate")
 	staging := t.TempDir()
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrMalformed) {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, staging); !errors.Is(err, sandbox.ErrMalformed) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrMalformed)
 	}
 	assertEmptyDir(t, staging)
@@ -421,7 +575,7 @@ func TestDockerFailsRunOnTruncatedResult(t *testing.T) {
 func TestDockerFailsRunOnOversizedResult(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "oversize")
 	staging := t.TempDir()
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrLimit) {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, staging); !errors.Is(err, sandbox.ErrLimit) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrLimit)
 	}
 	assertEmptyDir(t, staging)
@@ -477,7 +631,7 @@ func TestDockerStopsRunAfterRunTimeout(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "hang")
 	cfg.RunTimeout = 200 * time.Millisecond
 	staging := t.TempDir()
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrTimeout) {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, staging); !errors.Is(err, sandbox.ErrTimeout) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrTimeout)
 	}
 	assertEmptyDir(t, staging)
@@ -489,7 +643,7 @@ func TestDockerStopsRunAfterRunTimeout(t *testing.T) {
 func TestDockerStopsRunWhenResultStreamStalls(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "trickle")
 	cfg.IdleTimeout = 200 * time.Millisecond
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), t.TempDir()); !errors.Is(err, sandbox.ErrTimeout) {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, t.TempDir()); !errors.Is(err, sandbox.ErrTimeout) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrTimeout)
 	}
 	if remaining := fakeContainers(t, dir); len(remaining) != 0 {
@@ -542,7 +696,7 @@ func TestDockerCleanupRemovesOnlyThisRunsContainer(t *testing.T) {
 	for id, labels := range decoys {
 		mustWrite(t, filepath.Join(dir, "containers", id), labels, 0o600)
 	}
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), t.TempDir()); err == nil {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, t.TempDir()); err == nil {
 		t.Fatal("Run succeeded although the container exited non-zero")
 	}
 	remaining := fakeContainers(t, dir)
@@ -595,14 +749,14 @@ var testGateway = sandbox.GatewayAccess{URL: "http://factory-model-gateway:8080"
 
 func TestDockerAttachesGatewayNetworkWithOnlyGatewayEnvironment(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "ok")
-	cfg.Network = "factory-gateway-net"
 	// The worker's own keys must never reach the container.
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-worker-real-key")
 	t.Setenv("OPENAI_API_KEY", "sk-openai-worker-real-key")
 	t.Setenv("CODEX_API_KEY", "sk-codex-worker-real-key")
 	job := testJob
 	job.Gateway = testGateway
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), job, t.TempDir(), t.TempDir()); err != nil {
+	job.Gateway.Network = "factory-gateway-net"
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), job, nil, t.TempDir()); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if fakeCalls(t, dir, "network") != 1 {
@@ -642,22 +796,16 @@ func TestDockerAttachesGatewayNetworkWithOnlyGatewayEnvironment(t *testing.T) {
 
 func TestDockerRefusesGatewayMismatchAndNetworksThatAreNotInternal(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "ok")
-	withGateway := testJob
-	withGateway.Gateway = testGateway
-	// No network: a token would be useless inside, so it is not passed in.
-	if handle, err := newDocker(t, cfg).Start(context.Background(), withGateway, bytes.NewReader(nil)); err == nil {
-		handle.Cleanup()
-		t.Error("Start passed gateway access into a container without a network")
-	}
-	for _, network := range []string{"factory-external-net", "factory-hostaddr-net", "factory-ipv6-net", "factory-missing-net"} {
-		cfg.Network = network
-		if handle, err := newDocker(t, cfg).Start(context.Background(), withGateway, bytes.NewReader(nil)); err == nil {
+	d := newDocker(t, cfg)
+	for _, network := range []string{"", "none", "host", "bridge", "-net", "container:abc", "a b", strings.Repeat("n", 129), "factory-external-net", "factory-hostaddr-net", "factory-ipv6-net", "factory-missing-net"} {
+		job := testJob
+		job.Gateway = testGateway
+		job.Gateway.Network = network
+		if handle, err := d.Start(context.Background(), job, bytes.NewReader(nil)); err == nil {
 			handle.Cleanup()
 			t.Errorf("Start accepted network %q", network)
 		}
 	}
-	cfg.Network = "factory-gateway-net"
-	d := newDocker(t, cfg)
 	for _, access := range []sandbox.GatewayAccess{
 		{},
 		{URL: testGateway.URL},
@@ -671,6 +819,7 @@ func TestDockerRefusesGatewayMismatchAndNetworksThatAreNotInternal(t *testing.T)
 	} {
 		job := testJob
 		job.Gateway = access
+		job.Gateway.Network = "factory-gateway-net"
 		if handle, err := d.Start(context.Background(), job, bytes.NewReader(nil)); err == nil {
 			handle.Cleanup()
 			t.Errorf("Start accepted gateway access %+v", access)
@@ -681,15 +830,22 @@ func TestDockerRefusesGatewayMismatchAndNetworksThatAreNotInternal(t *testing.T)
 	}
 }
 
-func TestNewDockerRefusesUnsafeNetworkNames(t *testing.T) {
-	for _, network := range []string{"-net", "a b", "container:abc", "a/b", "host", "bridge", strings.Repeat("n", 129)} {
-		if _, err := sandbox.NewDocker(sandbox.DockerConfig{Image: testImage, Network: network}); err == nil {
-			t.Errorf("NewDocker accepted network %q", network)
+func TestNewDockerRefusesUnsafeRuntimeWorkerAndGatewayNames(t *testing.T) {
+	for name, cfg := range map[string]sandbox.DockerConfig{
+		"runtime flag":      {Runtime: "--privileged"},
+		"runtime space":     {Runtime: "run sc"},
+		"worker equals":     {WorkerID: "a=b"},
+		"worker comma":      {WorkerID: "a,b"},
+		"worker too long":   {WorkerID: strings.Repeat("w", 65)},
+		"gateway flag":      {Gateway: "-gateway"},
+		"gateway container": {Gateway: "container:abc"},
+	} {
+		cfg.Image = testImage
+		if _, err := sandbox.NewDocker(cfg); err == nil {
+			t.Errorf("NewDocker accepted %s: %+v", name, cfg)
 		}
 	}
-	for _, network := range []string{"", "none", "factory-gateway-net"} {
-		if _, err := sandbox.NewDocker(sandbox.DockerConfig{Image: testImage, Network: network}); err != nil {
-			t.Errorf("NewDocker refused network %q: %v", network, err)
-		}
+	if _, err := sandbox.NewDocker(sandbox.DockerConfig{Image: testImage, Runtime: "runsc", WorkerID: "worker-a.1", Gateway: "factory-model-gateway"}); err != nil {
+		t.Errorf("NewDocker refused a valid runtime, worker, and gateway: %v", err)
 	}
 }

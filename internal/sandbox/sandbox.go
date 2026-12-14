@@ -18,23 +18,27 @@ import (
 var ErrCanceled = errors.New("sandbox run canceled")
 
 // Job is the job context a sandbox receives. It never carries provider
-// credentials: the most it holds is an attempt-scoped gateway token.
+// credentials: the most it holds is an attempt-scoped gateway token. The
+// prompt is not here: it travels inside the snapshot, in JobDir, because a
+// backend may expose a job's fields on a command line or in an environment.
 type Job struct {
 	ID         string
 	Generation int64
-	Prompt     string
 	// Gateway is how the run reaches the model gateway. It is empty for a run
 	// without model access.
 	Gateway GatewayAccess
 }
 
-// GatewayAccess is a run's way to the model gateway: the gateway's URL on the
-// sandbox network, and a token issued for this one attempt. The token is not
-// a provider key; it works only through the gateway, until the attempt ends,
-// and within the attempt's budget.
+// GatewayAccess is a run's way to the model gateway: the attempt's network,
+// the gateway's URL on it, and a token issued for this one attempt. The token
+// is not a provider key; it works only through the gateway, until the attempt
+// ends, and within the attempt's budget.
 type GatewayAccess struct {
-	URL   string
-	Token string
+	// Network is the attempt's own Docker network, from Docker.CreateNetwork:
+	// internal, with no host address, and joined only by the gateway.
+	Network string
+	URL     string
+	Token   string
 }
 
 // Sandbox starts isolated runs. Each Start creates a new sandbox for one
@@ -60,21 +64,21 @@ type Handle interface {
 	Cleanup() error
 }
 
-// Run sends the tree under snapshotRoot into a new sandbox for job, waits for
-// the run, and extracts its validated result into a new directory under
-// stagingParent. The sandbox is always cleaned up; a cleanup failure fails the
-// run and removes the extracted result.
-func Run(ctx context.Context, sb Sandbox, job Job, snapshotRoot, stagingParent string) (bundle Bundle, err error) {
-	snapshot, writer := io.Pipe()
+// Run sends snapshot into a new sandbox for job, waits for the run, and
+// extracts its validated result into a new directory under stagingParent.
+// The sandbox is always cleaned up; a cleanup failure fails the run and
+// removes the extracted result.
+func Run(ctx context.Context, sb Sandbox, job Job, snapshot []SourceFile, stagingParent string) (bundle Bundle, err error) {
+	frame, writer := io.Pipe()
 	written := make(chan error, 1)
 	go func() {
-		err := WriteBundle(writer, Header{Kind: FrameSnapshot, JobID: job.ID, Generation: job.Generation}, snapshotRoot, SnapshotLimits())
+		err := WriteFiles(writer, Header{Kind: FrameSnapshot, JobID: job.ID, Generation: job.Generation}, snapshot, SnapshotLimits())
 		writer.CloseWithError(err)
 		written <- err
 	}()
-	handle, startErr := sb.Start(ctx, job, snapshot)
+	handle, startErr := sb.Start(ctx, job, frame)
 	// Start has read all it will read; closing ends a writer it left waiting.
-	snapshot.Close()
+	frame.Close()
 	writeErr := <-written
 	if handle != nil {
 		defer func() {

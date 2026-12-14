@@ -20,65 +20,21 @@ import (
 )
 
 // TestDockerIntegrationReachesOnlyTheGateway runs the model gateway and a
-// sandbox on a new internal network. The gateway is testdata/gateway-fixture,
-// built here and run from the helper image (same base, no extra image), with
-// a fake provider on its own loopback. The sandbox's probe harness calls both
+// sandbox on a new internal network. The sandbox's probe harness calls both
 // gateway routes with its token and reports what it can reach and which
 // environment it got.
 func TestDockerIntegrationReachesOnlyTheGateway(t *testing.T) {
+	jobID := "gateway-" + randomHex(t)
+	gw := startGateway(t, jobID)
+	name, token, realKey := gw.network, gw.token, gw.realKey
 	image := integrationImage(t)
-	suffix := randomHex(t)
-	name := "factory-gateway-test-" + suffix
-	label := "--label=factory.sandbox.test=" + suffix
-	realKey := "sk-fake-provider-key-" + randomHex(t) + randomHex(t)
 
-	fixture := filepath.Join(t.TempDir(), "gateway-fixture")
-	build := exec.Command("go", "build", "-trimpath", "-o", fixture, "./testdata/gateway-fixture")
-	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build gateway fixture: %v\n%s", err, out)
-	}
-
-	dockerOK(t, nil, "network", "create", "--internal", "--opt=com.docker.network.bridge.inhibit_ipv4=true", label, name)
-	t.Cleanup(func() { dockerCleanup(t, "network", "rm", name) })
-	// The host has no address on the network, so with no route out of it
-	// the sandbox has no way to the host.
-	networkID, err := exec.Command("docker", "network", "inspect", "--format={{.Id}}", name).Output()
-	if err != nil {
-		t.Fatalf("inspect network: %v", err)
-	}
-	bridge, err := net.InterfaceByName("br-" + string(networkID[:12]))
-	if err != nil {
-		t.Fatalf("host bridge for the network: %v", err)
-	}
-	if addrs, err := bridge.Addrs(); err != nil || len(addrs) != 0 {
-		t.Fatalf("the host has an address on the gateway network: %v %v", addrs, err)
-	}
-	dockerOK(t, []string{"FIXTURE_UPSTREAM_KEY=" + realKey},
-		"run", "--detach", "--pull=never", "--name="+name, label,
-		"--network="+name, "--network-alias=model-gateway",
-		"--user=65532:65532", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-		"--env=FIXTURE_UPSTREAM_KEY", "--volume="+fixture+":/gateway-fixture:ro", "--entrypoint=/gateway-fixture",
-		image, "--job-id=gateway-"+suffix, "--generation=1")
-	t.Cleanup(func() { dockerCleanup(t, "rm", "--force", name) })
-
-	token := ""
-	for deadline := time.Now().Add(30 * time.Second); token == "" && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
-		out, _ := exec.Command("docker", "logs", name).Output()
-		if line, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "token="); ok {
-			token = line
-		}
-	}
-	if token == "" {
-		t.Fatal("the gateway fixture printed no token")
-	}
-
-	d, job := dockerIntegration(t, name)
-	job.ID = "gateway-" + suffix
-	job.Gateway = sandbox.GatewayAccess{URL: "http://model-gateway:8080", Token: token}
+	d, job := dockerIntegration(t)
+	job.ID = jobID
+	job.Gateway = sandbox.GatewayAccess{Network: name, URL: "http://model-gateway:8080", Token: token}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	bundle, err := sandbox.Run(ctx, d, job, t.TempDir(), t.TempDir())
+	bundle, err := sandbox.Run(ctx, d, job, nil, t.TempDir())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -159,6 +115,68 @@ func TestDockerIntegrationReachesOnlyTheGateway(t *testing.T) {
 	if strings.Contains(stderr.String(), realKey) || strings.Contains(stderr.String(), token) {
 		t.Errorf("gateway log holds the real key or the token")
 	}
+}
+
+// gatewayFixture is a model gateway on its own internal network, which a
+// sandbox joins to reach it as http://model-gateway:8080.
+type gatewayFixture struct {
+	network string
+	token   string
+	realKey string
+}
+
+// startGateway runs testdata/gateway-fixture, built here and run from the
+// helper image (same base, no extra image), on a new internal network, with a
+// fake provider on its own loopback. Its token is for jobID's first attempt.
+func startGateway(t *testing.T, jobID string) gatewayFixture {
+	t.Helper()
+	image := integrationImage(t)
+	suffix := randomHex(t)
+	name := "factory-gateway-test-" + suffix
+	label := "--label=factory.sandbox.test=" + suffix
+	realKey := "sk-fake-provider-key-" + randomHex(t) + randomHex(t)
+
+	fixture := filepath.Join(t.TempDir(), "gateway-fixture")
+	build := exec.Command("go", "build", "-trimpath", "-o", fixture, "./testdata/gateway-fixture")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build gateway fixture: %v\n%s", err, out)
+	}
+
+	dockerOK(t, nil, "network", "create", "--internal", "--opt=com.docker.network.bridge.inhibit_ipv4=true", label, name)
+	t.Cleanup(func() { dockerCleanup(t, "network", "rm", name) })
+	// The host has no address on the network, so with no route out of it
+	// the sandbox has no way to the host.
+	networkID, err := exec.Command("docker", "network", "inspect", "--format={{.Id}}", name).Output()
+	if err != nil {
+		t.Fatalf("inspect network: %v", err)
+	}
+	bridge, err := net.InterfaceByName("br-" + string(networkID[:12]))
+	if err != nil {
+		t.Fatalf("host bridge for the network: %v", err)
+	}
+	if addrs, err := bridge.Addrs(); err != nil || len(addrs) != 0 {
+		t.Fatalf("the host has an address on the gateway network: %v %v", addrs, err)
+	}
+	dockerOK(t, []string{"FIXTURE_UPSTREAM_KEY=" + realKey},
+		"run", "--detach", "--pull=never", "--name="+name, label,
+		"--network="+name, "--network-alias=model-gateway",
+		"--user=65532:65532", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+		"--env=FIXTURE_UPSTREAM_KEY", "--volume="+fixture+":/gateway-fixture:ro", "--entrypoint=/gateway-fixture",
+		image, "--job-id="+jobID, "--generation=1")
+	t.Cleanup(func() { dockerCleanup(t, "rm", "--force", name) })
+
+	token := ""
+	for deadline := time.Now().Add(30 * time.Second); token == "" && time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		out, _ := exec.Command("docker", "logs", name).Output()
+		if line, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "token="); ok {
+			token = line
+		}
+	}
+	if token == "" {
+		t.Fatal("the gateway fixture printed no token")
+	}
+	return gatewayFixture{network: name, token: token, realKey: realKey}
 }
 
 // dockerOK runs a docker command with extra environment and fails the test if

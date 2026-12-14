@@ -602,7 +602,6 @@ func TestIssueRefusesUnboundedOrInvalidGrants(t *testing.T) {
 
 func TestNewRefusesUnsafeUpstreams(t *testing.T) {
 	for name, up := range map[string]gateway.Upstream{
-		"no key":           {Key: ""},
 		"key with newline": {Key: "sk-1\nX-Evil: 1"},
 		"plain http":       {BaseURL: "http://api.example.com", Key: "k"},
 		"user info":        {BaseURL: "https://user:pass@api.example.com", Key: "k"},
@@ -622,8 +621,8 @@ func TestNewRefusesUnsafeUpstreams(t *testing.T) {
 			t.Errorf("New accepted %+v", cfg)
 		}
 	}
-	if _, err := gateway.New(gateway.Config{Upstreams: map[gateway.Provider]gateway.Upstream{gateway.Anthropic: {Key: "k"}, gateway.OpenAI: {BaseURL: "http://127.0.0.1:9", Key: "k"}}}); err != nil {
-		t.Errorf("New refused the default upstream or a loopback one: %v", err)
+	if _, err := gateway.New(gateway.Config{Upstreams: map[gateway.Provider]gateway.Upstream{gateway.Anthropic: {Key: "k"}, gateway.OpenAI: {BaseURL: "http://127.0.0.1:9"}}}); err != nil {
+		t.Errorf("New refused the default upstream, a loopback one, or one without a static key: %v", err)
 	}
 }
 

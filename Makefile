@@ -157,17 +157,24 @@ e2e-down:
 test:
 	go test ./...
 
-# Per-job sandbox helper image (no job uses it yet). test-sandbox-docker runs
-# the Docker backend's integration tests against it, pinned by its digest;
-# make test does not need Docker.
+# Per-job sandbox images (no job uses them yet): the probe-mode helper and the
+# agent sandbox. test-sandbox-docker runs the Docker backend's integration
+# tests against both, each pinned by its image ID, which needs Docker's
+# containerd image store; make test does not need Docker.
 SANDBOX_HELPER_IMAGE ?= factory-sandbox-helper:local
-.PHONY: sandbox-helper-image test-sandbox-docker
+SANDBOX_AGENT_IMAGE ?= factory-sandbox-agent:local
+.PHONY: sandbox-helper-image sandbox-agent-image test-sandbox-docker
 sandbox-helper-image:
 	docker build --quiet --target sandbox-helper --tag $(SANDBOX_HELPER_IMAGE) . >/dev/null
 
-test-sandbox-docker: sandbox-helper-image
-	@set -eu; name='$(SANDBOX_HELPER_IMAGE)'; id="$$(docker image inspect --format '{{.Id}}' "$$name")"; \
-	  FACTORY_TEST_SANDBOX_IMAGE="$${name%:*}@$$id" go test ./internal/sandbox -run DockerIntegration -count=1 -v
+sandbox-agent-image:
+	docker build --quiet --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) . >/dev/null
+
+test-sandbox-docker: sandbox-helper-image sandbox-agent-image
+	@set -eu; pin() { id="$$(docker image inspect --format '{{.Id}}' "$$1")"; ref="$${1%:*}@$$id"; \
+	  docker image inspect "$$ref" >/dev/null 2>&1 || { echo "Docker cannot find $$1 by its image ID; enable the containerd image store" >&2; return 1; }; echo "$$ref"; }; \
+	  helper="$$(pin '$(SANDBOX_HELPER_IMAGE)')"; agent="$$(pin '$(SANDBOX_AGENT_IMAGE)')"; \
+	  FACTORY_TEST_SANDBOX_IMAGE="$$helper" FACTORY_TEST_SANDBOX_AGENT_IMAGE="$$agent" go test ./internal/sandbox -run DockerIntegration -count=1 -v
 
 test-coverage:
 	go test ./... -coverprofile=coverage.out -count=1
@@ -244,7 +251,8 @@ help:
 		e2e-tour 'Run the end-to-end suite and save screenshots of each step to .local/tour' \
 		test 'Run all Go tests' \
 		sandbox-helper-image 'Build the per-job sandbox helper image' \
-		test-sandbox-docker 'Run the Docker sandbox integration tests against the helper image' \
+		sandbox-agent-image 'Build the per-job agent sandbox image' \
+		test-sandbox-docker 'Run the Docker sandbox integration tests against the sandbox images' \
 		fmt 'Format Go source files' \
 		vet 'Run go vet' \
 		test-postgres-up 'Start the disposable PostgreSQL 18 test service' \

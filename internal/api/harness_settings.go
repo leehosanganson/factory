@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
@@ -155,12 +156,11 @@ type harnessFileAgent struct {
 	Confirmed bool   `json:"confirmed"`
 }
 
-var harnessChoice = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
 var harnessFailureReasons = map[string]bool{"unknown_provider": true, "credentials_unavailable": true, "authentication_rejected": true, "model_unavailable": true, "provider_unreachable": true, "timeout": true, "unknown": true}
 var harnessResults = map[string]bool{"idle": true, "passed": true, "failed": true, "execution_failed": true}
 
 // ValidHarnessChoice reports whether id is a bounded provider or model ID, not a URL or command.
-func ValidHarnessChoice(id string) bool { return harnessChoice.MatchString(id) }
+func ValidHarnessChoice(id string) bool { return harness.ValidChoice(id) }
 
 // validAgentName accepts the empty legacy name or a bounded profile name.
 func validAgentName(name string) bool {
@@ -269,7 +269,7 @@ func (h *Handler) loadHarnessSettings() error {
 		entries = map[string]harnessFileAgent{"": {Revision: file.Revision, Provider: file.Provider, Model: file.Model, Confirmed: file.Confirmed}}
 	}
 	for name, entry := range entries {
-		if !validAgentName(name) || entry.Revision == 0 || !harnessChoice.MatchString(entry.Provider) || !harnessChoice.MatchString(entry.Model) {
+		if !validAgentName(name) || entry.Revision == 0 || !ValidHarnessChoice(entry.Provider) || !ValidHarnessChoice(entry.Model) {
 			return errors.New("invalid harness settings")
 		}
 	}
@@ -783,7 +783,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	switch input.Action {
 	case "save":
-		if !harnessChoice.MatchString(input.Provider) || !harnessChoice.MatchString(input.Model) {
+		if !ValidHarnessChoice(input.Provider) || !ValidHarnessChoice(input.Model) {
 			h.harness.mu.Unlock()
 			writeError(w, 400, "invalid_request", "Provider and model must be bounded IDs, not URLs or commands.")
 			return
