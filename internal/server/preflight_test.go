@@ -128,3 +128,20 @@ func TestCheckLocalPrerequisitesValidatesEnabledPrincipalVerifierWithoutLeakingD
 		}
 	}
 }
+
+func TestCheckLocalPrerequisitesValidatesSignInClientSecretsWithoutLeakingPath(t *testing.T) {
+	root := t.TempDir()
+	secretPath := filepath.Join(root, "github-client-secret")
+	config := validConfig()
+	config.WebUI.SignInProviders = &SignInProvidersConfig{GitHub: &SignInProviderConfig{ClientID: "Iv1.abc", ClientSecretFile: secretPath}}
+	joined := strings.Join(CheckLocalPrerequisites(config), "\n")
+	if !strings.Contains(joined, "web_ui.sign_in_providers.github.client_secret_file: unavailable or invalid") || strings.Contains(joined, secretPath) {
+		t.Fatalf("missing client secret preflight issues=%s", joined)
+	}
+	if err := os.WriteFile(secretPath, []byte("github-client-secret-value"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if joined := strings.Join(CheckLocalPrerequisites(config), "\n"); strings.Contains(joined, "sign_in_providers") {
+		t.Fatalf("valid client secret preflight issues=%s", joined)
+	}
+}

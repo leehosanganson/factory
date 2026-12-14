@@ -1094,3 +1094,31 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .two-step-codes { grid-template-columns: 1fr; grid-template-rows: none; grid-auto-flow: row; }
   .two-step-settings .actions button { width: 100%; }
 }
+/* Google and GitHub sign-in: a quiet "or" rule, then one full-width button per provider set up on the server. */
+.sign-in-providers { display: grid; gap: 10px; margin: 4px 0 12px; }
+.sign-in-providers-divider { display: flex; align-items: center; gap: 12px; margin: 0 0 2px; color: var(--muted); font-size: .875rem; }
+.sign-in-providers-divider::before, .sign-in-providers-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.sign-in-providers .sign-in-provider { width: 100%; min-height: 44px; background: var(--panel); color: var(--ink); border: 1px solid var(--line-strong); }
+.sign-in-providers .sign-in-provider:hover { background: var(--hover); }
+.sign-in-providers .sign-in-provider[aria-disabled="true"] { background: var(--sunk); color: var(--muted); cursor: not-allowed; }
+.teammate-status[data-state="provider"] { background: var(--panel); color: var(--ink); border-color: var(--muted); }
+.linked-sign-ins { display: grid; gap: 0; margin: 12px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.linked-sign-ins > li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+/* The action keeps the right-hand column whether the row says "Linked as …" or "Not linked". */
+.linked-sign-in-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; }
+.linked-sign-in-identity { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.linked-sign-in-label { color: var(--ink-soft); font-weight: 600; }
+.linked-sign-ins-settings button, .linked-sign-ins-settings input { min-height: 44px; }
+.linked-sign-in-confirm { margin-top: 8px; }
+.linked-sign-in-confirm > .github-subheading { margin: 4px 0 0; font-size: 1rem; }
+.linked-sign-in-confirm > p { margin: 0 0 4px; }
+.linked-sign-ins-settings input[aria-invalid="true"] { border-color: var(--bad); }
+/* Advice after a provider sign-in, such as an unlinked account: an info note, not an error. */
+.sign-in-notice { margin: 4px 0 12px; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--accent-tint); border-radius: 0 6px 6px 0; color: var(--ink-soft); }
+.sign-in-notice:empty { margin: 0; padding: 0; border: 0; }
+.sign-in-providers-note { padding: 8px 12px; border-left: 3px solid var(--line-strong); background: var(--sunk); border-radius: 0 6px 6px 0; }
+@media (max-width: 480px) {
+  .linked-sign-in-row { grid-template-columns: minmax(0, 1fr); }
+  .linked-sign-in-row > button { width: 100%; }
+  .linked-sign-ins-settings .actions button { width: 100%; }
+}
