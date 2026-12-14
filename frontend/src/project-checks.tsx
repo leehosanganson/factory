@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { repositoryLabel } from './repository-field';
 
 // The project check presets a person can choose. The names are fixed on the server too.
 export type ProjectCheckPreset = 'automatic' | 'website' | 'none';
@@ -190,20 +191,23 @@ function CurrentChoice({ project, csrf }: { project: string; csrf: string }) {
 }
 
 // ProjectChecksSettings lists the projects an operator can see and sets each one's check preset.
-export function ProjectChecksSettings({ csrf, projects }: { csrf: string; projects: string[] }) {
+export function ProjectChecksSettings({ csrf, projects, folders = [] }: { csrf: string; projects: string[]; folders?: string[] }) {
   return (
     <section className="panel narrow project-checks-settings" aria-labelledby="project-checks-title">
       <h2 id="project-checks-title">How Factory checks projects</h2>
       <p className="muted">Choose how Factory checks each project when a request finishes. This applies to future requests only.</p>
       {projects.length === 0 && <p className="muted">No projects are set up yet.</p>}
       <ul className="project-checks-list">
-        {projects.map((project) => (
-          <li key={project}>
-            <span className="project-checks-name">{project}</span>
-            <CurrentChoice project={project} csrf={csrf} />
-            <ProjectChecksChoice project={project} csrf={csrf} label={`Change how Factory checks ${project}`} hideWhenOpen />
-          </li>
-        ))}
+        {projects.map((project) => {
+          const name = repositoryLabel(project, folders);
+          return (
+            <li key={project}>
+              <span className="project-checks-name">{name}</span>
+              <CurrentChoice project={project} csrf={csrf} />
+              <ProjectChecksChoice project={project} csrf={csrf} label={`Change how Factory checks ${name}`} hideWhenOpen />
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
