@@ -386,10 +386,12 @@ test('turning off the project with the token problem clears the GitHub card noti
 
 test('Fix moves to the GitHub heading when the GitHub card cannot load', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
+  // The page's project read comes first and the GitHub card's read second; both fail. The issue section's read
+  // after them succeeds, so only the GitHub card cannot load.
   let githubReads = 0;
   await page.route(githubPath, (route) => {
     githubReads += 1;
-    if (githubReads === 1) return route.fulfill({ status: 500, json: {} });
+    if (githubReads <= 2) return route.fulfill({ status: 500, json: {} });
     return route.fulfill({ json: githubConnected });
   });
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] });

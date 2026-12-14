@@ -86,7 +86,8 @@ test('a finished request reads what was asked, status, reply, checks, what chang
 
 test('the Download button is the primary button and label is readable and matches Send follow-up in light', async ({ page }) => {
   const fixture = await runtime();
-  await openThread(page, fixture, [attempt('colors', { status: 'succeeded', download: true, reply: 'Done.', verification: passedCheck })]);
+  // A changed web page would put its Preview first, so this change is a stylesheet.
+  await openThread(page, fixture, [attempt('colors', { status: 'succeeded', download: true, reply: 'Done.', verification: passedCheck, changes: [{ path: 'footer.css', added: 1, deleted: 1 }] })]);
   const download = page.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   const send = page.getByRole('button', { name: 'Send follow-up', exact: true });
   const paint = (locator: Locator) => locator.evaluate((element) => {
