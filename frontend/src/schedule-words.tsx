@@ -13,12 +13,13 @@ const pad = (value: number) => String(value).padStart(2, '0');
 const dayShift = (local: Date) => Math.round((Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - Date.UTC(local.getFullYear(), local.getMonth(), local.getDate())) / 86400000);
 const clockWords = (date: Date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-// zoneWords names the reader's zone once, for the time label and each run description: "UTC", or "your time zone: <name>".
+// zoneWords names the reader's own zone once, for the time label and each run description:
+// "your time zone: <name>". A browser set to UTC reads "your time zone: UTC", so UTC is not
+// mistaken for the server's storage zone.
 export function zoneWords() {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (!zone) return 'your time zone';
-  if (zone === 'UTC' || zone === 'Etc/UTC') return 'UTC';
-  return `your time zone: ${zone}`;
+  return `your time zone: ${zone === 'Etc/UTC' ? 'UTC' : zone}`;
 }
 
 function observesDaylightSaving(now: Date) {
