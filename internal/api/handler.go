@@ -1279,7 +1279,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	}
 	if isDashboardOperator(r) {
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: h.markDownloads(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())), Goal: goal,
+			Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: h.markDownloads(h.markInterrupted(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses()), snapshot.Jobs)), Goal: goal,
 		})
 		return
 	}
@@ -1289,6 +1289,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		for _, job := range snapshot.Jobs {
 			projected := projectSubmitterThreadJob(job, statuses)
 			projected.Download = h.jobHasDownload(job)
+			projected.Interrupted = h.interrupted(job)
 			jobs = append(jobs, projected)
 		}
 		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: jobs, Goal: goal})

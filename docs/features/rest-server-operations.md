@@ -141,6 +141,8 @@ Cancellation is cooperative, not process shutdown, forced termination, rollback,
 
 After restart, SQLite and PostgreSQL resume queued jobs because they were not claimed. A job found `running` without a live worker lease is marked as needing operator handling and is never automatically replayed: its workflow or provider operation may have partially completed. A PostgreSQL instance sharing a database does not classify jobs with active leases held by another instance as interrupted. Terminal records remain inspectable. Use authenticated `GET /v1/jobs/{id}` and `GET /v1/jobs/{id}/history` before deciding what to do; these actions do not accept caller-supplied evidence or PR identity.
 
+The request's owner sees the interrupted attempt as one that did not finish because Factory lost track of it, and can send it again with **Start again** or a follow-up. That adds a new queued job to the same request; the interrupted job is not claimed again, does not count against worker slots, and stays `running` until an operator records a disposition or reconciles it.
+
 | Action | Eligible job | Effect |
 | --- | --- | --- |
 | `POST /v1/jobs/{id}/disposition/failed` or `/canceled` | SQLite or PostgreSQL job this store instance classified as interrupted while `running`, with no persisted provider attempt or provider outcome | Atomically records only the chosen non-success status and fixed `operator_disposition` history event. Existing verification evidence is retained. |
