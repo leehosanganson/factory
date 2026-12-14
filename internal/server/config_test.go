@@ -716,3 +716,42 @@ func TestLoadConfigReadsAutoChecks(t *testing.T) {
 		t.Error("LoadConfig accepted a non-boolean auto_checks")
 	}
 }
+
+func TestSignInProvidersAreStrictAndNeedTheSetupDirectory(t *testing.T) {
+	base := `"mode":"local_process","repositories":{"widget":"/srv/widget","github":"/srv/github"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"api_key_file":"/run/key","principals":[{"id":"admin","role":"operator","token_file":"/run/admin.json","enabled":true}]`
+	setup := `"enabled":true,"operator_id":"admin","setup_directory":"/srv/factory-setup"`
+	config, err := LoadConfig(writeConfig(t, `{`+base+`,"web_ui":{`+setup+`,"sign_in_providers":{"google":{"client_id":"123.apps.googleusercontent.com","client_secret_file":"/run/google-secret"},"github":{"client_id":"Iv1.abc","client_secret_file":"/run/github-secret"}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	providers := config.WebUI.SignInProviders
+	if providers == nil || providers.Google == nil || providers.Google.ClientID != "123.apps.googleusercontent.com" || providers.Google.ClientSecretFile != "/run/google-secret" || providers.GitHub == nil || providers.GitHub.ClientID != "Iv1.abc" {
+		t.Fatalf("sign-in providers = %+v", providers)
+	}
+	only, err := LoadConfig(writeConfig(t, `{`+base+`,"web_ui":{`+setup+`,"sign_in_providers":{"github":{"client_id":"Iv1.abc","client_secret_file":"/run/github-secret"}}}}`))
+	if err != nil || only.WebUI.SignInProviders.Google != nil || only.WebUI.SignInProviders.GitHub == nil {
+		t.Fatalf("GitHub alone: %+v %v", only.WebUI.SignInProviders, err)
+	}
+	none, err := LoadConfig(writeConfig(t, `{`+base+`,"web_ui":{`+setup+`}}`))
+	if err != nil || none.WebUI.SignInProviders != nil {
+		t.Fatalf("no providers: %+v %v", none.WebUI.SignInProviders, err)
+	}
+	google := `"google":{"client_id":"123.apps.googleusercontent.com","client_secret_file":"/run/google-secret"}`
+	for name, webUI := range map[string]string{
+		"unknown provider":          `{` + setup + `,"sign_in_providers":{"gitlab":{"client_id":"x","client_secret_file":"/run/x"}}}`,
+		"unknown provider field":    `{` + setup + `,"sign_in_providers":{"google":{"client_id":"x","client_secret_file":"/run/x","client_secret":"plain"}}}`,
+		"missing client id":         `{` + setup + `,"sign_in_providers":{"google":{"client_secret_file":"/run/x"}}}`,
+		"missing secret file":       `{` + setup + `,"sign_in_providers":{"google":{"client_id":"x"}}}`,
+		"relative secret file":      `{` + setup + `,"sign_in_providers":{"google":{"client_id":"x","client_secret_file":"secret"}}}`,
+		"secret in setup directory": `{` + setup + `,"sign_in_providers":{"google":{"client_id":"x","client_secret_file":"/srv/factory-setup/google"}}}`,
+		"client id with a space":    `{` + setup + `,"sign_in_providers":{"google":{"client_id":"x y","client_secret_file":"/run/x"}}}`,
+		"empty providers":           `{` + setup + `,"sign_in_providers":{}}`,
+		"null provider":             `{` + setup + `,"sign_in_providers":{"google":null}}`,
+		"duplicate provider":        `{` + setup + `,"sign_in_providers":{` + google + `,` + google + `}}`,
+		"strict password file":      `{"enabled":true,"operator_id":"admin","password_file":"/run/passwords.json","sign_in_providers":{` + google + `}}`,
+	} {
+		if _, err := LoadConfig(writeConfig(t, `{`+base+`,"web_ui":`+webUI+`}`)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}

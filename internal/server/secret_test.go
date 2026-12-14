@@ -473,3 +473,22 @@ func TestLoadModelKeySecret(t *testing.T) {
 		t.Fatalf("secret printed: %s", got)
 	}
 }
+
+func TestSignInClientSecretIsPrivateAndNeverFormatted(t *testing.T) {
+	secret, err := LoadSignInClientSecret(writeSecret(t, "GOCSPX-client-secret-value\n", 0o600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secret.Value() != "GOCSPX-client-secret-value" {
+		t.Fatalf("value = %q", secret.Value())
+	}
+	if text := fmt.Sprintf("%v %+v %#v %s", secret, secret, secret, secret); strings.Contains(text, "GOCSPX") {
+		t.Fatalf("formatting showed the secret: %s", text)
+	}
+	if _, err := LoadSignInClientSecret(writeSecret(t, "GOCSPX-client-secret-value", 0o644)); err == nil {
+		t.Fatal("a world-readable secret file was accepted")
+	}
+	if _, err := LoadSignInClientSecret(writeSecret(t, "two words", 0o600)); err == nil {
+		t.Fatal("a secret with whitespace was accepted")
+	}
+}
