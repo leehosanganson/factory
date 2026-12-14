@@ -2,6 +2,7 @@ package restserver
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
 // RemoteWorkerConfig contains only local execution choices and Controller
@@ -40,6 +43,78 @@ type RemoteWorkerConfig struct {
 	// means this Worker does not offer folder projects.
 	ProjectsFolder string             `json:"projects_folder,omitempty"`
 	Limits         RemoteWorkerLimits `json:"limits"`
+	// Sandbox runs each attempt in a locked-down container that reaches models
+	// only through the model gateway. The Worker does not use it yet.
+	Sandbox *RemoteSandboxConfig `json:"sandbox,omitempty"`
+}
+
+// RemoteSandboxConfig is the Worker's Docker sandbox. See
+// docs/roadmap/docker-sandbox-execution.md.
+type RemoteSandboxConfig struct {
+	Enabled bool `json:"enabled"`
+	// Image is the agent image pinned as name@sha256:<digest>.
+	Image string `json:"image"`
+	// DockerBinary is an absolute path to the docker CLI. Default: docker on
+	// PATH. DOCKER_HOST in the Worker's environment selects a separate
+	// sandbox host.
+	DockerBinary string `json:"docker_binary,omitempty"`
+	// Runtime is auto (the default: gVisor when the daemon has it), runsc,
+	// or runc.
+	Runtime       string               `json:"runtime,omitempty"`
+	RequireGVisor bool                 `json:"require_gvisor,omitempty"`
+	Limits        RemoteSandboxLimits  `json:"limits,omitempty"`
+	Gateway       RemoteSandboxGateway `json:"gateway"`
+}
+
+// RemoteSandboxLimits bounds each sandbox container. Zero values take the
+// sandbox defaults.
+type RemoteSandboxLimits struct {
+	MemoryBytes  int64   `json:"memory_bytes,omitempty"`
+	ScratchBytes int64   `json:"scratch_bytes,omitempty"`
+	CPUs         float64 `json:"cpus,omitempty"`
+	PIDs         int     `json:"pids,omitempty"`
+	// RunTimeout bounds one attempt's container. It must not exceed
+	// limits.job_timeout. Default: limits.job_timeout.
+	RunTimeout string `json:"run_timeout,omitempty"`
+}
+
+// RemoteSandboxGateway is how the Worker reaches the model gateway's admin
+// API, and how sandboxes reach the gateway on their attempt networks.
+type RemoteSandboxGateway struct {
+	AdminURL        string `json:"admin_url"`
+	AdminSecretFile string `json:"admin_secret_file"`
+	// URL is the gateway's origin on attempt networks; its host is
+	// Container, which Docker's DNS resolves there.
+	URL       string `json:"url"`
+	Container string `json:"container"`
+	// MaxRequests and MaxBytes are each attempt's budget. Zero takes the
+	// gateway's defaults.
+	MaxRequests int   `json:"max_requests,omitempty"`
+	MaxBytes    int64 `json:"max_bytes,omitempty"`
+}
+
+// DockerConfig is the sandbox backend's config for this Worker. The runtime
+// is left to sandbox.Preflight, which resolves the runtime mode.
+func (c RemoteWorkerConfig) DockerConfig() (sandbox.DockerConfig, error) {
+	s := c.Sandbox
+	if s == nil || !s.Enabled {
+		return sandbox.DockerConfig{}, errors.New("the sandbox is not enabled")
+	}
+	runTimeout, err := time.ParseDuration(cmp.Or(s.Limits.RunTimeout, c.Limits.JobTimeout))
+	if err != nil {
+		return sandbox.DockerConfig{}, errors.New("sandbox.limits.run_timeout must be a positive duration")
+	}
+	return sandbox.DockerConfig{
+		Binary:       s.DockerBinary,
+		Image:        s.Image,
+		MemoryBytes:  s.Limits.MemoryBytes,
+		ScratchBytes: s.Limits.ScratchBytes,
+		CPUs:         s.Limits.CPUs,
+		PIDs:         s.Limits.PIDs,
+		RunTimeout:   runTimeout,
+		WorkerID:     c.WorkerID,
+		Gateway:      s.Gateway.Container,
+	}, nil
 }
 
 // AutoChecksEnabled reports whether the Worker may detect project checks.
@@ -117,9 +192,7 @@ func (c RemoteWorkerConfig) Validate() error {
 	switch parsed.Scheme {
 	case "https":
 	case "http":
-		host := parsed.Hostname()
-		ip := net.ParseIP(host)
-		if !c.AllowInsecureHTTP && host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		if !c.AllowInsecureHTTP && !isLoopbackHost(parsed.Hostname()) {
 			return errors.New("HTTP Controller URLs are allowed only on loopback unless allow_insecure_http is enabled")
 		}
 	default:
@@ -230,7 +303,69 @@ func (c RemoteWorkerConfig) Validate() error {
 	if timeout <= 0 || timeout > maxJobTimeout || c.Limits.HarnessOutputBytes < 1 || c.Limits.HarnessOutputBytes > maxHarnessOutput {
 		return errors.New("limits are outside supported bounds")
 	}
+	if c.Sandbox != nil && c.Sandbox.Enabled {
+		if err := c.validateSandbox(timeout); err != nil {
+			return fmt.Errorf("sandbox: %w", err)
+		}
+	}
 	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+// validateSandbox checks the sandbox block of an enabled sandbox.
+func (c RemoteWorkerConfig) validateSandbox(jobTimeout time.Duration) error {
+	s := c.Sandbox
+	for name, profile := range c.HarnessProfiles {
+		switch profile.Adapter {
+		case "claude", "codex", "opencode", "pi":
+		default:
+			return fmt.Errorf("harness profile %q: sandboxed jobs support the claude, codex, opencode, and pi adapters", name)
+		}
+	}
+	if s.DockerBinary != "" && (!filepath.IsAbs(s.DockerBinary) || strings.ContainsRune(s.DockerBinary, 0)) {
+		return errors.New("docker_binary must be an absolute path")
+	}
+	switch s.Runtime {
+	case "", sandbox.RuntimeAuto, sandbox.RuntimeRunsc:
+	case sandbox.RuntimeRunc:
+		if s.RequireGVisor {
+			return errors.New("require_gvisor needs runtime auto or runsc, not runc")
+		}
+	default:
+		return errors.New("runtime must be auto, runsc, or runc")
+	}
+	if s.Limits.RunTimeout != "" {
+		runTimeout, err := time.ParseDuration(s.Limits.RunTimeout)
+		if err != nil || runTimeout <= 0 || runTimeout > jobTimeout {
+			return errors.New("limits.run_timeout must be a positive duration no longer than limits.job_timeout")
+		}
+	}
+	g := s.Gateway
+	admin, err := url.Parse(g.AdminURL)
+	if err != nil || admin.Hostname() == "" || admin.User != nil || admin.RawQuery != "" || admin.Fragment != "" || admin.Path != "" && admin.Path != "/" ||
+		admin.Scheme != "https" && (admin.Scheme != "http" || !c.AllowInsecureHTTP && !isLoopbackHost(admin.Hostname())) {
+		return errors.New("gateway.admin_url must be an HTTPS origin, a loopback HTTP origin, or an HTTP origin with allow_insecure_http")
+	}
+	if !filepath.IsAbs(g.AdminSecretFile) || strings.ContainsRune(g.AdminSecretFile, 0) {
+		return errors.New("gateway.admin_secret_file must be an absolute path")
+	}
+	sandboxURL, err := url.Parse(g.URL)
+	if err != nil || sandboxURL.Scheme != "http" && sandboxURL.Scheme != "https" || sandboxURL.User != nil || sandboxURL.Path != "" || sandboxURL.RawQuery != "" || sandboxURL.Fragment != "" || g.Container == "" || sandboxURL.Hostname() != g.Container {
+		return errors.New("gateway.url must be an http or https origin whose host is gateway.container")
+	}
+	if g.MaxRequests < 0 || g.MaxBytes < 0 {
+		return errors.New("gateway budgets must not be negative")
+	}
+	docker, err := c.DockerConfig()
+	if err != nil {
+		return err
+	}
+	_, err = sandbox.NewDocker(docker)
+	return err
 }
 
 // validateUniqueJSON rejects duplicate object keys without imposing a schema;
