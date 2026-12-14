@@ -10,11 +10,11 @@ const created = '2026-01-01T12:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
 const checkButton = 'Tell Factory how to check this project';
 
-async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> } }, role: 'operator' | 'submitter', job: Record<string, unknown>, preset = 'automatic', failedReads = 0) {
+async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> } }, role: 'operator' | 'submitter', job: Record<string, unknown>, preset = 'automatic', failedReads = 0, boardCheck?: { check: string; pill: string }) {
   const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
-  const thread = { id: threadID, status: 'done', created_at: created, updated_at: created };
+  const thread = { id: threadID, status: 'done', created_at: created, updated_at: created, ...(boardCheck ? { check: boardCheck.check } : {}) };
   const saved = { current: preset };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs: [{ id: 'project-checks-job', status: 'succeeded', created_at: created, updated_at: created, specification: { repository: 'fixture', task: 'Write notes.' }, reply: 'Done.', ...job }] } }));
@@ -35,12 +35,13 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
   await page.getByRole('button', { name: 'Sign in' }).click();
   const card = page.locator(`[data-thread-id="${threadID}"]`);
   await expect(card).toBeVisible();
+  if (boardCheck) await expect(card.locator('xpath=ancestor::article[1]').locator('.ticket-label .ticket-state').first()).toHaveText(boardCheck.pill);
   await card.click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 test('the operator sees the check choice on an unchecked result and saves a preset', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Finished, not checked' });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
   const open = page.getByRole('button', { name: checkButton, exact: true });
   await expect(open).toBeVisible();

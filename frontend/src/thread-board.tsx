@@ -9,7 +9,7 @@ import { setupBlockedReason } from './draft-setup';
 import { ownerWords, type Person } from './thread-owner';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
-export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; owner?: string; owner_name?: string; owner_mine?: boolean };
+export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; owner?: string; owner_name?: string; owner_mine?: boolean };
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string; error?: string };
@@ -27,8 +27,12 @@ function matchesThreadQuery(thread: Thread, query: string) {
 const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', needs_answer: 'Needs your answer', done: 'Finished', queued: 'Waiting to start', running: 'Running', succeeded: 'Done', failed: 'Failed', canceled: 'Canceled' };
 // statusWords turns a server status code into words; unknown codes stay as sent.
 export const statusWords = (status: string) => statusNames[status] ?? status;
-// threadWords is the request's status in words. A stop being applied reads Stopping, and a request whose latest Job still waits for a Worker reads Waiting to start, never Working.
-export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued'>) => thread.stopping ? 'Stopping' : thread.queued && thread.status === 'in_progress' ? 'Waiting to start' : statusWords(thread.status);
+// finishedCheckWords names a finished request whose check is not a clean pass, keyed by the server's check value.
+export const finishedCheckWords: Record<string, string> = { not_checked: 'Finished, not checked', check_failed: 'Finished, a check failed' };
+// threadWords is the request's status in words. A stop being applied reads Stopping, and a request whose latest Job still waits for a Worker reads Waiting to start, never Working. A finished request with a check warning reads Finished, not checked or Finished, a check failed.
+export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued' | 'check'>) => thread.stopping ? 'Stopping' : thread.queued && thread.status === 'in_progress' ? 'Waiting to start' : thread.status === 'done' && thread.check ? finishedCheckWords[thread.check] ?? statusWords(thread.status) : statusWords(thread.status);
+// checkWarned marks a finished request whose check warning the board shows in the warning tone.
+const checkWarned = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && !!thread.check;
 
 // laneHolds reports whether a lane shows requests with this status. Needs attention also holds requests that need the owner's answer.
 // answerPending is the owner's question. A teammate never sees one, so the badge and the answer-first sort skip teammate rows.
@@ -233,7 +237,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
         </div>}
         <div className="ticket-stack">
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}${thread.mine === false ? ' is-teammate' : ''}`} key={thread.id}>
-            <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : ''}`}>{threadWords(thread)}</span>{thread.status === 'done' && thread.pull_request && <span className="ticket-state ticket-badge-pr">PR #{thread.pull_request.number}</span>}</div>
+            <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : checkWarned(thread) ? ' ticket-badge-check' : ''}`}>{threadWords(thread)}</span>{thread.status === 'done' && thread.pull_request && <span className="ticket-state ticket-badge-pr">PR #{thread.pull_request.number}</span>}</div>
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
             {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {thread.project}</span>}</span>}
             {ownerWords(thread) && <span className="ticket-meta ticket-owner">Owner: {ownerWords(thread)}</span>}
