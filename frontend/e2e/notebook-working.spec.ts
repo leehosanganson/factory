@@ -131,8 +131,15 @@ test('the Working on list never has two reads in flight', async ({ page }) => {
   expect(maxInFlight).toBe(1);
 });
 
-test('the Working on list says so when nothing is being worked on', async ({ page }) => {
+test('Working on is left out when nothing is being worked on', async ({ page }) => {
   await openNotebooks(page, []);
+  await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Working on/, level: 2 })).toHaveCount(0);
+  await expect(page.getByText('Nothing is being worked on right now.', { exact: true })).toHaveCount(0);
+});
+
+test('Working on still shows its count line when every hand-off has finished', async ({ page }) => {
+  await openNotebooks(page, [], () => false, false, { total: 3, running: 0, ready_to_review: 0, finished: 3, failed: 0, partial: false });
   await expect(page.getByRole('heading', { name: 'Working on (0)', exact: true, level: 2 })).toBeVisible();
   await expect(page.getByText('Nothing is being worked on right now.', { exact: true })).toBeVisible();
 });
