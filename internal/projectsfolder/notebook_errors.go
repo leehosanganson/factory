@@ -30,6 +30,10 @@ var (
 	ErrResultHandled     = errors.New("You kept your own pages, so this result is done.")
 	ErrSettledElsewhere  = errors.New("You already settled these changes another way.")
 	ErrKeepBothTooLong   = errors.New("Keeping both versions would make a page too long. Choose one version instead.")
+	ErrBadSourceName     = errors.New("That source file name cannot be used. Use a PDF, text, Markdown or CSV file whose name starts with a letter or number.")
+	ErrSourceMissing     = errors.New("A source file is no longer in the notebook's sources folder. Open the hand-off again and choose your sources.")
+	ErrSourceTooLarge    = errors.New("A source file is larger than 20 MB.")
+	ErrSourceUnsupported = errors.New("Factory can't use this source file. It must be a PDF, text, Markdown or CSV file, and not a link or a folder.")
 )
 
 // BothTooLongError is ErrKeepBothTooLong for a named page, so the person can see which one is too long.
@@ -52,5 +56,6 @@ var NotebookErrors = []error{
 	ErrPageUnsupported, ErrNotebookFull, ErrBadPageName, ErrBadTitle, ErrUnknownTemplate,
 	ErrVersionNotFound, ErrResultKept, ErrResultRestored, ErrResultNotKept, ErrResultMissing, ErrResultUnsupported,
 	ErrChangesClash, ErrPagesChangedSince, ErrResultSuperseded, ErrNoClash, ErrResultReleased,
-	ErrResultHandled, ErrSettledElsewhere, ErrKeepBothTooLong,
+	ErrResultHandled, ErrSettledElsewhere, ErrKeepBothTooLong, ErrBadSourceName, ErrSourceMissing,
+	ErrSourceTooLarge, ErrSourceUnsupported,
 }

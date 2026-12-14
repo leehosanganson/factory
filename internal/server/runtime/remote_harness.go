@@ -60,6 +60,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if combine != nil && !notebook {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 	}
+	// Sources are only for the first job of a notebook hand-off; the Controller admits them nowhere else.
+	sources := job.Request.Sources
+	if len(sources) > 0 && (!notebook || combine != nil || followup) {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+	}
 	task := job.Request.Task
 	switch {
 	case combine != nil:
@@ -78,7 +83,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			task = notebookFollowupPrompt(job.ID, task)
 		}
 	case notebook:
-		task = notebookTaskPrompt(job.ID, task)
+		if len(sources) > 0 {
+			if err := prepareNotebookSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, sources); err != nil {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+			}
+			// The copies never outlive the attempt, even when it fails before the agent runs.
+			defer removeNotebookSources(ws.WorktreePath)
+		}
+		task = notebookTaskPrompt(job.ID, task, sources)
 	}
 	// A notebook hand-off is a Thread job, but it gets no ask instruction: an answer would have nowhere to go
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
@@ -109,6 +121,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if followup {
 		_ = os.RemoveAll(filepath.Join(ws.WorktreePath, projectsfolder.FollowupDirName))
+	}
+	if len(sources) > 0 {
+		// The source copies are not part of the result either.
+		removeNotebookSources(ws.WorktreePath)
 	}
 	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
 		client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
