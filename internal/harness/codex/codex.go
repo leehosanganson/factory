@@ -16,7 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
@@ -46,6 +45,11 @@ type Runner struct {
 	// BaseURL, when set, is the Responses API endpoint Codex calls instead of
 	// the OpenAI default.
 	BaseURL string
+	// HTTPOnly makes Codex stream from BaseURL over plain HTTP. Codex's
+	// built-in OpenAI provider opens a websocket first and does not fall back,
+	// so Codex then uses a provider of its own for BaseURL. The sandbox's
+	// model gateway carries no websockets.
+	HTTPOnly bool
 }
 
 // Run sends the task on stdin and returns the agent's last message. Each Thread
@@ -92,6 +96,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.WaitDelay = 2 * time.Second
 	events := &harness.BoundedCapture{Max: maxEventBytes}
 	cmd.Stdout = events
+	cmd.Stderr = task.Log
 	runErr := cmd.Run()
 
 	// The thread ID arrives first in the event stream, so it is kept even when
@@ -179,15 +184,15 @@ func CredentialsReady() bool {
 // checkModel rejects a model ID that is not a bounded choice. The model is
 // passed as an argument, so a value such as "--flag" must never reach Codex.
 func (r Runner) checkModel() error {
-	if r.Model != "" && !restapi.ValidHarnessChoice(r.Model) {
+	if r.Model != "" && !harness.ValidChoice(r.Model) {
 		return errors.New("invalid Codex model")
 	}
 	return nil
 }
 
 // configArgs turns off Codex's update checks, analytics, and OpenTelemetry
-// export, and points Codex at BaseURL when one is set. These are config
-// overrides, so Codex writes no config file of its own.
+// export, and points Codex at BaseURL when one is set (see HTTPOnly). These
+// are config overrides, so Codex writes no config file of its own.
 func (r Runner) configArgs() ([]string, error) {
 	args := []string{"-c", "check_for_update_on_startup=false", "-c", "analytics.enabled=false", "-c", `otel.exporter="none"`}
 	if r.BaseURL == "" {
@@ -196,6 +201,10 @@ func (r Runner) configArgs() ([]string, error) {
 	u, err := url.Parse(r.BaseURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.ContainsAny(r.BaseURL, "\"\\ \t\r\n") {
 		return nil, errors.New("invalid Codex base URL")
+	}
+	if r.HTTPOnly {
+		provider := `model_providers.factory={name="Factory",base_url="` + r.BaseURL + `",env_key="CODEX_API_KEY",wire_api="responses",supports_websockets=false}`
+		return append(args, "-c", "model_provider=factory", "-c", provider), nil
 	}
 	return append(args, "-c", `openai_base_url="`+r.BaseURL+`"`), nil
 }

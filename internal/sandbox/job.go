@@ -1,0 +1,181 @@
+package sandbox
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/leehosanganson/factory/internal/harness"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+// JobDir is the reserved snapshot directory that carries the job to the
+// helper: JobFile and, for a thread, the agent's resume state under
+// JobStateDir. A project that has this path cannot be sent.
+const (
+	JobDir      = ".factory-job"
+	JobFile     = JobDir + "/job.json"
+	JobStateDir = JobDir + "/state"
+)
+
+const (
+	jobSpecVersion    = 1
+	maxJobSpecBytes   = 2 << 20
+	maxPromptBytes    = 1 << 20
+	maxChecks         = 32
+	maxCheckArgs      = 64
+	maxCheckArgBytes  = 4096
+	maxCheckNameBytes = 128
+	maxCheckSeconds   = 3600
+)
+
+// JobMode says what the helper does with a job.
+type JobMode string
+
+const (
+	// ModeAgent runs the agent on the prompt, then the checks, and returns
+	// the changed files, the reply, and the agent's state.
+	ModeAgent JobMode = "agent"
+	// ModeValidate only checks that the agent can reach its model.
+	ModeValidate JobMode = "validate"
+)
+
+// gatewayProviders lists, per agent, the providers the model gateway serves
+// to it. Gemini is absent: its CLI speaks only to Google, which the gateway
+// does not route, so a sandboxed Gemini job fails closed here.
+var gatewayProviders = map[string][]string{
+	"claude":   {"anthropic"},
+	"codex":    {"openai"},
+	"opencode": {"anthropic", "openai"},
+	"pi":       {"anthropic", "openai"},
+}
+
+// JobSpec is the job a sandbox helper runs, sent as JobFile in the snapshot
+// rather than on a command line or in the environment.
+type JobSpec struct {
+	Version    int         `json:"version"`
+	Mode       JobMode     `json:"mode"`
+	Adapter    string      `json:"adapter"`
+	Provider   string      `json:"provider"`
+	Model      string      `json:"model"`
+	Prompt     string      `json:"prompt,omitempty"`
+	Resume     bool        `json:"resume,omitempty"`
+	ReplyLimit int         `json:"reply_limit,omitempty"`
+	Checks     []CheckSpec `json:"checks,omitempty"`
+}
+
+// CheckSpec is one check command. A plan's checks are either all advisory,
+// whose effects on the files are not returned and whose failures do not stop
+// the plan, or all configured, whose effects are returned and whose first
+// failure stops the plan.
+type CheckSpec struct {
+	Name           string   `json:"name"`
+	Argv           []string `json:"argv"`
+	Advisory       bool     `json:"advisory,omitempty"`
+	TimeoutSeconds int      `json:"timeout_seconds"`
+}
+
+// Validate reports whether s is a job the helper can run.
+func (s JobSpec) Validate() error {
+	if s.Version != jobSpecVersion {
+		return fmt.Errorf("unsupported sandbox job version %d", s.Version)
+	}
+	providers, ok := gatewayProviders[s.Adapter]
+	if !ok {
+		return fmt.Errorf("agent %q cannot run in a sandbox", s.Adapter)
+	}
+	if !slices.Contains(providers, s.Provider) {
+		return fmt.Errorf("agent %q cannot reach provider %q through the model gateway", s.Adapter, s.Provider)
+	}
+	if !harness.ValidChoice(s.Model) {
+		return errors.New("invalid sandbox job model")
+	}
+	switch s.Mode {
+	case ModeAgent:
+		if s.Prompt == "" || len(s.Prompt) > maxPromptBytes || !utf8.ValidString(s.Prompt) {
+			return errors.New("invalid sandbox job prompt")
+		}
+		if s.ReplyLimit < 1 || s.ReplyLimit > restjobs.MaxTaskReplyBytes {
+			return errors.New("invalid sandbox job reply limit")
+		}
+		return validChecks(s.Checks)
+	case ModeValidate:
+		if s.Prompt != "" || s.Resume || s.ReplyLimit != 0 || len(s.Checks) != 0 {
+			return errors.New("a sandbox validation job takes no prompt, resume, reply, or checks")
+		}
+		return nil
+	}
+	return fmt.Errorf("unknown sandbox job mode %q", s.Mode)
+}
+
+func validChecks(checks []CheckSpec) error {
+	if len(checks) > maxChecks {
+		return errors.New("too many sandbox checks")
+	}
+	names := map[string]bool{}
+	for _, check := range checks {
+		if !validCheckName(check.Name) || names[check.Name] {
+			return errors.New("invalid or duplicate sandbox check name")
+		}
+		names[check.Name] = true
+		if check.Advisory != checks[0].Advisory {
+			return errors.New("sandbox checks must be all advisory or all configured")
+		}
+		if len(check.Argv) == 0 || len(check.Argv) > maxCheckArgs || check.Argv[0] == "" {
+			return errors.New("invalid sandbox check command")
+		}
+		for _, arg := range check.Argv {
+			if len(arg) > maxCheckArgBytes || !utf8.ValidString(arg) || strings.IndexByte(arg, 0) >= 0 {
+				return errors.New("invalid sandbox check argument")
+			}
+		}
+		if check.TimeoutSeconds < 1 || check.TimeoutSeconds > maxCheckSeconds {
+			return errors.New("invalid sandbox check timeout")
+		}
+	}
+	return nil
+}
+
+func validCheckName(name string) bool {
+	if name == "" || len(name) > maxCheckNameBytes || !utf8.ValidString(name) {
+		return false
+	}
+	for _, r := range name {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// Encode validates s and returns it as JSON for JobFile.
+func (s JobSpec) Encode() ([]byte, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+	return json.Marshal(s)
+}
+
+// DecodeJobSpec parses and validates a JobFile. It refuses unknown fields, so
+// a newer worker's job never runs with parts silently ignored.
+func DecodeJobSpec(data []byte) (JobSpec, error) {
+	if len(data) > maxJobSpecBytes {
+		return JobSpec{}, errors.New("sandbox job is too large")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	var spec JobSpec
+	if err := decoder.Decode(&spec); err != nil {
+		return JobSpec{}, fmt.Errorf("invalid sandbox job: %w", err)
+	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return JobSpec{}, errors.New("invalid sandbox job: trailing data")
+	}
+	return spec, spec.Validate()
+}

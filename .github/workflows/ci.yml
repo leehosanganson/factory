@@ -170,6 +170,36 @@ jobs:
       - name: Run PostgreSQL integration tests
         run: make test-postgres-run
 
+  sandbox-docker:
+    name: Docker sandbox integration
+    runs-on: ubuntu-latest
+    needs: [classify]
+    if: always() && needs.classify.outputs.run_full != 'false'
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.3'
+
+      # The tests pin each sandbox image as name@<image ID>, which Docker
+      # resolves only from its containerd image store.
+      - name: Use Docker's containerd image store
+        run: |
+          sudo mkdir -p /etc/docker
+          config="$(sudo cat /etc/docker/daemon.json 2>/dev/null || true)"
+          if [ -z "${config//[[:space:]]/}" ]; then config='{}'; fi
+          jq '.features["containerd-snapshotter"] = true' <<<"$config" > "$RUNNER_TEMP/daemon.json"
+          sudo install -m 0644 "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
+          sudo systemctl restart docker
+          docker info --format '{{.Driver}} {{json .DriverStatus}}'
+
+      - name: Run Docker sandbox integration tests
+        run: make test-sandbox-docker
+
   ci-result:
     name: CI result
     runs-on: ubuntu-latest
@@ -181,6 +211,7 @@ jobs:
       - container-image
       - postgres-store-integration
       - dashboard-browser-e2e
+      - sandbox-docker
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -194,4 +225,5 @@ jobs:
           IMAGE_RESULT: ${{ needs.container-image.result }}
           POSTGRES_RESULT: ${{ needs.postgres-store-integration.result }}
           DASHBOARD_E2E_RESULT: ${{ needs.dashboard-browser-e2e.result }}
+          SANDBOX_RESULT: ${{ needs.sandbox-docker.result }}
         run: .github/workflows/validate-ci-results.sh

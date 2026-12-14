@@ -1,7 +1,6 @@
 package sandbox
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/rand"
@@ -70,9 +69,11 @@ type DockerConfig struct {
 	// must already be present: containers start with --pull=never.
 	Image string
 	// MemoryBytes caps the container's memory, including its scratch tmpfs.
-	// Swap is disabled. Default 2 GiB.
+	// Swap is disabled. Default 4 GiB.
 	MemoryBytes int64
-	// ScratchBytes caps the tmpfs at ScratchDir. Default 1 GiB.
+	// ScratchBytes caps the tmpfs at ScratchDir. It must be smaller than
+	// MemoryBytes, because tmpfs pages count against the memory cap and the
+	// agent and its checks need the rest. Default 2 GiB.
 	ScratchBytes int64
 	// CPUs caps CPU time in cores. Default 1.
 	CPUs float64
@@ -124,10 +125,13 @@ func NewDocker(cfg DockerConfig) (*Docker, error) {
 		return nil, fmt.Errorf("sandbox gateway container %q must be a container name", cfg.Gateway)
 	}
 	if cfg.MemoryBytes == 0 {
-		cfg.MemoryBytes = 2 << 30
+		cfg.MemoryBytes = 4 << 30
 	}
 	if cfg.ScratchBytes == 0 {
-		cfg.ScratchBytes = 1 << 30
+		cfg.ScratchBytes = 2 << 30
+	}
+	if cfg.ScratchBytes >= cfg.MemoryBytes {
+		return nil, errors.New("sandbox scratch space must be smaller than its memory, which the scratch tmpfs counts against")
 	}
 	if cfg.CPUs == 0 {
 		cfg.CPUs = 1
@@ -140,9 +144,6 @@ func NewDocker(cfg DockerConfig) (*Docker, error) {
 	}
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = 2 * time.Minute
-	}
-	if cfg.ScratchBytes >= cfg.MemoryBytes {
-		return nil, errors.New("sandbox memory must be larger than its scratch space, which counts against it")
 	}
 	return &Docker{cfg: cfg}, nil
 }
@@ -321,7 +322,8 @@ type dockerHandle struct {
 	reason error // why the run was stopped, or errFinished once it ended
 
 	done   chan struct{} // closed once the CLI has exited and stdout is drained
-	result []byte
+	result *os.File      // the result frame, in an unlinked temporary file
+	size   int64
 	err    error
 
 	cleanup sync.Mutex
@@ -378,7 +380,7 @@ func copyWithIdleTimeout(dst *os.File, src io.Reader, idle time.Duration) error 
 
 // collect reads the result frame, then reaps the docker CLI.
 func (h *dockerHandle) collect(stdout *os.File) {
-	result, readErr := h.readResult(stdout)
+	result, size, readErr := h.readResult(stdout)
 	if readErr != nil {
 		h.stop(readErr)
 	}
@@ -396,7 +398,10 @@ func (h *dockerHandle) collect(stdout *os.File) {
 	case waitErr != nil:
 		h.err = fmt.Errorf("sandbox container failed: %v%s", waitErr, h.stderr.describe())
 	default:
-		h.result = result
+		h.result, h.size = result, size
+	}
+	if h.result == nil && result != nil {
+		result.Close()
 	}
 	close(h.done)
 }
@@ -404,29 +409,42 @@ func (h *dockerHandle) collect(stdout *os.File) {
 // errFinished marks a run that has ended, so a later stop changes nothing.
 var errFinished = errors.New("sandbox run finished")
 
-// readResult reads standard output to its end. The helper writes only at the
-// end of the run, so the idle timeout starts with the first byte.
-func (h *dockerHandle) readResult(stdout *os.File) ([]byte, error) {
-	var result bytes.Buffer
+// readResult copies standard output to its end into a temporary file, so a
+// result frame of up to maxResult bytes never sits in the worker's memory.
+// The file is unlinked at once and closed by Cleanup. The helper writes only
+// at the end of the run, so the idle timeout starts with the first byte.
+func (h *dockerHandle) readResult(stdout *os.File) (*os.File, int64, error) {
+	file, err := os.CreateTemp("", "factory-sandbox-result-")
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := os.Remove(file.Name()); err != nil {
+		file.Close()
+		return nil, 0, err
+	}
+	var size int64
 	buf := make([]byte, 64<<10)
 	for {
 		n, err := stdout.Read(buf)
-		if int64(result.Len()+n) > h.maxResult {
-			return nil, fmt.Errorf("%w: result stream is larger than %d bytes", ErrLimit, h.maxResult)
+		if size+int64(n) > h.maxResult {
+			return file, 0, fmt.Errorf("%w: result stream is larger than %d bytes", ErrLimit, h.maxResult)
 		}
-		result.Write(buf[:n])
+		if _, writeErr := file.Write(buf[:n]); writeErr != nil {
+			return file, 0, fmt.Errorf("store sandbox result: %w", writeErr)
+		}
+		size += int64(n)
 		if errors.Is(err, io.EOF) {
-			return result.Bytes(), nil
+			return file, size, nil
 		}
 		if errors.Is(err, os.ErrDeadlineExceeded) {
-			return nil, fmt.Errorf("%w: result stream idle for %s", ErrTimeout, h.idleTimeout)
+			return file, 0, fmt.Errorf("%w: result stream idle for %s", ErrTimeout, h.idleTimeout)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("read sandbox result: %w", err)
+			return file, 0, fmt.Errorf("read sandbox result: %w", err)
 		}
-		if result.Len() > 0 {
+		if size > 0 {
 			if err := stdout.SetReadDeadline(time.Now().Add(h.idleTimeout)); err != nil {
-				return nil, err
+				return file, 0, err
 			}
 		}
 	}
@@ -485,7 +503,7 @@ func (h *dockerHandle) Wait(ctx context.Context) (io.ReadCloser, error) {
 	if h.err != nil {
 		return nil, h.err
 	}
-	return io.NopCloser(bytes.NewReader(h.result)), nil
+	return io.NopCloser(io.NewSectionReader(h.result, 0, h.size)), nil
 }
 
 func (h *dockerHandle) Cancel() { h.stop(ErrCanceled) }
@@ -498,6 +516,9 @@ func (h *dockerHandle) Cleanup() error {
 	<-h.done
 	h.cleanup.Lock()
 	defer h.cleanup.Unlock()
+	if h.result != nil {
+		h.result.Close()
+	}
 	for attempt := 1; ; attempt++ {
 		ids, err := h.containers(context.Background())
 		if err != nil {

@@ -1,0 +1,67 @@
+#!/bin/sh
+# A fake coding agent for the agent sandbox's Docker integration test. It is
+# a test fixture, not a product script, and calls no real provider. The test
+# installs it as claude, codex, opencode and pi in a copy of the agent image.
+#
+# It finds the gateway address and token the way each agent does, makes one
+# request through the gateway, and replies with the answer. It then changes,
+# adds and deletes a project file, adds a link the sandbox must not return,
+# appends a turn to its own session state, and speaks just enough of the
+# agent's output protocol for Factory's runner. A prompt containing "wait"
+# makes it wait to be stopped instead.
+set -eu
+name=$(basename "$0")
+prompt=$(cat)
+case "$prompt" in *wait*) exec sleep 600 ;; esac
+
+base=
+key=
+for arg in "$@"; do
+  case "$arg" in model_providers.*) base=$(printf '%s' "$arg" | sed -n 's/.*base_url="\([^"]*\)".*/\1/p') ;; esac
+done
+case "$name" in
+claude) base=$ANTHROPIC_BASE_URL key=$ANTHROPIC_API_KEY ;;
+codex) key=$CODEX_API_KEY ;;
+opencode)
+  base=$(printf '%s' "$OPENCODE_CONFIG_CONTENT" | sed -n 's/.*"baseURL":"\([^"]*\)".*/\1/p')
+  key=${ANTHROPIC_API_KEY:-${OPENAI_API_KEY:-}} ;;
+pi)
+  base=$(sed -n 's/.*"baseUrl":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
+  key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json") ;;
+esac
+case "$base" in
+*/anthropic) answer=$(wget -q -O - --header "X-Api-Key: $key" --post-data '{}' "$base/v1/messages") ;;
+*/anthropic/v1) answer=$(wget -q -O - --header "X-Api-Key: $key" --post-data '{}' "$base/messages") ;;
+*) answer=$(wget -q -O - --header "Authorization: Bearer $key" --post-data '{}' "$base/chat/completions") ;;
+esac
+reply="$name replied: $answer"
+
+printf 'changed\n' > README.md
+printf 'new\n' > new.txt
+rm -f old.txt
+ln -sf /etc/passwd passwd-link
+
+case "$name" in
+claude)
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects"
+  echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
+  printf '%s\n' "$reply" ;;
+codex)
+  out=; prev=
+  for arg in "$@"; do [ "$prev" = "-o" ] && out=$arg; prev=$arg; done
+  mkdir -p "$CODEX_HOME/sessions" && echo turn >> "$CODEX_HOME/sessions/s.jsonl"
+  # Codex links its helpers by name in CODEX_HOME on every run.
+  mkdir -p "$CODEX_HOME/tmp/arg0" && ln -sf /bin/sh "$CODEX_HOME/tmp/arg0/apply_patch"
+  printf '%s\n' '{"type":"thread.started","thread_id":"0b6f1c2e-5f0a-4d3b-9c1e-2a4b6c8d0e1f"}'
+  printf '%s' "$reply" > "$out" ;;
+opencode)
+  mkdir -p "$HOME/.local/share/opencode" && echo turn >> "$HOME/.local/share/opencode/s.json"
+  text=$(printf '%s' "$reply" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  printf '%s\n' '{"type":"step_start","sessionID":"ses_abc","part":{"type":"step-start"}}'
+  printf '{"type":"text","sessionID":"ses_abc","part":{"type":"text","text":"%s"}}\n' "$text" ;;
+pi)
+  dir=; prev=
+  for arg in "$@"; do [ "$prev" = "--session-dir" ] && dir=$arg; prev=$arg; done
+  echo turn >> "$dir/1_thread.jsonl"
+  printf '%s\n' "$reply" ;;
+esac

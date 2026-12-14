@@ -87,7 +87,7 @@ func TestCreateNetworkIsInternalLabelledAndJoinedOnlyByTheGateway(t *testing.T) 
 	job := testJob
 	job.Gateway = testGateway
 	job.Gateway.Network = network.Name
-	if _, err := sandbox.Run(context.Background(), d, job, t.TempDir(), t.TempDir()); err != nil {
+	if _, err := sandbox.Run(context.Background(), d, job, nil, t.TempDir()); err != nil {
 		t.Fatalf("Run on the attempt network: %v", err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "run-args"))
