@@ -499,7 +499,7 @@ func (h *dockerHandle) Cleanup() error {
 	h.cleanup.Lock()
 	defer h.cleanup.Unlock()
 	for attempt := 1; ; attempt++ {
-		ids, err := h.containers()
+		ids, err := h.containers(context.Background())
 		if err != nil {
 			return err
 		}
@@ -518,12 +518,12 @@ func (h *dockerHandle) Cleanup() error {
 }
 
 // containers lists the IDs of containers that carry every label of this run.
-func (h *dockerHandle) containers() ([]string, error) {
+func (h *dockerHandle) containers(ctx context.Context) ([]string, error) {
 	args := []string{"ps", "--all", "--quiet", "--no-trunc"}
 	for _, label := range h.labels {
 		args = append(args, "--filter=label="+label)
 	}
-	out, err := h.docker.command(args...)
+	out, err := h.docker.commandContext(ctx, dockerCommandTimeout, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list sandbox containers: %w", err)
 	}
@@ -550,6 +550,9 @@ func (d *Docker) commandContext(ctx context.Context, timeout time.Duration, args
 	cmd.Stderr = stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("docker %s: %w", args[0], ctxErr)
+		}
 		return nil, fmt.Errorf("docker %s: %v%s", args[0], err, stderr.describe())
 	}
 	return out, nil

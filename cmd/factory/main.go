@@ -477,7 +477,7 @@ func printCommandHelp(out io.Writer, args []string) {
 	case "gateway":
 		title = "Model gateway"
 		commands = []helpCommand{{"factory gateway --config <absolute-path>", "Start the model gateway that holds provider API keys for sandboxed jobs."}}
-		paragraphs = []string{"Not used by any job yet. The strict JSON config names a listener for sandbox traffic, a separate admin listener with a bearer secret file, the model provider upstreams with optional static key files, and default per-attempt budgets. It never logs keys or tokens. See docs/roadmap/docker-sandbox-execution.md."}
+		paragraphs = []string{"Not used by any job yet. The strict JSON config names a listener for sandbox traffic, a separate admin listener bound to one IP address (never a wildcard) with a generated bearer secret file, the model provider upstreams with optional static key files, and default per-attempt budgets. It never logs keys or tokens. See docs/roadmap/docker-sandbox-execution.md."}
 	case "intake-owner":
 		title = "GitHub issue intake owner"
 		commands = []helpCommand{{"factory intake-owner register --config <path> --source <owner/repo> --label <label> --kind webhook|poller", "Assign one exact source/label pair before starting its adapter."}, {"factory intake-owner inspect --config <path> --source <owner/repo> --label <label>", "Show the current sticky owner and append-only transfer audit."}, {"factory intake-owner transfer --config <path> --source <owner/repo> --label <label> --kind webhook|poller --attest <statement>", "Transfer ownership after stopping the old adapter and reconciling source effects."}}

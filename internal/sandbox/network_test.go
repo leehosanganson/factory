@@ -213,3 +213,16 @@ func TestSweepNeedsTheWorkerID(t *testing.T) {
 		t.Fatalf("docker ran for a sweep without a worker ID: %v", err)
 	}
 }
+
+func TestSweepStopsWhenTheCallerCancels(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "ok")
+	cfg.WorkerID = "worker-a"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := newDocker(t, cfg).Sweep(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Sweep with a canceled context = %v, want context.Canceled", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "calls")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("docker ran for a canceled sweep: %v", err)
+	}
+}

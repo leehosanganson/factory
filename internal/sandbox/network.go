@@ -66,11 +66,12 @@ func (d *Docker) CreateNetwork(ctx context.Context, jobID string, generation int
 func (n *Network) Remove() error {
 	n.removal.Lock()
 	defer n.removal.Unlock()
-	removeErr := n.docker.removeNetwork(n.Name)
+	ctx := context.Background()
+	removeErr := n.docker.removeNetwork(ctx, n.Name)
 	if removeErr == nil {
 		return nil
 	}
-	names, err := n.docker.networks([]string{n.label})
+	names, err := n.docker.networks(ctx, []string{n.label})
 	if err != nil {
 		return errors.Join(removeErr, err)
 	}
@@ -82,28 +83,28 @@ func (n *Network) Remove() error {
 
 // removeNetwork disconnects every container still on the network, the
 // gateway included, then removes it.
-func (d *Docker) removeNetwork(name string) error {
-	out, err := d.command("network", "inspect", "--format={{range .Containers}}{{.Name}}\n{{end}}", name)
+func (d *Docker) removeNetwork(ctx context.Context, name string) error {
+	out, err := d.commandContext(ctx, dockerCommandTimeout, "network", "inspect", "--format={{range .Containers}}{{.Name}}\n{{end}}", name)
 	if err != nil {
 		return fmt.Errorf("inspect sandbox network %s: %w", name, err)
 	}
 	for _, container := range strings.Fields(string(out)) {
 		// A container that left meanwhile makes this fail; rm then decides.
-		_, _ = d.command("network", "disconnect", "--force", name, container)
+		_, _ = d.commandContext(ctx, dockerCommandTimeout, "network", "disconnect", "--force", name, container)
 	}
-	if _, err := d.command("network", "rm", name); err != nil {
+	if _, err := d.commandContext(ctx, dockerCommandTimeout, "network", "rm", name); err != nil {
 		return fmt.Errorf("remove sandbox network %s: %w", name, err)
 	}
 	return nil
 }
 
 // networks lists the names of sandbox networks that carry every label.
-func (d *Docker) networks(labels []string) ([]string, error) {
+func (d *Docker) networks(ctx context.Context, labels []string) ([]string, error) {
 	args := []string{"network", "ls", "--format={{.Name}}"}
 	for _, label := range labels {
 		args = append(args, "--filter=label="+label)
 	}
-	out, err := d.command(args...)
+	out, err := d.commandContext(ctx, dockerCommandTimeout, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list sandbox networks: %w", err)
 	}
@@ -139,7 +140,7 @@ func (d *Docker) Sweep(ctx context.Context) error {
 	}
 	labels := []string{labelSandbox + "=true", labelWorker + "=" + d.cfg.WorkerID}
 	h := &dockerHandle{docker: d, labels: labels}
-	ids, err := h.containers()
+	ids, err := h.containers(ctx)
 	if err != nil {
 		return err
 	}
@@ -149,22 +150,19 @@ func (d *Docker) Sweep(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	names, err := d.networks(labels)
+	names, err := d.networks(ctx, labels)
 	if err != nil {
 		return err
 	}
 	for _, name := range names {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if err := d.removeNetwork(name); err != nil {
+		if err := d.removeNetwork(ctx, name); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	if ids, err = h.containers(); err != nil {
+	if ids, err = h.containers(ctx); err != nil {
 		return err
 	}
-	if names, err = d.networks(labels); err != nil {
+	if names, err = d.networks(ctx, labels); err != nil {
 		return err
 	}
 	if len(ids) > 0 || len(names) > 0 {

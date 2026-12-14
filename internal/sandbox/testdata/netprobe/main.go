@@ -5,6 +5,8 @@
 //	                         path and the SHA-256 of the provider key it carried
 //	netprobe dial ADDR...    try a TCP connection to each ADDR and print
 //	                         "ADDR=reachable" or "ADDR=unreachable"
+//	netprobe ipv6 IFACE...   print "IFACE disable_ipv6=V inet6=N" for each
+//	                         interface: its IPv6 switch and address count
 package main
 
 import (
@@ -16,13 +18,14 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
 
 func main() {
 	if len(os.Args) < 3 {
-		log.Fatal("usage: netprobe serve ADDR | netprobe dial ADDR...")
+		log.Fatal("usage: netprobe serve ADDR | netprobe dial ADDR... | netprobe ipv6 IFACE...")
 	}
 	switch os.Args[1] {
 	case "serve":
@@ -44,6 +47,28 @@ func main() {
 			}
 			conn.Close()
 			fmt.Printf("%s=reachable\n", addr)
+		}
+	case "ipv6":
+		for _, name := range os.Args[2:] {
+			iface, err := net.InterfaceByName(name)
+			if err != nil {
+				log.Fatal(err)
+			}
+			addrs, err := iface.Addrs()
+			if err != nil {
+				log.Fatal(err)
+			}
+			inet6 := 0
+			for _, addr := range addrs {
+				if ip, ok := addr.(*net.IPNet); ok && ip.IP.To4() == nil {
+					inet6++
+				}
+			}
+			disabled, err := os.ReadFile(filepath.Join("/proc/sys/net/ipv6/conf", name, "disable_ipv6"))
+			if err != nil {
+				log.Fatal(err)
+			}
+			fmt.Printf("%s disable_ipv6=%s inet6=%d\n", name, strings.TrimSpace(string(disabled)), inet6)
 		}
 	default:
 		log.Fatal("unknown mode ", os.Args[1])

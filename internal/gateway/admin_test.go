@@ -209,3 +209,58 @@ func TestGrantRequestFormattingHidesKeys(t *testing.T) {
 func fmtAll(r gateway.GrantRequest) string {
 	return fmt.Sprintf("%v %+v %#v %s", r, r, r, r)
 }
+
+func TestAdminThrottlesRepeatedFailedAuthentication(t *testing.T) {
+	s := newKeylessSetup(t)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	handler, err := s.gw.AdminHandlerAt(gateway.AdminConfig{Secret: adminSecret}, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	health := server.URL + "/v1/health"
+	guess := func(i int) string { return fmt.Sprintf("guess-%02d-0123456789abcdef0123456789", i) }
+
+	for i := range 20 {
+		wantStatus(t, adminRequest(t, http.MethodGet, health, guess(i), ""), http.StatusUnauthorized)
+	}
+	resp := adminRequest(t, http.MethodGet, health, guess(20), "")
+	if resp.Header.Get("Retry-After") == "" {
+		t.Error("a throttled reply has no Retry-After")
+	}
+	wantStatus(t, resp, http.StatusTooManyRequests)
+	// The right secret is refused too while throttled, so a guess that
+	// happens to be right is not revealed.
+	wantStatus(t, adminRequest(t, http.MethodGet, health, adminSecret, ""), http.StatusTooManyRequests)
+	logs := s.logs.String()
+	if !strings.Contains(logs, "refusing admin calls") {
+		t.Errorf("the gateway did not log the throttle: %q", logs)
+	}
+	for i := range 21 {
+		if strings.Contains(logs, guess(i)) || strings.Contains(logs, adminSecret) {
+			t.Fatal("the gateway logged a presented or configured secret")
+		}
+	}
+
+	now = now.Add(time.Minute + time.Second)
+	wantStatus(t, adminRequest(t, http.MethodGet, health, adminSecret, ""), http.StatusOK)
+}
+
+func TestAdminForgetsFailuresOutsideTheWindow(t *testing.T) {
+	s := newKeylessSetup(t)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	handler, err := s.gw.AdminHandlerAt(gateway.AdminConfig{Secret: adminSecret}, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	for range 2 {
+		for range 15 {
+			wantStatus(t, adminRequest(t, http.MethodGet, server.URL+"/v1/health", "wrong", ""), http.StatusUnauthorized)
+		}
+		now = now.Add(time.Minute + time.Second)
+	}
+	wantStatus(t, adminRequest(t, http.MethodGet, server.URL+"/v1/health", adminSecret, ""), http.StatusOK)
+}

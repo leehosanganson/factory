@@ -11,7 +11,9 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -69,12 +71,23 @@ type AdminConfig struct {
 const (
 	adminBodyLimit = 64 << 10
 	maxGrantTTL    = 24 * time.Hour
+	// After adminMaxFailures failed authentications within
+	// adminFailureWindow, the admin API refuses every call for
+	// adminCooldown, the right secret included, so guessing gains nothing.
+	adminMaxFailures   = 20
+	adminFailureWindow = time.Minute
+	adminCooldown      = time.Minute
 )
 
 // AdminHandler returns the admin API: issue and revoke grants, and health.
 // Serve it on its own listener, reachable only by the worker; never on the
-// sandbox network. Every call needs the bearer secret.
+// sandbox network. Every call needs the bearer secret, and repeated failures
+// make it refuse all calls for a while.
 func (gw *Gateway) AdminHandler(cfg AdminConfig) (http.Handler, error) {
+	return gw.adminHandler(cfg, time.Now)
+}
+
+func (gw *Gateway) adminHandler(cfg AdminConfig, now func() time.Time) (http.Handler, error) {
 	if len(cfg.Secret) < 32 || !keyPattern.MatchString(cfg.Secret) {
 		return nil, errors.New("gateway admin secret must be at least 32 printable characters without spaces")
 	}
@@ -87,6 +100,7 @@ func (gw *Gateway) AdminHandler(cfg AdminConfig) (http.Handler, error) {
 		maxRequests:  cmp.Or(cfg.DefaultMaxRequests, 2000),
 		maxReqBytes:  cmp.Or(cfg.DefaultMaxRequestBytes, 256<<20),
 		providerList: gw.providerList(),
+		now:          now,
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/health", a.health)
@@ -101,6 +115,13 @@ type admin struct {
 	maxRequests  int
 	maxReqBytes  int64
 	providerList []Provider
+	now          func() time.Time
+
+	// Guarded by mu.
+	mu           sync.Mutex
+	failures     int
+	windowStart  time.Time
+	blockedUntil time.Time
 }
 
 func (gw *Gateway) providerList() []Provider {
@@ -117,17 +138,46 @@ func (gw *Gateway) providerList() []Provider {
 func (a *admin) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		if wait := a.throttled(); wait > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int((wait+time.Second-1)/time.Second)))
+			writeError(w, http.StatusTooManyRequests, "gateway admin API is refusing calls after repeated failed authentication; try again later")
+			return
+		}
 		presented := ""
 		if auth := r.Header.Get("Authorization"); len(auth) > len("Bearer ") && strings.EqualFold(auth[:len("Bearer ")], "Bearer ") {
 			presented = auth[len("Bearer "):]
 		}
 		sum := sha256.Sum256([]byte(presented))
 		if presented == "" || subtle.ConstantTimeCompare(sum[:], a.secretHash[:]) != 1 {
+			a.failed()
 			writeError(w, http.StatusUnauthorized, "gateway admin secret is not valid")
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// throttled reports how long the admin API still refuses calls.
+func (a *admin) throttled() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return max(a.blockedUntil.Sub(a.now()), 0)
+}
+
+// failed counts a failed authentication and starts the cooldown when there
+// have been too many within the window.
+func (a *admin) failed() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := a.now()
+	if now.Sub(a.windowStart) > adminFailureWindow {
+		a.failures, a.windowStart = 0, now
+	}
+	a.failures++
+	if a.failures >= adminMaxFailures {
+		a.failures, a.blockedUntil = 0, now.Add(adminCooldown)
+		a.gw.log.Printf("model gateway admin: %d failed authentications within %s; refusing admin calls for %s", adminMaxFailures, adminFailureWindow, adminCooldown)
+	}
 }
 
 func (a *admin) health(w http.ResponseWriter, r *http.Request) {

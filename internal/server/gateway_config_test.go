@@ -46,7 +46,7 @@ func TestLoadGatewayConfigIsStrict(t *testing.T) {
 	if err := os.Chmod(loose, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	valid := fmt.Sprintf(`{"listen":":8080","admin_listen":":9090","admin_secret_file":%q,"upstreams":{"anthropic":{"key_file":%q}}}`, secret, key)
+	valid := fmt.Sprintf(`{"listen":":8080","admin_listen":"127.0.0.1:9090","admin_secret_file":%q,"upstreams":{"anthropic":{"key_file":%q}}}`, secret, key)
 	path := filepath.Join(dir, "gateway.json")
 	writePrivate(t, path, valid)
 	if _, err := LoadGatewayConfig(path); err != nil {
@@ -56,8 +56,10 @@ func TestLoadGatewayConfigIsStrict(t *testing.T) {
 		"unknown field":          strings.Replace(valid, `"listen"`, `"debug":true,"listen"`, 1),
 		"duplicate key":          strings.Replace(valid, `"listen":":8080"`, `"listen":":8080","listen":":8081"`, 1),
 		"trailing value":         valid + `{}`,
-		"same listeners":         strings.Replace(valid, `":9090"`, `":8080"`, 1),
-		"no admin listener":      strings.Replace(valid, `"admin_listen":":9090",`, ``, 1),
+		"same listeners":         strings.Replace(valid, `":8080"`, `"127.0.0.1:9090"`, 1),
+		"wildcard admin":         strings.Replace(valid, `"127.0.0.1:9090"`, `":9090"`, 1),
+		"admin by host name":     strings.Replace(valid, `"127.0.0.1:9090"`, `"gateway:9090"`, 1),
+		"no admin listener":      strings.Replace(valid, `"admin_listen":"127.0.0.1:9090",`, ``, 1),
 		"bad listener":           strings.Replace(valid, `":8080"`, `"8080"`, 1),
 		"relative secret file":   strings.Replace(valid, secret, "admin-secret", 1),
 		"secret readable by all": strings.Replace(valid, secret, loose, 1),

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -61,13 +60,8 @@ func LoadGatewayConfig(path string) (gateway.ServiceConfig, error) {
 }
 
 func (c gatewayFileConfig) load() (gateway.ServiceConfig, error) {
-	for _, address := range []string{c.Listen, c.AdminListen} {
-		if _, _, err := net.SplitHostPort(address); err != nil {
-			return gateway.ServiceConfig{}, errors.New("listen and admin_listen must be host:port addresses, such as :8080")
-		}
-	}
-	if c.Listen == c.AdminListen {
-		return gateway.ServiceConfig{}, errors.New("listen and admin_listen must differ: the admin API never shares the sandbox listener")
+	if err := (gateway.ServiceConfig{Listen: c.Listen, AdminListen: c.AdminListen}).Validate(); err != nil {
+		return gateway.ServiceConfig{}, err
 	}
 	if c.DefaultMaxRequests < 0 || c.DefaultMaxBytes < 0 {
 		return gateway.ServiceConfig{}, errors.New("default budgets must not be negative")
