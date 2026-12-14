@@ -1125,3 +1125,10 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .linked-sign-in-row > button { width: 100%; }
   .linked-sign-ins-settings .actions button { width: 100%; }
 }
+
+/* Phone forms and links: a phone browser zooms the page in when a field with text under 16px gets focus, so fields use 16px there. Links that stand on their own line, the page links and the brand are at least 44px to tap. */
+@media (max-width: 760px) {
+  .workbench input:not(.two-step-code), .workbench textarea, .workbench select, input:not(.two-step-code), textarea, select { font-size: 16px; }
+  .goal-link, .delivery-line a { display: inline-flex; align-items: center; min-height: 44px; }
+  .workbench .topbar .page-nav a, .workbench .topbar .brand { min-width: 44px; justify-content: center; }
+}
