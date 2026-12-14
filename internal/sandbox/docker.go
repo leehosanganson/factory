@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -45,7 +46,16 @@ var (
 	imageDigestPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$`)
 	dockerJobIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	containerIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	networkPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	gatewayTokenChars  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,256}$`)
 )
+
+// NoNetwork is the default DockerConfig.Network: loopback only.
+const NoNetwork = "none"
+
+// networkCheckFormat reports the properties a gateway network must have: no
+// route out, and no host address for the sandbox to reach.
+const networkCheckFormat = `internal={{.Internal}} ipv6={{.EnableIPv6}} inhibit_ipv4={{index .Options "com.docker.network.bridge.inhibit_ipv4"}}`
 
 // DockerConfig configures the Docker backend. Zero values take the defaults
 // noted on each field; Image has no default.
@@ -71,6 +81,13 @@ type DockerConfig struct {
 	// the first result byte arrives, each stall in the result stream. Default
 	// 2 minutes.
 	IdleTimeout time.Duration
+	// Network is NoNetwork (the default), or the name of a Docker network
+	// where the model gateway is the only other endpoint. With a network,
+	// every job must carry gateway access, and Start refuses the network
+	// unless it is internal (no route out) and the host has no address on it:
+	//
+	//	docker network create --internal --opt com.docker.network.bridge.inhibit_ipv4=true NAME
+	Network string
 }
 
 // Docker runs each attempt in a fresh, locked-down container through the
@@ -90,6 +107,12 @@ func NewDocker(cfg DockerConfig) (*Docker, error) {
 	}
 	if cfg.Binary == "" {
 		cfg.Binary = "docker"
+	}
+	if cfg.Network == "" {
+		cfg.Network = NoNetwork
+	}
+	if !networkPattern.MatchString(cfg.Network) || cfg.Network == "host" || cfg.Network == "bridge" {
+		return nil, fmt.Errorf("sandbox network %q must be %q or the name of an internal network", cfg.Network, NoNetwork)
 	}
 	if cfg.MemoryBytes == 0 {
 		cfg.MemoryBytes = 2 << 30
@@ -114,18 +137,25 @@ func NewDocker(cfg DockerConfig) (*Docker, error) {
 
 // runArgs is the full docker command line for one run. The container gets no
 // environment, mounts, devices, or network beyond what is listed here.
-func (d *Docker) runArgs(job Job, name string, labels []string) []string {
+// Environment flags carry names only: the docker CLI copies their values from
+// its own environment, so the token is not on the command line.
+func (d *Docker) runArgs(job Job, name string, labels []string, envNames []string) []string {
 	args := []string{"run", "--interactive", "--rm", "--pull=never", "--name=" + name}
 	for _, label := range labels {
 		args = append(args, "--label="+label)
 	}
-	return append(args,
+	args = append(args,
 		"--user="+sandboxID+":"+sandboxID,
 		"--read-only",
 		"--tmpfs="+ScratchDir+":rw,noexec,nosuid,nodev,size="+strconv.FormatInt(d.cfg.ScratchBytes, 10)+",mode=0700,uid="+sandboxID+",gid="+sandboxID,
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
-		"--network=none",
+		"--network="+d.cfg.Network,
+	)
+	for _, env := range envNames {
+		args = append(args, "--env="+env)
+	}
+	return append(args,
 		"--ipc=private",
 		"--pids-limit="+strconv.Itoa(d.cfg.PIDs),
 		"--memory="+strconv.FormatInt(d.cfg.MemoryBytes, 10),
@@ -143,6 +173,10 @@ func (d *Docker) runArgs(job Job, name string, labels []string) []string {
 func (d *Docker) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle, error) {
 	if !dockerJobIDPattern.MatchString(job.ID) || len(job.ID) > maxJobIDBytes || job.Generation < 0 {
 		return nil, errors.New("sandbox job needs an ID of letters, digits, '.', '_' or '-' and a non-negative generation")
+	}
+	env, err := d.gatewayEnv(job.Gateway)
+	if err != nil {
+		return nil, err
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -171,7 +205,15 @@ func (d *Docker) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle
 		done:        make(chan struct{}),
 		idleTimeout: d.cfg.IdleTimeout,
 	}
-	h.cmd = exec.Command(d.cfg.Binary, d.runArgs(job, h.name, h.labels)...)
+	var envNames []string
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		envNames = append(envNames, name)
+	}
+	h.cmd = exec.Command(d.cfg.Binary, d.runArgs(job, h.name, h.labels, envNames)...)
+	if len(env) > 0 {
+		h.cmd.Env = dockerCLIEnv(env)
+	}
 	h.cmd.Stdin = stdinRead
 	h.cmd.Stdout = stdoutWrite
 	h.cmd.Stderr = h.stderr
@@ -191,6 +233,58 @@ func (d *Docker) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle
 		return nil, errors.Join(fmt.Errorf("%w%s", err, h.stderr.describe()), h.Cleanup())
 	}
 	return h, nil
+}
+
+// gatewayEnv checks the run's gateway access against the configured network
+// and returns the container's whole added environment: the gateway's routes
+// as the provider SDKs' base URLs, and the attempt token as their key. The
+// routes are the model gateway's (internal/gateway). Without a network there
+// is no gateway access and no environment.
+func (d *Docker) gatewayEnv(access GatewayAccess) ([]string, error) {
+	if d.cfg.Network == NoNetwork {
+		if access != (GatewayAccess{}) {
+			return nil, errors.New("sandbox has no network, so it cannot take gateway access")
+		}
+		return nil, nil
+	}
+	u, err := url.Parse(access.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("sandbox gateway URL must be an http or https origin")
+	}
+	if !gatewayTokenChars.MatchString(access.Token) {
+		return nil, errors.New("sandbox gateway token must be 1 to 256 letters, digits, '.', '_' or '-'")
+	}
+	out, err := d.command("network", "inspect", "--format="+networkCheckFormat, d.cfg.Network)
+	if err != nil {
+		return nil, fmt.Errorf("check sandbox network: %w", err)
+	}
+	if strings.TrimSpace(string(out)) != "internal=true ipv6=false inhibit_ipv4=true" {
+		return nil, fmt.Errorf("sandbox network %q must be internal, without IPv6, and give the host no address; create it with docker network create --internal --opt com.docker.network.bridge.inhibit_ipv4=true", d.cfg.Network)
+	}
+	return []string{
+		"ANTHROPIC_BASE_URL=" + access.URL + "/anthropic",
+		"ANTHROPIC_API_KEY=" + access.Token,
+		"OPENAI_BASE_URL=" + access.URL + "/openai/v1",
+		"OPENAI_API_KEY=" + access.Token,
+	}, nil
+}
+
+// dockerCLIEnv is the docker CLI's environment for a run with env: the
+// worker's own environment with env's names replaced, so a key the worker
+// holds under the same name can never be copied into the container.
+func dockerCLIEnv(env []string) []string {
+	replaced := map[string]bool{}
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		replaced[name] = true
+	}
+	var out []string
+	for _, entry := range os.Environ() {
+		if name, _, _ := strings.Cut(entry, "="); !replaced[name] {
+			out = append(out, entry)
+		}
+	}
+	return append(out, env...)
 }
 
 type dockerHandle struct {

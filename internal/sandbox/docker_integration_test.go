@@ -20,23 +20,33 @@ import (
 
 // These tests run real containers. make test-sandbox-docker builds the helper
 // image and sets FACTORY_TEST_SANDBOX_IMAGE to it, pinned by digest.
-func dockerIntegration(t *testing.T) (*sandbox.Docker, sandbox.Job) {
+func dockerIntegration(t *testing.T, network string) (*sandbox.Docker, sandbox.Job) {
+	t.Helper()
+	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: integrationImage(t), MemoryBytes: 256 << 20, ScratchBytes: 64 << 20, PIDs: 64, RunTimeout: 2 * time.Minute, Network: network})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := sandbox.Job{ID: "integration-" + randomHex(t), Generation: 1}
+	t.Cleanup(func() { assertNoJobContainers(t, job) })
+	return d, job
+}
+
+func integrationImage(t *testing.T) string {
 	t.Helper()
 	image := os.Getenv("FACTORY_TEST_SANDBOX_IMAGE")
 	if image == "" {
 		t.Skip("FACTORY_TEST_SANDBOX_IMAGE is not set; run make test-sandbox-docker")
 	}
-	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 256 << 20, ScratchBytes: 64 << 20, PIDs: 64, RunTimeout: 2 * time.Minute})
-	if err != nil {
-		t.Fatal(err)
-	}
+	return image
+}
+
+func randomHex(t *testing.T) string {
+	t.Helper()
 	var id [6]byte
 	if _, err := rand.Read(id[:]); err != nil {
 		t.Fatal(err)
 	}
-	job := sandbox.Job{ID: "integration-" + hex.EncodeToString(id[:]), Generation: 1}
-	t.Cleanup(func() { assertNoJobContainers(t, job) })
-	return d, job
+	return hex.EncodeToString(id[:])
 }
 
 func assertNoJobContainers(t *testing.T, job sandbox.Job) {
@@ -52,7 +62,7 @@ func assertNoJobContainers(t *testing.T, job sandbox.Job) {
 }
 
 func TestDockerIntegrationRoundTripInLockedDownContainer(t *testing.T) {
-	d, job := dockerIntegration(t)
+	d, job := dockerIntegration(t, "")
 	project := t.TempDir()
 	files := map[string]string{"README.md": "# demo\n", "bin/run.sh": "#!/bin/sh\necho hi\n", "src/main.go": "package main\n"}
 	for name, content := range files {
@@ -75,6 +85,7 @@ func TestDockerIntegrationRoundTripInLockedDownContainer(t *testing.T) {
 		"uid=65532\n",
 		"rootfs=read-only\n",
 		"network=unreachable\n",
+		"dns=unresolvable\n",
 		"interfaces=lo\n",
 	} {
 		if !strings.Contains(string(report), want) {
@@ -92,7 +103,7 @@ func TestDockerIntegrationRoundTripInLockedDownContainer(t *testing.T) {
 }
 
 func TestDockerIntegrationFailsOnHelperExit(t *testing.T) {
-	d, job := dockerIntegration(t)
+	d, job := dockerIntegration(t, "")
 	// A frame for another attempt: the helper refuses it and exits non-zero.
 	handle, err := d.Start(context.Background(), job, emptySnapshot(t, job.ID, job.Generation+1))
 	if err != nil {
@@ -110,7 +121,7 @@ func TestDockerIntegrationFailsOnHelperExit(t *testing.T) {
 }
 
 func TestDockerIntegrationCancelRemovesContainer(t *testing.T) {
-	d, job := dockerIntegration(t)
+	d, job := dockerIntegration(t, "")
 	handle, err := d.Start(context.Background(), job, emptySnapshot(t, job.ID, job.Generation))
 	if err != nil {
 		t.Fatalf("Start: %v", err)

@@ -37,6 +37,22 @@ func fakeDocker(dir, mode string, args []string) int {
 	switch args[0] {
 	case "run":
 		return fakeRun(dir, mode, args[1:])
+	case "network":
+		// network inspect --format=... NAME
+		switch name := args[len(args)-1]; {
+		case strings.Contains(name, "missing"):
+			fmt.Fprintln(os.Stderr, "Error response from daemon: network", name, "not found")
+			return 1
+		case strings.Contains(name, "external"):
+			fmt.Println("internal=false ipv6=false inhibit_ipv4=true")
+		case strings.Contains(name, "hostaddr"):
+			fmt.Println("internal=true ipv6=false inhibit_ipv4=<no value>")
+		case strings.Contains(name, "ipv6"):
+			fmt.Println("internal=true ipv6=true inhibit_ipv4=true")
+		default:
+			fmt.Println("internal=true ipv6=false inhibit_ipv4=true")
+		}
+		return 0
 	case "kill":
 		id := fakeContainerID(args[len(args)-1])
 		if _, err := os.Stat(filepath.Join(containers, id)); err != nil {
@@ -97,6 +113,10 @@ func fakeRun(dir, mode string, args []string) int {
 			jobID = strings.TrimPrefix(arg, "--job-id=")
 		case strings.HasPrefix(arg, "--generation="):
 			generation, _ = strconv.ParseInt(strings.TrimPrefix(arg, "--generation="), 10, 64)
+		case strings.HasPrefix(arg, "--env="):
+			// The docker CLI copies a name-only --env from its own environment.
+			name := strings.TrimPrefix(arg, "--env=")
+			appendLine(filepath.Join(dir, "container-env"), name+"="+os.Getenv(name))
 		}
 	}
 	container := filepath.Join(dir, "containers", fakeContainerID(name))
@@ -569,4 +589,107 @@ func runID(t *testing.T, dir string) string {
 	}
 	t.Fatal("no run label recorded")
 	return ""
+}
+
+var testGateway = sandbox.GatewayAccess{URL: "http://factory-model-gateway:8080", Token: "fxgw_0123456789abcdef01234567_" + strings.Repeat("ab", 32)}
+
+func TestDockerAttachesGatewayNetworkWithOnlyGatewayEnvironment(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "ok")
+	cfg.Network = "factory-gateway-net"
+	// The worker's own keys must never reach the container.
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-worker-real-key")
+	t.Setenv("OPENAI_API_KEY", "sk-openai-worker-real-key")
+	t.Setenv("CODEX_API_KEY", "sk-codex-worker-real-key")
+	job := testJob
+	job.Gateway = testGateway
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), job, t.TempDir(), t.TempDir()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if fakeCalls(t, dir, "network") != 1 {
+		t.Errorf("Start did not check the network once")
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "run-args"))
+	args := strings.Split(strings.TrimSpace(string(data)), "\n")
+	network := slices.Index(args, "--network=factory-gateway-net")
+	if network < 0 || slices.Contains(args, "--network=none") {
+		t.Fatalf("docker run arguments lack the gateway network: %q", args)
+	}
+	wantEnv := []string{"--env=ANTHROPIC_BASE_URL", "--env=ANTHROPIC_API_KEY", "--env=OPENAI_BASE_URL", "--env=OPENAI_API_KEY"}
+	if got := args[network+1 : network+1+len(wantEnv)]; !slices.Equal(got, wantEnv) {
+		t.Errorf("environment flags after the network = %q, want %q", got, wantEnv)
+	}
+	var envFlags []string
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "--env") || strings.HasPrefix(arg, "-e") {
+			envFlags = append(envFlags, arg)
+		}
+		if strings.Contains(arg, testGateway.Token) {
+			t.Errorf("the token is on the docker command line: %q", arg)
+		}
+	}
+	if !slices.Equal(envFlags, wantEnv) {
+		t.Errorf("environment flags = %q, want exactly %q", envFlags, wantEnv)
+	}
+	env, _ := os.ReadFile(filepath.Join(dir, "container-env"))
+	want := "ANTHROPIC_BASE_URL=http://factory-model-gateway:8080/anthropic\n" +
+		"ANTHROPIC_API_KEY=" + testGateway.Token + "\n" +
+		"OPENAI_BASE_URL=http://factory-model-gateway:8080/openai/v1\n" +
+		"OPENAI_API_KEY=" + testGateway.Token + "\n"
+	if string(env) != want {
+		t.Fatalf("container environment:\n got %q\nwant %q", env, want)
+	}
+}
+
+func TestDockerRefusesGatewayMismatchAndNetworksThatAreNotInternal(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "ok")
+	withGateway := testJob
+	withGateway.Gateway = testGateway
+	// No network: a token would be useless inside, so it is not passed in.
+	if handle, err := newDocker(t, cfg).Start(context.Background(), withGateway, bytes.NewReader(nil)); err == nil {
+		handle.Cleanup()
+		t.Error("Start passed gateway access into a container without a network")
+	}
+	for _, network := range []string{"factory-external-net", "factory-hostaddr-net", "factory-ipv6-net", "factory-missing-net"} {
+		cfg.Network = network
+		if handle, err := newDocker(t, cfg).Start(context.Background(), withGateway, bytes.NewReader(nil)); err == nil {
+			handle.Cleanup()
+			t.Errorf("Start accepted network %q", network)
+		}
+	}
+	cfg.Network = "factory-gateway-net"
+	d := newDocker(t, cfg)
+	for _, access := range []sandbox.GatewayAccess{
+		{},
+		{URL: testGateway.URL},
+		{Token: testGateway.Token},
+		{URL: "ftp://gateway:8080", Token: testGateway.Token},
+		{URL: "http://user:pass@gateway:8080", Token: testGateway.Token},
+		{URL: "http://gateway:8080/path", Token: testGateway.Token},
+		{URL: "http://gateway:8080?x=1", Token: testGateway.Token},
+		{URL: "http://gateway:8080", Token: "two words"},
+		{URL: "http://gateway:8080", Token: "line\nbreak"},
+	} {
+		job := testJob
+		job.Gateway = access
+		if handle, err := d.Start(context.Background(), job, bytes.NewReader(nil)); err == nil {
+			handle.Cleanup()
+			t.Errorf("Start accepted gateway access %+v", access)
+		}
+	}
+	if fakeCalls(t, dir, "run") != 0 {
+		t.Fatal("docker ran a container for a refused network or gateway")
+	}
+}
+
+func TestNewDockerRefusesUnsafeNetworkNames(t *testing.T) {
+	for _, network := range []string{"-net", "a b", "container:abc", "a/b", "host", "bridge", strings.Repeat("n", 129)} {
+		if _, err := sandbox.NewDocker(sandbox.DockerConfig{Image: testImage, Network: network}); err == nil {
+			t.Errorf("NewDocker accepted network %q", network)
+		}
+	}
+	for _, network := range []string{"", "none", "factory-gateway-net"} {
+		if _, err := sandbox.NewDocker(sandbox.DockerConfig{Image: testImage, Network: network}); err != nil {
+			t.Errorf("NewDocker refused network %q: %v", network, err)
+		}
+	}
 }

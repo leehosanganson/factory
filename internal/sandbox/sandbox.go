@@ -17,11 +17,24 @@ import (
 // ErrCanceled reports a run stopped by Cancel, Cleanup, or its context.
 var ErrCanceled = errors.New("sandbox run canceled")
 
-// Job is the job context a sandbox receives. It never carries credentials.
+// Job is the job context a sandbox receives. It never carries provider
+// credentials: the most it holds is an attempt-scoped gateway token.
 type Job struct {
 	ID         string
 	Generation int64
 	Prompt     string
+	// Gateway is how the run reaches the model gateway. It is empty for a run
+	// without model access.
+	Gateway GatewayAccess
+}
+
+// GatewayAccess is a run's way to the model gateway: the gateway's URL on the
+// sandbox network, and a token issued for this one attempt. The token is not
+// a provider key; it works only through the gateway, until the attempt ends,
+// and within the attempt's budget.
+type GatewayAccess struct {
+	URL   string
+	Token string
 }
 
 // Sandbox starts isolated runs. Each Start creates a new sandbox for one
