@@ -1,0 +1,94 @@
+// Package sandbox defines how a worker runs one job attempt in its own
+// sandbox: the project goes in as a snapshot frame and the result comes back
+// as a frame that the worker validates as untrusted input.
+//
+// No job path uses this package yet. See
+// docs/roadmap/docker-sandbox-execution.md for the planned backends.
+package sandbox
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+)
+
+// ErrCanceled reports a run stopped by Cancel, Cleanup, or its context.
+var ErrCanceled = errors.New("sandbox run canceled")
+
+// Job is the job context a sandbox receives. It never carries credentials.
+type Job struct {
+	ID         string
+	Generation int64
+	Prompt     string
+}
+
+// Sandbox starts isolated runs. Each Start creates a new sandbox for one
+// attempt; nothing is shared between runs.
+type Sandbox interface {
+	// Start creates the sandbox and reads the whole snapshot frame from
+	// snapshot before it returns, so the caller may close snapshot afterwards.
+	// ctx bounds only the start; the run itself is stopped through the Handle.
+	Start(ctx context.Context, job Job, snapshot io.Reader) (Handle, error)
+}
+
+// Handle controls one started run. Every Handle must be cleaned up.
+type Handle interface {
+	// Wait blocks until the run ends. On success it returns the run's result
+	// frame, which is untrusted: pass it to ReadBundle. If ctx ends first, Wait
+	// stops the run as Cancel does and returns ctx's error.
+	Wait(ctx context.Context) (io.ReadCloser, error)
+	// Cancel asks the run to stop. It is safe to call more than once and from
+	// another goroutine. Wait then returns ErrCanceled.
+	Cancel()
+	// Cleanup stops the run if it is still going and removes everything the
+	// sandbox created. It is safe to call more than once.
+	Cleanup() error
+}
+
+// Run sends the tree under snapshotRoot into a new sandbox for job, waits for
+// the run, and extracts its validated result into a new directory under
+// stagingParent. The sandbox is always cleaned up; a cleanup failure fails the
+// run and removes the extracted result.
+func Run(ctx context.Context, sb Sandbox, job Job, snapshotRoot, stagingParent string) (bundle Bundle, err error) {
+	snapshot, writer := io.Pipe()
+	written := make(chan error, 1)
+	go func() {
+		err := WriteBundle(writer, Header{Kind: FrameSnapshot, JobID: job.ID, Generation: job.Generation}, snapshotRoot, SnapshotLimits())
+		writer.CloseWithError(err)
+		written <- err
+	}()
+	handle, startErr := sb.Start(ctx, job, snapshot)
+	// Start has read all it will read; closing ends a writer it left waiting.
+	snapshot.Close()
+	writeErr := <-written
+	if handle != nil {
+		defer func() {
+			if cleanupErr := handle.Cleanup(); cleanupErr != nil && err == nil {
+				_ = os.RemoveAll(bundle.Dir)
+				bundle, err = Bundle{}, cleanupErr
+			}
+		}()
+	}
+	// A snapshot the writer refused explains a failed Start better than the
+	// read error Start saw. A closed pipe only means Start stopped reading.
+	if writeErr != nil && !errors.Is(writeErr, io.ErrClosedPipe) {
+		return Bundle{}, writeErr
+	}
+	if startErr != nil {
+		return Bundle{}, startErr
+	}
+	if handle == nil {
+		return Bundle{}, errors.New("sandbox started without a handle")
+	}
+	if writeErr != nil {
+		return Bundle{}, fmt.Errorf("sandbox did not read the whole snapshot: %w", writeErr)
+	}
+	result, err := handle.Wait(ctx)
+	if err != nil {
+		return Bundle{}, err
+	}
+	defer result.Close()
+	return ReadBundle(result, Header{Kind: FrameResult, JobID: job.ID, Generation: job.Generation}, ResultLimits(), stagingParent)
+}
