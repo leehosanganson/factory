@@ -558,6 +558,13 @@ func (h *dockerHandle) containers(ctx context.Context) ([]string, error) {
 	return ids, nil
 }
 
+// Ping checks that the docker CLI reaches the daemon. It is cheap enough to
+// run every few seconds.
+func (d *Docker) Ping(ctx context.Context) error {
+	_, err := d.commandContext(ctx, dockerCommandTimeout, "version", "--format={{.Server.Version}}")
+	return err
+}
+
 // command runs a short docker CLI command and returns its standard output.
 func (d *Docker) command(args ...string) ([]byte, error) {
 	return d.commandContext(context.Background(), dockerCommandTimeout, args...)

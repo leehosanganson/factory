@@ -139,12 +139,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		// The source copies are not part of the result either.
 		removeNotebookSources(ws.WorktreePath)
 	}
+	// sandboxFailed records that the sandbox, Docker, or the gateway failed the
+	// job, so the Controller can say the agent did not.
+	sandboxFailed := false
 	if err != nil && !errors.Is(err, context.Canceled) {
 		switch {
 		case sandboxed && !sandboxBlamesAgent(ctx, err):
 			// The sandbox, Docker, or the gateway failed, not the agent, so
 			// its model settings stay confirmed.
 			log.Printf("job %s failed in the sandbox infrastructure, not the agent: %v", job.ID, err)
+			sandboxFailed = ctx.Err() == nil
 		case claim.Harness != nil:
 			client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
 		}
@@ -159,6 +163,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	switch {
 	case err != nil:
+		if sandboxFailed {
+			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationSandboxUnavailable)
+		}
 	case sandboxed && commandChecks(plan):
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:

@@ -572,8 +572,8 @@ func TestSandboxedAttemptCancelFinishesCanceled(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	if err != nil || finished.Status != restjobs.StatusCanceled || publisher.calls != 0 {
-		t.Fatalf("status=%s err=%v publications=%d", finished.Status, err, publisher.calls)
+	if err != nil || finished.Status != restjobs.StatusCanceled || publisher.calls != 0 || containsLimitation(finished.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) {
+		t.Fatalf("status=%s err=%v publications=%d limitations=%v", finished.Status, err, publisher.calls, finished.Evidence.Limitations)
 	}
 	grants.allRevoked(t)
 }
@@ -725,8 +725,8 @@ func TestSandboxedCancelFinishesCanceledEvenWhenTheBackendHidesIt(t *testing.T) 
 		cancel()
 	}()
 	run := runSandboxedHarnessWith(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{cancellationRequested: true}, jobCtx, executor)
-	if run.err != nil || run.finished.Status != restjobs.StatusCanceled || run.publisher.calls != 0 || run.blamed != 0 {
-		t.Fatalf("status=%s err=%v publications=%d blamed=%d", run.finished.Status, run.err, run.publisher.calls, run.blamed)
+	if run.err != nil || run.finished.Status != restjobs.StatusCanceled || run.publisher.calls != 0 || run.blamed != 0 || containsLimitation(run.finished.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) {
+		t.Fatalf("status=%s err=%v publications=%d blamed=%d limitations=%v", run.finished.Status, run.err, run.publisher.calls, run.blamed, run.finished.Evidence.Limitations)
 	}
 	grants.allRevoked(t)
 }
@@ -776,6 +776,10 @@ func TestSandboxedFailuresBlameTheAgentOnlyWhenItFailed(t *testing.T) {
 			}
 			if run.blamed != tc.blamed {
 				t.Fatalf("agent failure reports = %d, want %d", run.blamed, tc.blamed)
+			}
+			// Only a failure the agent did not cause tells the Controller the sandbox was to blame.
+			if got, want := containsLimitation(run.finished.Evidence.Limitations, restjobs.LimitationSandboxUnavailable), tc.blamed == 0; got != want {
+				t.Fatalf("sandbox limitation sent = %t, want %t: %v", got, want, run.finished.Evidence.Limitations)
 			}
 		})
 	}
@@ -831,4 +835,103 @@ func TestSandboxHostCheckPlanListsPagesAfterTheChange(t *testing.T) {
 	if got := sandboxHostCheckPlan(none, commands, worktree); len(got.checks) != 0 || got.limitation != restjobs.LimitationNoProjectChecksFound {
 		t.Fatalf("a project that gained a Makefile runs %+v on the host", got)
 	}
+}
+
+// A Controller from before the sandbox limitation rejects it with a 400. The
+// Worker retries the finish once without it, so the job still ends failed.
+func TestSandboxFailureFinishesOnAnOlderController(t *testing.T) {
+	attempt := remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationNoChecksConfigured, restjobs.LimitationSandboxUnavailable}}}
+	for _, older := range []bool{false, true} {
+		var finishes []remoteWorkerFinish
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var sent remoteWorkerFinish
+			if err := json.NewDecoder(r.Body).Decode(&sent); err != nil {
+				t.Error(err)
+			}
+			finishes = append(finishes, sent)
+			w.Header().Set("Content-Type", "application/json")
+			if older && slices.Contains(sent.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"Request is invalid."}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"status":"finished"}`))
+		}))
+		client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret"}
+		err := retryRemoteFinish(context.Background(), client, attempt, outcome)
+		server.Close()
+		if err != nil {
+			t.Fatalf("older=%v: finish: %v", older, err)
+		}
+		last := finishes[len(finishes)-1]
+		if wantCalls := map[bool]int{false: 1, true: 2}[older]; len(finishes) != wantCalls || last.Status != restjobs.StatusFailed {
+			t.Fatalf("older=%v: finishes = %+v, want %d ending failed", older, finishes, wantCalls)
+		}
+		want := outcome.Evidence.Limitations
+		if older {
+			want = want[:2]
+		}
+		if !slices.Equal(last.Evidence.Limitations, want) {
+			t.Fatalf("older=%v: limitations = %v, want %v", older, last.Evidence.Limitations, want)
+		}
+	}
+	if len(outcome.Evidence.Limitations) != 3 {
+		t.Fatalf("the caller's evidence changed: %v", outcome.Evidence.Limitations)
+	}
+}
+
+// While the sandbox's Docker host or gateway is down, a sandboxed Worker tells
+// the Controller it is not ready, so it is given no job, and it is ready again
+// once both answer. A check stands for a while, so claims do not run one each.
+func TestSandboxedWorkerIsNotReadyWhileItsSandboxIsDown(t *testing.T) {
+	var mu sync.Mutex
+	var sent []any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		mu.Lock()
+		sent = append(sent, payload["execution_ready"])
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	now := time.Unix(1_000_000, 0)
+	var down error
+	checks := 0
+	executor, _, _ := newTestSandboxExecutor(t, nil)
+	executor.health = newSandboxHealth(func(context.Context) error {
+		checks++
+		return down
+	}, func() time.Time { return now })
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "worker-a", bootID: "boot-a", sandbox: executor}
+	claimSends := func(step string, want any, wantChecks int) {
+		t.Helper()
+		if claim, err := client.claim(context.Background(), "claim-health"); err != nil || claim != nil {
+			t.Fatalf("%s: claim = %+v, %v", step, claim, err)
+		}
+		mu.Lock()
+		got := sent[len(sent)-1]
+		mu.Unlock()
+		if got != want || checks != wantChecks {
+			t.Fatalf("%s: execution_ready = %v after %d checks, want %v after %d", step, got, checks, want, wantChecks)
+		}
+	}
+	claimSends("ready after the start-up check", nil, 0)
+	down = errors.New("gateway unreachable")
+	now = now.Add(time.Second)
+	claimSends("within the cached check", nil, 0)
+	now = now.Add(sandboxHealthTTL)
+	claimSends("sandbox down", false, 1)
+	// A running job's heartbeats say so too; this fake Controller answers none.
+	_, _ = client.heartbeat(context.Background(), remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"})
+	mu.Lock()
+	heartbeat := sent[len(sent)-1]
+	mu.Unlock()
+	if heartbeat != false {
+		t.Fatalf("heartbeat execution_ready = %v while the sandbox is down", heartbeat)
+	}
+	down = nil
+	now = now.Add(sandboxHealthTTL)
+	claimSends("sandbox back", nil, 2)
 }
