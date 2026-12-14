@@ -1,6 +1,8 @@
 package runtime
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -95,6 +97,42 @@ func TestNotebookHandOffGivesTheAgentItsSourcesAndAsksForCitations(t *testing.T)
 	branch := "refs/heads/factory/" + notebookTestJobID[:8]
 	if tree := gitOutput(t, filepath.Join(root, notebook), "ls-tree", "-r", "--name-only", branch); strings.Contains(tree, projectsfolder.SourcesWorkDirName) || !strings.Contains(tree, "pages/0000000a-summary.md") {
 		t.Fatalf("result tree = %s, want the page and no source copies", tree)
+	}
+}
+
+// testDocx is a .docx holding one paragraph, built as Word writes one: a zip archive.
+func testDocx(t *testing.T, paragraph string) string {
+	t.Helper()
+	var out bytes.Buffer
+	archive := zip.NewWriter(&out)
+	w, err := archive.Create("word/document.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write([]byte(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>` + paragraph + `</w:t></w:r></w:p></w:body></w:document>`))
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+// A Word file is given to the agent as a text copy that names the file, and the note asks the agent to cite
+// the file the person gave, so the review's named check matches its name.
+func TestNotebookHandOffGivesTheAgentTheTextOfAWordFile(t *testing.T) {
+	root, notebook, _ := notebookTestFolder(t)
+	writeTestSources(t, filepath.Join(root, notebook), map[string]string{"Budget 2026.docx": testDocx(t, "Rent is 1200 a month.")})
+	runner := &sourceRunner{}
+	finished := runSourcesJob(t, root, notebook, []string{"Budget 2026.docx"}, runner)
+	if finished.Status != restjobs.StatusSucceeded {
+		t.Fatalf("status = %s, want succeeded", finished.Status)
+	}
+	if want := "Text taken from Budget 2026.docx. Cite it as Budget 2026.docx.\n\nRent is 1200 a month.\n"; len(runner.seen) != 1 || runner.seen["Budget 2026.docx.text"] != want {
+		t.Fatalf("agent saw sources %q, want the text copy alone", runner.seen)
+	}
+	for _, want := range []string{"- .factory-sources/Budget 2026.docx.text (the text of Budget 2026.docx; cite it as Budget 2026.docx)\n", "such as (Budget 2026.docx, p. 4)"} {
+		if !strings.Contains(runner.prompts[0], want) {
+			t.Fatalf("prompt lacks %q:\n%s", want, runner.prompts[0])
+		}
 	}
 }
 
@@ -223,6 +261,10 @@ func TestAddSourceCallsWriteTheFileAndAnswerPlainRefusals(t *testing.T) {
 	fake := call("add_source", map[string]any{"upload": upload, "file": "fake.pdf", "offset": 0, "data": []byte("not a pdf"), "done": true})
 	if fake.OK || fake.Code != "unsupported" || fake.Message != projectsfolder.ErrSourceKindMismatch.Error() {
 		t.Fatalf("wrong kind = %+v", fake)
+	}
+	locked := call("add_source", map[string]any{"upload": upload, "file": "locked.docx", "offset": 0, "data": append([]byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}, make([]byte, 100)...), "done": true})
+	if locked.OK || locked.Code != "unsupported" || locked.Message != projectsfolder.ErrSourceWordLocked.Error() {
+		t.Fatalf("locked Word file = %+v", locked)
 	}
 	lost := call("add_source", map[string]any{"upload": upload, "file": "late.txt", "offset": 10, "data": []byte("x"), "done": true})
 	if lost.OK || lost.Code != "upload_lost" {

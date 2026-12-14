@@ -46,7 +46,7 @@ func postHandOff(handler *Handler, body, key string) *httptest.ResponseRecorder 
 
 func TestHandOffWithSourcesStoresThemOnTheJob(t *testing.T) {
 	handler := sourcesTestHandler(t)
-	response := postHandOff(handler, `{"repository":"plan","task":"Summarise","sources":["paper.pdf","Prices 2026.csv"]}`, "sources-ok")
+	response := postHandOff(handler, `{"repository":"plan","task":"Summarise","sources":["paper.pdf","Prices 2026.csv","Notes.docx"]}`, "sources-ok")
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
 	}
@@ -62,7 +62,7 @@ func TestHandOffWithSourcesStoresThemOnTheJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(stored.Request.Sources, []string{"paper.pdf", "Prices 2026.csv"}) {
+	if !slices.Equal(stored.Request.Sources, []string{"paper.pdf", "Prices 2026.csv", "Notes.docx"}) {
 		t.Fatalf("stored sources = %v", stored.Request.Sources)
 	}
 	// The same key with other sources is a different request.
@@ -239,6 +239,16 @@ func TestAddSourcePassesEachPieceToTheWorker(t *testing.T) {
 	}
 }
 
+// A Word file passes the Controller's checks and reaches the Worker, which reads its text.
+func TestAddSourcePassesAWordFileToTheWorker(t *testing.T) {
+	handler := sourcesTestHandler(t)
+	piece := []byte("PK\x03\x04" + strings.Repeat("x", 100))
+	response, call := historyAnswer(t, handler, http.MethodPost, "/v1/folder/notebooks/plan/sources", uploadBody("Budget 2026.docx", 0, piece, true), notebookResultDTO{OK: true, Message: "Added.", Data: json.RawMessage(`{"file":"Budget 2026.docx","size":104,"done":true}`)})
+	if response.Code != http.StatusOK || call.Kind != "add_source" || !strings.Contains(string(call.Args), `"file":"Budget 2026.docx"`) {
+		t.Fatalf("status = %d body = %s call = %+v", response.Code, response.Body.String(), call)
+	}
+}
+
 func TestAddSourceRefusesBadPiecesBeforeTheWorker(t *testing.T) {
 	handler := sourcesTestHandler(t)
 	notebookWorkerSync(handler)
@@ -247,7 +257,7 @@ func TestAddSourceRefusesBadPiecesBeforeTheWorker(t *testing.T) {
 		status     int
 		message    string
 	}{
-		{"wrong type", uploadBody("notes.docx", 0, []byte("x"), true), http.StatusBadRequest, "This kind of file can't be added. Use PDF, text, Markdown or CSV."},
+		{"wrong type", uploadBody("notes.doc", 0, []byte("x"), true), http.StatusBadRequest, "This kind of file can't be added. Use PDF, Word (.docx), text, Markdown or CSV."},
 		{"bad name", uploadBody("-draft.pdf", 0, []byte("%PDF-"), true), http.StatusBadRequest, "Rename the file, then add it again."},
 		{"traversal", uploadBody("../paper.pdf", 0, []byte("%PDF-"), true), http.StatusBadRequest, "Rename the file"},
 		{"too large", uploadBody("big.pdf", projectsfolder.MaxSourceBytes, []byte("x"), true), http.StatusRequestEntityTooLarge, projectsfolder.ErrSourceUploadTooLarge.Error()},

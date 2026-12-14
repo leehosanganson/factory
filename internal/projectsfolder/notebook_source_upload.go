@@ -29,7 +29,7 @@ const (
 )
 
 // problemSourceAddKind is problemSourceKind for a file the person is adding from the dashboard.
-const problemSourceAddKind = "This kind of file can't be added. Use PDF, text, Markdown or CSV."
+const problemSourceAddKind = "This kind of file can't be added. Use PDF, Word (.docx), text, Markdown or CSV."
 
 var sourceUploadIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
@@ -114,8 +114,8 @@ func (f *Folder) AddSource(ctx context.Context, name string, chunk SourceChunk) 
 		case !errors.Is(err, unix.ENOENT):
 			return fail(ErrUnsupportedLayout)
 		}
-		if !sourceHeadMatches(chunk.Data[:min(len(chunk.Data), sourceSniffBytes)], chunk.File) {
-			return fail(ErrSourceKindMismatch)
+		if err := checkSourceHead(chunk.Data[:min(len(chunk.Data), sourceSniffBytes)], chunk.File); err != nil {
+			return fail(addKindError(err))
 		}
 		if err := makeRoomForUpload(sourcesDir, partial); err != nil {
 			return Source{}, err
@@ -162,7 +162,12 @@ func (f *Folder) AddSource(ctx context.Context, name string, chunk SourceChunk) 
 		return fail(ErrUnsupportedLayout)
 	}
 	if _, err := readSourceHead(file, chunk.File); err != nil {
-		return fail(ErrSourceKindMismatch)
+		return fail(addKindError(err))
+	}
+	if isWordSource(chunk.File) {
+		if _, err := wordSourceText(file, end); err != nil {
+			return fail(err)
+		}
 	}
 	if err := file.Sync(); err != nil {
 		return fail(ErrUnsupportedLayout)
@@ -177,6 +182,15 @@ func (f *Folder) AddSource(ctx context.Context, name string, chunk SourceChunk) 
 	_ = unix.Unlinkat(dirFD, partial, 0)
 	_ = sourcesDir.Sync()
 	return Source{File: chunk.File, Size: end}, nil
+}
+
+// addKindError is the refusal for a file being added whose start does not match its kind: a Word file's own
+// reason, or that the file is not the kind its name says.
+func addKindError(err error) error {
+	if errors.Is(err, ErrSourceWordLocked) {
+		return err
+	}
+	return ErrSourceKindMismatch
 }
 
 // sourceAlreadyAdded reports whether the last piece of an upload was already written and the file given its
