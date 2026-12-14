@@ -17,7 +17,8 @@ export function hasCodeProject(repositories: string[], notebooks: NotebookSummar
 // StartChoice shows on the Requests page to an operator with no projects. With no notebooks either, it offers
 // the two ways to begin as cards. With notebooks but no projects, it lists the notebooks. Teammates never see it.
 // When it offers neither, the fallback (the software setup block) is shown instead, so the two never appear together.
-export function StartChoice({ repositories, folders, fallback = null }: { repositories: string[]; folders: string[]; fallback?: ReactNode }) {
+// quiet draws the two cards as secondary, so a stronger offer above them keeps the one filled button.
+export function StartChoice({ repositories, folders, fallback = null, quiet = false }: { repositories: string[]; folders: string[]; fallback?: ReactNode; quiet?: boolean }) {
   const linked = hasLinkedProject(repositories, folders);
   // undefined is still loading, so nothing is drawn yet; null means the notebook list could not be read.
   const [notebooks, setNotebooks] = useState<NotebookSummary[] | null>();
@@ -46,7 +47,7 @@ export function StartChoice({ repositories, folders, fallback = null }: { reposi
       </div>
     </section>;
   }
-  return <section className="panel start-choice" aria-labelledby="start-choice-title">
+  return <section className={`panel start-choice${quiet ? ' is-quiet' : ''}`} aria-labelledby="start-choice-title">
     <p className="eyebrow">Start here</p>
     <h2 id="start-choice-title">What would you like to work on?</h2>
     <p className="muted">Pick one to begin. You can use both later.</p>
