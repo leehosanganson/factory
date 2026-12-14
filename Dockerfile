@@ -51,8 +51,8 @@ COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=remote-worker
 USER 65532:65532
 
-# The per-job sandbox images carry the sandbox helper. No job path uses them
-# yet; see docs/roadmap/docker-sandbox-execution.md.
+# The per-job sandbox images carry the sandbox helper. A remote worker uses
+# them when its sandbox is enabled; see docs/roadmap/docker-sandbox-execution.md.
 FROM --platform=$BUILDPLATFORM golang:1.26.3-alpine AS sandbox-helper-build
 ARG TARGETOS
 ARG TARGETARCH

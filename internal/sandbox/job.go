@@ -56,6 +56,12 @@ var gatewayProviders = map[string][]string{
 	"pi":       {"anthropic", "openai"},
 }
 
+// GatewayProviders lists the providers the model gateway serves to adapter. It
+// is empty for an agent that cannot run in a sandbox.
+func GatewayProviders(adapter string) []string {
+	return slices.Clone(gatewayProviders[adapter])
+}
+
 // JobSpec is the job a sandbox helper runs, sent as JobFile in the snapshot
 // rather than on a command line or in the environment.
 type JobSpec struct {

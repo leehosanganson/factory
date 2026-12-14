@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 )
@@ -24,8 +25,9 @@ import (
 // target may be partly changed and the caller should discard it.
 //
 // Nothing else may write to target while the patch is applied, since the
-// checks on disk and the writes are separate steps; the caller applies into a
-// fresh worktree of its own.
+// checks on disk and the writes are separate steps. target may hold files the
+// snapshot left out, such as ignored files in a worktree kept from an earlier
+// job, so the caller first runs CheckPatchSent.
 func ApplyPatch(bundle Bundle, target string) error {
 	writes, deletes, err := readPatch(bundle)
 	if err != nil {
@@ -40,6 +42,31 @@ func ApplyPatch(bundle Bundle, target string) error {
 		source := filepath.Join(bundle.Dir, filepath.FromSlash(PatchFilesDir+"/"+name))
 		if err := writeProjectFile(target, name, source); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// CheckPatchSent refuses a patch that writes or deletes a project path that
+// exists under target but was not one of the files sent in the snapshot. The
+// agent never saw such a file, so a patch that replaces it would overwrite
+// something the snapshot left out, such as an ignored .env file or a build
+// output, and the checks in the sandbox ran without it. Nothing changes.
+func CheckPatchSent(bundle Bundle, target string, sent []SourceFile) error {
+	writes, deletes, err := readPatch(bundle)
+	if err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(sent))
+	for _, file := range sent {
+		seen[file.Name] = true
+	}
+	for _, name := range slices.Concat(writes, deletes) {
+		if seen[name] {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(target, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("%w: the result replaces %q, which the sandbox was not sent", ErrUnsafe, name)
 		}
 	}
 	return nil
