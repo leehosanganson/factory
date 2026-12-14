@@ -163,7 +163,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
 
   // Disconnect asks first, and keeping the connection sends no request.
   await disconnect.click();
-  await expect(page.getByText(/Queued requests for these repositories will be cancelled/)).toBeVisible();
+  await expect(page.getByText(/Queued requests for these projects will be cancelled/)).toBeVisible();
   await page.getByRole('button', { name: 'Keep it connected' }).click();
   expect(github.sent.filter((item) => item.method === 'DELETE')).toHaveLength(0);
 
@@ -172,7 +172,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
   await page.getByLabel('Add a repository', { exact: true }).fill('https://github.com/octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'octo/site was added. It now appears in the Project list when you ask for work.' })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'The first request copies the repository, so it can take a little longer.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'The first request copies the project, so it can take a little longer.' })).toBeVisible();
   const add = github.sent.find((item) => item.method === 'POST' && item.path === '/projects');
   expect(add?.body).toContain('https://github.com/octo/site');
   await expect(page.getByLabel('Add a repository', { exact: true })).toHaveValue('');
@@ -180,7 +180,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
   // Remove asks first, and confirming removes the repository from the list.
   github.answer({ ...connected, projects: [added] });
   await remove.click();
-  await expect(page.getByText('Remove octo/widgets? Queued requests for this repository will be cancelled.')).toBeVisible();
+  await expect(page.getByText('Remove octo/widgets? Queued requests for this project will be cancelled.')).toBeVisible();
   await page.getByRole('button', { name: 'Yes, remove octo/widgets' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'octo/widgets was removed.' })).toBeVisible();
   await expect(page.getByText('octo/widgets', { exact: true })).toHaveCount(0);
@@ -475,7 +475,7 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
   await expect(region.getByLabel('Label to watch')).toHaveValue('factory');
   await expect(region.getByText('Last checked 2 minutes ago.')).toHaveCount(0);
-  await expect(region.getByRole('alert').filter({ hasText: 'GitHub needs a new token. Create one, then disconnect and paste it.' })).toBeVisible();
+  await expect(region.getByRole('alert').filter({ hasText: 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.' })).toBeVisible();
   await expect(region.getByRole('link')).toHaveCount(0);
   await expect(region.getByText('When the request is created, Factory removes factory from the issue.', { exact: false })).toBeVisible();
   await expect(region.getByText("names the issue, so GitHub links the pull request on the issue's page.", { exact: false })).toBeVisible();

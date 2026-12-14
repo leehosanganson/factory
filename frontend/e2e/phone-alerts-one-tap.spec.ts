@@ -52,7 +52,7 @@ test('one tap saves a random ntfy link, sends a test, and shows the code to scan
 
   await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
 
-  await expect(card.getByText('Install the free ntfy app on your phone. Scan this code with your phone\'s camera, or copy the link, then subscribe to it in the app. A test message is waiting.')).toBeVisible();
+  await expect(card.getByText('Install the free ntfy app on your phone. Scan this code with your phone\'s camera, or copy the link, then add it in the app. A test message is waiting.')).toBeVisible();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Copy' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();

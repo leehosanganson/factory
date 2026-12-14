@@ -197,7 +197,7 @@ test('setting up version control for a folder project offers the check choice', 
   });
   await signIn(page, runtime);
   await openSettings(page);
-  await page.getByRole('button', { name: 'Set up version control for notes', exact: true }).click();
+  await page.getByRole('button', { name: 'Set up notes to track changes', exact: true }).click();
   const setup = page.locator('.project-setup-checks');
   await expect(setup.getByRole('heading', { name: 'Check notes before its first request' })).toBeVisible();
   await setup.getByRole('button', { name: 'Done', exact: true }).click();

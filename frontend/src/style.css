@@ -954,3 +954,8 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .repeat-schedule > button { min-height: 44px; }
 .schedule-prefill { margin: 12px 0 0; padding: 10px 14px; border-left: 3px solid var(--accent); background: var(--accent-tint); border-radius: 0 8px 8px 0; }
 .teammates-settings [aria-disabled="true"], .choose-password-save[aria-disabled="true"] { background: var(--sunk); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); cursor: not-allowed; }
+/* Dark mode: the Reset and Remove buttons need a border that stands out from the card (3:1 for non-text, 4.5:1 for Reset). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .teammates-settings .secondary { border-color: #a39780; }
+  :root:not([data-theme="light"]) .teammates-settings .github-danger { border-color: #b5685a; }
+}

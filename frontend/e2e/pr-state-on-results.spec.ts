@@ -128,7 +128,7 @@ test.describe('pull request state on results', () => {
     await expect(withoutPR.locator('.ticket-badge-pr')).toHaveCount(0);
   });
 
-  test('the weekly digest says PR #N on a finished request, and Copy as text keeps it', async ({ page }) => {
+  test('the weekly digest says Pull request #N on a finished request, and Copy as text keeps it', async ({ page }) => {
     const { url, submitterToken } = await fixture();
     const week = {
       truncated: false, week_start: '2026-12-07', week_end: '2026-12-14', previous_week_start: '2026-11-30',
@@ -146,11 +146,11 @@ test.describe('pull request state on results', () => {
     await page.getByRole('link', { name: 'This week', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
     const finished = page.locator('#digest-finished').locator('..');
-    await expect(finished.getByRole('link', { name: 'PR #3' })).toHaveAttribute('href', prLink);
-    await expect(finished.getByRole('link', { name: /^PR #/ })).toHaveCount(1);
+    await expect(finished.getByRole('link', { name: 'Pull request #3' })).toHaveAttribute('href', prLink);
+    await expect(finished.getByRole('link', { name: /^Pull request #/ })).toHaveCount(1);
     await page.getByRole('button', { name: 'Copy as text', exact: true }).click();
     const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toContain(`PR #3 ${prLink}`);
-    expect(copied.split('\n').find((line) => line.includes('Tidy the notes'))).not.toContain('PR #');
+    expect(copied).toContain(`Pull request #3 ${prLink}`);
+    expect(copied.split('\n').find((line) => line.includes('Tidy the notes'))).not.toContain('Pull request #');
   });
 });

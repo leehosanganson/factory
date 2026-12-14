@@ -95,7 +95,7 @@ test.describe('weekly digest', () => {
     await expect(finished.getByText('Ship the login page')).toBeVisible();
     await expect(finished).toContainText('Project widget');
     await expect(finished).toContainText('Finished Dec 9, 2026');
-    await expect(finished.getByRole('link', { name: 'PR #42' })).toHaveAttribute('href', 'https://github.com/acme/widget/pull/42');
+    await expect(finished.getByRole('link', { name: 'Pull request #42' })).toHaveAttribute('href', 'https://github.com/acme/widget/pull/42');
     await expect(finished).not.toContainText(/\b(open|merged)\b/i);
     const attention = page.locator('#digest-needs-attention').locator('..');
     await expect(attention.getByText('Pick a database')).toBeVisible();
@@ -155,7 +155,7 @@ test.describe('weekly digest', () => {
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain('1 finished, 1 need you, 1 in progress, 1 waiting to start');
     expect(text).toContain('Ship the login page');
-    expect(text).toContain('PR #42 https://github.com/acme/widget/pull/42');
+    expect(text).toContain('Pull request #42 https://github.com/acme/widget/pull/42');
     expect(text).toContain('Pick a database');
     expect(text).toContain('Refactor billing');
     expect(text).toContain('Update the docs');
@@ -206,7 +206,7 @@ test.describe('weekly digest on a phone', () => {
       const box = await page.getByRole('button', { name, exact: true }).boundingBox();
       expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44);
     }
-    const link = page.getByRole('link', { name: 'PR #42' });
+    const link = page.getByRole('link', { name: 'Pull request #42' });
     expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     const dir = process.env.DIGEST_SHOT_DIR;
     if (dir) {

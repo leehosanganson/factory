@@ -511,7 +511,7 @@ test('a code project job still shows its folder result with Apply and Undo, and 
   };
   await openThread(page, runtime.token, mock, codeJob);
   const thread = page.locator('.thread-result');
-  await expect(thread.getByText('Your changes are saved in site on branch factory/code-job.')).toBeVisible();
+  await expect(thread.getByText('Your changes are saved in site as a separate saved copy named factory/code-job (a branch).')).toBeVisible();
   await expect(thread.getByRole('button', { name: 'Apply to project', exact: true })).toBeVisible();
   await expect(thread.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
   await expect(thread.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toHaveCount(0);

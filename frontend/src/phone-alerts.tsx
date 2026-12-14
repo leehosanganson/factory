@@ -144,7 +144,7 @@ export function PhoneAlertsSetupCode({ s, link }: { s: PhoneAlertsState; link: s
     void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => { /* the link is on screen to copy by hand */ });
   }
   return <div className="phone-alerts phone-alerts-code">
-    <p>Install the free ntfy app on your phone. Scan this code with your phone's camera, or copy the link, then subscribe to it in the app. A test message is waiting.</p>
+    <p>Install the free ntfy app on your phone. Scan this code with your phone's camera, or copy the link, then add it in the app. A test message is waiting.</p>
     <QrCode text={link} label="QR code for the ntfy app"/>
     <div className="notify-address"><code>{link}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
     <div className="notify-actions"><button className="secondary" type="button" onClick={s.hideSetupLink}>Hide code</button></div>
@@ -167,8 +167,8 @@ export function chatLinkIsWebhook(raw: string): boolean {
   return (host === 'discord.com' || host === 'discordapp.com') && parsed.pathname.startsWith('/api/webhooks/');
 }
 
-const chatLinkHint = 'This is not a Slack or Discord webhook link. Slack links start with https://hooks.slack.com/ and Discord links start with https://discord.com/api/webhooks/. Factory saves any other https link as an ntfy link.';
-const chatLinkMissing = 'Paste the webhook link from Slack or Discord. It starts with https://hooks.slack.com/ or https://discord.com/api/webhooks/.';
+const chatLinkHint = 'This is not a Slack or Discord link. Slack links start with https://hooks.slack.com/ and Discord links start with https://discord.com/api/webhooks/. Factory saves any other https link as a private alert link for the ntfy app.';
+const chatLinkMissing = 'Paste the link Slack or Discord gave you. It starts with https://hooks.slack.com/ or https://discord.com/api/webhooks/.';
 
 // PhoneAlertsChat is the Slack or Discord option, shown beside the one-tap button. It
 // takes a webhook link, which names each request or notebook in the chat channel.
@@ -207,11 +207,11 @@ export function PhoneAlertsChat({ s }: { s: PhoneAlertsState }) {
     <h3 id="chat-alerts-title">Send alerts to Slack or Discord</h3>
     <p>Works anywhere you use Slack or Discord, and each message names the request or notebook.</p>
     <ol>
-      <li><strong>Slack:</strong> In Slack, add the Incoming Webhooks app to a channel, then copy its Webhook URL. It starts with https://hooks.slack.com/.</li>
-      <li><strong>Discord:</strong> In Discord, open the channel's settings, choose Integrations, then Webhooks, create one and press Copy Webhook URL. It starts with https://discord.com/api/webhooks/.</li>
+      <li><strong>Slack:</strong> In Slack, add the Incoming Webhooks app to a channel, then copy its Webhook URL (the address that lets Factory post messages to that channel). It starts with https://hooks.slack.com/.</li>
+      <li><strong>Discord:</strong> In Discord, open the channel's settings, choose Integrations, then Webhooks, create one and press Copy Webhook URL (the address that lets Factory post messages to that channel). It starts with https://discord.com/api/webhooks/.</li>
     </ol>
     <p className="phone-alerts-privacy">Keep the link private. Anyone who has it can post to that channel. Factory stores it encrypted and does not show it again.</p>
-    <label htmlFor="chat-webhook-link">Webhook link</label>
+    <label htmlFor="chat-webhook-link">Slack or Discord link</label>
     <input ref={field} id="chat-webhook-link" name="url" type="text" inputMode="url" value={link} onChange={(event) => setLink(event.currentTarget.value)} maxLength={2048} placeholder="https://hooks.slack.com/services/…" autoComplete="off" spellCheck={false} aria-describedby="chat-webhook-hint" autoFocus/>
     <p className="muted phone-alerts-hint" id="chat-webhook-hint" aria-live="polite">{hint}</p>
     {problem && <p className="phone-alerts-failure" role="alert">{problem}</p>}
@@ -315,7 +315,7 @@ export function PhoneAlertsSetup({ s }: { s: PhoneAlertsState }) {
       <p className="phone-alerts-privacy"><strong>Keep the link private.</strong> Anyone who knows it can read the messages, and each message includes the request's title, except on ntfy.sh, where messages only say that work finished or needs your answer. Factory stores the link encrypted and does not show it again.</p>
       <label htmlFor="phone-alert-link">Alert link</label>
       <input ref={field} id="phone-alert-link" name="url" type="url" required maxLength={2048} placeholder="https://ntfy.sh/your-topic-name" autoComplete="off" spellCheck={false}/>
-      <p className="muted phone-alerts-hint">Your team uses Slack or Discord? Paste the link the chat gives you for incoming messages (its "webhook" link) instead.</p>
+      <p className="muted phone-alerts-hint">Your team uses Slack or Discord? Paste the link the chat gives you for incoming messages (Slack and Discord call it a "webhook" link) instead.</p>
       <div className="phone-alerts-actions"><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button></div>
     </form>
     {!status.configured && note && <p className="phone-alerts-note" role="status">{note}</p>}

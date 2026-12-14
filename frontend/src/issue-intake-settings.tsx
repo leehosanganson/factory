@@ -32,11 +32,11 @@ function lastErrorText(code: string): string {
   switch (code) {
     case '': return '';
     case 'issues_forbidden':
-    case 'token_rejected': return 'GitHub needs a new token. Create one, then disconnect and paste it.';
+    case 'token_rejected': return 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.';
     case 'rate_limited': return 'GitHub asked Factory to slow down. It will try again later.';
     case 'poller_busy': return 'Another Factory process is checking issues right now. Factory will try again. If this keeps happening, close the other Factory copy that uses this database.';
-    case 'project_disconnected': return 'This repository is no longer connected. Add it again to keep checking its issues.';
-    case 'owner_changed': return 'Another copy of Factory already uses this label for this repository. Pick a different label in Label to watch.';
+    case 'project_disconnected': return 'This project is no longer connected. Add it again to keep checking its issues.';
+    case 'owner_changed': return 'Another copy of Factory already uses this label for this project. Pick a different label in Label to watch.';
     default: return 'Factory could not check GitHub issues. It will try again.';
   }
 }
