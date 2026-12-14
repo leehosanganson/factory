@@ -1,0 +1,59 @@
+import { useState, useSyncExternalStore } from 'react';
+import { addsToHomeScreen, openedAsApp } from './alerts';
+
+// InstallOffer is the beforeinstallprompt event a browser fires when it can install
+// Factory. TypeScript's DOM types do not include it.
+type InstallOffer = Event & { prompt: () => Promise<unknown>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> };
+
+// The browser can fire its offer before the page has drawn, so it is kept from the
+// moment this module loads, and the controls drawn later read it from here.
+let offer: InstallOffer | null = null;
+const listeners = new Set<() => void>();
+
+function setOffer(next: InstallOffer | null) {
+  offer = next;
+  for (const listener of listeners) listener();
+}
+
+window.addEventListener('beforeinstallprompt', (event) => {
+  // Factory shows its own control instead of the browser's install banner.
+  event.preventDefault();
+  setOffer(event as InstallOffer);
+});
+window.addEventListener('appinstalled', () => setOffer(null));
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+const homeScreenLine = 'To install, tap Share, then Add to Home Screen.';
+
+// InstallApp offers to install Factory where the browser can, and on an iPhone or
+// iPad says how to add it to the Home Screen. It shows nothing in the installed app.
+// The sign-in screen shows the line itself; the signed-in header keeps it behind
+// the same "Install Factory" label so the bar stays short.
+export function InstallApp({ place }: { place: 'sign-in' | 'header' }) {
+  const current = useSyncExternalStore(subscribe, () => offer);
+  const [asking, setAsking] = useState(false);
+  if (openedAsApp()) return null;
+  if (current) {
+    const install = async () => {
+      setAsking(true);
+      try {
+        await current.prompt();
+        await current.userChoice;
+      } catch {
+        // An offer that was already used cannot ask again.
+      } finally {
+        setAsking(false);
+        // Each offer asks once; the browser sends a new one if it may ask again.
+        if (offer === current) setOffer(null);
+      }
+    };
+    return <button className={place === 'header' ? 'quiet install-app' : 'secondary install-app'} type="button" disabled={asking} onClick={() => void install()}>Install Factory</button>;
+  }
+  if (!addsToHomeScreen()) return null;
+  if (place === 'sign-in') return <p className="install-app-line muted">{homeScreenLine}</p>;
+  return <details className="install-app-menu"><summary>Install Factory</summary><p>{homeScreenLine}</p></details>;
+}
