@@ -148,7 +148,7 @@ test.describe('notifications on this computer (localhost)', () => {
 
     await form.getByRole('button', { name: 'Save and send a test' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
-    expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin });
+    expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await checkLayout(page, 'phone-app-saved', width);
