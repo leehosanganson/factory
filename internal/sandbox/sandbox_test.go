@@ -13,7 +13,7 @@ import (
 	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
-var testJob = sandbox.Job{ID: testJobID, Generation: 3, Prompt: "answer the question"}
+var testJob = sandbox.Job{ID: testJobID, Generation: 3}
 
 func TestRunRoundTripsFakeJob(t *testing.T) {
 	project := t.TempDir()
@@ -34,7 +34,7 @@ func TestRunRoundTripsFakeJob(t *testing.T) {
 		return nil
 	}}
 	staging := t.TempDir()
-	bundle, err := sandbox.Run(context.Background(), fake, testJob, project, staging)
+	bundle, err := sandbox.Run(context.Background(), fake, testJob, treeFiles(t, project), staging)
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestRunReturnsHarnessFailureAndCleansUp(t *testing.T) {
 	failure := errors.New("harness failed")
 	fake := &sandbox.Fake{Root: t.TempDir(), Harness: func(context.Context, sandbox.Job, string, string) error { return failure }}
 	staging := t.TempDir()
-	if _, err := sandbox.Run(context.Background(), fake, testJob, t.TempDir(), staging); !errors.Is(err, failure) {
+	if _, err := sandbox.Run(context.Background(), fake, testJob, nil, staging); !errors.Is(err, failure) {
 		t.Fatalf("Run error = %v, want %v", err, failure)
 	}
 	assertEmptyDir(t, fake.Root)
@@ -66,7 +66,7 @@ func TestRunRejectsSymlinkResultAndCleansUp(t *testing.T) {
 		return os.Symlink("/etc/passwd", filepath.Join(resultDir, "logs", "run.log"))
 	}}
 	staging := t.TempDir()
-	if _, err := sandbox.Run(context.Background(), fake, testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrUnsafe) {
+	if _, err := sandbox.Run(context.Background(), fake, testJob, nil, staging); !errors.Is(err, sandbox.ErrUnsafe) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrUnsafe)
 	}
 	assertEmptyDir(t, fake.Root)
@@ -82,10 +82,20 @@ func TestRunRefusesUnsafeSnapshotBeforeStarting(t *testing.T) {
 		t.Error("harness ran with an unsafe snapshot")
 		return nil
 	}}
-	if _, err := sandbox.Run(context.Background(), fake, testJob, project, t.TempDir()); !errors.Is(err, sandbox.ErrUnsafe) {
+	snapshot := []sandbox.SourceFile{{Name: "secret", Path: filepath.Join(project, "secret")}}
+	if _, err := sandbox.Run(context.Background(), fake, testJob, snapshot, t.TempDir()); !errors.Is(err, sandbox.ErrUnsafe) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrUnsafe)
 	}
 	assertEmptyDir(t, fake.Root)
+}
+
+func treeFiles(t *testing.T, root string) []sandbox.SourceFile {
+	t.Helper()
+	files, err := sandbox.TreeFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
 }
 
 func blockingFake(t *testing.T, started chan<- struct{}, stopped chan<- error) *sandbox.Fake {
@@ -164,7 +174,7 @@ func TestRunStopsAndCleansUpWhenContextEnds(t *testing.T) {
 		cancel()
 	}()
 	staging := t.TempDir()
-	if _, err := sandbox.Run(ctx, fake, testJob, t.TempDir(), staging); !errors.Is(err, context.Canceled) {
+	if _, err := sandbox.Run(ctx, fake, testJob, nil, staging); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Run error = %v, want %v", err, context.Canceled)
 	}
 	if err := <-stopped; !errors.Is(err, context.Canceled) {
@@ -185,7 +195,7 @@ func TestRunReportsStartFailureWithoutWaitingForTheSnapshot(t *testing.T) {
 	project := t.TempDir()
 	mustWrite(t, filepath.Join(project, "big.bin"), string(bytes.Repeat([]byte("x"), 1<<20)), 0o644)
 	sb := startOnly(func(io.Reader) (sandbox.Handle, error) { return nil, refused })
-	if _, err := sandbox.Run(context.Background(), sb, testJob, project, t.TempDir()); !errors.Is(err, refused) {
+	if _, err := sandbox.Run(context.Background(), sb, testJob, treeFiles(t, project), t.TempDir()); !errors.Is(err, refused) {
 		t.Fatalf("Run error = %v, want %v", err, refused)
 	}
 }
@@ -200,7 +210,7 @@ func TestRunFailsWhenStartLeavesSnapshotUnread(t *testing.T) {
 		started, err = fake.Start(context.Background(), testJob, snapshotFrame(t))
 		return started, err
 	})
-	if _, err := sandbox.Run(context.Background(), sb, testJob, project, t.TempDir()); err == nil || !errors.Is(err, io.ErrClosedPipe) {
+	if _, err := sandbox.Run(context.Background(), sb, testJob, treeFiles(t, project), t.TempDir()); err == nil || !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("Run error = %v, want an unread-snapshot failure", err)
 	}
 	assertEmptyDir(t, fake.Root)

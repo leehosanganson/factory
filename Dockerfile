@@ -38,22 +38,38 @@ COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=remote-worker
 USER 65532:65532
 
-# The per-job sandbox image holds only the sandbox helper, built from the
-# helper and internal/sandbox alone. No job path uses it yet; see
-# docs/roadmap/docker-sandbox-execution.md.
+# The per-job sandbox images carry the sandbox helper. No job path uses them
+# yet; see docs/roadmap/docker-sandbox-execution.md.
 FROM --platform=$BUILDPLATFORM golang:1.26.3-alpine AS sandbox-helper-build
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd/factory-sandbox-helper ./cmd/factory-sandbox-helper
-COPY internal/sandbox ./internal/sandbox
+COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/factory-sandbox-helper ./cmd/factory-sandbox-helper
 
+# The helper alone, in probe mode: it calls no model. The Docker backend's
+# lockdown tests use it.
 FROM gcr.io/distroless/static-debian13:nonroot AS sandbox-helper
 COPY --from=sandbox-helper-build /out/factory-sandbox-helper /factory-sandbox-helper
 USER 65532:65532
 ENTRYPOINT ["/factory-sandbox-helper"]
+
+# The agent sandbox: the helper in agent mode with the coding agents at the
+# agent-worker versions, except Gemini CLI, which cannot use the model gateway.
+# At run time the root filesystem is read-only and only the /work tmpfs is
+# writable, so HOME is under /work and /tmp points there. tini reaps the
+# processes agents leave behind.
+FROM node:24-alpine AS sandbox-agent
+RUN apk add --no-cache git ripgrep fd tini && addgroup -S -g 65532 factory && adduser -S -D -H -h /work/home -u 65532 -G factory factory \
+    && npm install --global @earendil-works/pi-coding-agent@1.3.0 @anthropic-ai/claude-code@2.1.337 @openai/codex@0.175.0 opencode-ai@1.19.6 \
+    && npm cache clean --force \
+    && mv /tmp /var/tmp/build && ln -s /work/tmp /tmp
+COPY --from=sandbox-helper-build /out/factory-sandbox-helper /usr/local/bin/factory-sandbox-helper
+ENV HOME=/work/home
+USER 65532:65532
+ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/factory-sandbox-helper", "--harness=agent"]
 
 FROM node:24-alpine AS frontend-build
 WORKDIR /app

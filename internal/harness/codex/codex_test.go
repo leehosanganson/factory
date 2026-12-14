@@ -204,6 +204,29 @@ func TestCodexRunsIsolatedWithOnlyItsWhitelistedEnvironment(t *testing.T) {
 	}
 }
 
+// The model gateway carries no websockets, and Codex's built-in OpenAI
+// provider tries a websocket first and does not fall back. HTTPOnly points
+// Codex at BaseURL through a provider of its own that streams over HTTP.
+func TestHTTPOnlyRunsCodexThroughAProviderWithoutWebsockets(t *testing.T) {
+	exe, log := fakeCodex(t, startedThread+replyWith("ok")+"exit 0\n")
+	runner := Runner{Executable: exe, APIKey: "gateway-token", BaseURL: "http://model-gateway:8080/openai/v1", HTTPOnly: true}
+	if _, err := runner.Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err != nil {
+		t.Fatal(err)
+	}
+	args := read(t, log+".args")
+	for _, want := range []string{"model_provider=factory", `base_url="http://model-gateway:8080/openai/v1"`, `env_key="CODEX_API_KEY"`, `wire_api="responses"`, "supports_websockets=false"} {
+		if !strings.Contains(args, want) {
+			t.Errorf("args are missing %q:\n%s", want, args)
+		}
+	}
+	if strings.Contains(args, "openai_base_url") {
+		t.Errorf("args still point the built-in provider at the gateway:\n%s", args)
+	}
+	if env := read(t, log+".env"); !strings.Contains(env, "CODEX_API_KEY=gateway-token") {
+		t.Errorf("environment = %s", env)
+	}
+}
+
 func TestSavedAPIKeyReplacesTheWorkersOwnKey(t *testing.T) {
 	exe, log := fakeCodex(t, startedThread+replyWith("ok")+"exit 0\n")
 	t.Setenv("CODEX_API_KEY", "worker-key")

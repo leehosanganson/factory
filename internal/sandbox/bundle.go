@@ -76,6 +76,9 @@ const (
 	KindNotebook ResultKind = "notebook"
 	KindLogs     ResultKind = "logs"
 	KindEvidence ResultKind = "evidence"
+	// KindState carries the agent's resume state (session IDs and history)
+	// back to the worker, which keeps it for the thread's next job.
+	KindState ResultKind = "state"
 )
 
 // Limits bound one bundle. MaxEntries counts files and directories.
@@ -86,14 +89,18 @@ type Limits struct {
 	MaxPathBytes  int
 }
 
-// SnapshotLimits bound the project snapshot sent into a sandbox.
+// SnapshotLimits bound the project snapshot sent into a sandbox. The total is
+// half the default scratch space, because the helper also keeps a baseline
+// Git commit of the snapshot, the agent's home, and the result there.
 func SnapshotLimits() Limits {
-	return Limits{MaxEntries: 100_000, MaxFileBytes: 100 << 20, MaxTotalBytes: 2 << 30, MaxPathBytes: 4096}
+	return Limits{MaxEntries: 100_000, MaxFileBytes: 100 << 20, MaxTotalBytes: 1 << 30, MaxPathBytes: 4096}
 }
 
-// ResultLimits bound the result a sandbox returns.
+// ResultLimits bound the result a sandbox returns: whole changed files, the
+// agent's resume state, evidence, and logs. The worker holds the result frame
+// in memory while it reads it, so the total stays well below a worker's memory.
 func ResultLimits() Limits {
-	return Limits{MaxEntries: 1000, MaxFileBytes: 8 << 20, MaxTotalBytes: 32 << 20, MaxPathBytes: 1024}
+	return Limits{MaxEntries: 10_000, MaxFileBytes: 16 << 20, MaxTotalBytes: 64 << 20, MaxPathBytes: 1024}
 }
 
 func (l Limits) valid() bool {
@@ -188,7 +195,7 @@ func (c *entryChecker) resultKind(name string, dir bool) (ResultKind, error) {
 	first, rest, nested := strings.Cut(name, "/")
 	kind := ResultKind(first)
 	switch kind {
-	case KindPatch, KindNotebook, KindLogs, KindEvidence:
+	case KindPatch, KindNotebook, KindLogs, KindEvidence, KindState:
 	default:
 		return "", fmt.Errorf("%w: %q is not an allowed result kind", ErrUnsafe, first)
 	}
@@ -221,16 +228,13 @@ func validPath(name string) bool {
 // special files, and anything ReadBundle would reject, so a trusted sender
 // never produces a frame the receiver drops.
 func WriteBundle(w io.Writer, h Header, root string, limits Limits) error {
-	if !h.valid() || !limits.valid() {
-		return errors.New("invalid sandbox bundle header or limits")
-	}
-	if _, err := w.Write(encodeFrameHead(h)); err != nil {
-		return err
-	}
-	digest := sha256.New()
-	tw := tar.NewWriter(io.MultiWriter(w, digest))
-	checker := newEntryChecker(h.Kind, limits)
-	err := filepath.WalkDir(root, func(current string, entry fs.DirEntry, err error) error {
+	return writeFrame(w, h, limits, func(tw *tar.Writer, checker *entryChecker) error {
+		return writeTree(tw, checker, root)
+	})
+}
+
+func writeTree(tw *tar.Writer, checker *entryChecker, root string) error {
+	return filepath.WalkDir(root, func(current string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -256,18 +260,74 @@ func WriteBundle(w io.Writer, h Header, root string, limits Limits) error {
 		}
 		return writeFileEntry(tw, checker, name, current)
 	})
-	if err != nil {
+}
+
+// SourceFile is one regular file to send in a bundle: Name is its path in the
+// bundle, and Path is where the sender reads it.
+type SourceFile struct {
+	Name string
+	Path string
+}
+
+// TreeFiles lists the regular files under root as SourceFiles named by their
+// slash-separated path relative to root. It refuses links and special files.
+func TreeFiles(root string) ([]SourceFile, error) {
+	var files []SourceFile
+	err := filepath.WalkDir(root, func(current string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(root, current)
+		if err != nil {
+			return err
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("%w: %q is not a regular file", ErrUnsafe, filepath.ToSlash(rel))
+		}
+		files = append(files, SourceFile{Name: filepath.ToSlash(rel), Path: current})
+		return nil
+	})
+	return files, err
+}
+
+// WriteFiles writes files as one frame, in order. Unlike WriteBundle it takes
+// an explicit list, so a caller can send part of a tree or files from several
+// places; it applies the same rules, and parent directories are implied.
+func WriteFiles(w io.Writer, h Header, files []SourceFile, limits Limits) error {
+	return writeFrame(w, h, limits, func(tw *tar.Writer, checker *entryChecker) error {
+		for _, file := range files {
+			if err := writeFileEntry(tw, checker, file.Name, file.Path); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func writeFrame(w io.Writer, h Header, limits Limits, entries func(*tar.Writer, *entryChecker) error) error {
+	if !h.valid() || !limits.valid() {
+		return errors.New("invalid sandbox bundle header or limits")
+	}
+	if _, err := w.Write(encodeFrameHead(h)); err != nil {
+		return err
+	}
+	digest := sha256.New()
+	tw := tar.NewWriter(io.MultiWriter(w, digest))
+	if err := entries(tw, newEntryChecker(h.Kind, limits)); err != nil {
 		return err
 	}
 	if err := tw.Close(); err != nil {
 		return err
 	}
-	_, err = w.Write(digest.Sum(nil))
+	_, err := w.Write(digest.Sum(nil))
 	return err
 }
 
 func writeFileEntry(tw *tar.Writer, checker *entryChecker, name, source string) error {
 	file, err := os.OpenFile(source, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return fmt.Errorf("%w: %q is a link", ErrUnsafe, name)
+	}
 	if err != nil {
 		return err
 	}

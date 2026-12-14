@@ -1,0 +1,528 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/leehosanganson/factory/internal/sandbox"
+)
+
+const (
+	gatewayToken = "fxgw_test.token-0123456789"
+	gatewayHost  = "http://model-gateway:8080"
+)
+
+// fakeAgent speaks just enough of each agent's command-line protocol for its
+// runner: it records its arguments and environment beside the project,
+// changes README.md, adds new.txt, deletes old.txt, keeps some session state,
+// and prints a reply. It also prints the gateway token it was given to
+// standard error. A prompt containing "fail" makes it fail instead, and one
+// containing "many files" makes it add more files than a result can hold.
+const fakeAgent = `#!/bin/sh
+name=$(basename "$0")
+printf '%s\n' "$@" > "$PWD/../$name.args"
+env > "$PWD/../$name.env"
+prompt=$(cat)
+key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY"
+[ -z "$key" ] && key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
+echo "diagnostic: key=$key" >&2
+case "$prompt" in *fail*) exit 3 ;; esac
+case "$prompt" in *"many files"*) mkdir many; i=0; while [ $i -le 10000 ]; do : > "many/$i"; i=$((i+1)); done ;; esac
+printf 'changed\n' > README.md
+printf 'new\n' > new.txt
+rm -f old.txt
+ln -s /etc/passwd passwd-link
+case "$name" in
+claude)
+  mkdir -p "$CLAUDE_CONFIG_DIR/projects"
+  echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
+  echo "claude replied" ;;
+codex)
+  out=; prev=
+  for arg in "$@"; do [ "$prev" = "-o" ] && out=$arg; prev=$arg; done
+  mkdir -p "$CODEX_HOME/sessions" && echo turn >> "$CODEX_HOME/sessions/s.jsonl"
+  # Codex links its helpers by name in CODEX_HOME on every run.
+  mkdir -p "$CODEX_HOME/tmp/arg0" && ln -sf /bin/sh "$CODEX_HOME/tmp/arg0/apply_patch"
+  printf '%s\n' '{"type":"thread.started","thread_id":"0b6f1c2e-5f0a-4d3b-9c1e-2a4b6c8d0e1f"}'
+  printf 'codex replied' > "$out" ;;
+opencode)
+  mkdir -p "$HOME/.local/share/opencode" && echo turn >> "$HOME/.local/share/opencode/s.json"
+  printf '%s\n' '{"type":"step_start","sessionID":"ses_abc","part":{"type":"step-start"}}'
+  printf '%s\n' '{"type":"text","sessionID":"ses_abc","part":{"type":"text","text":"opencode replied"}}' ;;
+pi)
+  dir=; prev=
+  for arg in "$@"; do [ "$prev" = "--session-dir" ] && dir=$arg; prev=$arg; done
+  echo turn >> "$dir/1_thread.jsonl"
+  echo "pi replied" ;;
+esac
+`
+
+// agentEnv points the helper at fake agents and a fake gateway route, and
+// restores the variables the helper sets for itself.
+func agentEnv(t *testing.T) {
+	t.Helper()
+	bin := t.TempDir()
+	for _, name := range []string{"claude", "codex", "opencode", "pi"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(fakeAgent), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("ANTHROPIC_BASE_URL", gatewayHost+"/anthropic")
+	t.Setenv("OPENAI_BASE_URL", gatewayHost+"/openai/v1")
+	t.Setenv("ANTHROPIC_API_KEY", gatewayToken)
+	t.Setenv("OPENAI_API_KEY", gatewayToken)
+}
+
+// restoreHelperEnv restores, when t ends, the variables the helper sets for
+// itself, so the next run starts from the test's environment.
+func restoreHelperEnv(t *testing.T) {
+	for _, name := range []string{"HOME", "TMPDIR", "GIT_CONFIG_NOSYSTEM", "CLAUDE_CONFIG_DIR", "PI_CODING_AGENT_DIR"} {
+		t.Setenv(name, os.Getenv(name))
+	}
+}
+
+type agentRunResult struct {
+	scratch string
+	bundle  sandbox.Bundle
+	result  sandbox.Result
+}
+
+// runAgent sends project files, the job, and any state through the helper in
+// agent mode, as the worker will, and reads back the validated result.
+func runAgent(t *testing.T, spec sandbox.JobSpec, project map[string]string, state map[string]string) agentRunResult {
+	t.Helper()
+	restoreHelperEnv(t)
+	source := t.TempDir()
+	var files []sandbox.SourceFile
+	add := func(name, content string) {
+		path := filepath.Join(source, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, sandbox.SourceFile{Name: name, Path: path})
+	}
+	for name, content := range project {
+		add(name, content)
+	}
+	job, err := spec.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	add(sandbox.JobFile, string(job))
+	for name, content := range state {
+		add(sandbox.JobStateDir+"/"+name, content)
+	}
+	var frame bytes.Buffer
+	if err := sandbox.WriteFiles(&frame, sandbox.Header{Kind: sandbox.FrameSnapshot, JobID: jobID, Generation: 2}, files, sandbox.SnapshotLimits()); err != nil {
+		t.Fatal(err)
+	}
+	scratch := t.TempDir()
+	var stdout bytes.Buffer
+	if err := run([]string{"--job-id=" + jobID, "--generation=2", "--work-dir=" + scratch, "--harness=agent"}, &frame, &stdout); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	bundle, err := sandbox.ReadBundle(&stdout, sandbox.Header{Kind: sandbox.FrameResult, JobID: jobID, Generation: 2}, sandbox.ResultLimits(), t.TempDir())
+	if err != nil {
+		t.Fatalf("result frame: %v", err)
+	}
+	result, err := sandbox.ReadResult(bundle)
+	if err != nil {
+		t.Fatalf("ReadResult: %v", err)
+	}
+	assertNoToken(t, bundle)
+	return agentRunResult{scratch: scratch, bundle: bundle, result: result}
+}
+
+func assertNoToken(t *testing.T, bundle sandbox.Bundle) {
+	t.Helper()
+	for _, file := range bundle.Files {
+		data, err := os.ReadFile(filepath.Join(bundle.Dir, filepath.FromSlash(file.Path)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(gatewayToken)) {
+			t.Errorf("result file %s carries the gateway token", file.Path)
+		}
+	}
+}
+
+func agentJob(adapter, provider string) sandbox.JobSpec {
+	return sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: adapter, Provider: provider, Model: "test-model", Prompt: "tidy the readme", ReplyLimit: 8 << 10}
+}
+
+var baseProject = map[string]string{"README.md": "old readme\n", "old.txt": "remove me\n", "keep.txt": "same\n"}
+
+func readText(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func environment(t *testing.T, path string) map[string]string {
+	t.Helper()
+	env := map[string]string{}
+	for _, line := range strings.Split(readText(t, path), "\n") {
+		if name, value, ok := strings.Cut(line, "="); ok {
+			env[name] = value
+		}
+	}
+	return env
+}
+
+func TestAgentModeReturnsTheChangesReplyAndState(t *testing.T) {
+	agentEnv(t)
+	for _, choice := range []struct{ adapter, provider, reply, state string }{
+		{"claude", "anthropic", "claude replied", "claude-config/projects/session.jsonl"},
+		{"codex", "openai", "codex replied", "codex-home/sessions/s.jsonl"},
+		{"opencode", "anthropic", "opencode replied", "opencode-home/.local/share/opencode/s.json"},
+		{"opencode", "openai", "opencode replied", "opencode-home/.local/share/opencode/s.json"},
+		{"pi", "anthropic", "pi replied", "1_thread.jsonl"},
+		{"pi", "openai", "pi replied", "1_thread.jsonl"},
+	} {
+		t.Run(choice.adapter+"-"+choice.provider, func(t *testing.T) {
+			got := runAgent(t, agentJob(choice.adapter, choice.provider), baseProject, nil)
+			if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Reply != choice.reply {
+				t.Fatalf("result = %+v", got.result)
+			}
+			project := t.TempDir()
+			for name, content := range baseProject {
+				if err := os.WriteFile(filepath.Join(project, name), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := sandbox.ApplyPatch(got.bundle, project); err != nil {
+				t.Fatalf("ApplyPatch: %v", err)
+			}
+			if readText(t, filepath.Join(project, "README.md")) != "changed\n" || readText(t, filepath.Join(project, "new.txt")) != "new\n" || readText(t, filepath.Join(project, "keep.txt")) != "same\n" {
+				t.Fatal("the agent's changes did not come back")
+			}
+			if _, err := os.Stat(filepath.Join(project, "old.txt")); !os.IsNotExist(err) {
+				t.Fatalf("old.txt was not deleted: %v", err)
+			}
+			for _, file := range got.bundle.Files {
+				if file.Path == "patch/files/keep.txt" {
+					t.Fatal("an unchanged file came back")
+				}
+			}
+			if skipped := got.result.Status.Skipped; len(skipped) != 1 || skipped[0].Path != "passwd-link" || skipped[0].Reason != sandbox.SkipSymlink {
+				t.Fatalf("skipped = %+v, want the agent's symlink", skipped)
+			}
+			state := t.TempDir() + "/state"
+			if err := sandbox.ReplaceState(got.bundle, state); err != nil {
+				t.Fatal(err)
+			}
+			if readText(t, filepath.Join(state, filepath.FromSlash(choice.state))) != "turn\n" {
+				t.Fatal("the agent's state did not come back")
+			}
+			if log := readText(t, filepath.Join(got.bundle.Dir, "logs", "agent.txt")); !strings.Contains(log, "diagnostic: key=[gateway token]") {
+				t.Fatalf("agent log = %q, want the diagnostic with the token removed", log)
+			}
+		})
+	}
+}
+
+func TestAgentModeTranslatesTheGatewayForEachAgent(t *testing.T) {
+	agentEnv(t)
+	t.Run("claude", func(t *testing.T) {
+		got := runAgent(t, agentJob("claude", "anthropic"), baseProject, nil)
+		env := environment(t, filepath.Join(got.scratch, "claude.env"))
+		if env["ANTHROPIC_BASE_URL"] != gatewayHost+"/anthropic" || env["ANTHROPIC_API_KEY"] != gatewayToken {
+			t.Fatalf("claude env = %v", env)
+		}
+		if env["CLAUDE_CONFIG_DIR"] != filepath.Join(got.scratch, "job", "state", "claude-config") || env["HOME"] != filepath.Join(got.scratch, "home") {
+			t.Fatalf("claude env = %v", env)
+		}
+		if _, ok := env["OPENAI_API_KEY"]; ok {
+			t.Fatal("claude got the OpenAI route")
+		}
+	})
+	t.Run("codex", func(t *testing.T) {
+		got := runAgent(t, agentJob("codex", "openai"), baseProject, nil)
+		env := environment(t, filepath.Join(got.scratch, "codex.env"))
+		if env["CODEX_API_KEY"] != gatewayToken || env["CODEX_HOME"] != filepath.Join(got.scratch, "job", "state", "codex-home") {
+			t.Fatalf("codex env = %v", env)
+		}
+		// The gateway carries no websockets, so Codex streams over HTTP.
+		if args := readText(t, filepath.Join(got.scratch, "codex.args")); !strings.Contains(args, `base_url="`+gatewayHost+`/openai/v1"`) || !strings.Contains(args, "supports_websockets=false") {
+			t.Fatalf("codex args = %q", args)
+		}
+	})
+	for provider, route := range map[string]struct{ key, url string }{
+		"anthropic": {"ANTHROPIC_API_KEY", gatewayHost + "/anthropic/v1"},
+		"openai":    {"OPENAI_API_KEY", gatewayHost + "/openai/v1"},
+	} {
+		t.Run("opencode-"+provider, func(t *testing.T) {
+			got := runAgent(t, agentJob("opencode", provider), baseProject, nil)
+			env := environment(t, filepath.Join(got.scratch, "opencode.env"))
+			var config struct {
+				Provider map[string]struct {
+					Options map[string]string `json:"options"`
+				} `json:"provider"`
+			}
+			if err := json.Unmarshal([]byte(env["OPENCODE_CONFIG_CONTENT"]), &config); err != nil {
+				t.Fatal(err)
+			}
+			if env[route.key] != gatewayToken || config.Provider[provider].Options["baseURL"] != route.url {
+				t.Fatalf("opencode env = %v", env)
+			}
+		})
+	}
+	for provider, url := range map[string]string{"anthropic": gatewayHost + "/anthropic", "openai": gatewayHost + "/openai/v1"} {
+		t.Run("pi-"+provider, func(t *testing.T) {
+			got := runAgent(t, agentJob("pi", provider), baseProject, nil)
+			env := environment(t, filepath.Join(got.scratch, "pi.env"))
+			agentDir := filepath.Join(got.scratch, "home", ".pi", "agent")
+			if env["PI_CODING_AGENT_DIR"] != agentDir {
+				t.Fatalf("pi env = %v", env)
+			}
+			for name := range env {
+				if strings.HasSuffix(name, "_API_KEY") {
+					t.Fatalf("pi got key variable %s", name)
+				}
+			}
+			var models struct {
+				Providers map[string]map[string]string `json:"providers"`
+			}
+			if err := json.Unmarshal([]byte(readText(t, filepath.Join(agentDir, "models.json"))), &models); err != nil {
+				t.Fatal(err)
+			}
+			if len(models.Providers) != 1 || models.Providers[provider]["baseUrl"] != url || models.Providers[provider]["apiKey"] != gatewayToken {
+				t.Fatalf("models.json = %+v", models)
+			}
+			var settings map[string]any
+			if err := json.Unmarshal([]byte(readText(t, filepath.Join(agentDir, "settings.json"))), &settings); err != nil {
+				t.Fatal(err)
+			}
+			if settings["transport"] != "sse" || settings["enableInstallTelemetry"] != false {
+				t.Fatalf("settings.json = %v", settings)
+			}
+			if args := readText(t, filepath.Join(got.scratch, "pi.args")); !strings.Contains(args, "--provider\n"+provider+"\n--model\ntest-model\n") {
+				t.Fatalf("pi args = %q", args)
+			}
+		})
+	}
+}
+
+func TestAgentModeResumesFromReturnedState(t *testing.T) {
+	agentEnv(t)
+	first := runAgent(t, agentJob("claude", "anthropic"), baseProject, nil)
+	state := map[string]string{}
+	for _, file := range first.bundle.Files {
+		if name, ok := strings.CutPrefix(file.Path, "state/"); ok {
+			state[name] = readText(t, filepath.Join(first.bundle.Dir, filepath.FromSlash(file.Path)))
+		}
+	}
+	id := strings.TrimSpace(state["claude-session-id"])
+	if id == "" {
+		t.Fatalf("first run returned no session: %v", state)
+	}
+	spec := agentJob("claude", "anthropic")
+	spec.Resume = true
+	second := runAgent(t, spec, baseProject, state)
+	if args := readText(t, filepath.Join(second.scratch, "claude.args")); !strings.Contains(args, "--resume\n"+id+"\n") {
+		t.Fatalf("second run args = %q, want --resume %s", args, id)
+	}
+	returned := filepath.Join(second.bundle.Dir, "state", "claude-config", "projects", "session.jsonl")
+	if readText(t, returned) != "turn\nturn\n" {
+		t.Fatal("the resumed run did not continue the returned state")
+	}
+}
+
+func TestAgentModeReportsAnAgentFailureWithItsLogs(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("codex", "openai")
+	spec.Prompt = "please fail"
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason != sandbox.ReasonAgentFailed || got.result.Reply != "" {
+		t.Fatalf("result = %+v", got.result)
+	}
+	if !strings.Contains(readText(t, filepath.Join(got.bundle.Dir, "logs", "agent.txt")), "diagnostic") {
+		t.Fatal("the failed agent's log did not come back")
+	}
+	for _, file := range got.bundle.Files {
+		if file.Kind == sandbox.KindPatch {
+			t.Fatalf("a failed run returned a patch: %s", file.Path)
+		}
+	}
+}
+
+func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
+	agentEnv(t)
+	t.Run("configured", func(t *testing.T) {
+		spec := agentJob("claude", "anthropic")
+		spec.Checks = []sandbox.CheckSpec{
+			{Name: "readme changed", Argv: []string{"sh", "-c", "grep -q changed README.md && echo built > build.txt"}, TimeoutSeconds: 30},
+			{Name: "no such tool", Argv: []string{"factory-no-such-tool"}, TimeoutSeconds: 30},
+			{Name: "after the failure", Argv: []string{"true"}, TimeoutSeconds: 30},
+		}
+		got := runAgent(t, spec, baseProject, nil)
+		want := []sandbox.CheckResult{
+			{Name: "readme changed", Outcome: sandbox.CheckPassed},
+			{Name: "no such tool", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckMissingTool},
+			{Name: "after the failure", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun},
+		}
+		if len(got.result.Checks) != len(want) {
+			t.Fatalf("checks = %+v", got.result.Checks)
+		}
+		for i := range want {
+			if got.result.Checks[i] != want[i] {
+				t.Fatalf("check %d = %+v, want %+v", i, got.result.Checks[i], want[i])
+			}
+		}
+		if !hasFile(got.bundle, "patch/files/build.txt") {
+			t.Fatal("a configured check's output was not returned")
+		}
+	})
+	t.Run("advisory", func(t *testing.T) {
+		spec := agentJob("claude", "anthropic")
+		spec.Checks = []sandbox.CheckSpec{
+			{Name: "fails", Argv: []string{"sh", "-c", "echo out > coverage.txt; exit 1"}, Advisory: true, TimeoutSeconds: 30},
+			{Name: "slow", Argv: []string{"sleep", "30"}, Advisory: true, TimeoutSeconds: 1},
+		}
+		got := runAgent(t, spec, baseProject, nil)
+		if got.result.Checks[0].Outcome != sandbox.CheckFailed || got.result.Checks[1].Reason != sandbox.CheckTimeout {
+			t.Fatalf("checks = %+v", got.result.Checks)
+		}
+		if hasFile(got.bundle, "patch/files/coverage.txt") {
+			t.Fatal("an advisory check's output was returned")
+		}
+	})
+}
+
+func TestAgentModeChecksNeverSeeTheGatewayToken(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Checks = []sandbox.CheckSpec{{Name: "env", Argv: []string{"sh", "-c", "env > check.env"}, TimeoutSeconds: 30}}
+	got := runAgent(t, spec, baseProject, nil)
+	data := readText(t, filepath.Join(got.bundle.Dir, "patch", "files", "check.env"))
+	if strings.Contains(data, "API_KEY") || strings.Contains(data, "BASE_URL") {
+		t.Fatalf("check environment = %q", data)
+	}
+}
+
+func TestAgentModeValidatesTheModelConnection(t *testing.T) {
+	agentEnv(t)
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeValidate, Adapter: "pi", Provider: "anthropic", Model: "test-model"}
+	got := runAgent(t, spec, nil, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeSucceeded {
+		t.Fatalf("status = %+v", got.result.Status)
+	}
+	for _, file := range got.bundle.Files {
+		if file.Kind == sandbox.KindPatch || file.Kind == sandbox.KindState {
+			t.Fatalf("validation returned %s", file.Path)
+		}
+	}
+	rejecting := t.TempDir()
+	if err := os.WriteFile(filepath.Join(rejecting, "pi"), []byte("#!/bin/sh\necho '401 invalid x-api-key' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", rejecting+string(os.PathListSeparator)+os.Getenv("PATH"))
+	got = runAgent(t, spec, nil, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason == sandbox.ReasonAgentFailed {
+		t.Fatalf("status = %+v, want a validation reason", got.result.Status)
+	}
+}
+
+func TestAgentModeFailsWithoutGatewayAccess(t *testing.T) {
+	agentEnv(t)
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	job, err := agentJob("claude", "anthropic").Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir()
+	path := filepath.Join(source, "job.json")
+	if err := os.WriteFile(path, job, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var frame bytes.Buffer
+	if err := sandbox.WriteFiles(&frame, sandbox.Header{Kind: sandbox.FrameSnapshot, JobID: jobID, Generation: 2}, []sandbox.SourceFile{{Name: sandbox.JobFile, Path: path}}, sandbox.SnapshotLimits()); err != nil {
+		t.Fatal(err)
+	}
+	restoreHelperEnv(t)
+	var stdout bytes.Buffer
+	if err := run([]string{"--job-id=" + jobID, "--generation=2", "--work-dir=" + t.TempDir(), "--harness=agent"}, &frame, &stdout); err == nil || stdout.Len() != 0 {
+		t.Fatalf("run = %v with %d bytes of output, want an infrastructure failure", err, stdout.Len())
+	}
+}
+
+func hasFile(bundle sandbox.Bundle, path string) bool {
+	for _, file := range bundle.Files {
+		if file.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
+func TestChangesAreMeasuredAgainstTheBaselineNotTheAgentsGit(t *testing.T) {
+	restoreHelperEnv(t)
+	scratch := t.TempDir()
+	project := filepath.Join(scratch, "project")
+	for name, content := range map[string]string{"README.md": "old\n", "run.sh": "#!/bin/sh\n", "gone.txt": "x\n", "same.txt": "same\n"} {
+		path := filepath.Join(project, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", scratch)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	base, err := manifest(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := baselineCommit(project, filepath.Join(scratch, "git")); err != nil {
+		t.Fatal(err)
+	}
+	// The agent edits, commits its work, makes a script executable, and
+	// deletes a file, as agents do.
+	if err := os.WriteFile(filepath.Join(project, "README.md"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(project, "run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(project, "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	commit := exec.Command("git", "-C", project, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "--quiet", "-am", "agent work")
+	if out, err := commit.CombinedOutput(); err != nil {
+		t.Fatalf("agent commit: %v\n%s", err, out)
+	}
+	changes, err := changesSince(context.Background(), project, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(changes.changed, ",") != "README.md,run.sh" || strings.Join(changes.deleted, ",") != "gone.txt" {
+		t.Fatalf("changes = %+v", changes)
+	}
+}
+
+func TestAgentModeReportsAPatchTooLargeToReturn(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "add many files"
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason != sandbox.ReasonResultTooLarge {
+		t.Fatalf("status = %+v", got.result.Status)
+	}
+	if hasFile(got.bundle, "patch/files/README.md") || !hasFile(got.bundle, "state/claude-session-id") {
+		t.Fatal("want no patch but the agent's state")
+	}
+}

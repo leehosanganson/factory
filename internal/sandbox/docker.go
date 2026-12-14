@@ -66,9 +66,11 @@ type DockerConfig struct {
 	// must already be present: containers start with --pull=never.
 	Image string
 	// MemoryBytes caps the container's memory, including its scratch tmpfs.
-	// Swap is disabled. Default 2 GiB.
+	// Swap is disabled. Default 4 GiB.
 	MemoryBytes int64
-	// ScratchBytes caps the tmpfs at ScratchDir. Default 1 GiB.
+	// ScratchBytes caps the tmpfs at ScratchDir. It must be smaller than
+	// MemoryBytes, because tmpfs pages count against the memory cap and the
+	// agent and its checks need the rest. Default 2 GiB.
 	ScratchBytes int64
 	// CPUs caps CPU time in cores. Default 1.
 	CPUs float64
@@ -115,10 +117,13 @@ func NewDocker(cfg DockerConfig) (*Docker, error) {
 		return nil, fmt.Errorf("sandbox network %q must be %q or the name of an internal network", cfg.Network, NoNetwork)
 	}
 	if cfg.MemoryBytes == 0 {
-		cfg.MemoryBytes = 2 << 30
+		cfg.MemoryBytes = 4 << 30
 	}
 	if cfg.ScratchBytes == 0 {
-		cfg.ScratchBytes = 1 << 30
+		cfg.ScratchBytes = 2 << 30
+	}
+	if cfg.ScratchBytes >= cfg.MemoryBytes {
+		return nil, errors.New("sandbox scratch space must be smaller than its memory, which the scratch tmpfs counts against")
 	}
 	if cfg.CPUs == 0 {
 		cfg.CPUs = 1

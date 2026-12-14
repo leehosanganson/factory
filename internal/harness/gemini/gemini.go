@@ -17,7 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
@@ -241,7 +240,7 @@ func CredentialsReady() bool {
 // checkChoice rejects a model that is not a bounded choice. The model is passed
 // as an argument, so a value such as "--flag" must never reach Gemini.
 func (r Runner) checkChoice() error {
-	if r.Model == "" || !restapi.ValidHarnessChoice(r.Model) {
+	if r.Model == "" || !harness.ValidChoice(r.Model) {
 		return errors.New("invalid Gemini model")
 	}
 	if r.SystemSettings == "" {

@@ -170,7 +170,7 @@ func fakeRun(dir, mode string, args []string) int {
 		os.Stdout.Write(frame.Bytes()[:10])
 		return waitKilled(container)
 	case "oversize":
-		os.Stdout.Write(make([]byte, 40<<20))
+		os.Stdout.Write(make([]byte, 128<<20))
 		return 0
 	default:
 		return waitKilled(container)
@@ -294,6 +294,9 @@ func TestNewDockerRefusesNegativeLimits(t *testing.T) {
 		{Image: testImage, PIDs: -1},
 		{Image: testImage, RunTimeout: -time.Second},
 		{Image: testImage, IdleTimeout: -time.Second},
+		// The scratch tmpfs counts against memory, so it must leave room.
+		{Image: testImage, MemoryBytes: 1 << 30, ScratchBytes: 1 << 30},
+		{Image: testImage, MemoryBytes: 1 << 30},
 	} {
 		if _, err := sandbox.NewDocker(cfg); err == nil {
 			t.Errorf("NewDocker accepted %+v", cfg)
@@ -305,7 +308,7 @@ func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "ok")
 	project := t.TempDir()
 	mustWrite(t, filepath.Join(project, "src", "main.go"), "package main\n", 0o644)
-	bundle, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, project, t.TempDir())
+	bundle, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, treeFiles(t, project), t.TempDir())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -336,14 +339,14 @@ func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
 		"--label=factory.sandbox.run=" + run,
 		"--user=65532:65532",
 		"--read-only",
-		"--tmpfs=/work:rw,noexec,nosuid,nodev,size=1073741824,mode=0700,uid=65532,gid=65532",
+		"--tmpfs=/work:rw,noexec,nosuid,nodev,size=2147483648,mode=0700,uid=65532,gid=65532",
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		"--network=none",
 		"--ipc=private",
 		"--pids-limit=256",
-		"--memory=2147483648",
-		"--memory-swap=2147483648",
+		"--memory=4294967296",
+		"--memory-swap=4294967296",
 		"--cpus=1",
 		"--log-driver=none",
 		testImage,
@@ -361,7 +364,7 @@ func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
 func TestDockerAppliesConfiguredLimits(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "ok")
 	cfg.MemoryBytes, cfg.ScratchBytes, cfg.CPUs, cfg.PIDs = 512<<20, 64<<20, 0.5, 32
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), t.TempDir()); err != nil {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, t.TempDir()); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "run-args"))
@@ -396,7 +399,7 @@ func TestDockerRefusesJobIDUnsafeForLabels(t *testing.T) {
 func TestDockerFailsRunOnNonZeroExitEvenWithValidResult(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "fail")
 	staging := t.TempDir()
-	_, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging)
+	_, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, staging)
 	if err == nil || !strings.Contains(err.Error(), "exit status 3") {
 		t.Fatalf("Run error = %v, want the exit status", err)
 	}
@@ -412,7 +415,7 @@ func TestDockerFailsRunOnNonZeroExitEvenWithValidResult(t *testing.T) {
 func TestDockerFailsRunOnTruncatedResult(t *testing.T) {
 	cfg, _ := fakeDockerSetup(t, "truncate")
 	staging := t.TempDir()
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrMalformed) {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, staging); !errors.Is(err, sandbox.ErrMalformed) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrMalformed)
 	}
 	assertEmptyDir(t, staging)
@@ -421,7 +424,7 @@ func TestDockerFailsRunOnTruncatedResult(t *testing.T) {
 func TestDockerFailsRunOnOversizedResult(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "oversize")
 	staging := t.TempDir()
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrLimit) {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, staging); !errors.Is(err, sandbox.ErrLimit) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrLimit)
 	}
 	assertEmptyDir(t, staging)
@@ -477,7 +480,7 @@ func TestDockerStopsRunAfterRunTimeout(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "hang")
 	cfg.RunTimeout = 200 * time.Millisecond
 	staging := t.TempDir()
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrTimeout) {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, staging); !errors.Is(err, sandbox.ErrTimeout) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrTimeout)
 	}
 	assertEmptyDir(t, staging)
@@ -489,7 +492,7 @@ func TestDockerStopsRunAfterRunTimeout(t *testing.T) {
 func TestDockerStopsRunWhenResultStreamStalls(t *testing.T) {
 	cfg, dir := fakeDockerSetup(t, "trickle")
 	cfg.IdleTimeout = 200 * time.Millisecond
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), t.TempDir()); !errors.Is(err, sandbox.ErrTimeout) {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, t.TempDir()); !errors.Is(err, sandbox.ErrTimeout) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrTimeout)
 	}
 	if remaining := fakeContainers(t, dir); len(remaining) != 0 {
@@ -542,7 +545,7 @@ func TestDockerCleanupRemovesOnlyThisRunsContainer(t *testing.T) {
 	for id, labels := range decoys {
 		mustWrite(t, filepath.Join(dir, "containers", id), labels, 0o600)
 	}
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), t.TempDir()); err == nil {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, nil, t.TempDir()); err == nil {
 		t.Fatal("Run succeeded although the container exited non-zero")
 	}
 	remaining := fakeContainers(t, dir)
@@ -602,7 +605,7 @@ func TestDockerAttachesGatewayNetworkWithOnlyGatewayEnvironment(t *testing.T) {
 	t.Setenv("CODEX_API_KEY", "sk-codex-worker-real-key")
 	job := testJob
 	job.Gateway = testGateway
-	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), job, t.TempDir(), t.TempDir()); err != nil {
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), job, nil, t.TempDir()); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if fakeCalls(t, dir, "network") != 1 {

@@ -186,9 +186,9 @@ fi
 grep -Fxq 'run_full=true' "$missing_sha_output" || fail 'missing SHA did not default to full CI'
 
 validator_succeeds() {
-  local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4}
+  local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4}
   RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success \
-    BUILD_RESULT=$build IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser \
+    BUILD_RESULT=$build IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser SANDBOX_RESULT=$sandbox \
     "$validator"
 }
 validator_fails() {
@@ -202,16 +202,18 @@ validator_fails true cancelled success success
 validator_fails true success abandoned success
 validator_fails true success success missing
 validator_fails true success success success failure
+validator_fails true success success success success failure
+validator_fails false skipped skipped skipped skipped success
 validator_fails false success skipped skipped
 validator_fails invalid success success success
 validator_fails true failure success success
 validator_fails true success failure success
 if RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success \
-  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped "$validator" >/dev/null 2>&1; then
+  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted classifier failure'
 fi
 if RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure \
-  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped "$validator" >/dev/null 2>&1; then
+  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted attribution failure'
 fi
 
@@ -230,6 +232,8 @@ for required in \
   '        run: make test-coverage' \
   '  dashboard-browser-e2e:' \
   'run: make test-dashboard-e2e' \
+  '  sandbox-docker:' \
+  'run: make test-sandbox-docker' \
   'run: .github/workflows/test-ci-change-classifier.sh' \
   '  ci-result:' \
   '    name: CI result' \
@@ -251,7 +255,9 @@ for required in \
   'test "$IMAGE_RESULT" = success' \
   'test "$POSTGRES_RESULT" = success' \
   'test "$DASHBOARD_E2E_RESULT" = skipped' \
-  'test "$DASHBOARD_E2E_RESULT" = success'; do
+  'test "$DASHBOARD_E2E_RESULT" = success' \
+  'test "$SANDBOX_RESULT" = skipped' \
+  'test "$SANDBOX_RESULT" = success'; do
   grep -Fq -- "$required" "$validator" || fail "aggregate validator is missing contract: $required"
 done
 

@@ -2,6 +2,11 @@
 // snapshot frame on standard input, runs the harness on the extracted
 // snapshot, and writes the result frame on standard output. It writes nothing
 // else to standard output; errors go to standard error with a non-zero exit.
+//
+// With --harness=agent it runs the job's coding agent (see agentHarness); an
+// agent that fails is reported in the result, not by the exit status. The
+// default, --harness=probe, calls no model and reports what the sandbox looks
+// like from inside, for tests of the lockdown.
 package main
 
 import (
@@ -33,9 +38,8 @@ func main() {
 	}
 }
 
-// harness is the seam for the job's agent. This step ships only probeHarness,
-// which calls no model; a model-backed harness replaces it in a later step.
-var harness sandbox.HarnessFunc = probeHarness
+// probe is the probe mode's harness; tests replace it.
+var probe sandbox.HarnessFunc = probeHarness
 
 // probeNetwork and probeDNS reach outside the process. Unit tests replace
 // them so they make no network or DNS calls; the image runs the real ones.
@@ -51,11 +55,13 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	flags.StringVar(&job.ID, "job-id", "", "job ID the snapshot frame must carry")
 	flags.Int64Var(&job.Generation, "generation", -1, "attempt generation the snapshot frame must carry")
 	workDir := flags.String("work-dir", sandbox.ScratchDir, "writable directory for the snapshot and result")
+	mode := flags.String("harness", "probe", "probe or agent")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if job.ID == "" || job.Generation < 0 || flags.NArg() != 0 {
-		return errors.New("usage: factory-sandbox-helper --job-id ID --generation N [--work-dir DIR]")
+	runHarness := map[string]sandbox.HarnessFunc{"probe": probe, "agent": agentHarness}[*mode]
+	if job.ID == "" || job.Generation < 0 || flags.NArg() != 0 || runHarness == nil {
+		return errors.New("usage: factory-sandbox-helper --job-id ID --generation N [--work-dir DIR] [--harness probe|agent]")
 	}
 	input, err := sandbox.ReadBundle(stdin, sandbox.Header{Kind: sandbox.FrameSnapshot, JobID: job.ID, Generation: job.Generation}, sandbox.SnapshotLimits(), *workDir)
 	if err != nil {
@@ -65,11 +71,17 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := harness(context.Background(), job, input.Dir, resultDir); err != nil {
+	if err := runHarness(context.Background(), job, input.Dir, resultDir); err != nil {
 		return fmt.Errorf("harness: %w", err)
 	}
+	// Only files go in the frame, so the agent harness's result budget,
+	// which counts files, matches the frame's entry limit.
+	files, err := sandbox.TreeFiles(resultDir)
+	if err != nil {
+		return fmt.Errorf("write result: %w", err)
+	}
 	out := bufio.NewWriter(stdout)
-	if err := sandbox.WriteBundle(out, sandbox.Header{Kind: sandbox.FrameResult, JobID: job.ID, Generation: job.Generation}, resultDir, sandbox.ResultLimits()); err != nil {
+	if err := sandbox.WriteFiles(out, sandbox.Header{Kind: sandbox.FrameResult, JobID: job.ID, Generation: job.Generation}, files, sandbox.ResultLimits()); err != nil {
 		return fmt.Errorf("write result: %w", err)
 	}
 	return out.Flush()

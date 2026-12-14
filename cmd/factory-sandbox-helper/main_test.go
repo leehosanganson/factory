@@ -39,9 +39,9 @@ func snapshot(t *testing.T, files map[string]string) *bytes.Buffer {
 
 func useHarness(t *testing.T, h sandbox.HarnessFunc) {
 	t.Helper()
-	previous := harness
-	harness = h
-	t.Cleanup(func() { harness = previous })
+	previous := probe
+	probe = h
+	t.Cleanup(func() { probe = previous })
 }
 
 func TestMain(m *testing.M) {
