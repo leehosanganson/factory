@@ -4,6 +4,7 @@ import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
 import { StartFromTemplate } from './request-templates';
+import { ResultDestination } from './result-destination';
 import { GoalSelect } from './goals';
 import { setupBlockedReason } from './draft-setup';
 import { ownerWords, type Person } from './thread-owner';
@@ -193,6 +194,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
       <p className="lane-caption">Kept in this tab until you send or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you send a draft.</p>
       <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
         <RepositoryField id="draft-repository" label="Project" repositories={repositories} onChange={(value) => { setComposeRepository(value); setComposeGoal(''); }}/>
+        <ResultDestination/>
         <GoalSelect id="draft-goal" repository={composeRepository} value={composeGoal} onChange={setComposeGoal} hideWhenEmpty help="Optional. Adds this request to a goal so you can track it with others."/>
         <StartFromTemplate id="draft-template"/>
         <AgentField id="draft-agent" agents={agents}/>

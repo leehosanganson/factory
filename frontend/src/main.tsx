@@ -36,7 +36,8 @@ import { SchedulePicker, describeCron } from './schedule-words';
 import { clearUnsentText, loadFollowup, saveFollowup } from './draft-storage';
 import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
-import { useProjectSource, type ProjectSource } from './project-source';
+import { ProjectSourceContext, useProjectSource, type ProjectSource } from './project-source';
+import { ResultDestination } from './result-destination';
 import { FolderProjectsContext } from './repository-field';
 import './style.css';
 
@@ -216,8 +217,8 @@ const htmlPreviewPolicy = '<!doctype html><meta http-equiv="Content-Security-Pol
 type HtmlPreviewState = { status: 'closed' } | { status: 'loading' } | { status: 'ready'; html: string } | { status: 'failed' };
 
 // HtmlPreview shows a changed web page the way it will look. The page is loaded into an empty sandbox, so its scripts never run and it cannot reach Factory.
-// Close returns focus to the Preview button, which stays in place while the panel is open.
-function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
+// Close returns focus to the Preview button, which stays in place while the panel is open. The first page's Preview is the primary action.
+function HtmlPreview({ jobID, file, primary }: { jobID: string; file: ChangedFile; primary: boolean }) {
   const [state, setState] = useState<HtmlPreviewState>({ status: 'closed' });
   const previewButton = useRef<HTMLButtonElement>(null);
   const attempt = useRef(0);
@@ -241,7 +242,7 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
     previewButton.current?.focus();
   }
   return <div className="html-preview-row">
-    <button ref={previewButton} type="button" className="secondary" aria-expanded={open} aria-controls={open ? panelID : undefined} onClick={() => (open ? close() : void openPreview())}>Preview</button>
+    <button ref={previewButton} type="button" className={primary ? undefined : 'secondary'} aria-expanded={open} aria-controls={open ? panelID : undefined} onClick={() => (open ? close() : void openPreview())}>Preview</button>
     {open && <section id={panelID} className="html-preview" aria-label={`Preview of ${file.path}`}>
       <p className="html-preview-title"><strong>Preview: {file.path}</strong></p>
       <p className="muted">{htmlPreviewNote}</p>
@@ -256,6 +257,8 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
 function ChangedFiles({ job, teammate = false, operator = false, source, singleAttempt = false }: { job: Job; teammate?: boolean; operator?: boolean; source?: ProjectSource; singleAttempt?: boolean }) {
   if (!job.changes?.length && !job.pull_request) return null;
   const previews = job.changes?.some((file) => file.preview);
+  // A website change is best checked by looking at it, so the first changed page's Preview leads and the zip follows.
+  const firstPage = job.download ? job.changes?.find(htmlPreviewable) : undefined;
   const list = <>
     <h3>What changed</h3>
     {job.pull_request && <DeliveryLine jobs={[job]} operator={operator} source={source} singleAttempt={singleAttempt}/>}
@@ -266,11 +269,11 @@ function ChangedFiles({ job, teammate = false, operator = false, source, singleA
     {previews && <p className="muted diff-intro">Green lines (+) were added; red lines (−) were removed.</p>}
     {!!job.changes?.length && <ul className="changed-files">{job.changes.map((file, index) => <li key={file.path}>{file.preview
       ? <details open={index < openPreviews}><summary><FileSummary file={file}/></summary><DiffPreview file={file}/></details>
-      : <FileSummary file={file}/>}{job.download && htmlPreviewable(file) && <HtmlPreview jobID={job.id} file={file}/>}</li>)}</ul>}
+      : <FileSummary file={file}/>}{job.download && htmlPreviewable(file) && <HtmlPreview jobID={job.id} file={file} primary={file === firstPage}/>}</li>)}</ul>}
     {job.changes_truncated && <p className="muted">The list is cut short: only the first {job.changes?.length} files are shown.{job.download ? ' Download the changed files (.zip) below to get the rest.' : ''}</p>}
-    {/* The zip is how the owner gets the whole change, so its button is the main action below the list. */}
+    {/* The zip is how the owner gets the whole change, so its button is the main action below the list, unless a page Preview leads. */}
     {!job.pull_request && (job.download || job.folder_result) && <DeliveryLine jobs={[job]} operator={operator} source={source} singleAttempt={singleAttempt}/>}
-    {job.download && <p className="secondary-action"><a className="download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download>Download the changed files (.zip)</a></p>}
+    {job.download && <p className="secondary-action"><a className={firstPage ? 'download-link secondary' : 'download-link'} href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download>Download the changed files (.zip)</a></p>}
     {job.download && job.verification?.checks?.some((check) => check.name === 'website') && <WebsiteSteps/>}
   </>;
   // A failed or stopped request's work is partial and was not checked, so its list and download sit behind a closed disclosure under a caution.
@@ -494,8 +497,8 @@ function App() {
   const [scheduleLoading, setScheduleLoading] = useState('');
   const [scheduleRevision, setScheduleRevision] = useState(0);
   const [thread, setThread] = useState<Thread | null>(null);
-  // The operator's GitHub and public-link state decides what an open request's note offers, so it is read only while a request is open.
-  const projectSource = useProjectSource(session.authenticated && session.role === 'operator' && !!thread, session.csrf ?? '', `${route}|${thread?.id ?? ''}`);
+  // The operator's GitHub, public-link and notebook state decides what an open request's note offers and what the request forms say about where the result goes.
+  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route}|${thread?.id ?? ''}`);
   // An operator's notebook names are read when a request is opened, so a notebook job is labelled while it runs.
   // Other roles cannot read them and rely on the Worker's limitation once a job has finished.
   const [, setNotebookListVersion] = useState(0);
@@ -1113,6 +1116,7 @@ function App() {
   const folderNames = session.folder_projects ?? [];
   const frame = (content: ReactNode) => (
     <FolderProjectsContext.Provider value={folderNames}>
+    <ProjectSourceContext.Provider value={projectSource}>
       <div className="workbench">
         <aside className="workspace-rail" aria-label="Workspace navigation">
           <a className="workspace-logo" href="/ui" aria-label="Factory home">
@@ -1199,6 +1203,7 @@ function App() {
           {content}
         </main>
       </div>
+    </ProjectSourceContext.Provider>
     </FolderProjectsContext.Provider>
   );
   if (current === 'digest') return frame(<WeeklyDigest />);
@@ -1746,6 +1751,7 @@ function App() {
           <h2 id="admit-title">Send a request</h2>
           <form onSubmit={admit}>
             <RepositoryField id="repository" label="Project" repositories={session.repositories} />
+            <ResultDestination />
             <StartFromTemplate id="template" />
             <AgentField id="agent" agents={session.agents} />
             <label htmlFor="task">Task</label>

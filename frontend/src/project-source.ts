@@ -1,10 +1,15 @@
-import { useEffect, useState } from 'react';
+import { createContext, useEffect, useState } from 'react';
 
 // GitHubReady is the operator's GitHub state: connected, not connected, or not set up on this copy of Factory.
 export type GitHubReady = 'connected' | 'not_connected' | 'unavailable';
 // ProjectSource tells the operator's finished-request note where a project comes from.
 // linkURLs maps each public-link project's alias to its link; any other project is a configured or GitHub one.
-export type ProjectSource = { github: GitHubReady; linkURLs: Record<string, string> };
+// githubAliases are the projects added in GitHub settings. notebooks names the operator's notebooks, and is
+// undefined when they could not be read.
+export type ProjectSource = { github: GitHubReady; linkURLs: Record<string, string>; githubAliases: string[]; notebooks?: string[] };
+
+// ProjectSourceContext carries the operator's project sources to the request forms. It is undefined for other roles.
+export const ProjectSourceContext = createContext<ProjectSource | undefined>(undefined);
 
 // readJSON returns the parsed body of a successful GET, or undefined when the Controller refuses it.
 async function readJSON<T>(path: string, signal: AbortSignal): Promise<T | undefined> {
@@ -15,9 +20,10 @@ async function readJSON<T>(path: string, signal: AbortSignal): Promise<T | undef
 // loadProjectSource reads the GitHub connection and the public-link projects. A failed read leaves that part
 // empty, so the note never offers a Settings link it cannot back up.
 async function loadProjectSource(signal: AbortSignal): Promise<ProjectSource> {
-  const [github, links] = await Promise.all([
-    readJSON<{ available?: boolean; connected?: boolean }>('/ui/api/v1/github', signal).catch(() => undefined),
+  const [github, links, notebooks] = await Promise.all([
+    readJSON<{ available?: boolean; connected?: boolean; projects?: { alias?: string }[] }>('/ui/api/v1/github', signal).catch(() => undefined),
     readJSON<{ projects?: { alias?: string; url?: string }[] }>('/ui/api/v1/git/projects', signal).catch(() => undefined),
+    readJSON<{ notebooks?: { name: string }[] }>('/ui/api/v1/folder/notebooks', signal).catch(() => undefined),
   ]);
   const linkURLs: Record<string, string> = {};
   for (const project of links?.projects ?? []) {
@@ -25,7 +31,8 @@ async function loadProjectSource(signal: AbortSignal): Promise<ProjectSource> {
   }
   let state: GitHubReady = 'unavailable';
   if (github?.available) state = github.connected ? 'connected' : 'not_connected';
-  return { github: state, linkURLs };
+  const githubAliases = (github?.projects ?? []).flatMap((project) => (project.alias ? [project.alias] : []));
+  return { github: state, linkURLs, githubAliases, notebooks: notebooks?.notebooks?.map((notebook) => notebook.name) };
 }
 
 // useProjectSource reads the operator's project sources once the operator is signed in. It reads again when the

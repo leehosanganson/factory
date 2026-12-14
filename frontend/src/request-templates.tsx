@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, RefObject } from 'react';
 import { AgentField, type AgentChoice } from './agent-field';
 
 // RequestTemplate is saved request wording for one project. can_edit is true for its creator and for operators.
@@ -65,12 +65,8 @@ function setTextareaValue(field: HTMLTextAreaElement, value: string) {
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-// StartFromTemplate is a select placed inside a request form. It shows only when the
-// form's project has saved requests. Picking one fills the task and, when the template
-// names an agent the form offers, the agent. The person can still edit both before queueing.
-export function StartFromTemplate({ id }: { id: string }) {
-  const { templates } = useRequestTemplates();
-  const anchor = useRef<HTMLDivElement | null>(null);
+// useFormProject follows the project chosen in the form that holds the anchor element.
+export function useFormProject(anchor: RefObject<HTMLElement | null>): string {
   const [project, setProject] = useState('');
   useEffect(() => {
     const form = anchor.current?.closest('form');
@@ -87,7 +83,17 @@ export function StartFromTemplate({ id }: { id: string }) {
       form.removeEventListener('input', read);
       form.removeEventListener('reset', readAfterReset);
     };
-  }, []);
+  }, [anchor]);
+  return project;
+}
+
+// StartFromTemplate is a select placed inside a request form. It shows only when the
+// form's project has saved requests. Picking one fills the task and, when the template
+// names an agent the form offers, the agent. The person can still edit both before queueing.
+export function StartFromTemplate({ id }: { id: string }) {
+  const { templates } = useRequestTemplates();
+  const anchor = useRef<HTMLDivElement | null>(null);
+  const project = useFormProject(anchor);
 
   const choices = (templates ?? []).filter((template) => template.project === project);
   const fill = (template: RequestTemplate) => {
