@@ -1,0 +1,43 @@
+name: Use a Docker image store
+description: >-
+  Switch the runner's Docker to the classic or the containerd image store and
+  fail unless it then uses that store, so CI tests the sandbox's image pins
+  with each. Restarting Docker drops images built before this step.
+inputs:
+  store:
+    description: classic or containerd
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        STORE: ${{ inputs.store }}
+      run: |
+        case "$STORE" in
+          classic) snapshotter=false ;;
+          containerd) snapshotter=true ;;
+          *) echo "::error::store must be classic or containerd, not $STORE"; exit 1 ;;
+        esac
+        sudo mkdir -p /etc/docker
+        config="$(sudo cat /etc/docker/daemon.json 2>/dev/null || true)"
+        if [ -z "${config//[[:space:]]/}" ]; then config='{}'; fi
+        jq --argjson on "$snapshotter" '.features["containerd-snapshotter"] = $on' <<<"$config" > "$RUNNER_TEMP/daemon.json"
+        sudo install -m 0644 "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
+        sudo systemctl restart docker
+        # The containerd store reports its snapshotter as the driver type; the
+        # classic store reports overlay2 and no driver type.
+        driver="$(docker info --format '{{.Driver}}')"
+        status="$(docker info --format '{{json .DriverStatus}}')"
+        echo "Driver=$driver DriverStatus=$status"
+        if printf '%s' "$status" | grep -q '"driver-type","io.containerd.snapshotter.v1"'; then
+          actual=containerd
+        elif [ "$driver" = overlay2 ]; then
+          actual=classic
+        else
+          actual="unknown ($driver)"
+        fi
+        if [ "$actual" != "$STORE" ]; then
+          echo "::error::Docker uses the $actual image store, not $STORE"
+          exit 1
+        fi

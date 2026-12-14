@@ -19,7 +19,7 @@ import (
 )
 
 // These tests run real containers. make test-sandbox-docker builds the helper
-// image and sets FACTORY_TEST_SANDBOX_IMAGE to it, pinned by digest.
+// image and sets FACTORY_TEST_SANDBOX_IMAGE to it, pinned by its image ID.
 func dockerIntegration(t *testing.T) (*sandbox.Docker, sandbox.Job) {
 	t.Helper()
 	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: integrationImage(t), MemoryBytes: 256 << 20, ScratchBytes: 64 << 20, PIDs: 64, RunTimeout: 2 * time.Minute})

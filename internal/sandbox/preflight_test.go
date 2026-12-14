@@ -143,6 +143,28 @@ func TestPreflightPullsAMissingImageAndChecksItsDigest(t *testing.T) {
 	}
 }
 
+func TestPreflightNeverPullsAnImagePinnedByID(t *testing.T) {
+	cfg, dir := preflightSetup(t, "ok", hostInfo)
+	cfg.Image = "sha256:" + strings.Repeat("f", 64)
+	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{}); err != nil {
+		t.Fatalf("Preflight with the image present: %v", err)
+	}
+	cfg.Image = "sha256:" + strings.Repeat("e", 64)
+	if _, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{}); preflightCheck(err) != "image" {
+		t.Fatalf("Preflight with another image under the ID = %v, want the image check to fail", err)
+	}
+	if err := os.Remove(filepath.Join(dir, "image-present")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := sandbox.Preflight(context.Background(), cfg, sandbox.PreflightOptions{})
+	if preflightCheck(err) != "image" || !strings.Contains(err.Error(), "make up") {
+		t.Fatalf("Preflight with the image missing = %v, want the image check to fail and say how to rebuild it", err)
+	}
+	if fakeCalls(t, dir, "pull") != 0 {
+		t.Fatal("Preflight tried to pull an image ID, which Docker would read as a repository named sha256")
+	}
+}
+
 func TestPreflightChecksTheGatewayAndAttemptNetworks(t *testing.T) {
 	cfg, dir := preflightSetup(t, "ok", hostInfo)
 	cfg.WorkerID, cfg.Gateway = "worker-a", "factory-model-gateway"

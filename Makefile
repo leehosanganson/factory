@@ -56,9 +56,24 @@ SANDBOX_LEAVE := $(and $(filter off,$(SANDBOX)),$(filter 1,$(call sandbox_record
 SANDBOX_FILES := $(if $(filter 1,$(SANDBOX_MODE)), -f docker-compose.yaml -f docker-compose.sandbox.yaml)
 UP_COMPOSE := $(COMPOSE)$(if $(filter 1,$(PUBLIC_MODE))$(filter 1,$(SANDBOX_MODE)), -f docker-compose.yaml$(if $(filter 1,$(PUBLIC_MODE)), -f docker-compose.public.yaml)$(if $(filter 1,$(SANDBOX_MODE)), -f docker-compose.sandbox.yaml))
 SANDBOX_CHECK = case "$(SANDBOX)" in ""|on|off) ;; *) echo 'SANDBOX must be on or off.' >&2; exit 2 ;; esac
-# pin NAME prints NAME@<image ID>, which needs Docker's containerd image store.
-PIN_IMAGE = pin() { id="$$(docker image inspect --format '{{.Id}}' "$$1")"; ref="$${1%:*}@$$id"; \
-	  docker image inspect "$$ref" >/dev/null 2>&1 || { echo "Docker cannot find $$1 by its image ID; enable the containerd image store" >&2; return 1; }; echo "$$ref"; }
+# pin NAME prints the ID of NAME's image, which pins it with either of Docker's
+# image stores: the ID hashes the image's content, so it is as strong as a
+# registry digest, which a local build does not have in the classic store. It
+# also tags the image REPOSITORY:pin-<short ID>, because rebuilding NAME from
+# changed sources removes or unnames the old image, and the stack that pinned
+# it keeps running it.
+PIN_IMAGE = pin() { id="$$(docker image inspect --format '{{.Id}}' "$$1")" && repo="$${1%@*}" && \
+	  case "$${repo\#\#*/}" in *:*) repo="$${repo%:*}" ;; esac && \
+	  docker tag "$$id" "$$repo:pin-$$(printf %.12s "$${id\#sha256:}")" && echo "$$id"; }
+# A literal "#" for use inside function calls, where Make 3.81 (macOS) would
+# otherwise start a comment.
+HASH := \#
+# unpin REF removes the pin tags of a stack's previous sandbox image unless a
+# container, such as another stack's Worker, is labelled with it.
+unpin = $(if $(1),ref='$(1)'; id="$${ref$(HASH)*@}"; [ -n "$$(docker ps --all --quiet --filter "label=factory.sandbox.image=$$ref")" ] || \
+	  docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$$ref" 2>/dev/null | \
+	  grep -x "[^@]*:pin-$$(printf %.12s "$${id$(HASH)sha256:}")" | xargs -r docker image rm >/dev/null || true)
+SANDBOX_PINNED := $(shell sed -n 's/^FACTORY_SANDBOX_IMAGE=//p' .env 2>/dev/null | tail -n 1)
 # The sandboxed Worker joins the group that owns the Docker socket as Docker
 # itself sees it, which differs from the host's on Docker Desktop.
 sandbox_init_args = $(PIN_IMAGE); sandbox_image="$$(pin '$(1)')"; \
@@ -88,6 +103,7 @@ up:
 		--entrypoint /factory factory-agent-worker:local compose init --harness $(HARNESS) \
 		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))") $$sandbox_args
 	env -u POSTGRES_PASSWORD $(UP_COMPOSE) up --build --detach --wait
+	@$(call unpin,$(SANDBOX_PINNED))
 ifeq ($(PUBLIC_MODE),1)
 	@name="$${FACTORY_UI_HOSTNAME:-$$(sed -n 's/^FACTORY_UI_HOSTNAME=//p' .env)}"; printf '\nFactory is running at https://%s/ui\n' "$$name"
 else
@@ -146,6 +162,7 @@ E2E_ENV = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT)
 # current stack runs, which e2e-down cleans up and e2e-up replaces.
 E2E_SANDBOX := $(if $(filter on,$(SANDBOX)),1)
 E2E_RECORDED_SANDBOX = $(call sandbox_recorded,$(E2E_DIR)/.env)
+E2E_PINNED := $(shell sed -n 's/^FACTORY_SANDBOX_IMAGE=//p' $(E2E_DIR)/.env 2>/dev/null | tail -n 1)
 E2E_COMPOSE_ARGS = $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml$(if $(filter 1,$(E2E_SANDBOX)), -f docker-compose.sandbox.yaml -f e2e/compose.sandbox.yaml)
 # Its own tag, so rebuilding it never replaces the image another stack pinned.
 E2E_SANDBOX_IMAGE = factory-sandbox-agent-e2e:local
@@ -208,6 +225,7 @@ e2e-up:
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" --entrypoint /factory factory-agent-worker:local \
 		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --harness $(HARNESS) $(if $(filter pi,$(HARNESS)),--pi-dir e2e/pi) $$sandbox_args >/dev/null
 	$(E2E_COMPOSE) up --build --detach --wait
+	@$(call unpin,$(E2E_PINNED))
 
 e2e-down e2e-logs: E2E_SANDBOX = $(E2E_RECORDED_SANDBOX)
 e2e-down:
@@ -216,6 +234,7 @@ e2e-down:
 	  docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)" | xargs -r docker rm --force; fi)
 	if [ -f "$(E2E_DIR)/.env" ]; then $(E2E_COMPOSE) down --volumes --remove-orphans; fi
 	$(if $(filter 1,$(E2E_SANDBOX)),if [ -f "$(E2E_DIR)/.env" ]; then docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)" | xargs -r docker network rm; fi)
+	@$(call unpin,$(E2E_PINNED))
 	rm -rf "$(E2E_DIR)"
 
 e2e-logs:
@@ -226,8 +245,8 @@ test:
 
 # Per-job sandbox images: the probe-mode helper and the agent sandbox, which
 # sandbox mode runs. test-sandbox-docker runs the Docker backend's integration
-# tests against both, each pinned by its image ID, which needs Docker's
-# containerd image store; make test does not need Docker.
+# tests against both, each pinned by its image ID; make test does not need
+# Docker.
 SANDBOX_HELPER_IMAGE ?= factory-sandbox-helper:local
 SANDBOX_AGENT_IMAGE ?= factory-sandbox-agent:local
 .PHONY: sandbox-helper-image sandbox-agent-image test-sandbox-docker
@@ -235,13 +254,13 @@ sandbox-helper-image:
 	docker build --quiet --target sandbox-helper --tag $(SANDBOX_HELPER_IMAGE) . >/dev/null
 
 # Without a provenance record, which holds the build time, rebuilding unchanged
-# sources keeps the image ID, so a running sandboxed stack keeps its pinned image.
+# sources keeps the image ID, so make up does not restart the Worker for it.
 sandbox-agent-image:
 	docker build --quiet --provenance=false --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) . >/dev/null
 
 test-sandbox-docker: sandbox-helper-image sandbox-agent-image
-	@set -eu; $(PIN_IMAGE); \
-	  helper="$$(pin '$(SANDBOX_HELPER_IMAGE)')"; agent="$$(pin '$(SANDBOX_AGENT_IMAGE)')"; \
+	@set -eu; helper="$$(docker image inspect --format '{{.Id}}' '$(SANDBOX_HELPER_IMAGE)')"; \
+	  agent="$$(docker image inspect --format '{{.Id}}' '$(SANDBOX_AGENT_IMAGE)')"; \
 	  FACTORY_TEST_SANDBOX_IMAGE="$$helper" FACTORY_TEST_SANDBOX_AGENT_IMAGE="$$agent" go test ./internal/sandbox -run DockerIntegration -count=1 -v
 
 test-coverage:

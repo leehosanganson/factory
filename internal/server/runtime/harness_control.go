@@ -178,8 +178,15 @@ func (c *remoteWorkerClient) refreshRunModels(ctx context.Context, name string) 
 	c.harnessMu.Unlock()
 }
 
-// logHarnessFailure logs only the bounded reason; harness diagnostics are never retained.
-func (c *remoteWorkerClient) logHarnessFailure(settings restapi.HarnessSettings, reason string) {
+// logHarnessFailure logs the bounded reason and, when the check could not run
+// at all, such as a sandbox whose image is gone, the error that stopped it.
+// Harness diagnostics are never retained: a harness's own failure is a
+// ValidationError, which carries only its reason.
+func (c *remoteWorkerClient) logHarnessFailure(settings restapi.HarnessSettings, reason string, cause error) {
+	if cause != nil {
+		log.Printf("harness readiness check failed: provider=%s model=%s reason=%s: %v", settings.Provider, settings.Model, reason, cause)
+		return
+	}
 	log.Printf("harness readiness check failed: provider=%s model=%s reason=%s", settings.Provider, settings.Model, reason)
 }
 
@@ -215,18 +222,21 @@ func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	c.harnessMu.Unlock()
 	c.refreshRunModels(ctx, name)
 	result, reason := "failed", harness.ReasonUnknown
+	var cause error
 	if c.requireCredentials && !ready {
 		reason = harness.ReasonCredentialsUnavailable
 	} else if err := native.validate(ctx, settings, key); err == nil {
 		result, reason = "passed", ""
 	} else if failure, ok := err.(harness.ValidationError); ok {
 		reason = failure.Reason
+	} else {
+		cause = err
 	}
 	c.harnessMu.Lock()
 	run.result, run.reason = result, reason
 	c.harnessMu.Unlock()
 	if result == "failed" {
-		c.logHarnessFailure(settings, reason)
+		c.logHarnessFailure(settings, reason, cause)
 	}
 }
 
@@ -320,7 +330,7 @@ func (c *remoteWorkerClient) runLegacyHarnessControl(ctx context.Context) {
 				attemptedRevision, attemptedValidation = settings.Revision, settings.Validation
 				report.Result = "failed"
 				report.Reason = harness.ReasonUnknown
-				c.logHarnessFailure(settings, report.Reason)
+				c.logHarnessFailure(settings, report.Reason, nil)
 			}
 		}
 		select {

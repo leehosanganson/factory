@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -658,6 +659,32 @@ func TestSandboxedAgentsAreReadyOnlyWithAControllerKey(t *testing.T) {
 		if want := sandbox.GatewayProviders(agent.Adapter); !slices.Equal(agent.KeyUsers, want) {
 			t.Fatalf("%s reports key providers %v, want %v", agent.Name, agent.KeyUsers, want)
 		}
+	}
+}
+
+// A model check that fails because the sandbox could not run, such as when
+// its pinned image was removed, logs why instead of only reason=unknown.
+func TestSandboxedModelCheckLogsWhyTheSandboxFailed(t *testing.T) {
+	var output strings.Builder
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	client := &remoteWorkerClient{harnessRuns: newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi"}})}
+	executor, _, _ := newTestSandboxExecutor(t, func(context.Context, sandbox.Job, string, string) error {
+		return errors.New("docker: Error response from daemon: No such image: sha256:" + strings.Repeat("e", 64))
+	})
+	client.useSandbox(executor)
+	client.harnessMu.Lock()
+	client.applyAgentReplyLocked(restapi.WorkerHarnessReply{Agents: map[string]restapi.WorkerAgentReply{"pi": {HarnessSettings: restapi.HarnessSettings{Provider: "openai", Model: "gpt-5.6-sol"}, APIKey: sandboxTestKey}}})
+	client.harnessMu.Unlock()
+
+	client.validateRun(context.Background(), "pi")
+
+	logged := output.String()
+	if !strings.Contains(logged, "reason=unknown") || !strings.Contains(logged, "No such image: sha256:"+strings.Repeat("e", 64)) {
+		t.Fatalf("log = %q, want the reason and the sandbox's error", logged)
+	}
+	if strings.Contains(logged, sandboxTestKey) {
+		t.Fatal("the log holds the API key")
 	}
 }
 

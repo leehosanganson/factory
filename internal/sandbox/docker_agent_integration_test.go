@@ -18,7 +18,7 @@ import (
 // agentTestImage is the agent sandbox image with testdata/fake-agent installed
 // as each agent ahead of the real ones on PATH, so no test calls a real model. make
 // test-sandbox-docker sets FACTORY_TEST_SANDBOX_AGENT_IMAGE to the agent image,
-// pinned by digest.
+// pinned by its image ID.
 func agentTestImage(t *testing.T) string {
 	t.Helper()
 	base := os.Getenv("FACTORY_TEST_SANDBOX_AGENT_IMAGE")
@@ -60,7 +60,7 @@ func agentTestImage(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("inspect the test image: %v", err)
 	}
-	return "factory-sandbox-agent-test@" + strings.TrimSpace(string(id))
+	return strings.TrimSpace(string(id))
 }
 
 func agentProject(t *testing.T) string {
