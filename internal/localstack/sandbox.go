@@ -69,12 +69,12 @@ func configureSandbox(options Options, report *Report) error {
 				return err
 			}
 		}
-		for _, key := range []string{envSandbox, envSandboxImage} {
-			if err := setEnvValue(options.EnvFile, key, "", report); err != nil {
-				return err
-			}
+		// make up treats an env file without FACTORY_SANDBOX as a stack made
+		// before the sandbox was its default, so off is recorded as 0.
+		if err := setEnvValue(options.EnvFile, envSandboxImage, "", report); err != nil {
+			return err
 		}
-		return nil
+		return setEnvValue(options.EnvFile, envSandbox, "0", report)
 	}
 
 	if !ours {

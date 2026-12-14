@@ -47,7 +47,8 @@ type Options struct {
 	ClaudeCredentials string
 	// SandboxImage runs the Worker's agents in the per-job Docker sandbox,
 	// through a model gateway service, with this agent image pinned as
-	// name@sha256:<digest>. Empty turns off a sandbox this command turned on.
+	// name@sha256:<digest>. Empty turns off a sandbox this command turned on
+	// and records the stack as native, FACTORY_SANDBOX=0.
 	SandboxImage string
 	// DockerGID is the group that owns the Docker socket mounted into the
 	// sandboxed Worker.

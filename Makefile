@@ -22,9 +22,9 @@ test-dashboard-e2e: build
 	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
 	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
 
-# Local three-service stack. The Worker runs Claude Code and mounts your
-# Claude Code login (~/.claude/.credentials.json) when it exists; set
-# CLAUDE_CREDENTIALS to use another file. `make up HARNESS=pi PI_DIR=~/.pi/agent`
+# Local three-service stack. The Worker runs Claude Code; with SANDBOX=off it
+# mounts your Claude Code login (~/.claude/.credentials.json) when it exists,
+# and CLAUDE_CREDENTIALS picks another file. `make up HARNESS=pi PI_DIR=~/.pi/agent`
 # runs Pi instead and copies its credentials. `make up HARNESS=codex` runs OpenAI
 # Codex, `make up HARNESS=opencode` runs OpenCode, and `make up HARNESS=gemini` runs Gemini CLI; their API keys are pasted into
 # AI model settings in the browser, not read from disk.
@@ -41,19 +41,23 @@ CLAUDE_LOGIN := $(if $(filter claude,$(HARNESS)),$(wildcard $(patsubst ~%,$(HOME
 # otherwise the last FACTORY_PUBLIC line in .env counts. PUBLIC_CHECK refuses
 # any value other than empty, 0 or 1, so PUBLIC_MODE below only sees those.
 PUBLIC_MODE := $(or $(strip $(FACTORY_PUBLIC)),$(shell sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1))
-# Sandbox mode: SANDBOX=on runs each job's agent in its own Docker container
-# (docker-compose.sandbox.yaml) with SANDBOX_IMAGE, pinned by its image ID.
-# compose init records it in the env file, so later runs keep it until
-# SANDBOX=off.
+# Sandbox mode runs each job's agent in its own Docker container
+# (docker-compose.sandbox.yaml) with SANDBOX_IMAGE, pinned by its image ID. It
+# is on for a new stack, one without .env. compose init records it in .env as
+# FACTORY_SANDBOX=1 or 0, and later runs keep it until SANDBOX=on or off
+# changes it. An .env without FACTORY_SANDBOX is from a stack made before the
+# sandbox was the default, which stays native.
 SANDBOX ?=
 SANDBOX_IMAGE ?= $(SANDBOX_AGENT_IMAGE)
 sandbox_recorded = $(shell sed -n 's/^FACTORY_SANDBOX=//p' $(1) 2>/dev/null | tail -n 1)
-sandbox_mode = $(if $(filter on,$(SANDBOX)),1,$(if $(filter off,$(SANDBOX)),,$(call sandbox_recorded,$(1))))
-SANDBOX_MODE := $(call sandbox_mode,.env)
+SANDBOX_RECORDED := $(if $(wildcard .env),$(call sandbox_recorded,.env),1)
+SANDBOX_MODE := $(if $(filter on,$(SANDBOX)),1,$(if $(filter off,$(SANDBOX)),,$(filter 1,$(SANDBOX_RECORDED))))
+SANDBOX_LEGACY := $(if $(SANDBOX)$(SANDBOX_RECORDED),,1)
 # Turning the sandbox off first stops the stack with the overlay, which also
 # removes the gateway and its control network.
 SANDBOX_LEAVE := $(and $(filter off,$(SANDBOX)),$(filter 1,$(call sandbox_recorded,.env)))
-SANDBOX_FILES := $(if $(filter 1,$(SANDBOX_MODE)), -f docker-compose.yaml -f docker-compose.sandbox.yaml)
+SANDBOX_FILES := $(if $(filter 1,$(call sandbox_recorded,.env)), -f docker-compose.yaml -f docker-compose.sandbox.yaml)
+SANDBOX_NEEDS_DOCKER = Sandbox mode needs a Linux Docker daemon and its socket at /var/run/docker.sock, which the Worker uses to start each job'"'"'s sandbox. Fix Docker, or run `make up SANDBOX=off` to run agents inside the Worker without a sandbox.
 UP_COMPOSE := $(COMPOSE)$(if $(filter 1,$(PUBLIC_MODE))$(filter 1,$(SANDBOX_MODE)), -f docker-compose.yaml$(if $(filter 1,$(PUBLIC_MODE)), -f docker-compose.public.yaml)$(if $(filter 1,$(SANDBOX_MODE)), -f docker-compose.sandbox.yaml))
 SANDBOX_CHECK = case "$(SANDBOX)" in ""|on|off) ;; *) echo 'SANDBOX must be on or off.' >&2; exit 2 ;; esac
 # pin NAME prints the ID of NAME's image, which pins it with either of Docker's
@@ -77,7 +81,8 @@ SANDBOX_PINNED := $(shell sed -n 's/^FACTORY_SANDBOX_IMAGE=//p' .env 2>/dev/null
 # The sandboxed Worker joins the group that owns the Docker socket as Docker
 # itself sees it, which differs from the host's on Docker Desktop.
 sandbox_init_args = $(PIN_IMAGE); sandbox_image="$$(pin '$(1)')"; \
-	  docker_gid="$$(docker run --rm --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock --entrypoint stat factory-agent-worker:local -c %g /var/run/docker.sock)"; \
+	  docker_gid="$$(docker run --rm --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock --entrypoint stat factory-agent-worker:local -c %g /var/run/docker.sock)" || docker_gid=; \
+	  [ -n "$$docker_gid" ] || { echo '$(SANDBOX_NEEDS_DOCKER)' >&2; exit 2; }; \
 	  sandbox_args="--sandbox-image $$sandbox_image --docker-gid $$docker_gid$(2)"
 # docker-compose.public.yaml uses the !override tag, added in Compose 2.24.4.
 PUBLIC_CHECK = public="$${FACTORY_PUBLIC:-$$(sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1)}"; \
@@ -94,6 +99,7 @@ up:
 	@if [ -n "$(PI_DIR)" ] && [ -z "$(PI_SOURCE)" ]; then echo "PI_DIR $(PI_DIR) is not a directory" >&2; exit 2; fi
 	@$(PUBLIC_CHECK)
 	@$(SANDBOX_CHECK)
+	@$(if $(filter 1,$(SANDBOX_MODE)),[ "$$(docker info --format '{{.OSType}}' 2>/dev/null)" = linux ] || { echo '$(SANDBOX_NEEDS_DOCKER)' >&2; exit 2; })
 	$(if $(SANDBOX_LEAVE),$(COMPOSE) -f docker-compose.yaml -f docker-compose.sandbox.yaml down)
 	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
 	$(if $(filter 1,$(SANDBOX_MODE)),$(MAKE) --no-print-directory sandbox-agent-image)
@@ -101,8 +107,8 @@ up:
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
 		--entrypoint /factory factory-agent-worker:local compose init --harness $(HARNESS) \
-		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))") $$sandbox_args
-	env -u POSTGRES_PASSWORD $(UP_COMPOSE) up --build --detach --wait
+		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(filter 1,$(SANDBOX_MODE)),,$(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))")) $$sandbox_args
+	env -u POSTGRES_PASSWORD $(UP_COMPOSE) up --build --detach --wait$(if $(filter 1,$(SANDBOX_MODE)), || { echo 'The sandboxed stack did not start; see `make logs`. To run agents inside the Worker instead: make up SANDBOX=off' >&2; exit 1; })
 	@$(call unpin,$(SANDBOX_PINNED))
 ifeq ($(PUBLIC_MODE),1)
 	@name="$${FACTORY_UI_HOSTNAME:-$$(sed -n 's/^FACTORY_UI_HOSTNAME=//p' .env)}"; printf '\nFactory is running at https://%s/ui\n' "$$name"
@@ -110,6 +116,12 @@ else
 	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
 endif
 	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'Open it to start.\n'; fi
+ifeq ($(SANDBOX_LEGACY),1)
+	@printf '\nThis stack runs agents inside the Worker, with no sandbox. `make up SANDBOX=on` switches it.\n'
+endif
+ifeq ($(SANDBOX_MODE)$(filter claude,$(HARNESS)),1claude)
+	@printf '\n%s\n' 'Sandbox is on. Your Claude Code login (~/.claude/.credentials.json) is not used inside it. Paste an Anthropic API key in AI model settings, or run `claude setup-token`, set CLAUDE_CODE_OAUTH_TOKEN for the Worker and list it under sandbox.logins (docs/roadmap/docker-sandbox-execution.md#operator-login); job code can read that token. To run agents inside the Worker instead: make up SANDBOX=off'
+endif
 
 watch:
 	$(COMPOSE) -f docker-compose.yaml -f docker-compose.dev.yaml up --build --watch
@@ -149,6 +161,30 @@ compose-check:
 	  root="$$(POSTGRES_PASSWORD=check FACTORY_RUNTIME_DIR=/factory-compose-check $(COMPOSE) --project-name factory-compose-check --env-file /dev/null -f docker-compose.yaml config --format json | jq -S "$$normalize")"; \
 	  launcher="$$(POSTGRES_PASSWORD=check FACTORY_RUNTIME_DIR=/factory-compose-check FACTORY_IMAGE_TAG=check $(COMPOSE) --project-name factory-compose-check --env-file /dev/null -f internal/launcher/compose.yaml config --format json | jq -S "$$normalize")"; \
 	  if [ "$$root" != "$$launcher" ]; then echo 'internal/launcher/compose.yaml has drifted from docker-compose.yaml; compare their services, networks and volumes' >&2; exit 1; fi
+	@# Sandbox mode, from dry runs in a scratch copy: make up turns it on without an .env, keeps an .env from
+	@# before that default native with a notice, and otherwise follows SANDBOX, then FACTORY_SANDBOX; down
+	@# and logs follow .env, and e2e only SANDBOX. A "!" pattern must not appear.
+	@set -eu; dir="$$(mktemp -d)"; trap 'rm -rf "$$dir"' EXIT; cp Makefile "$$dir/"; touch "$$dir/login.json"; \
+	  expect() { env="$$1" sandbox="$$2" goal="$$3"; shift 3; rm -f "$$dir/.env"; \
+	    [ "$$env" = none ] || printf 'POSTGRES_PASSWORD=check\n%s\n' "$$env" >"$$dir/.env"; \
+	    out="$$(MAKEFLAGS= $(MAKE) --no-print-directory -n -C "$$dir" HARNESS=claude CLAUDE_CREDENTIALS="$$dir/login.json" SANDBOX="$$sandbox" $$goal)"; \
+	    for want in "$$@"; do case "$$want" in \
+	      !*) ! printf '%s\n' "$$out" | grep -qF -- "$${want#!}" ;; \
+	      *) printf '%s\n' "$$out" | grep -qF -- "$$want" ;; \
+	    esac || { echo "make $$goal SANDBOX=$$sandbox with .env $$env: expected $$want" >&2; exit 1; }; done; }; \
+	  expect none '' up 'docker-compose.sandbox.yaml up --build' --sandbox-image 'docker info' 'Your Claude Code login' '!--claude-credentials' '!with no sandbox'; \
+	  expect none '' 'up HARNESS=codex' 'docker-compose.sandbox.yaml up --build' '!Your Claude Code login'; \
+	  expect FACTORY_UI_PORT=8443 '' up '!docker-compose.sandbox.yaml' '!--sandbox-image' '!docker info' 'with no sandbox' --claude-credentials '!Your Claude Code login'; \
+	  expect FACTORY_SANDBOX=0 '' up '!docker-compose.sandbox.yaml' '!with no sandbox' --claude-credentials; \
+	  expect FACTORY_SANDBOX=1 '' up 'docker-compose.sandbox.yaml up --build' '!with no sandbox' '!--claude-credentials'; \
+	  expect FACTORY_SANDBOX=1 off up 'docker-compose.sandbox.yaml down' '!docker-compose.sandbox.yaml up' '!--sandbox-image' '!with no sandbox'; \
+	  expect FACTORY_SANDBOX=0 on up 'docker-compose.sandbox.yaml up --build' --sandbox-image; \
+	  expect FACTORY_UI_PORT=8443 on up 'docker-compose.sandbox.yaml up --build' '!with no sandbox'; \
+	  expect FACTORY_SANDBOX=1 '' 'down logs' 'docker-compose.sandbox.yaml down' 'docker-compose.sandbox.yaml logs'; \
+	  expect FACTORY_SANDBOX=0 '' 'down logs' '!docker-compose.sandbox.yaml'; \
+	  expect FACTORY_UI_PORT=8443 '' 'down logs' '!docker-compose.sandbox.yaml'; \
+	  expect none '' e2e-up '!docker-compose.sandbox.yaml' '!--sandbox-image'; \
+	  expect none on e2e-up 'docker-compose.sandbox.yaml' --sandbox-image
 
 # End-to-end suite: a disposable stack with a fake model, driven by Playwright
 # in Docker. See e2e/README.md. A failed run leaves the stack up for
@@ -158,10 +194,10 @@ E2E_PROJECT ?= factory-e2e
 E2E_PORT ?= 18444
 E2E_DIR = $(CURDIR)/.local/e2e
 E2E_ENV = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT)
-# Only SANDBOX=on picks the sandbox lane. The env file records the lane the
-# current stack runs, which e2e-down cleans up and e2e-up replaces.
+# Only SANDBOX=on picks the sandbox lane, unlike make up. The env file records
+# the lane the current stack runs, which e2e-down cleans up and e2e-up replaces.
 E2E_SANDBOX := $(if $(filter on,$(SANDBOX)),1)
-E2E_RECORDED_SANDBOX = $(call sandbox_recorded,$(E2E_DIR)/.env)
+E2E_RECORDED_SANDBOX = $(filter 1,$(call sandbox_recorded,$(E2E_DIR)/.env))
 E2E_PINNED := $(shell sed -n 's/^FACTORY_SANDBOX_IMAGE=//p' $(E2E_DIR)/.env 2>/dev/null | tail -n 1)
 E2E_COMPOSE_ARGS = $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml$(if $(filter 1,$(E2E_SANDBOX)), -f docker-compose.sandbox.yaml -f e2e/compose.sandbox.yaml)
 # Its own tag, so rebuilding it never replaces the image another stack pinned.
@@ -321,7 +357,7 @@ clean:
 
 help:
 	@printf '%-20s %s\n' \
-		up 'Build and start Factory locally with Claude Code; HARNESS=pi PI_DIR=~/.pi/agent uses Pi; HARNESS=codex uses OpenAI Codex; HARNESS=opencode uses OpenCode; HARNESS=gemini uses Gemini CLI; SANDBOX=on runs each job in a Docker sandbox (SANDBOX_IMAGE picks its image), SANDBOX=off turns it off' \
+		up 'Build and start Factory locally with Claude Code; HARNESS=pi PI_DIR=~/.pi/agent uses Pi; HARNESS=codex uses OpenAI Codex; HARNESS=opencode uses OpenCode; HARNESS=gemini uses Gemini CLI; a new stack runs each job in a Docker sandbox (SANDBOX_IMAGE picks its image); SANDBOX=off runs agents inside the Worker, SANDBOX=on switches back' \
 		watch 'Run the stack with rebuild-on-change (after make up)' \
 		down 'Stop the stack and keep its data' \
 		logs 'Follow service logs' \
@@ -331,7 +367,7 @@ help:
 		frontend-check 'Build React dashboard assets and verify the checked-in assets are current' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
-		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port, the sandbox overlay' \
+		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port, the sandbox overlay, and how make up picks sandbox mode' \
 		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi, codex, opencode or gemini tests that agent; SANDBOX=on tests the sandbox' \
 		e2e-up 'Start the end-to-end stack without running tests (for iterating on a spec)' \
 		e2e-down 'Remove the end-to-end stack and its runtime' \

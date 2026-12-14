@@ -251,8 +251,8 @@ func TestInitTurnsTheSandboxOffAgain(t *testing.T) {
 		t.Fatalf("native Pi adapter = %s, want a2a-pi", adapter)
 	}
 	env, _ := readEnvFile(options.EnvFile)
-	if env["FACTORY_SANDBOX"] != "" || env["FACTORY_SANDBOX_IMAGE"] != "" {
-		t.Fatal("the env file still turns the sandbox overlay on")
+	if env["FACTORY_SANDBOX"] != "0" || env["FACTORY_SANDBOX_IMAGE"] != "" {
+		t.Fatalf("FACTORY_SANDBOX = %q, image %q; want the sandbox recorded as off, so make up keeps it off", env["FACTORY_SANDBOX"], env["FACTORY_SANDBOX_IMAGE"])
 	}
 
 	// Turning it on again reuses the same names.
@@ -260,9 +260,35 @@ func TestInitTurnsTheSandboxOffAgain(t *testing.T) {
 	if _, err := Init(options); err != nil {
 		t.Fatal(err)
 	}
-	again, _ := loadSandboxStack(t, options)
+	again, againEnv := loadSandboxStack(t, options)
 	if again.WorkerID != sandboxed.WorkerID || again.Sandbox.Gateway.Container != sandboxed.Sandbox.Gateway.Container {
 		t.Fatal("turning the sandbox on again chose new names")
+	}
+	if againEnv["FACTORY_SANDBOX"] != "1" {
+		t.Fatalf("FACTORY_SANDBOX = %q after turning the sandbox on again, want 1", againEnv["FACTORY_SANDBOX"])
+	}
+}
+
+// make up runs a stack whose env file has no FACTORY_SANDBOX in the sandbox
+// only when there is no env file yet, so init records a native stack as 0.
+func TestInitRecordsANativeStackAsSandboxOff(t *testing.T) {
+	options := testOptions(t)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	env, err := readEnvFile(options.EnvFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, ok := env["FACTORY_SANDBOX"]; !ok || value != "0" {
+		t.Fatalf("FACTORY_SANDBOX = %q (set %v), want 0", value, ok)
+	}
+	report, err := Init(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Updated) != 0 {
+		t.Fatalf("repeating a native init updated %v", report.Updated)
 	}
 }
 
