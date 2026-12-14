@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -55,8 +56,12 @@ func TestPasswordLoginAndTokenRejection(t *testing.T) {
 	}
 	now := time.Now().Add(2 * time.Minute)
 	h.now = func() time.Time { return now }
+	// Each attempt comes from its own client for its own username, so only the global limit applies.
+	attempt := 0
 	request := func() *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "https://factory.example/ui/login", strings.NewReader("username=alice&password="))
+		attempt++
+		req := httptest.NewRequest("POST", "https://factory.example/ui/login", strings.NewReader(fmt.Sprintf("username=user%d&password=", attempt)))
+		req.RemoteAddr = fmt.Sprintf("198.51.100.%d:40000", attempt)
 		req.Header.Set("Origin", "https://factory.example")
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()

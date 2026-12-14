@@ -103,7 +103,7 @@ Public mode adds these protections:
 
 Not yet protected:
 
-- Sign-in attempt limits are server-wide, not per person or address, until the separate login-hardening change lands. Someone on the internet can use up the shared allowance and slow sign-in for everyone; add rate limits in front of Factory if that matters to you.
+- Password sign-in is limited per client address and per username, and a browser that has signed in before can still sign in while its username is locked; see [sign-in limits](rest-web-ui.md) for the details and the cases these limits do not cover. Some proxy setups make every client share one count, and the global limit of 30 checks a minute is shared by everyone; add rate limits in front of Factory if that matters to you.
 - The Worker runs agents with the projects folder mounted, so anyone with an account can read or change every project in it. Give accounts only to trusted teammates.
 - The desktop launcher does not offer public mode.
 

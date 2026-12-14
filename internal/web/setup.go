@@ -100,6 +100,14 @@ func (f *LocalFront) allowsBrowserSetup(r *http.Request) bool {
 	if host, _, err := net.SplitHostPort(r.Host); (err == nil && host != "localhost") || (err != nil && r.Host != "localhost") {
 		return false
 	}
+	return f.fromProxy(r)
+}
+
+// fromProxy reports whether the connection's source address is the web proxy's own address.
+func (f *LocalFront) fromProxy(r *http.Request) bool {
+	if f == nil {
+		return false
+	}
 	peer, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return false
