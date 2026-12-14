@@ -138,6 +138,13 @@ test('the projects folder card shows the path, each state, and the picker label'
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
   await expect(page.locator('option', { hasText: 'site (projects folder)' }).first()).toHaveCount(1);
+  // A draft card names the folder project the same way the picker does.
+  await page.getByRole('banner').getByRole('link', { name: 'Requests', exact: true }).click();
+  const draft = page.getByRole('form', { name: 'New draft' });
+  await draft.getByLabel('Project', { exact: true }).selectOption('site');
+  await draft.getByLabel('Task', { exact: true }).fill('Tidy the site footer');
+  await draft.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await expect(page.locator('.draft-ticket').filter({ hasText: 'Tidy the site footer' }).getByText('Project: site (projects folder)', { exact: true })).toBeVisible();
 });
 
 test('the first-run card offers a third option for the projects folder', async ({ page }) => {

@@ -232,7 +232,7 @@ button:disabled { background: var(--sunk); color: var(--muted); box-shadow: inse
 select { width: 100%; font: inherit; border: 1px solid var(--line-strong); border-radius: 8px; padding: 11px 12px; background: var(--panel); color: var(--ink); }
 select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .technical-details { grid-column: 1 / -1; font-size: 14px; color: var(--muted); }
-.technical-details summary { cursor: pointer; width: fit-content; }
+.technical-details summary { cursor: pointer; width: fit-content; min-height: 44px; padding: 12px 0; }
 .technical-details p { margin: 4px 0 0; }
 .check-commands { margin: 8px 0 0; font-size: 14px; color: var(--muted); }
 .check-commands summary { cursor: pointer; width: fit-content; padding: 12px 0; }
