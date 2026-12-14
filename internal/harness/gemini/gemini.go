@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -86,6 +87,10 @@ type Runner struct {
 	// values win over the repository's. Run and Validate refuse to start unless it
 	// is a regular file owned by settingsOwner and not writable by group or others.
 	SystemSettings string
+	// ExtraEnv adds variables, such as a sandbox's proxy, to the environment
+	// Gemini CLI runs with. Gemini's own variables take precedence, and a
+	// routing variable it sets is not blanked.
+	ExtraEnv []string
 	// settingsOwner is the uid that must own SystemSettings. The zero value is
 	// root, which the Worker image uses; tests set it to their own uid.
 	settingsOwner int
@@ -167,7 +172,7 @@ func (r Runner) session(task harness.Task) (string, error) {
 	if task.Resume {
 		id, err := storedSession(task.StateDir)
 		if err != nil {
-			return "", errors.New("retained Gemini session is unavailable")
+			return "", fmt.Errorf("retained Gemini %w", harness.ErrSessionUnavailable)
 		}
 		return id, nil
 	}
@@ -269,8 +274,9 @@ func checkSystemSettings(path string, owner int) error {
 // base URL, which is always set so that no environment file can choose it.
 // Telemetry, update checks and usage statistics are off, the workspace is
 // trusted so headless mode can run, and the system settings file is the one the
-// CLI reads last. The routing variables are blank. The caller adds the private
-// HOME and Gemini config directory.
+// CLI reads last. The routing variables are blank, except those ExtraEnv sets;
+// ExtraEnv comes first, so the rest take precedence. The caller adds the
+// private HOME and Gemini config directory.
 func (r Runner) environment() ([]string, error) {
 	if r.key() == "" {
 		return nil, errors.New("Gemini API key is not configured")
@@ -282,16 +288,18 @@ func (r Runner) environment() ([]string, error) {
 		}
 		base = r.BaseURL
 	}
-	env := []string{
-		"PATH=" + os.Getenv("PATH"),
+	env := append(slices.Clone(r.ExtraEnv),
+		"PATH="+os.Getenv("PATH"),
 		"GEMINI_CLI_TRUST_WORKSPACE=true",
-		"GEMINI_CLI_SYSTEM_SETTINGS_PATH=" + r.SystemSettings,
+		"GEMINI_CLI_SYSTEM_SETTINGS_PATH="+r.SystemSettings,
 		"GEMINI_TELEMETRY_ENABLED=false",
-		"GEMINI_API_KEY=" + r.key(),
-		"GOOGLE_GEMINI_BASE_URL=" + base,
-	}
+		"GEMINI_API_KEY="+r.key(),
+		"GOOGLE_GEMINI_BASE_URL="+base,
+	)
 	for _, name := range routingVariables {
-		env = append(env, name+"=")
+		if !slices.ContainsFunc(r.ExtraEnv, func(entry string) bool { return strings.HasPrefix(entry, name+"=") }) {
+			env = append(env, name+"=")
+		}
 	}
 	return env, nil
 }

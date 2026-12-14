@@ -65,9 +65,9 @@ func TestDockerIntegrationReachesOnlyTheGateway(t *testing.T) {
 		}
 	}
 
-	// The container's environment is the image's own plus the gateway's four
+	// The container's environment is the image's own plus the gateway's six
 	// names; the key appears in no value, and the API keys are the token.
-	allowed := map[string]bool{"HOME": true, "HOSTNAME": true, "ANTHROPIC_BASE_URL": true, "ANTHROPIC_API_KEY": true, "OPENAI_BASE_URL": true, "OPENAI_API_KEY": true}
+	allowed := map[string]bool{"HOME": true, "HOSTNAME": true, "ANTHROPIC_BASE_URL": true, "ANTHROPIC_API_KEY": true, "OPENAI_BASE_URL": true, "OPENAI_API_KEY": true, "GOOGLE_GEMINI_BASE_URL": true, "GEMINI_API_KEY": true}
 	var imageEnv []string
 	out, err := exec.Command("docker", "image", "inspect", "--format={{json .Config.Env}}", image).Output()
 	if err != nil || json.Unmarshal(out, &imageEnv) != nil {
@@ -88,7 +88,7 @@ func TestDockerIntegrationReachesOnlyTheGateway(t *testing.T) {
 		}
 	}
 	hash := func(value string) string { sum := sha256.Sum256([]byte(value)); return hex.EncodeToString(sum[:]) }
-	if env["ANTHROPIC_API_KEY"] != hash(token) || env["OPENAI_API_KEY"] != hash(token) {
+	if env["ANTHROPIC_API_KEY"] != hash(token) || env["OPENAI_API_KEY"] != hash(token) || env["GEMINI_API_KEY"] != hash(token) {
 		t.Errorf("the sandbox's API key variables are not the gateway token")
 	}
 	if slices.Contains(slices.Collect(maps.Values(env)), hash(realKey)) {

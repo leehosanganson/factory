@@ -6,7 +6,7 @@
 //
 // It reads the fake provider key from FIXTURE_UPSTREAM_KEY, issues one token
 // for the job and attempt in its flags, prints "token=<token>" on standard
-// output, and serves the gateway on :8080. Both gateway providers point at
+// output, and serves the gateway on :8080. Every gateway provider points at
 // one fake provider on loopback, which replies with what it saw: whether the
 // request carried the real key, and whether any header carried the token.
 //
@@ -61,7 +61,7 @@ func main() {
 		json.NewEncoder(w).Encode(map[string]any{
 			"fake_upstream": true,
 			"path":          r.URL.Path,
-			"saw_real_key":  r.Header.Get("X-Api-Key") == key || r.Header.Get("Authorization") == "Bearer "+key,
+			"saw_real_key":  r.Header.Get("X-Api-Key") == key || r.Header.Get("X-Goog-Api-Key") == key || r.Header.Get("Authorization") == "Bearer "+key,
 			"saw_token":     sawToken,
 		})
 	}))
@@ -71,6 +71,7 @@ func main() {
 		Upstreams: map[gateway.Provider]gateway.Upstream{
 			gateway.Anthropic: {BaseURL: base, Key: key},
 			gateway.OpenAI:    {BaseURL: base, Key: key},
+			gateway.Google:    {BaseURL: base, Key: key},
 		},
 		Logger: log.New(os.Stderr, "", 0),
 	})
@@ -79,7 +80,7 @@ func main() {
 	}
 	if *tunnel {
 		provider := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			login := r.Header.Get("X-Api-Key")
+			login := r.Header.Get("X-Api-Key") + r.Header.Get("X-Goog-Api-Key")
 			if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 				login = bearer
 			}
@@ -103,7 +104,7 @@ func main() {
 	}
 	token, err = gw.Issue(gateway.Grant{
 		JobID: *jobID, Generation: *generation,
-		Providers: []gateway.Provider{gateway.Anthropic, gateway.OpenAI},
+		Providers: []gateway.Provider{gateway.Anthropic, gateway.OpenAI, gateway.Google},
 		ExpiresAt: time.Now().Add(10 * time.Minute), MaxRequests: 10, MaxRequestBytes: 1 << 20,
 		Tunnel: *tunnel,
 	})

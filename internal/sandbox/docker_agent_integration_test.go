@@ -35,7 +35,7 @@ func agentTestImage(t *testing.T) string {
 	if err := os.Mkdir(fakes, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"claude", "codex", "opencode", "pi"} {
+	for _, name := range []string{"claude", "codex", "opencode", "pi", "gemini"} {
 		if err := os.WriteFile(filepath.Join(fakes, name), source, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +109,7 @@ func turns(t *testing.T, state string) int {
 func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 	image := agentTestImage(t)
 	for _, agent := range []struct{ adapter, provider string }{
-		{"claude", "anthropic"}, {"codex", "openai"}, {"opencode", "openai"}, {"pi", "anthropic"},
+		{"claude", "anthropic"}, {"codex", "openai"}, {"opencode", "openai"}, {"pi", "anthropic"}, {"gemini", "google"},
 	} {
 		t.Run(agent.adapter, func(t *testing.T) {
 			job := sandbox.Job{ID: "agent-" + agent.adapter + "-" + randomHex(t), Generation: 1}
@@ -201,11 +201,12 @@ func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 // the proxy.
 func TestDockerIntegrationOperatorLogin(t *testing.T) {
 	image := agentTestImage(t)
-	for _, agent := range []struct{ adapter, provider, login string }{
-		{"claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN"},
-		{"codex", "openai", "CODEX_API_KEY"},
-		{"opencode", "openai", "OPENAI_API_KEY"},
-		{"pi", "anthropic", "ANTHROPIC_API_KEY"},
+	for _, agent := range []struct{ adapter, provider, login, host string }{
+		{"claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN", "api.anthropic.com"},
+		{"codex", "openai", "CODEX_API_KEY", "api.openai.com"},
+		{"opencode", "openai", "OPENAI_API_KEY", "api.openai.com"},
+		{"pi", "anthropic", "ANTHROPIC_API_KEY", "api.anthropic.com"},
+		{"gemini", "google", "GEMINI_API_KEY", "generativelanguage.googleapis.com"},
 	} {
 		t.Run(agent.adapter, func(t *testing.T) {
 			value := "fake-operator-login-" + randomHex(t) + randomHex(t)
@@ -246,7 +247,7 @@ func TestDockerIntegrationOperatorLogin(t *testing.T) {
 			}
 			sum := sha256.Sum256([]byte(value))
 			for _, want := range []string{
-				agent.adapter + " replied: ", `"fake_provider":true`, `"host":"api.` + agent.provider + `.com"`,
+				agent.adapter + " replied: ", `"fake_provider":true`, `"host":"` + agent.host + `"`,
 				`"login_sha256":"` + hex.EncodeToString(sum[:]) + `"`, `"saw_token":false`,
 			} {
 				if !strings.Contains(result.Reply, want) {
@@ -276,7 +277,7 @@ func TestDockerIntegrationOperatorLogin(t *testing.T) {
 			if strings.Contains(string(logs), value) {
 				t.Error("the gateway log holds the login")
 			}
-			if want := "tunnel job=" + job.ID + ` generation=1 host="api.` + agent.provider + `.com:443" status=200`; !strings.Contains(string(logs), want) {
+			if want := "tunnel job=" + job.ID + ` generation=1 host="` + agent.host + `:443" status=200`; !strings.Contains(string(logs), want) {
 				t.Errorf("gateway log has no %s:\n%s", want, logs)
 			}
 		})

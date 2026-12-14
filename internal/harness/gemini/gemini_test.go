@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -162,8 +163,9 @@ func TestLargePromptGoesToStdin(t *testing.T) {
 
 func TestResumeWithoutARetainedSessionFails(t *testing.T) {
 	exe, log := fakeGemini(t, "echo unreachable\n")
-	if _, err := runner(exe).Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", true)); err == nil {
-		t.Fatal("resume without a session file succeeded")
+	// The session error lets the caller start a new conversation instead.
+	if _, err := runner(exe).Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", true)); !errors.Is(err, harness.ErrSessionUnavailable) {
+		t.Fatalf("resume without a session file = %v, want the session to be unavailable", err)
 	}
 	if _, err := os.Stat(log + ".args"); err == nil {
 		t.Fatal("Gemini ran to resume a session that was never stored")
@@ -466,6 +468,37 @@ func TestRoutingVariablesAreBlankAndTheOfficialEndpointIsExplicit(t *testing.T) 
 			t.Fatalf("env does not blank %s: %s", name, env)
 		}
 	}
+}
+
+// ExtraEnv, such as a sandbox's proxy, reaches the CLI, but Gemini's own
+// variables win and every routing variable ExtraEnv does not set stays blank.
+func TestExtraEnvironmentReachesRunAndModelCheckBehindGeminisOwn(t *testing.T) {
+	exe, log := fakeGemini(t, replyJSON("ok")+"exit 0\n")
+	t.Setenv("GEMINI_API_KEY", "operator-login")
+	r := runner(exe)
+	r.APIKey = ""
+	r.ExtraEnv = []string{"HTTPS_PROXY=http://factory:t@gw:8080", "GEMINI_API_KEY=operator-login", "GEMINI_TELEMETRY_ENABLED=true"}
+	check := func(what string) {
+		env := read(t, log+".env")
+		for _, want := range []string{"HTTPS_PROXY=http://factory:t@gw:8080\n", "GEMINI_API_KEY=operator-login\n", "GEMINI_TELEMETRY_ENABLED=false\n", "GOOGLE_GEMINI_BASE_URL=" + OfficialBaseURL + "\n"} {
+			if !strings.Contains(env, want) {
+				t.Errorf("%s environment is missing %q:\n%s", what, want, env)
+			}
+		}
+		for _, name := range routingVariables {
+			if name != "HTTPS_PROXY" && !strings.Contains(env, name+"=\n") {
+				t.Errorf("%s environment does not blank %s:\n%s", what, name, env)
+			}
+		}
+	}
+	if _, err := r.Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err != nil {
+		t.Fatal(err)
+	}
+	check("run")
+	if err := r.Validate(context.Background(), Provider); err != nil {
+		t.Fatal(err)
+	}
+	check("model check")
 }
 
 // The system settings file must be a regular file the expected owner controls, and a missing or unsafe one

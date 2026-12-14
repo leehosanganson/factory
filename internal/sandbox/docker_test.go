@@ -799,6 +799,7 @@ func TestDockerAttachesGatewayNetworkWithOnlyGatewayEnvironment(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-worker-real-key")
 	t.Setenv("OPENAI_API_KEY", "sk-openai-worker-real-key")
 	t.Setenv("CODEX_API_KEY", "sk-codex-worker-real-key")
+	t.Setenv("GEMINI_API_KEY", "AIza-gemini-worker-real-key")
 	job := testJob
 	job.Gateway = testGateway
 	job.Gateway.Network = "factory-gateway-net"
@@ -814,7 +815,7 @@ func TestDockerAttachesGatewayNetworkWithOnlyGatewayEnvironment(t *testing.T) {
 	if network < 0 || slices.Contains(args, "--network=none") {
 		t.Fatalf("docker run arguments lack the gateway network: %q", args)
 	}
-	wantEnv := []string{"--env=ANTHROPIC_BASE_URL", "--env=ANTHROPIC_API_KEY", "--env=OPENAI_BASE_URL", "--env=OPENAI_API_KEY"}
+	wantEnv := []string{"--env=ANTHROPIC_BASE_URL", "--env=ANTHROPIC_API_KEY", "--env=OPENAI_BASE_URL", "--env=OPENAI_API_KEY", "--env=GOOGLE_GEMINI_BASE_URL", "--env=GEMINI_API_KEY"}
 	if got := args[network+1 : network+1+len(wantEnv)]; !slices.Equal(got, wantEnv) {
 		t.Errorf("environment flags after the network = %q, want %q", got, wantEnv)
 	}
@@ -834,7 +835,9 @@ func TestDockerAttachesGatewayNetworkWithOnlyGatewayEnvironment(t *testing.T) {
 	want := "ANTHROPIC_BASE_URL=http://factory-model-gateway:8080/anthropic\n" +
 		"ANTHROPIC_API_KEY=" + testGateway.Token + "\n" +
 		"OPENAI_BASE_URL=http://factory-model-gateway:8080/openai/v1\n" +
-		"OPENAI_API_KEY=" + testGateway.Token + "\n"
+		"OPENAI_API_KEY=" + testGateway.Token + "\n" +
+		"GOOGLE_GEMINI_BASE_URL=http://factory-model-gateway:8080/google\n" +
+		"GEMINI_API_KEY=" + testGateway.Token + "\n"
 	if string(env) != want {
 		t.Fatalf("container environment:\n got %q\nwant %q", env, want)
 	}

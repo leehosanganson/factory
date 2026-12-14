@@ -71,7 +71,7 @@ USER 65532:65532
 ENTRYPOINT ["/factory-sandbox-helper"]
 
 # The agent sandbox: the helper in agent mode with the coding agents at the
-# agent-worker versions, except Gemini CLI, which cannot use the model gateway.
+# agent-worker versions, and Gemini CLI's root-owned system settings.
 # At run time the root filesystem is read-only and only the /work tmpfs is
 # writable, so HOME is under /work and /tmp points there. tini is the first
 # process; the helper itself stops what agents and checks leave running.
@@ -80,10 +80,12 @@ ARG PI_VERSION
 ARG CLAUDE_CODE_VERSION
 ARG CODEX_VERSION
 ARG OPENCODE_VERSION
+ARG GEMINI_CLI_VERSION
 RUN apk add --no-cache git ripgrep fd tini && addgroup -S -g 65532 factory && adduser -S -D -H -h /work/home -u 65532 -G factory factory \
-    && npm install --global @earendil-works/pi-coding-agent@${PI_VERSION} @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} @openai/codex@${CODEX_VERSION} opencode-ai@${OPENCODE_VERSION} \
+    && npm install --global @earendil-works/pi-coding-agent@${PI_VERSION} @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} @openai/codex@${CODEX_VERSION} opencode-ai@${OPENCODE_VERSION} @google/gemini-cli@${GEMINI_CLI_VERSION} \
     && npm cache clean --force \
     && mv /tmp /var/tmp/build && ln -s /work/tmp /tmp
+COPY internal/harness/gemini/system-settings.json /opt/factory/gemini-system-settings.json
 COPY --from=sandbox-helper-build /out/factory-sandbox-helper /usr/local/bin/factory-sandbox-helper
 ENV HOME=/work/home
 USER 65532:65532

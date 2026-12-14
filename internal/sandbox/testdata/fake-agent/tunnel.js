@@ -15,7 +15,7 @@ const tls = require("tls");
 const [host, key] = process.argv.slice(2);
 const proxy = new URL(process.env.HTTPS_PROXY);
 const credentials = decodeURIComponent(proxy.username) + ":" + decodeURIComponent(proxy.password);
-const header = host === "api.anthropic.com" ? "X-Api-Key: " + key : "Authorization: Bearer " + key;
+const header = { "api.anthropic.com": "X-Api-Key: ", "generativelanguage.googleapis.com": "X-Goog-Api-Key: " }[host] ?? "Authorization: Bearer ";
 
 const request = http.request({
   host: proxy.hostname,
@@ -31,7 +31,7 @@ request.on("connect", (response, socket) => {
     return;
   }
   const conn = tls.connect({ socket, servername: host, rejectUnauthorized: false }, () => {
-    conn.write("POST /v1/messages HTTP/1.1\r\nHost: " + host + "\r\n" + header + "\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+    conn.write("POST /v1/messages HTTP/1.1\r\nHost: " + host + "\r\n" + header + key + "\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
   });
   let data = "";
   conn.on("data", (chunk) => { data += chunk; });
