@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import { AgentField, type AgentChoice } from './agent-field';
+import { FolderProjectsContext, repositoryLabel } from './repository-field';
 
 // RequestTemplate is saved request wording for one project. can_edit is true for its creator and for operators.
 export type RequestTemplate = { id: string; project: string; name: string; task: string; agent: string; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
@@ -129,6 +130,7 @@ export function StartFromTemplate({ id }: { id: string }) {
 
 // SaveAsTemplate turns a finished request's first task into a saved request for its project.
 export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: string; project: string; task: string; agent: string; agents?: AgentChoice[] }) {
+  const folders = useContext(FolderProjectsContext);
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -165,7 +167,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: s
   return <form className="save-template template-form" aria-label="Save for reuse" onSubmit={(event) => void submit(event)}>
     <label htmlFor="save-template-name">Name for this saved request</label>
     <input id="save-template-name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} aria-describedby="save-template-help"/>
-    <p className="muted" id="save-template-help">Keep it short, like “Update opening hours”. Anyone who can start requests in {project} can use it.</p>
+    <p className="muted" id="save-template-help">Keep it short, like “Update opening hours”. Anyone who can start requests in {repositoryLabel(project, folders)} can use it.</p>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="actions">
       <button type="submit" disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}>{busy ? 'Saving…' : 'Save'}</button>

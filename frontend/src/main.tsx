@@ -39,7 +39,7 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import { ProjectSourceContext, useProjectSource, type ProjectSource } from './project-source';
 import { ResultDestination } from './result-destination';
-import { FolderProjectsContext } from './repository-field';
+import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import './style.css';
 
 type Session = { repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; must_change_password?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
@@ -1452,7 +1452,7 @@ function App() {
                             <section className="submitted-specification">
                               <h3>What you asked for</h3>
                               <p className="muted">
-                                {isNotebookJob(job) ? 'Notebook' : 'Project'}: {job.specification.repository}
+                                {isNotebookJob(job) ? `Notebook: ${job.specification.repository}` : `Project: ${repositoryLabel(job.specification.repository, folderNames)}`}
                               </p>
                               <p className="specification-text">{job.specification.task}</p>
                             </section>
