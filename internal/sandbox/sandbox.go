@@ -2,8 +2,8 @@
 // sandbox: the project goes in as a snapshot frame and the result comes back
 // as a frame that the worker validates as untrusted input.
 //
-// No job path uses this package yet. See
-// docs/roadmap/docker-sandbox-execution.md for the planned backends.
+// The remote worker uses it when its sandbox is enabled. See
+// docs/roadmap/docker-sandbox-execution.md.
 package sandbox
 
 import (

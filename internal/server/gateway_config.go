@@ -100,6 +100,16 @@ func (c gatewayFileConfig) load() (gateway.ServiceConfig, error) {
 	return cfg, nil
 }
 
+// LoadGatewayAdminSecret reads the secret a sandboxed Worker presents to the
+// model gateway's admin API, under the same file rules as the gateway's own.
+func LoadGatewayAdminSecret(path string) (string, error) {
+	secret, err := readGatewaySecretFile(path)
+	if err != nil {
+		return "", fmt.Errorf("sandbox gateway.admin_secret_file %w", err)
+	}
+	return secret, nil
+}
+
 // readGatewaySecretFile reads a private, owner-only file holding one secret.
 func readGatewaySecretFile(path string) (string, error) {
 	if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {

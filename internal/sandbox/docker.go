@@ -164,7 +164,7 @@ func (d *Docker) runArgs(job Job, name string, labels []string, envNames []strin
 	args = append(args,
 		"--user="+sandboxID+":"+sandboxID,
 		"--read-only",
-		"--tmpfs="+ScratchDir+":rw,noexec,nosuid,nodev,size="+strconv.FormatInt(d.cfg.ScratchBytes, 10)+",mode=0700,uid="+sandboxID+",gid="+sandboxID,
+		"--tmpfs="+ScratchDir+":rw,nosuid,nodev,size="+strconv.FormatInt(d.cfg.ScratchBytes, 10)+",mode=0700,uid="+sandboxID+",gid="+sandboxID,
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		"--network="+cmp.Or(job.Gateway.Network, NoNetwork),
@@ -173,6 +173,7 @@ func (d *Docker) runArgs(job Job, name string, labels []string, envNames []strin
 		args = append(args, "--env="+env)
 	}
 	return append(args,
+		"--sysctl=net.ipv6.conf.all.disable_ipv6=1",
 		"--ipc=private",
 		"--pids-limit="+strconv.Itoa(d.cfg.PIDs),
 		"--memory="+strconv.FormatInt(d.cfg.MemoryBytes, 10),

@@ -284,3 +284,26 @@ func TestReadResultRefusesInvalidEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckPatchSentRefusesReplacingFilesTheSandboxNeverSaw(t *testing.T) {
+	dir := worktree(t)
+	mustWrite(t, filepath.Join(dir, ".env"), "SECRET=kept\n", 0o600)
+	sent := []sandbox.SourceFile{{Name: "README.md"}, {Name: "old.txt"}, {Name: "src/main.go"}}
+	allowed := readResult(t, file("patch/files/README.md", "new readme"), file("patch/files/brand-new.txt", "new"), file("patch/deleted.txt", "old.txt\n"))
+	if err := sandbox.CheckPatchSent(allowed, dir, sent); err != nil {
+		t.Fatalf("a patch over sent files and new paths was refused: %v", err)
+	}
+	for name, entries := range map[string][]rawEntry{
+		"write an unsent file":  {file("patch/files/.env", "SECRET=replaced\n")},
+		"delete an unsent file": {file("patch/deleted.txt", ".env\n")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := sandbox.CheckPatchSent(readResult(t, entries...), dir, sent); !errors.Is(err, sandbox.ErrUnsafe) {
+				t.Fatalf("CheckPatchSent error = %v, want %v", err, sandbox.ErrUnsafe)
+			}
+			if got := fileText(t, filepath.Join(dir, ".env")); got != "SECRET=kept\n" {
+				t.Fatalf(".env = %q", got)
+			}
+		})
+	}
+}

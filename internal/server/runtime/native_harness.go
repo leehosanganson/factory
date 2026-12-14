@@ -12,6 +12,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/harness/opencode"
 	"github.com/leehosanganson/factory/internal/harness/pi"
+	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -21,6 +22,10 @@ import (
 type nativeHarness struct {
 	adapter    string
 	executable string
+	// sandbox, when set, runs and checks the agent in the Worker's sandbox,
+	// which reaches models only through the model gateway. The executable
+	// and the Worker's own agent sign-ins are then unused.
+	sandbox *sandboxExecutor
 }
 
 func isNativeAdapter(adapter string) bool {
@@ -60,6 +65,9 @@ func (h nativeHarness) name() string {
 // runner builds the adapter for one job. The Codex, OpenCode and Gemini base URLs are
 // operator-only: they come from the Worker's own environment, never from the browser or Controller.
 func (h nativeHarness) runner(settings restapi.HarnessSettings, apiKey string) harness.Runner {
+	if h.sandbox != nil {
+		return sandboxAgent{executor: h.sandbox, adapter: h.adapter, provider: settings.Provider, model: settings.Model, apiKey: apiKey}
+	}
 	switch h.adapter {
 	case "claude":
 		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey}
@@ -77,6 +85,9 @@ func (h nativeHarness) runner(settings restapi.HarnessSettings, apiKey string) h
 }
 
 func (h nativeHarness) validate(ctx context.Context, settings restapi.HarnessSettings, apiKey string) error {
+	if h.sandbox != nil {
+		return h.sandbox.validate(ctx, h.adapter, settings, apiKey)
+	}
 	switch h.adapter {
 	case "claude":
 		return claude.Runner{Executable: h.executable, Model: settings.Model, APIKey: apiKey}.Validate(ctx, settings.Provider)
@@ -94,7 +105,8 @@ func (h nativeHarness) validate(ctx context.Context, settings restapi.HarnessSet
 // catalog; Claude Code's tier aliases always resolve to current models; Codex
 // offers the models its pinned CLI lists as API-supported; OpenCode offers the
 // models its pinned CLI bundles for Anthropic and OpenAI; Gemini CLI offers its
-// current Gemini models.
+// current Gemini models. A sandboxed Pi has no catalog on this host, so it
+// offers OpenCode's list for the same two providers.
 func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 	models := []restapi.HarnessModel{}
 	switch h.adapter {
@@ -115,6 +127,12 @@ func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 			models = append(models, restapi.HarnessModel{Provider: gemini.Provider, Model: model})
 		}
 	default:
+		if h.sandbox != nil {
+			for _, choice := range opencode.Models {
+				models = append(models, restapi.HarnessModel{Provider: choice.Provider, Model: choice.Model})
+			}
+			break
+		}
 		if output, err := pi.ListModels(ctx, h.executable); err == nil {
 			models = parseHarnessModels(output)
 		}
@@ -123,8 +141,12 @@ func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 }
 
 // apiKeyProviders are the providers whose browser-saved API key this harness
-// can use. Pi reads keys only from its own files, so it has none yet.
+// can use. Pi on the host reads keys only from its own files, so it has none
+// yet. A sandboxed agent uses the key for each provider the gateway serves it.
 func (h nativeHarness) apiKeyProviders() []string {
+	if h.sandbox != nil {
+		return sandbox.GatewayProviders(h.adapter)
+	}
 	switch h.adapter {
 	case "claude":
 		return []string{claude.Provider}
@@ -138,7 +160,12 @@ func (h nativeHarness) apiKeyProviders() []string {
 	return nil
 }
 
+// credentialsReady reports the Worker's own sign-in for the agent. A sandboxed
+// agent never uses it: only a key saved in the Controller makes it ready.
 func (h nativeHarness) credentialsReady() bool {
+	if h.sandbox != nil {
+		return false
+	}
 	switch h.adapter {
 	case "claude":
 		return claude.CredentialsReady()

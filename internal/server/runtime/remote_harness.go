@@ -12,6 +12,7 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
@@ -111,10 +112,22 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 		}
 	}
-	reply, err := runHarnessTask(ctx, runner, harness.Task{
+	harnessTask := harness.Task{
 		WorkDir: ws.WorktreePath, StateDir: stateDir,
 		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
-	})
+	}
+	var reply harness.Reply
+	var plan remoteCheckPlan
+	var sandboxChecks []sandbox.CheckResult
+	agent, sandboxed := runner.(sandboxAgent)
+	if sandboxed {
+		// The checks run in the sandbox right after the agent, so they are
+		// planned from the project as it was before the agent ran.
+		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
+		reply, sandboxChecks, err = agent.runAttempt(ctx, job.ID, claim.Attempt.Generation, harnessTask, sandboxCheckSpecs(plan), ws.OutputPath)
+	} else {
+		reply, err = runHarnessTask(ctx, runner, harnessTask)
+	}
 	if combine != nil {
 		// The helper files are not part of the result, so they go before checks and the result commit.
 		_ = os.RemoveAll(filepath.Join(ws.WorktreePath, projectsfolder.CombineDirName))
@@ -126,8 +139,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		// The source copies are not part of the result either.
 		removeNotebookSources(ws.WorktreePath)
 	}
-	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
-		client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		switch {
+		case sandboxed && !sandboxBlamesAgent(ctx, err):
+			// The sandbox, Docker, or the gateway failed, not the agent, so
+			// its model settings stay confirmed.
+			log.Printf("job %s failed in the sandbox infrastructure, not the agent: %v", job.ID, err)
+		case claim.Harness != nil:
+			client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
+		}
 	}
 	harnessSucceeded := err == nil
 	var awaitingAnswer *restjobs.AwaitingAnswer
@@ -137,13 +157,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
-	var plan remoteCheckPlan
-	if err == nil {
-		if notebook {
-			plan = notebookCheckPlan()
-		} else {
-			plan = planRemoteChecks(config, ws.WorktreePath, claim.ChecksPreset)
-		}
+	switch {
+	case err != nil:
+	case sandboxed && commandChecks(plan):
+		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
+	case sandboxed:
+		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
+		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
+	default:
+		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	}
 	// Changes are computed after checks, so advisory checks have already removed
@@ -205,6 +227,63 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence.AwaitingAnswer = awaitingAnswer
 	}
 	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication)
+}
+
+func attemptCheckPlan(config restserver.RemoteWorkerConfig, worktree, preset string, notebook bool) remoteCheckPlan {
+	if notebook {
+		return notebookCheckPlan()
+	}
+	return planRemoteChecks(config, worktree, preset)
+}
+
+// commandChecks reports whether plan runs programs, which a sandboxed Worker
+// runs only in the sandbox.
+func commandChecks(plan remoteCheckPlan) bool {
+	return len(plan.checks) > 0 && !plan.checks[0].Website
+}
+
+// sandboxHostCheckPlan is what a sandboxed Worker checks on its own host once
+// the patch is applied, when before, planned ahead of the agent, sent no
+// command into the sandbox. after is the plan for the changed project. A
+// command check never runs on the host, so a project that gained one keeps
+// before. The website check reads files only, so its pages are listed again.
+func sandboxHostCheckPlan(before, after remoteCheckPlan, worktree string) remoteCheckPlan {
+	switch {
+	case !commandChecks(after):
+		return after
+	case len(before.checks) > 0:
+		return websiteCheckPlan(worktree)
+	}
+	return before
+}
+
+func sandboxCheckSpecs(plan remoteCheckPlan) []sandbox.CheckSpec {
+	if !commandChecks(plan) {
+		return nil
+	}
+	specs := make([]sandbox.CheckSpec, len(plan.checks))
+	for i, check := range plan.checks {
+		specs[i] = sandbox.CheckSpec{Name: check.Name, Argv: check.Argv, Advisory: check.Advisory, TimeoutSeconds: max(1, int(remoteCheckTimeout/time.Second))}
+	}
+	return specs
+}
+
+// sandboxCheckEvidence records the outcomes the sandbox returned, which
+// runAttempt has matched to plan. A configured check that did not pass fails
+// the job, as on the host.
+func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (restjobs.VerificationEvidence, error) {
+	evidence := plan.evidence()
+	var err error
+	for i, result := range results {
+		evidence.Checks[i].Outcome = string(result.Outcome)
+		if result.Reason == sandbox.CheckMissingTool {
+			evidence.Checks[i].Detail = sandboxMissingToolDetail
+		}
+		if result.Outcome != sandbox.CheckPassed && !plan.checks[i].Advisory && err == nil {
+			err = errors.New("configured Worker check did not pass")
+		}
+	}
+	return evidence, err
 }
 
 // runHarnessTask runs task. When a resume finds no retained session, it starts
