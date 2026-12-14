@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,6 +57,9 @@ func agentHarness(ctx context.Context, _ sandbox.Job, workDir, resultDir string)
 type agentRun struct {
 	spec    sandbox.JobSpec
 	gateway gatewayAccess
+	// login is the operator's login as NAME=value, empty without one.
+	login   []string
+	secrets secrets
 	project string
 	state   string
 	home    string
@@ -76,11 +80,15 @@ func prepareRun(scratch, snapshot string) (*agentRun, error) {
 	if err != nil {
 		return nil, err
 	}
-	gateway, err := gatewayFromEnvironment(spec.Provider)
+	gateway, err := gatewayFromEnvironment(spec.Provider, spec.LoginEnv != nil)
 	if err != nil {
 		return nil, err
 	}
-	run := &agentRun{spec: spec, gateway: gateway, project: filepath.Join(scratch, "project"), state: filepath.Join(jobDir, "state"), home: filepath.Join(scratch, "home")}
+	login, err := loginFromEnvironment(spec.LoginEnv)
+	if err != nil {
+		return nil, err
+	}
+	run := &agentRun{spec: spec, gateway: gateway, login: login, secrets: newSecrets(gateway.token, login), project: filepath.Join(scratch, "project"), state: filepath.Join(jobDir, "state"), home: filepath.Join(scratch, "home")}
 	if err := os.Rename(snapshot, run.project); err != nil {
 		return nil, err
 	}
@@ -130,7 +138,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if err := becomeSubreaper(); err != nil {
 		return err
 	}
-	out := newResult(r.gateway.token)
+	out := newResult(r.secrets)
 	if r.spec.Mode == sandbox.ModeValidate {
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded}
 		if err := agent.validate(ctx); err != nil {
@@ -158,7 +166,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	out.text("logs/agent.txt", agentLog.String())
 	if runErr != nil {
-		fmt.Fprintf(os.Stderr, "factory-sandbox-helper: agent: %s\n", redact(runErr.Error(), r.gateway.token))
+		fmt.Fprintf(os.Stderr, "factory-sandbox-helper: agent: %s\n", r.secrets.redact(runErr.Error()))
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
 		out.addState(r.state)
 		return out.write(resultDir)
@@ -197,13 +205,13 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	if failure != "" {
 		// Only a successful run has a reply, and a run whose changes carried
-		// the token lists no project paths either.
+		// a secret lists no project paths either.
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: failure}
 		if failure == sandbox.ReasonResultTooLarge {
 			out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
 		}
 	} else {
-		out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.gateway.token))
+		out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.secrets))
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
 		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
 	}
@@ -219,7 +227,12 @@ type agentChoice struct {
 
 // agent builds the job's runner, pointed at the model gateway. The runners
 // are the ones a worker uses outside a sandbox; only their settings differ.
+// With an operator login, each runner gets the gateway only as its proxy and
+// the login as it is, and calls the provider's own API through the tunnel.
 func (r *agentRun) agent() (agentChoice, error) {
+	if r.login != nil {
+		return r.loginAgent()
+	}
 	spec, gw := r.spec, r.gateway
 	switch spec.Adapter {
 	case "claude":
@@ -237,7 +250,7 @@ func (r *agentRun) agent() (agentChoice, error) {
 		runner := opencode.Runner{Executable: "opencode", Provider: spec.Provider, Model: spec.Model, APIKey: gw.token, BaseURL: gw.openCodeURL()}
 		return agentChoice{runner, func(ctx context.Context) error { return runner.Validate(ctx, spec.Provider) }}, nil
 	case "pi":
-		agentDir, err := writePiConfig(r.home, spec.Provider, gw)
+		agentDir, err := writePiConfig(r.home, spec.Provider, map[string]string{"baseUrl": gw.baseURL, "apiKey": gw.token})
 		if err != nil {
 			return agentChoice{}, err
 		}
@@ -250,28 +263,99 @@ func (r *agentRun) agent() (agentChoice, error) {
 	return agentChoice{}, fmt.Errorf("agent %q cannot run in a sandbox", spec.Adapter)
 }
 
+// loginAgent builds the job's runner for an operator login. Its environment
+// adds only HTTPS_PROXY and the login to what the runner passes anyway, and
+// Codex's calls to hosts other than the model API are off.
+func (r *agentRun) loginAgent() (agentChoice, error) {
+	spec := r.spec
+	extra := append([]string{"HTTPS_PROXY=" + r.gateway.proxy}, r.login...)
+	switch spec.Adapter {
+	case "claude":
+		if err := os.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(r.state, "claude-config")); err != nil {
+			return agentChoice{}, err
+		}
+		runner := claude.Runner{Executable: "claude", Model: spec.Model, ExtraEnv: extra}
+		return agentChoice{runner, func(ctx context.Context) error { return runner.Validate(ctx, spec.Provider) }}, nil
+	case "codex":
+		runner := codex.Runner{Executable: "codex", Model: spec.Model, ExtraEnv: extra, DisableRemoteFeatures: true}
+		return agentChoice{runner, func(ctx context.Context) error { return runner.Validate(ctx, spec.Provider) }}, nil
+	case "opencode":
+		runner := opencode.Runner{Executable: "opencode", Provider: spec.Provider, Model: spec.Model, ExtraEnv: extra}
+		return agentChoice{runner, func(ctx context.Context) error { return runner.Validate(ctx, spec.Provider) }}, nil
+	case "pi":
+		// Pi reads the provider's key from models.json, as a literal, and
+		// calls the provider's own API since there is no baseUrl.
+		provider := map[string]string{}
+		if key := os.Getenv(gatewayRoutes[spec.Provider][1]); key != "" {
+			provider["apiKey"] = key
+		}
+		agentDir, err := writePiConfig(r.home, spec.Provider, provider)
+		if err != nil {
+			return agentChoice{}, err
+		}
+		if err := os.Setenv("PI_CODING_AGENT_DIR", agentDir); err != nil {
+			return agentChoice{}, err
+		}
+		runner := pi.Runner{Executable: "pi", Provider: spec.Provider, Model: spec.Model, ExtraEnv: extra}
+		return agentChoice{runner, runner.Validate}, nil
+	}
+	return agentChoice{}, fmt.Errorf("agent %q cannot run in a sandbox", spec.Adapter)
+}
+
 // gatewayAccess is the job's route to the model gateway: the provider's base
-// URL and the attempt-scoped token the sandbox backend passed in.
+// URL and the attempt-scoped token the sandbox backend passed in, or, with an
+// operator login, the gateway as an HTTPS proxy with the token as password.
 type gatewayAccess struct {
 	provider string
 	baseURL  string
+	proxy    string
 	token    string
 }
 
+// gatewayRoutes are the base URL and key variables the backend sets for each
+// provider without an operator login.
+var gatewayRoutes = map[string][2]string{"anthropic": {"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"}, "openai": {"OPENAI_BASE_URL", "OPENAI_API_KEY"}}
+
 // gatewayFromEnvironment reads the gateway route for provider. The backend
 // sets ANTHROPIC_BASE_URL to <gateway>/anthropic and OPENAI_BASE_URL to
-// <gateway>/openai/v1, each with the token as the matching API key.
-func gatewayFromEnvironment(provider string) (gatewayAccess, error) {
-	names := map[string][2]string{"anthropic": {"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"}, "openai": {"OPENAI_BASE_URL", "OPENAI_API_KEY"}}
-	pair, ok := names[provider]
+// <gateway>/openai/v1, each with the token as the matching API key. With an
+// operator login it sets only HTTPS_PROXY, http://factory:<token>@<gateway>.
+func gatewayFromEnvironment(provider string, login bool) (gatewayAccess, error) {
+	pair, ok := gatewayRoutes[provider]
 	if !ok {
 		return gatewayAccess{}, fmt.Errorf("no model gateway route for provider %q", provider)
+	}
+	if login {
+		proxy := os.Getenv("HTTPS_PROXY")
+		u, err := url.Parse(proxy)
+		if err != nil || proxy == "" || u.User == nil {
+			return gatewayAccess{}, errors.New("the sandbox has no model gateway proxy")
+		}
+		token, ok := u.User.Password()
+		if !ok || token == "" {
+			return gatewayAccess{}, errors.New("the sandbox has no model gateway proxy")
+		}
+		return gatewayAccess{provider: provider, proxy: proxy, token: token}, nil
 	}
 	access := gatewayAccess{provider: provider, baseURL: os.Getenv(pair[0]), token: os.Getenv(pair[1])}
 	if access.baseURL == "" || access.token == "" {
 		return gatewayAccess{}, errors.New("the sandbox has no model gateway access")
 	}
 	return access, nil
+}
+
+// loginFromEnvironment reads the operator's login variables, which the
+// backend copied by name from the worker's environment, as NAME=value.
+func loginFromEnvironment(names []string) ([]string, error) {
+	var login []string
+	for _, name := range names {
+		value := os.Getenv(name)
+		if value == "" {
+			return nil, fmt.Errorf("the sandbox has no value for operator login variable %s", name)
+		}
+		login = append(login, name+"="+value)
+	}
+	return login, nil
 }
 
 // openCodeURL is the base URL OpenCode's provider SDK expects: the Anthropic
@@ -283,16 +367,21 @@ func (g gatewayAccess) openCodeURL() string {
 	return g.baseURL
 }
 
-// writePiConfig writes Pi's agent folder under home: models.json points the
-// provider's built-in models at the gateway with the token, which Pi needs as
-// a literal because the runner passes it no key variables. The folder is
-// outside the state, so the token never returns to the worker.
-func writePiConfig(home, provider string, gw gatewayAccess) (string, error) {
+// writePiConfig writes Pi's agent folder under home: models.json overrides
+// the provider's built-in models with settings, such as the gateway and the
+// token, which Pi needs as a literal because the runner passes it no key
+// variables. The folder is outside the state, so no key in it ever returns
+// to the worker.
+func writePiConfig(home, provider string, override map[string]string) (string, error) {
 	dir := filepath.Join(home, ".pi", "agent")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	models := map[string]any{"providers": map[string]any{provider: map[string]string{"baseUrl": gw.baseURL, "apiKey": gw.token}}}
+	providers := map[string]any{}
+	if len(override) > 0 {
+		providers[provider] = override
+	}
+	models := map[string]any{"providers": providers}
 	// The gateway refuses protocol upgrades, so Pi uses server-sent events.
 	settings := map[string]any{"enableInstallTelemetry": false, "defaultProjectTrust": "never", "quietStartup": true, "transport": "sse"}
 	for name, value := range map[string]any{"models.json": models, "settings.json": settings} {
@@ -490,24 +579,50 @@ func runCheck(ctx context.Context, project string, env []string, check sandbox.C
 	}
 }
 
-// safeReply drops control characters other than line breaks and tabs, and the
-// gateway token should the agent echo it.
-func safeReply(text, token string) string {
+// safeReply drops control characters other than line breaks and tabs, and
+// any secret should the agent echo it.
+func safeReply(text string, s secrets) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
 			return -1
 		}
 		return r
-	}, redact(text, token))
+	}, s.redact(text))
 }
 
-// redact removes the gateway token from text the helper returns. The token
-// is attempt-scoped, but has no place in logs that outlive the attempt.
-func redact(text, token string) string {
-	if token == "" {
-		return text
+// secrets are the values the helper never returns: the gateway token, which
+// is attempt-scoped but has no place in logs that outlive the attempt, and
+// the values of an operator login. The longest come first, so a value that
+// holds another is removed whole.
+type secrets []secret
+
+type secret struct{ value, label string }
+
+func newSecrets(token string, login []string) secrets {
+	var s secrets
+	if token != "" {
+		s = append(s, secret{token, "[gateway token]"})
 	}
-	return strings.ReplaceAll(text, token, "[gateway token]")
+	for _, entry := range login {
+		if _, value, _ := strings.Cut(entry, "="); value != "" {
+			s = append(s, secret{value, "[operator login]"})
+		}
+	}
+	slices.SortStableFunc(s, func(a, b secret) int { return len(b.value) - len(a.value) })
+	return s
+}
+
+// redact replaces each secret in text with its label.
+func (s secrets) redact(text string) string {
+	for _, secret := range s {
+		text = strings.ReplaceAll(text, secret.value, secret.label)
+	}
+	return text
+}
+
+// in reports whether data holds any secret.
+func (s secrets) in(data []byte) bool {
+	return slices.ContainsFunc(s, func(secret secret) bool { return bytes.Contains(data, []byte(secret.value)) })
 }
 
 // result is the run's output. It is held in memory and written to the result
@@ -515,10 +630,10 @@ func redact(text, token string) string {
 // process there runs as the same user, so anything still running could write
 // into the result directory itself.
 type result struct {
-	token  string
-	files  []resultFile
-	budget resultBudget
-	status sandbox.Status
+	secrets secrets
+	files   []resultFile
+	budget  resultBudget
+	status  sandbox.Status
 }
 
 type resultFile struct {
@@ -534,13 +649,13 @@ type resultBudget struct {
 	bytes   int64
 }
 
-func newResult(token string) *result {
+func newResult(secrets secrets) *result {
 	limits := sandbox.ResultLimits()
-	return &result{token: token, budget: resultBudget{entries: limits.MaxEntries - resultReserveEntries, bytes: limits.MaxTotalBytes - resultReserve}}
+	return &result{secrets: secrets, budget: resultBudget{entries: limits.MaxEntries - resultReserveEntries, bytes: limits.MaxTotalBytes - resultReserve}}
 }
 
 func (r *result) text(name, content string) {
-	r.files = append(r.files, resultFile{name: name, data: []byte(redact(content, r.token))})
+	r.files = append(r.files, resultFile{name: name, data: []byte(r.secrets.redact(content))})
 }
 
 func (r *result) json(name string, value any) error {
@@ -552,18 +667,18 @@ func (r *result) json(name string, value any) error {
 	return nil
 }
 
-func (r *result) holdsToken(data []byte) bool {
-	return r.token != "" && bytes.Contains(data, []byte(r.token))
+func (r *result) holdsSecret(data []byte) bool {
+	return r.secrets.in(data)
 }
 
 // addPatch reads the changed files into the result with the list of deleted
 // ones. It returns a failure reason, and adds nothing, when the patch does
-// not fit the result limits or carries the gateway token anywhere: in a file,
+// not fit the result limits or carries a secret anywhere: in a file,
 // a file name, or a skipped path. It returns an error when a listed file can
 // no longer be read as a regular file in the project.
 func (r *result) addPatch(project string, changes projectChanges) (sandbox.Reason, error) {
 	for _, skip := range changes.skipped {
-		if r.holdsToken([]byte(skip.Path)) {
+		if r.holdsSecret([]byte(skip.Path)) {
 			return sandbox.ReasonTokenInChanges, nil
 		}
 	}
@@ -582,7 +697,7 @@ func (r *result) addPatch(project string, changes projectChanges) (sandbox.Reaso
 	}
 	defer root.Close()
 	for _, name := range changes.changed {
-		if r.holdsToken([]byte(name)) {
+		if r.holdsSecret([]byte(name)) {
 			return sandbox.ReasonTokenInChanges, nil
 		}
 		file, ok, err := readRegular(root, name, limits.MaxFileBytes)
@@ -592,7 +707,7 @@ func (r *result) addPatch(project string, changes projectChanges) (sandbox.Reaso
 		if !ok {
 			return sandbox.ReasonResultTooLarge, nil
 		}
-		if r.holdsToken(file.data) {
+		if r.holdsSecret(file.data) {
 			return sandbox.ReasonTokenInChanges, nil
 		}
 		file.name = sandbox.PatchFilesDir + "/" + name
@@ -607,7 +722,7 @@ func (r *result) addPatch(project string, changes projectChanges) (sandbox.Reaso
 }
 
 // addState adds the agent's state for the next job on the thread. A state
-// file that carries the gateway token is withheld; the rest of the state is
+// file that carries a secret is withheld; the rest of the state is
 // dropped when any of it cannot be read or it does not fit.
 func (r *result) addState(dir string) {
 	names, err := stateFiles(dir)
@@ -630,7 +745,7 @@ func (r *result) addState(dir string) {
 			r.status.StateDropped = true
 			return
 		}
-		if r.holdsToken([]byte(name)) || r.holdsToken(file.data) {
+		if r.holdsSecret([]byte(name)) || r.holdsSecret(file.data) {
 			withheld++
 			continue
 		}

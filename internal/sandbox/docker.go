@@ -195,7 +195,7 @@ func (d *Docker) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle
 	if !dockerJobIDPattern.MatchString(job.ID) || len(job.ID) > maxJobIDBytes || job.Generation < 0 {
 		return nil, errors.New("sandbox job needs an ID of letters, digits, '.', '_' or '-' and a non-negative generation")
 	}
-	env, err := d.gatewayEnv(job.Gateway)
+	env, err := d.gatewayEnv(job.Gateway, job.LoginEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -231,6 +231,7 @@ func (d *Docker) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle
 		name, _, _ := strings.Cut(entry, "=")
 		envNames = append(envNames, name)
 	}
+	envNames = append(envNames, job.LoginEnv...)
 	h.cmd = exec.Command(d.cfg.Binary, d.runArgs(job, h.name, h.labels, envNames)...)
 	if len(env) > 0 {
 		h.cmd.Env = dockerCLIEnv(env)
@@ -265,13 +266,23 @@ func (d *Docker) labels(jobID string, generation int64, run string) []string {
 	return append(labels, labelJob+"="+jobID, labelGeneration+"="+strconv.FormatInt(generation, 10), labelRun+"="+run)
 }
 
-// gatewayEnv checks the run's gateway access and its network, and returns the
-// container's whole added environment: the gateway's routes as the provider
-// SDKs' base URLs, and the attempt token as their key. The routes are the
-// model gateway's (internal/gateway). Without gateway access the run has no
-// network and no environment.
-func (d *Docker) gatewayEnv(access GatewayAccess) ([]string, error) {
+// gatewayEnv checks the run's gateway access, its network, and any login
+// names, and returns the container's added environment apart from the login:
+// the gateway's routes as the provider SDKs' base URLs, and the attempt token
+// as their key. The routes are the model gateway's (internal/gateway). With a
+// login it is only HTTPS_PROXY, the gateway with the token as its password,
+// so nothing points the agent away from its own login. Without gateway access
+// the run has no network and no environment.
+func (d *Docker) gatewayEnv(access GatewayAccess, login []string) ([]string, error) {
+	for _, name := range login {
+		if err := checkLoginName(name); err != nil {
+			return nil, err
+		}
+	}
 	if access == (GatewayAccess{}) {
+		if len(login) > 0 {
+			return nil, errors.New("an operator login needs the model gateway's tunnel")
+		}
 		return nil, nil
 	}
 	if !networkPattern.MatchString(access.Network) || access.Network == NoNetwork || access.Network == "host" || access.Network == "bridge" {
@@ -286,6 +297,10 @@ func (d *Docker) gatewayEnv(access GatewayAccess) ([]string, error) {
 	}
 	if err := d.checkNetwork(context.Background(), access.Network); err != nil {
 		return nil, err
+	}
+	if len(login) > 0 {
+		proxy := url.URL{Scheme: u.Scheme, User: url.UserPassword("factory", access.Token), Host: u.Host}
+		return []string{"HTTPS_PROXY=" + proxy.String()}, nil
 	}
 	return []string{
 		"ANTHROPIC_BASE_URL=" + access.URL + "/anthropic",

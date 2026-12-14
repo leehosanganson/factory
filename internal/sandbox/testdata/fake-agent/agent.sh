@@ -4,7 +4,9 @@
 # installs it as claude, codex, opencode and pi in a copy of the agent image.
 #
 # It finds the gateway address and token the way each agent does, makes one
-# request through the gateway, and replies with the answer. It then changes,
+# request through the gateway, and replies with the answer. With an operator
+# login, it has no gateway address: it calls the provider's own host with the
+# login through the gateway's tunnel, using tunnel.js beside it. It then changes,
 # adds and deletes a project file, adds a link the sandbox must not return,
 # appends a turn to its own session state, and speaks just enough of the
 # agent's output protocol for Factory's runner. A prompt containing "wait"
@@ -20,16 +22,25 @@ for arg in "$@"; do
   case "$arg" in model_providers.*) base=$(printf '%s' "$arg" | sed -n 's/.*base_url="\([^"]*\)".*/\1/p') ;; esac
 done
 case "$name" in
-claude) base=$ANTHROPIC_BASE_URL key=$ANTHROPIC_API_KEY ;;
+claude) base=${ANTHROPIC_BASE_URL:-} key=${ANTHROPIC_API_KEY:-${CLAUDE_CODE_OAUTH_TOKEN:-}} ;;
 codex) key=$CODEX_API_KEY ;;
 opencode)
-  base=$(printf '%s' "$OPENCODE_CONFIG_CONTENT" | sed -n 's/.*"baseURL":"\([^"]*\)".*/\1/p')
+  base=$(printf '%s' "${OPENCODE_CONFIG_CONTENT:-}" | sed -n 's/.*"baseURL":"\([^"]*\)".*/\1/p')
   key=${ANTHROPIC_API_KEY:-${OPENAI_API_KEY:-}} ;;
 pi)
   base=$(sed -n 's/.*"baseUrl":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
   key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json") ;;
 esac
+provider=
+prev=
+for arg in "$@"; do
+  [ "$prev" = "--provider" ] && provider=$arg
+  [ "$prev" = "--model" ] && case "$arg" in */*) provider=${arg%%/*} ;; esac
+  prev=$arg
+done
+case "$name" in claude) provider=anthropic ;; codex) provider=openai ;; esac
 case "$base" in
+"") answer=$(node "$(dirname "$0")/tunnel.js" "api.$provider.com" "$key") ;;
 */anthropic) answer=$(wget -q -O - --header "X-Api-Key: $key" --post-data '{}' "$base/v1/messages") ;;
 */anthropic/v1) answer=$(wget -q -O - --header "X-Api-Key: $key" --post-data '{}' "$base/messages") ;;
 *) answer=$(wget -q -O - --header "Authorization: Bearer $key" --post-data '{}' "$base/chat/completions") ;;

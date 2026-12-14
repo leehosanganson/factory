@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -37,6 +38,9 @@ type Runner struct {
 	// APIKey, when set, is the Anthropic API key the operator saved in the
 	// browser. It replaces any key or token in the Worker's own environment.
 	APIKey string
+	// ExtraEnv adds variables, such as a sandbox's proxy, to the environment
+	// Claude Code runs with. Claude Code's own variables take precedence.
+	ExtraEnv []string
 }
 
 // isolation keeps the operator's own Claude Code settings, skills, and MCP
@@ -74,7 +78,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd := exec.CommandContext(ctx, r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
-	cmd.Env = environment(r.APIKey)
+	cmd.Env = r.environment()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		group := -cmd.Process.Pid
@@ -125,7 +129,7 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	// Claude Code retries a rejected key for longer than this check's time
 	// limit, which would report a wrong key as a timeout. Tasks keep the
 	// default retries.
-	cmd.Env = append(environment(r.APIKey), "CLAUDE_CODE_MAX_RETRIES=2")
+	cmd.Env = append(r.environment(), "CLAUDE_CODE_MAX_RETRIES=2")
 	cmd.Stdout = output
 	cmd.Stderr = output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -166,12 +170,13 @@ func CredentialsReady() bool {
 
 // environment passes Claude Code only what it needs: its config directory,
 // credentials, and an optional endpoint. Update checks and telemetry are off.
-// A saved API key replaces the Worker's own key and sign-in token.
-func environment(apiKey string) []string {
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+// A saved API key replaces the Worker's own key and sign-in token. Any
+// ExtraEnv comes first, so these take precedence.
+func (r Runner) environment() []string {
+	env := append(slices.Clone(r.ExtraEnv), "PATH="+os.Getenv("PATH"), "HOME="+os.Getenv("HOME"), "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	names := []string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"}
-	if apiKey != "" {
-		env = append(env, "ANTHROPIC_API_KEY="+apiKey)
+	if r.APIKey != "" {
+		env = append(env, "ANTHROPIC_API_KEY="+r.APIKey)
 		names = []string{"CLAUDE_CONFIG_DIR", "ANTHROPIC_BASE_URL"}
 	}
 	for _, name := range names {

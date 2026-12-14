@@ -1,3 +1,5 @@
+//go:build e2efake
+
 // Command gateway-fixture runs the model gateway in front of a fake provider
 // for the Docker integration test. It is a test fixture, not a product
 // command, and calls no real provider.
@@ -7,15 +9,25 @@
 // output, and serves the gateway on :8080. Both gateway providers point at
 // one fake provider on loopback, which replies with what it saw: whether the
 // request carried the real key, and whether any header carried the token.
+//
+// With --tunnel it issues a tunnel grant instead, and routes every tunnel to
+// a fake provider on loopback that serves TLS, as though it were the
+// provider's API host. That one replies with the SHA-256 of the request's
+// key header, so the test can check the sandbox's own login arrived without
+// the fixture printing it, and whether any header carried the token. It
+// is built only with the e2efake build tag.
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"time"
@@ -26,6 +38,7 @@ import (
 func main() {
 	jobID := flag.String("job-id", "", "job the token is for")
 	generation := flag.Int64("generation", 0, "attempt the token is for")
+	tunnel := flag.Bool("tunnel", false, "issue a tunnel grant to a fake TLS provider")
 	flag.Parse()
 	key := os.Getenv("FIXTURE_UPSTREAM_KEY")
 	if key == "" || *jobID == "" {
@@ -64,10 +77,35 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if *tunnel {
+		provider := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			login := r.Header.Get("X-Api-Key")
+			if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+				login = bearer
+			}
+			sum := sha256.Sum256([]byte(login))
+			sawToken := false
+			for _, values := range r.Header {
+				for _, value := range values {
+					sawToken = sawToken || strings.Contains(value, token)
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{
+				"fake_provider": true,
+				"host":          r.Host,
+				"login_sha256":  hex.EncodeToString(sum[:]),
+				"saw_token":     sawToken,
+			})
+		}))
+		provider.StartTLS()
+		gateway.RouteTunnelsTo(gw, provider.Listener.Addr().String())
+	}
 	token, err = gw.Issue(gateway.Grant{
 		JobID: *jobID, Generation: *generation,
 		Providers: []gateway.Provider{gateway.Anthropic, gateway.OpenAI},
 		ExpiresAt: time.Now().Add(10 * time.Minute), MaxRequests: 10, MaxRequestBytes: 1 << 20,
+		Tunnel: *tunnel,
 	})
 	if err != nil {
 		log.Fatal(err)

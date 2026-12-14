@@ -878,3 +878,63 @@ func TestNewDockerRefusesUnsafeRuntimeWorkerAndGatewayNames(t *testing.T) {
 		t.Errorf("NewDocker refused a valid runtime, worker, and gateway: %v", err)
 	}
 }
+
+// In login mode the container gets the gateway only as an HTTPS proxy and the
+// operator's login by name: the docker CLI copies each value from the
+// worker's environment, so none is on the command line.
+func TestDockerPassesAnOperatorLoginByNameWithTheGatewayAsAProxy(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "ok")
+	const login = "sk-ant-oat01-operator-login-value"
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", login)
+	t.Setenv("HTTPS_PROXY", "http://corporate-proxy:3128")
+	job := testJob
+	job.Gateway = testGateway
+	job.Gateway.Network = "factory-gateway-net"
+	job.LoginEnv = []string{"CLAUDE_CODE_OAUTH_TOKEN"}
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), job, nil, t.TempDir()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "run-args"))
+	var envFlags []string
+	for _, arg := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if strings.HasPrefix(arg, "--env") || strings.HasPrefix(arg, "-e") {
+			envFlags = append(envFlags, arg)
+		}
+		if strings.Contains(arg, login) || strings.Contains(arg, testGateway.Token) {
+			t.Errorf("a secret is on the docker command line: %q", arg)
+		}
+	}
+	if want := []string{"--env=HTTPS_PROXY", "--env=CLAUDE_CODE_OAUTH_TOKEN"}; !slices.Equal(envFlags, want) {
+		t.Errorf("environment flags = %q, want exactly %q", envFlags, want)
+	}
+	env, _ := os.ReadFile(filepath.Join(dir, "container-env"))
+	want := "HTTPS_PROXY=http://factory:" + testGateway.Token + "@factory-model-gateway:8080\n" +
+		"CLAUDE_CODE_OAUTH_TOKEN=" + login + "\n"
+	if string(env) != want {
+		t.Fatalf("container environment:\n got %q\nwant %q", env, want)
+	}
+}
+
+func TestDockerRefusesAnUnsafeLoginOrOneWithoutTheGateway(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "ok")
+	d := newDocker(t, cfg)
+	for _, names := range [][]string{{"PATH"}, {"HTTPS_PROXY"}, {"FACTORY_TOKEN"}, {"bad name"}} {
+		job := testJob
+		job.Gateway = testGateway
+		job.Gateway.Network = "factory-gateway-net"
+		job.LoginEnv = names
+		if handle, err := d.Start(context.Background(), job, bytes.NewReader(nil)); err == nil {
+			handle.Cleanup()
+			t.Errorf("Start accepted login %q", names)
+		}
+	}
+	job := testJob
+	job.LoginEnv = []string{"ANTHROPIC_API_KEY"}
+	if handle, err := d.Start(context.Background(), job, bytes.NewReader(nil)); err == nil {
+		handle.Cleanup()
+		t.Error("Start accepted a login without gateway access")
+	}
+	if fakeCalls(t, dir, "run") != 0 {
+		t.Fatal("docker ran a container for a refused login")
+	}
+}

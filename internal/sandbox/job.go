@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -74,6 +75,9 @@ type JobSpec struct {
 	Resume     bool        `json:"resume,omitempty"`
 	ReplyLimit int         `json:"reply_limit,omitempty"`
 	Checks     []CheckSpec `json:"checks,omitempty"`
+	// LoginEnv names the operator's login variables the agent uses in place
+	// of the gateway's routes; see ValidateLogin. Only names travel here.
+	LoginEnv []string `json:"login_env,omitempty"`
 }
 
 // CheckSpec is one check command. A plan's checks are either all advisory,
@@ -102,6 +106,11 @@ func (s JobSpec) Validate() error {
 	if !harness.ValidChoice(s.Model) {
 		return errors.New("invalid sandbox job model")
 	}
+	if s.LoginEnv != nil {
+		if err := ValidateLogin(s.Adapter, s.LoginEnv); err != nil {
+			return err
+		}
+	}
 	switch s.Mode {
 	case ModeAgent:
 		if s.Prompt == "" || len(s.Prompt) > maxPromptBytes || !utf8.ValidString(s.Prompt) {
@@ -118,6 +127,48 @@ func (s JobSpec) Validate() error {
 		return nil
 	}
 	return fmt.Errorf("unknown sandbox job mode %q", s.Mode)
+}
+
+var loginNamePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+
+// ValidateLogin checks an operator login for adapter: the names of the
+// variables, in the worker's own environment, that hold the agent's native
+// login. The sandbox gets them by name, and reaches the providers only
+// through the gateway's tunnel. A name that would steer the sandbox, the
+// worker, or Docker is refused, and Codex must list CODEX_API_KEY, the only
+// variable it authenticates with.
+func ValidateLogin(adapter string, names []string) error {
+	if _, ok := gatewayProviders[adapter]; !ok {
+		return fmt.Errorf("agent %q cannot use an operator login in a sandbox", adapter)
+	}
+	if len(names) == 0 {
+		return errors.New("an operator login must name at least one environment variable")
+	}
+	for i, name := range names {
+		if err := checkLoginName(name); err != nil {
+			return err
+		}
+		if slices.Contains(names[:i], name) {
+			return fmt.Errorf("operator login variable %s is listed twice", name)
+		}
+	}
+	if adapter == "codex" && !slices.Contains(names, "CODEX_API_KEY") {
+		return errors.New("a Codex operator login must list CODEX_API_KEY, the only variable Codex authenticates with")
+	}
+	return nil
+}
+
+// checkLoginName refuses a login variable name that is not an upper-case
+// environment name, or that names the sandbox's own PATH, HOME, or proxy, a
+// provider endpoint, or a Factory or Docker setting.
+func checkLoginName(name string) error {
+	if !loginNamePattern.MatchString(name) {
+		return fmt.Errorf("operator login variable %q must be 1 to 64 upper-case letters, digits, or '_', starting with a letter", name)
+	}
+	if name == "PATH" || name == "HOME" || strings.HasPrefix(name, "FACTORY_") || strings.HasPrefix(name, "DOCKER_") || strings.HasSuffix(name, "_PROXY") || strings.HasSuffix(name, "_BASE_URL") {
+		return fmt.Errorf("operator login variable %s is reserved", name)
+	}
+	return nil
 }
 
 func validChecks(checks []CheckSpec) error {

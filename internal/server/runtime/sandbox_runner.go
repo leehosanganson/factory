@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -90,8 +91,29 @@ type sandboxExecutor struct {
 	maxRequests int
 	maxBytes    int64
 	runTimeout  time.Duration
+	// logins names, by adapter, the variables in the Worker's environment
+	// that hold an operator login. Such an agent uses its own login through
+	// the gateway's tunnel in place of a gateway key.
+	logins map[string][]string
 	// health is nil only in tests that do not check it.
 	health *sandboxHealth
+}
+
+// login returns the operator login names for adapter, or nil when it uses
+// gateway keys.
+func (e *sandboxExecutor) login(adapter string) []string {
+	return e.logins[adapter]
+}
+
+// missingLogin returns the first of names that has no value in the Worker's
+// environment, or "". Only presence is checked; values are never read here.
+func missingLogin(names []string) string {
+	for _, name := range names {
+		if os.Getenv(name) == "" {
+			return name
+		}
+	}
+	return ""
 }
 
 // healthy reports whether the sandbox's Docker host and gateway answered
@@ -177,13 +199,21 @@ func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfi
 		return err
 	}, time.Now)
 	executor := &sandboxExecutor{backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: dockerConfig.RunTimeout, health: health}
+	for adapter, login := range s.Logins {
+		if executor.logins == nil {
+			executor.logins = map[string][]string{}
+		}
+		executor.logins[adapter] = slices.Clone(login.Env)
+	}
 	return executor, docker, nil
 }
 
 // run sends files into a new sandbox on the attempt's own network, with a
-// gateway grant for this attempt only that carries apiKey, if any. The grant
-// is revoked and the network removed however the run ends, including a panic.
-// The returned bundle lies under staging.
+// gateway grant for this attempt only that carries apiKey, if any. With an
+// operator login in spec, the grant opens only the gateway's tunnel, carries
+// no key, and the sandbox gets the login's names. The grant is revoked and
+// the network removed however the run ends, including a panic. The returned
+// bundle lies under staging.
 func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int64, spec sandbox.JobSpec, apiKey string, files []sandbox.SourceFile, staging string) (sandbox.Bundle, sandbox.Result, error) {
 	network, removeNetwork, err := e.backend.attemptNetwork(ctx, jobID, generation)
 	if err != nil {
@@ -196,7 +226,10 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 	}()
 	provider := gateway.Provider(spec.Provider)
 	request := gateway.GrantRequest{JobID: jobID, Generation: generation, Providers: []gateway.Provider{provider}, TTLSeconds: int64((e.runTimeout + sandboxGrantSlack) / time.Second), MaxRequests: e.maxRequests, MaxRequestBytes: e.maxBytes}
-	if apiKey != "" {
+	switch {
+	case spec.LoginEnv != nil:
+		request.Tunnel = true
+	case apiKey != "":
 		request.Keys = map[gateway.Provider]string{provider: apiKey}
 	}
 	grant, err := e.grants.Issue(ctx, request)
@@ -212,7 +245,7 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 			log.Printf("gateway grant for job %s not revoked; it expires on its own", jobID)
 		}
 	}()
-	job := sandbox.Job{ID: jobID, Generation: generation, Gateway: sandbox.GatewayAccess{Network: network, URL: e.gatewayURL, Token: grant.Token}}
+	job := sandbox.Job{ID: jobID, Generation: generation, Gateway: sandbox.GatewayAccess{Network: network, URL: e.gatewayURL, Token: grant.Token}, LoginEnv: spec.LoginEnv}
 	bundle, err := sandbox.Run(ctx, e.backend, job, files, staging)
 	if err != nil {
 		return sandbox.Bundle{}, sandbox.Result{}, stoppedOr(ctx, fmt.Errorf("sandbox run: %w", err))
@@ -235,11 +268,14 @@ func stoppedOr(ctx context.Context, err error) error {
 }
 
 // validate checks in a new sandbox that adapter reaches its model through the
-// gateway with apiKey. Only JobFile goes in.
+// gateway with apiKey, or with its operator login. Only JobFile goes in.
 func (e *sandboxExecutor) validate(ctx context.Context, adapter string, settings restapi.HarnessSettings, apiKey string) error {
-	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeValidate, Adapter: adapter, Provider: settings.Provider, Model: settings.Model}
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeValidate, Adapter: adapter, Provider: settings.Provider, Model: settings.Model, LoginEnv: e.login(adapter)}
 	if !slices.Contains(sandbox.GatewayProviders(adapter), settings.Provider) {
 		return harness.ValidationError{Reason: harness.ReasonUnknownProvider}
+	}
+	if missingLogin(spec.LoginEnv) != "" {
+		return harness.ValidationError{Reason: harness.ReasonCredentialsUnavailable}
 	}
 	data, err := spec.Encode()
 	if err != nil {
@@ -302,9 +338,12 @@ func (sandboxAgent) Run(context.Context, harness.Task) (harness.Reply, error) {
 // A resume that finds no session retries once without memory inside the
 // sandbox, as the native harness does on the host.
 func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation int64, task harness.Task, checks []sandbox.CheckSpec, outputDir string) (harness.Reply, []sandbox.CheckResult, error) {
-	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: task.Prompt, Resume: task.Resume, ReplyLimit: task.ReplyLimit, Checks: checks}
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: task.Prompt, Resume: task.Resume, ReplyLimit: task.ReplyLimit, Checks: checks, LoginEnv: a.executor.login(a.adapter)}
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, nil, err
+	}
+	if name := missingLogin(spec.LoginEnv); name != "" {
+		return harness.Reply{}, nil, fmt.Errorf("operator login variable %s has no value in the Worker's environment", name)
 	}
 	scratch, err := os.MkdirTemp(outputDir, ".sandbox-")
 	if err != nil {
@@ -385,15 +424,31 @@ func keepSandboxLogs(bundle sandbox.Bundle, outputDir string) {
 }
 
 // warnSandboxSettings logs, once at start, the settings a sandboxed Worker
-// ignores or that commonly fail in the sandbox.
+// ignores or that commonly fail in the sandbox, and each agent whose operator
+// login the sandbox exposes to job code.
 func warnSandboxSettings(config restserver.RemoteWorkerConfig) {
+	var logins map[string]restserver.RemoteSandboxLogin
+	if config.Sandbox != nil {
+		logins = config.Sandbox.Logins
+	}
 	for _, profile := range config.HarnessProfiles {
-		if profile.Adapter == "claude" && claude.CredentialsReady() {
+		if profile.Adapter == "claude" && logins["claude"].Env == nil && claude.CredentialsReady() {
 			log.Print("sandbox: the Worker's own Claude sign-in is ignored; save an Anthropic API key in Settings for sandboxed Claude Code")
 			break
 		}
 	}
-	if !config.RequireHarnessCredentials() {
+	gatewayKeys := false
+	warned := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(config.HarnessProfiles)) {
+		adapter := config.HarnessProfiles[name].Adapter
+		if logins[adapter].Env == nil {
+			gatewayKeys = true
+		} else if !warned[adapter] {
+			warned[adapter] = true
+			log.Printf("sandbox: %s uses an operator login; job code in the sandbox can read it", nativeHarness{adapter: adapter}.name())
+		}
+	}
+	if gatewayKeys && !config.RequireHarnessCredentials() {
 		log.Print("sandbox: require_harness_credentials is off, so no API key saved in Settings reaches the gateway; the gateway's own key files must serve every model request")
 	}
 	if len(config.VerificationChecks) > 0 {
