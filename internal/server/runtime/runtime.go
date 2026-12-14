@@ -98,6 +98,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	if err != nil {
 		return err
 	}
+	if err := restweb.ValidatePublicMode(); err != nil {
+		return err
+	}
 	if err := restweb.SetupAccountFromEnvironment(config.WebUI.SetupDirectory, config.WebUI.OperatorID); err != nil {
 		return err
 	}

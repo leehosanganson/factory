@@ -43,6 +43,7 @@ func TestPreviewRequestBoundary(t *testing.T) {
 		{"ipv6", "[::1]:1234", "[::1]:8080", "/ui/preview", "GET", 200},
 		{"remote peer", "192.0.2.1:1234", "localhost", "/ui/preview", "GET", 404},
 		{"external authority", "127.0.0.1:1234", "external.example", "/ui/preview", "GET", 404},
+		{"public name through the proxy", "172.18.0.5:1234", "factory.example.com", "/ui/preview", "GET", 404},
 		{"query", "127.0.0.1:1234", "localhost", "/ui/preview?task=secret", "GET", 404},
 		{"other path", "127.0.0.1:1234", "localhost", "/ui/preview/", "GET", 404},
 		{"mutation", "127.0.0.1:1234", "localhost", "/ui/preview", "POST", 405},

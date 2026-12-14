@@ -1,0 +1,18 @@
+# Public mode: `make up` adds this file when FACTORY_PUBLIC=1. Caddy gets a
+# trusted certificate for FACTORY_UI_HOSTNAME and serves it on ports 80 and
+# 443, and the Controller refuses to start without a valid name and an admin
+# account. See "Put Factory on the internet" in
+# docs/features/compose-local-control-plane.md. `!override` needs Docker
+# Compose 2.24.4 or later; `make up` checks it.
+services:
+  ui:
+    command: ["caddy", "run", "--config", "/etc/caddy/public.Caddyfile", "--adapter", "caddyfile"]
+    ports: !override
+      - "${FACTORY_UI_BIND:-127.0.0.1}:80:80"
+      - "${FACTORY_UI_BIND:-127.0.0.1}:443:443"
+    environment:
+      FACTORY_ACME_EMAIL: ${FACTORY_ACME_EMAIL:-}
+
+  controller:
+    environment:
+      FACTORY_PUBLIC: "1"

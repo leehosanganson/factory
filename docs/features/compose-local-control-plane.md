@@ -78,10 +78,36 @@ The desktop launcher reads `FACTORY_UI_BIND` and `FACTORY_UI_HOSTNAME` from the 
 
 Cautions:
 
-- Never expose Factory to the public internet. The local CA, the small local rate limit and the single-operator model are for a private network, not for strangers.
+- Local mode stays private by default: the UI listens on loopback only, and the steps above share it with a local CA on a network you trust. Do not open the local-mode UI port to the internet. To serve strangers' networks, such as phones on mobile data, use [public mode](#put-factory-on-the-internet) instead, which adds a trusted certificate and the protections listed there.
 - Allow the UI port only from your teammates' network or Tailscale, with a firewall or the router, and not from the whole internet.
 - A teammate with an account can start work that runs in the Worker on this computer, with the projects folder mounted, so add only people you trust.
 - On Docker Desktop, containers can reach this computer's loopback ports, so sign-in must stay required there as well.
+
+## Put Factory on the internet
+
+Public mode runs Factory as an internet service at your own domain, such as `https://factory.example.com`, so teammates and phones open it with a trusted certificate and no certificate steps. Caddy gets the certificate from Let's Encrypt automatically and renews it, serves Factory on port 443, and redirects `http://` on port 80 to `https://`. Run it on a server with a public address and Docker Compose 2.24.4 or later; in public mode `make up` checks the version and stops on an older one. Local mode, the default, is unchanged.
+
+1. Point your domain's DNS at this server and open ports 80 and 443. Add an `A` record (or `AAAA` for IPv6) for the name, such as `factory.example.com`, with the server's public address, and allow ports 80 and 443 in the server's firewall. Let's Encrypt checks the name over these ports before it issues the certificate.
+2. Set `FACTORY_UI_HOSTNAME`, `FACTORY_PUBLIC=1` and `FACTORY_UI_BIND=0.0.0.0` in `.env` in the project folder. Write `FACTORY_PUBLIC=1` exactly, without quotes or trailing spaces; `make up` stops with "FACTORY_PUBLIC must be 0 or 1 (no quotes)." for any other value except empty. A non-empty `FACTORY_PUBLIC` in the shell environment wins over `.env`, so `FACTORY_PUBLIC=0 make up` starts local mode for one run; an empty one falls back to `.env`. If `FACTORY_UI_BIND` is still a loopback address, `make up` warns that Factory is reachable only from this computer. `FACTORY_UI_HOSTNAME` takes the name alone, such as `factory.example.com`, under the same rules as in [Share Factory with teammates](#share-factory-with-teammates). Optionally set `FACTORY_ACME_EMAIL` to an address for certificate notices. If `.env` does not exist yet, run `make up` once first to create it; that start serves Factory on this computer only.
+3. Create the admin account with the env vars. Save a password of at least 16 characters in `.local/factory-runtime/setup/admin-password`, and set `FACTORY_ADMIN_USERNAME` and `FACTORY_ADMIN_PASSWORD_FILE=/var/lib/factory/setup/admin-password` in `.env`. Later starts leave the account unchanged.
+4. Run `make up`. With `FACTORY_PUBLIC=1` it adds `docker-compose.public.yaml`, which publishes ports 80 and 443 and starts Caddy with `scripts/web-service.public.Caddyfile`. Factory gets a trusted certificate automatically; the first start can take a minute while Let's Encrypt checks the name. `FACTORY_UI_PORT` is not used in public mode.
+5. Open it on your phone and sign in. Teammates open `https://<name>/ui`; add them in **Settings > Teammate accounts**.
+
+Public mode adds these protections:
+
+- The Controller refuses to start without a valid `FACTORY_UI_HOSTNAME`. An empty name, `localhost` and IP addresses are refused, and the log says why.
+- The Controller refuses to start without an admin account from the environment, with "Factory will not start publicly without an admin account. Set FACTORY_ADMIN_USERNAME and FACTORY_ADMIN_PASSWORD_FILE.", so a stranger can never reach a first-run setup page.
+- Sign-in is always required. `FACTORY_SIGN_IN=off` is ignored, as for any teammate name.
+- Responses carry `Strict-Transport-Security: max-age=31536000`, so browsers use only `https://` for the name for a year.
+- Only the web proxy publishes ports. The Controller and the database stay on Compose's internal networks, and the local status preview at `/ui/preview` answers only on the Controller's own loopback address, so the public name gets `404`.
+
+Not yet protected:
+
+- Password sign-in is limited per client address and per username, and a browser that has signed in before can still sign in while its username is locked; see [sign-in limits](rest-web-ui.md) for the details and the cases these limits do not cover. Some proxy setups make every client share one count, and the global limit of 30 checks a minute is shared by everyone; add rate limits in front of Factory if that matters to you.
+- The Worker runs agents with the projects folder mounted, so anyone with an account can read or change every project in it. Give accounts only to trusted teammates.
+- The desktop launcher does not offer public mode.
+
+To leave public mode, remove `FACTORY_PUBLIC` from `.env`, set `FACTORY_UI_BIND` back to `127.0.0.1` or remove it, and run `make up` again.
 
 ## Projects folder
 

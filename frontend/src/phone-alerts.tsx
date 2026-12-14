@@ -97,7 +97,7 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   async function oneTap(base = 'https://ntfy.sh') {
     const url = newAlertLink(base);
     moveTo.current = 'saved';
-    if (!await act({ action: 'save', url, origin: window.location.origin }, () => '')) {
+    if (!await act({ action: 'save', url, origin: window.location.origin, time_zone: browserTimeZone() }, () => '')) {
       moveTo.current = null;
       return;
     }
@@ -109,7 +109,7 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   async function saveLink(url: string) {
     setSetupLink('');
     moveTo.current = 'saved';
-    if (!await act({ action: 'save', url, origin: window.location.origin }, () => '')) {
+    if (!await act({ action: 'save', url, origin: window.location.origin, time_zone: browserTimeZone() }, () => '')) {
       moveTo.current = null;
       return;
     }
@@ -273,7 +273,7 @@ export function PhoneAlertsChoices({ s }: { s: PhoneAlertsState }) {
     {choice === 'own' ? <PhoneAlertsOwnServer s={s} onCancel={cancel}/> : choice ? <PhoneAlertsChat key={choice} s={s} kind={choice} onCancel={cancel}/> : null}
     <div className="phone-alerts-public">
       <p><strong>Quick setup through the public ntfy.sh service</strong></p>
-      <p className="phone-alerts-privacy">Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished or needs your answer.</p>
+      <p className="phone-alerts-privacy">Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.</p>
       <p>Factory makes a hard-to-guess link, saves it, and shows a code to scan with the free ntfy app.</p>
       <div className="notify-actions"><button className="secondary" type="button" disabled={s.busy} onClick={() => void s.oneTap()}>Set up with ntfy.sh</button></div>
     </div>
@@ -305,6 +305,11 @@ function ownServerPrivacy(host: string) {
   return isPrivateHost(name) ? `${line} Your phone must be on the same network as this server, or reach it another way, to get alerts.` : line;
 }
 
+// browserTimeZone is this browser's time zone. Notebook reminders are sent at 8:00 in it.
+function browserTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+}
+
 // PhoneAlertsSaved is the saved panel, shown inside the phone card once a link is set.
 // The privacy line follows the host that was saved, so it never names ntfy.sh for another server.
 export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
@@ -312,13 +317,14 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   if (!status?.configured) return null;
   const host = (status.host || '').toLowerCase().replace(/\.+$/, '');
   const publicRelay = status.service === 'ntfy' && publicNtfyHost(host);
-  const privacy = publicRelay ? 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your request or notebook: they only say that work finished or needs your answer. For alerts that name the request, choose Change link and paste a Slack or Discord link.'
+  const privacy = publicRelay ? 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your request or notebook: they only say that work finished, needs your answer, or a dated note is due. For alerts that name the request, choose Change link and paste a Slack or Discord link.'
     : status.service === 'ntfy' && host ? ownServerPrivacy(host)
     : status.service === 'slack' ? 'Messages go through Slack and name your request. Keep the link private.'
     : status.service === 'discord' ? 'Messages go through Discord and name your request. Keep the link private.'
     : '';
   return <div className="phone-alerts phone-alerts-saved" ref={savedPanel} tabIndex={-1}>
     <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
+    <p>Factory also reminds your phone at 8:00 in the morning on the day a notebook line is dated. To date a line, type @ and the date (year-month-day), like @2026-12-18.</p>
     <div className="phone-alerts-links">
       <button type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
       <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>
@@ -352,7 +358,7 @@ export function PhoneAlertsSetup({ s }: { s: PhoneAlertsState }) {
         <li>Open the app, tap the + button, and subscribe to a new topic. Give it a name that is hard to guess, like a password, and write the name down.</li>
         <li>Paste the link below. It is <code>https://ntfy.sh/</code> followed by that name.</li>
       </ol>
-      <p className="phone-alerts-privacy"><strong>Keep the link private.</strong> Anyone who knows it can read the messages, and each message includes the request's title, except on ntfy.sh, where messages only say that work finished or needs your answer. Factory stores the link encrypted and does not show it again.</p>
+      <p className="phone-alerts-privacy"><strong>Keep the link private.</strong> Anyone who knows it can read the messages, and each message includes the request's title, except on ntfy.sh, where messages only say that work finished, needs your answer, or a dated note is due. Factory stores the link encrypted and does not show it again.</p>
       <label htmlFor="phone-alert-link">Alert link</label>
       <input ref={field} id="phone-alert-link" name="url" type="url" required maxLength={2048} placeholder="https://ntfy.sh/your-topic-name" autoComplete="off" spellCheck={false}/>
       <p className="muted phone-alerts-hint">Your team uses Slack or Discord? Paste the link the chat gives you for incoming messages (Slack and Discord call it a "webhook" link) instead.</p>
