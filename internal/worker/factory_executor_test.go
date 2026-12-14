@@ -1627,3 +1627,92 @@ func TestFactoryExecutorSuccessDoesNotDependOnAttemptCleanupMarker(t *testing.T)
 		t.Fatalf("attempt workspace unexpectedly got a cleanup marker: %q", manager.markedID)
 	}
 }
+
+func TestFactoryExecutorRunsProjectChecksInJobWorktreeAndNamesThemInPullRequest(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		checked     ProjectCheckResult
+		wantSummary string
+	}{
+		{name: "detected tests", checked: ProjectCheckResult{
+			Evidence: restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationPassed}}, Limitations: []string{restjobs.LimitationAgentNotVerdict}},
+			Names:    []string{"make test"},
+		}, wantSummary: "make test"},
+		{name: "owner checks it", checked: ProjectCheckResult{
+			Evidence:       restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationChecksChosenNone}},
+			NoChecksReason: "The project owner chose to check this change themselves.",
+		}, wantSummary: "The project owner chose to check this change themselves."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			agent := &executorTestAgent{createFileDuringStage: "implement"}
+			executor, workspace, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent)
+			var checkedIn string
+			executor.projectChecks = func(_ context.Context, job restjobs.Snapshot, worktree string) (ProjectCheckResult, error) {
+				checkedIn = worktree
+				return tt.checked, nil
+			}
+			var evidence restjobs.VerificationEvidence
+			executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, recorded restjobs.VerificationEvidence) error {
+				evidence = recorded
+				return nil
+			}
+			executor.server.Provider.Repositories = map[string]string{"trusted": "acme/widget"}
+			executor.server.Provider.BaseBranch = "main"
+			var summary string
+			executor.provider = testJobPublisher(func(_ context.Context, request restprovider.PublishRequest) (restprovider.Outcome, error) {
+				summary = request.Summary
+				return restprovider.Outcome{Provider: "github", Repository: "acme/widget", Number: 1, URL: "https://github.com/acme/widget/pull/1", Branch: request.Branch, Commit: request.Commit, State: "open"}, nil
+			})
+			result := executor.Execute(context.Background(), executorJob("do work"), executorAttempt())
+			if result.Err != nil {
+				t.Fatalf("Execute() error = %v", result.Err)
+			}
+			if checkedIn != workspace.workspace.WorktreePath {
+				t.Fatalf("project checks ran in %q, want job worktree %q", checkedIn, workspace.workspace.WorktreePath)
+			}
+			if fmt.Sprint(evidence) != fmt.Sprint(tt.checked.Evidence) {
+				t.Fatalf("recorded evidence = %+v, want %+v", evidence, tt.checked.Evidence)
+			}
+			if !strings.Contains(summary, tt.wantSummary) {
+				t.Fatalf("pull request summary lacks %q:\n%s", tt.wantSummary, summary)
+			}
+		})
+	}
+}
+
+func TestFactoryExecutorSkipsProjectChecksWhenOperatorChecksAreConfigured(t *testing.T) {
+	agent := &executorTestAgent{}
+	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent, []string{"true"})
+	called := false
+	executor.projectChecks = func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error) {
+		called = true
+		return ProjectCheckResult{}, nil
+	}
+	if err := executeFactoryForTest(executor, context.Background(), executorJob("do work"), executorAttempt()); err != nil {
+		t.Fatalf("Execute() error = %v", err)
+	}
+	if called {
+		t.Fatal("project checks ran although operator verification checks are configured")
+	}
+}
+
+func TestFactoryExecutorFailsJobWhenProjectChecksReturnError(t *testing.T) {
+	agent := &executorTestAgent{}
+	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent)
+	want := restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{{Name: "website", Outcome: restjobs.VerificationNotCompleted}}, Limitations: []string{restjobs.LimitationAgentNotVerdict}}
+	executor.projectChecks = func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error) {
+		return ProjectCheckResult{Evidence: want}, errors.New("private check failure detail")
+	}
+	var evidence restjobs.VerificationEvidence
+	executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, recorded restjobs.VerificationEvidence) error {
+		evidence = recorded
+		return nil
+	}
+	err := executor.Execute(context.Background(), executorJob("do work"), executorAttempt()).Err
+	if !errors.Is(err, errExecutionFailed) || strings.Contains(err.Error(), "private") {
+		t.Fatalf("Execute() error = %v, want generic failure", err)
+	}
+	if fmt.Sprint(evidence) != fmt.Sprint(want) {
+		t.Fatalf("recorded evidence = %+v, want %+v", evidence, want)
+	}
+}
