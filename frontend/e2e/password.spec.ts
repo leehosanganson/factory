@@ -15,6 +15,7 @@ test('configured password login preserves roles and sign-out login mode', async 
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Tasks and schedules', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -23,5 +24,6 @@ test('configured password login preserves roles and sign-out login mode', async 
   await page.getByLabel('Username', { exact: true }).fill('operator');
   await page.getByLabel('Password', { exact: true }).fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toBeVisible();
 });
