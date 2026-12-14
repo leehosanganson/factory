@@ -17,6 +17,12 @@ export async function expectNoHorizontalScroll(page: Page) {
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+// settle waits for two animation frames, so a screenshot taken right after a viewport or colour-scheme change shows
+// the new layout fully painted, not a part of the page still blank from the previous frame.
+export async function settle(page: Page) {
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+}
+
 // Every control and link on the notebook screen is at least 44px tall, measured in one evaluate.
 export async function expectTapTargets(page: Page) {
   const targets = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.back-link, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).map((element) => ({
@@ -38,6 +44,7 @@ export async function checkScreen(page: Page, state: string, options: { tap?: bo
     await page.emulateMedia({ colorScheme: scheme });
     for (const size of widths) {
       await page.setViewportSize({ width: size.width, height: size.height });
+      await settle(page);
       await expectNoHorizontalScroll(page);
       if (tap) await expectTapTargets(page);
       await expectNoBannedNotebookWords(page, scope);
@@ -61,6 +68,7 @@ export async function cropScreen(page: Page, region: Locator, state: string, opt
     for (const size of widths) {
       await page.setViewportSize({ width: size.width, height: size.height });
       await region.scrollIntoViewIfNeeded();
+      await settle(page);
       mkdirSync(dir, { recursive: true });
       await region.screenshot({ path: `${dir}/${state}-crop-${label}${size.name}.png` });
     }

@@ -414,3 +414,36 @@ for (const scheme of schemes) {
     expect(ring.outlineWidth).toBeGreaterThanOrEqual(2);
   });
 }
+
+// Axe skips disabled controls and placeholders, so these are measured directly from computed colours in dark mode:
+// a disabled button's edge against the page behind it (3:1, the non-text contrast level) and placeholder text
+// against its field (4.5:1).
+test('Settings in dark mode keeps disabled button edges and placeholder text readable', async ({ page }, testInfo) => {
+  const fixture = await runtimeFixture(testInfo);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await pages.find((target) => target.name === 'settings')!.open(page, fixture);
+  const save = page.getByRole('button', { name: 'Save, test and use this model', exact: true });
+  await expect(save).toBeDisabled();
+  const measured = await save.evaluate((button) => {
+    const rgb = (value: string) => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+    const luminance = (colour: number[]) => {
+      const [r, g, b] = colour.map((value) => { const v = value / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a: number[], b: number[]) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const behind = (element: Element | null) => {
+      for (let e = element; e; e = e.parentElement) { const colour = getComputedStyle(e).backgroundColor; if (!/rgba\(.*,\s*0\)$|transparent/.test(colour)) return rgb(colour); }
+      return [255, 255, 255];
+    };
+    const style = getComputedStyle(button);
+    const edge = rgb(style.boxShadow.match(/rgba?\([^)]+\)/)?.[0] ?? style.borderTopColor);
+    const field = document.getElementById('harness-model')!;
+    return {
+      edge: ratio(edge, behind(button.parentElement)),
+      placeholder: ratio(rgb(getComputedStyle(field, '::placeholder').color), behind(field)),
+    };
+  });
+  expect(measured.edge).toBeGreaterThanOrEqual(3);
+  expect(measured.placeholder).toBeGreaterThanOrEqual(4.5);
+});
