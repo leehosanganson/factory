@@ -28,6 +28,10 @@ import type { Thread, ThreadRequest } from './thread-board';
 
 // workStatus names one request's state in the words the board uses.
 const workStatus = (status: string) => status === 'succeeded' ? 'Finished' : statusWords(status);
+// A Job the server marks interrupted is still recorded as running, but a restart cut it off and Factory does not run it again by itself.
+const interruptedWords = 'Factory lost track of this while it was running, for example after a restart, so it did not finish.';
+const jobStatusWords = (job: Job) => job.interrupted ? 'Did not finish' : workStatus(job.status);
+const jobStatusClass = (job: Job) => job.interrupted ? 'failed' : job.status === 'succeeded' ? 'finished' : job.status;
 import { SchedulePicker, describeCron } from './schedule-words';
 import { clearUnsentText, loadFollowup, saveFollowup } from './draft-storage';
 import { StopRequest } from './stop-request';
@@ -37,7 +41,7 @@ import { FolderProjectsContext } from './repository-field';
 import './style.css';
 
 type Session = { repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; must_change_password?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
-type Job = { agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] } };
+type Job = { interrupted?: boolean; agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
 const limitationWords: Record<string, string> = {
@@ -56,6 +60,8 @@ const stateWords: Record<string, string> = { started: 'started', completed: 'don
 function progressLine(job: Job) {
   // While a stop is being applied, the stop status is the only progress to show.
   if (job.stopping) return null;
+  // An interrupted Job is not being worked on, so it gets no progress line.
+  if (job.interrupted) return null;
   if (job.status === 'queued') return 'Waiting to start. Factory will pick this up shortly.';
   if (job.status !== 'running') return null;
   const step = job.recorded_progress;
@@ -92,14 +98,14 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean) {
   const look = job.pull_request ? 'Open the pull request and read the changes before you merge it.' : job.changes?.length ? 'Read the changes under "What changed" below and confirm they do what you asked.' : 'Look at the project and confirm the work is there.';
   return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
 }
-// stoppedNextStep gives a failed or stopped request one thing the owner can do now. It only points at Continue this request when that box is on the page, and at Start again when that button is.
+// stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It only points at Continue this request when that box is on the page, and at Start again when that button is.
 function stoppedNextStep(job: Job, canContinue: boolean, canStartAgain: boolean) {
   const reply = job.reply ? 'Read the agent\'s reply above to see how far it got. ' : '';
   if (!canContinue) return `${reply}This request is closed, so start a new request to try again.`;
   if (canStartAgain) return job.status === 'canceled' ? `${reply}Select Start again to send the same request again, or use Continue this request below to carry on or say what to do differently.` : `${reply}Select Start again to send the same request again, or use Continue this request below to say what to do differently.`;
   return job.status === 'canceled' ? `${reply}To carry on, use Continue this request below.` : `${reply}To try again, use Continue this request below. You can repeat the request or say what to do differently.`;
 }
-// StartAgain sends a failed or stopped request's own task again as a follow-up, so the owner does not retype it.
+// StartAgain sends a failed, stopped or interrupted request's own task again as a follow-up, so the owner does not retype it.
 function StartAgain({ busy, start }: { busy: boolean; start: () => Promise<boolean> }) {
   const [error, setError] = useState('');
   async function click() {
@@ -1325,7 +1331,7 @@ function App() {
                       const jobStopping = !!job.stopping && (job.status === 'running' || job.status === 'queued');
                       const pendingAnswer = !!job.awaiting_answer && index === threadJobs.length - 1 && !thread.completed_at;
                       const answered = !!job.awaiting_answer && index < threadJobs.length - 1;
-                      const stoppedHere = (job.status === 'failed' || job.status === 'canceled') && index === threadJobs.length - 1;
+                      const stoppedHere = (job.status === 'failed' || job.status === 'canceled' || !!job.interrupted) && index === threadJobs.length - 1;
                       // Start again shows wherever Continue this request does, and repeats this attempt's own task.
                       const canStartAgain = stoppedHere && !thread.completed_at && !answerPending && !!threadRepository && !!job.specification?.task;
                       const startAgain = canStartAgain && (
@@ -1339,18 +1345,20 @@ function App() {
                           <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
                           {(threadJobs.length > 1 || job.status !== 'succeeded' || pendingAnswer) && (
                             <span
-                              className={`status ${jobStopping ? 'stopping' : pendingAnswer ? 'needs_answer' : job.status === 'succeeded' ? 'finished' : job.status}`}
+                              className={`status ${jobStopping ? 'stopping' : pendingAnswer ? 'needs_answer' : jobStatusClass(job)}`}
                             >
-                              {jobStopping ? 'Stopping' : pendingAnswer ? 'Needs your answer' : workStatus(job.status)}
+                              {jobStopping ? 'Stopping' : pendingAnswer ? 'Needs your answer' : jobStatusWords(job)}
                             </span>
                           )}
+                          {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
                           {progressLine(job) && !(job.status === 'queued' && index === threadJobs.length - 1) && (
                             <p className="muted">{progressLine(job)}</p>
                           )}
                           {job.agent && <p className="job-agent">Done by {job.agent}</p>}
                           {session.role === 'submitter' &&
                             index === threadJobs.length - 1 &&
-                            (job.status === 'queued' || job.status === 'running') && (
+                            (job.status === 'queued' || job.status === 'running') &&
+                            !job.interrupted && (
                               <StopRequest
                                 key={job.id}
                                 job={job}
@@ -1824,7 +1832,8 @@ function TeammateJobs({ jobs }: { jobs: Job[] }) {
     <div className="teammate-callout" role="note"><strong>Read only.</strong> A teammate made this request, so you can see its result but not change it.</div>
     {jobs.map((job, index) => <article className="thread-job teammate-job" key={job.id}>
       <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
-      <span className={`status ${job.status === 'succeeded' ? 'finished' : job.status}`}>{workStatus(job.status)}</span>
+      <span className={`status ${jobStatusClass(job)}`}>{jobStatusWords(job)}</span>
+      {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
       <span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span>
       {job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>{job.verification.checks?.map((check) => <Fragment key={check.name}><p>{checkSentence(check, false)}</p>{check.detail && <p className="check-detail">{check.detail}</p>}</Fragment>)}<CheckCommands checks={job.verification.checks}/></div>}
       {job.folder_result && !isNotebookJob(job) && !isUnfinishedJob(job) && <FolderResultLine jobID={job.id} result={job.folder_result} operator={false} csrf="" refresh={() => undefined}/>}

@@ -116,6 +116,8 @@ type ownerSpecification struct {
 type submitterThreadJobResponse struct {
 	submitterDashboardJobResponse
 	Specification ownerSpecification `json:"specification"`
+	// Interrupted is true while a running Job that a restart cut off waits for an operator.
+	Interrupted bool `json:"interrupted,omitempty"`
 }
 
 type submitterDashboardJobPageResponse struct {
@@ -187,6 +189,26 @@ func projectDashboardOperatorThreadJobs(jobs []restjobs.Snapshot, operatorID str
 		result = append(result, projectDashboardThreadJob(job))
 	}
 	return result
+}
+
+// interrupted reports whether job is still running only because a restart cut it
+// off. It uses the same recovery classification as the Thread status, so the Job
+// and the board card agree. Factory does not run such a Job again by itself.
+func (h *Handler) interrupted(job restjobs.Snapshot) bool {
+	classifier, ok := h.manager.(restjobs.RecoveryClassifier)
+	return ok && job.Status == restjobs.StatusRunning && classifier.RecoveryNeeded(job.ID)
+}
+
+// markInterrupted flags the owner's Jobs in an operator's thread detail; jobs
+// holds one projection per snapshot, in order.
+func (h *Handler) markInterrupted(jobs []any, snapshots []restjobs.Snapshot) []any {
+	for i, job := range jobs {
+		if owned, ok := job.(submitterThreadJobResponse); ok {
+			owned.Interrupted = h.interrupted(snapshots[i])
+			jobs[i] = owned
+		}
+	}
+	return jobs
 }
 
 func projectSubmitterThreadJob(job restjobs.Snapshot, statuses map[string]agentStatus) submitterThreadJobResponse {

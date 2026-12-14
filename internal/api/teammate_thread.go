@@ -60,6 +60,8 @@ type teammateThreadJobResponse struct {
 	PullRequest      *ownerPullRequest              `json:"pull_request,omitempty"`
 	Changes          []restjobs.ChangedFile         `json:"changes,omitempty"`
 	ChangesTruncated bool                           `json:"changes_truncated,omitempty"`
+	// Interrupted is true while a running Job that a restart cut off waits for an operator.
+	Interrupted bool `json:"interrupted,omitempty"`
 }
 
 // teammateThreadDetailResponse is a Thread a teammate can read. ReadOnly is always true.
@@ -95,7 +97,9 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, callerID string) teammateThreadDetailResponse {
 	jobs := make([]teammateThreadJobResponse, 0, len(snapshot.Jobs))
 	for index, job := range snapshot.Jobs {
-		jobs = append(jobs, projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1))
+		projected := projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1)
+		projected.Interrupted = h.interrupted(job)
+		jobs = append(jobs, projected)
 	}
 	row := teammateThreadRow{
 		dashboardThreadResponse: dashboardThreadResponse{
