@@ -3,8 +3,9 @@ import type { FormEvent, ReactNode } from 'react';
 import { Fragment, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ThreadBoard, statusWords, threadLabel, threadWords } from './thread-board';
-import { ThreadOwnerControl, usePeople, type OwnerFields } from './thread-owner';
-import { ThreadDueDateControl, type DueFields } from './thread-due-date';
+import { ThreadOwnerControl, ownerLabel, usePeople, type OwnerFields } from './thread-owner';
+import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
+import { PhoneFold, useNarrowScreen } from './phone-fold';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings } from './github-settings';
@@ -530,6 +531,7 @@ function App() {
   const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
   const people = usePeople(!!session.authenticated, session.csrf ?? '');
+  const narrow = useNarrowScreen();
   const [projectCursor, setProjectCursor] = useState('');
   const [projectHasMore, setProjectHasMore] = useState(false);
   const [projectStatus, setProjectStatus] = useState('');
@@ -1064,6 +1066,8 @@ function App() {
   const threadStopping = threadJobs.some((job) => job.stopping);
   const latestJob = threadJobs[threadJobs.length - 1];
   const threadWaiting = latestJob?.status === 'queued';
+  // The submitter, the owner or an operator may change the open request's owner and due date.
+  const threadMetaEditable = !!thread && (!threadReadOnly || session.role === 'operator' || thread.owner_mine === true);
   const answerPending = !!thread && !thread.completed_at && !!latestJob?.awaiting_answer;
   // While a follow-up waits for a Worker, its form stays folded until the owner asks for it. Holds the Thread id whose form was opened. The saved draft is restored whenever the textarea mounts.
   const [followupOpen, setFollowupOpen] = useState<string | null>(null);
@@ -1300,7 +1304,6 @@ function App() {
           Refresh
         </button>
       </div>
-      <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} />
       <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
         {notice}
       </div>
@@ -1406,27 +1409,35 @@ function App() {
                       {progressLine(latestJob)}
                     </p>
                   )}
-                  {thread && (
+                  {narrow && (
+                    <p className="thread-meta-line">
+                      Owner: {ownerLabel(thread)}
+                      {' · '}
+                      {thread.due_date ? <>Due date: <DueSummary due={thread.due_date} done={thread.status === 'done'} /></> : 'No due date'}
+                    </p>
+                  )}
+                  {/* On a phone the owner and due date editors fold away under one line, so the work comes first. */}
+                  <PhoneFold key={thread.id} className="thread-meta-fold" summary="Change owner or due date" fold={threadMetaEditable}>
                     <ThreadOwnerControl
                       threadID={thread.id}
                       fields={thread}
                       people={people}
-                      canChange={!threadReadOnly || session.role === 'operator' || thread.owner_mine === true}
+                      canChange={threadMetaEditable}
                       csrf={session.csrf || ''}
                       changed={(fields: OwnerFields) => applyOwner(thread.id, fields)}
+                      showLabel={!narrow}
                     />
-                  )}
-                  {thread && (
                     <ThreadDueDateControl
                       key={thread.id}
                       threadID={thread.id}
                       due={thread.due_date}
                       done={thread.status === 'done'}
-                      canChange={!threadReadOnly || session.role === 'operator' || thread.owner_mine === true}
+                      canChange={threadMetaEditable}
                       csrf={session.csrf || ''}
                       changed={(fields: DueFields) => applyDueDate(thread.id, fields)}
+                      showLabel={!narrow}
                     />
-                  )}
+                  </PhoneFold>
                   {threadReadOnly ? (
                     <TeammateJobs jobs={threadJobs} />
                   ) : (
@@ -1750,6 +1761,8 @@ function App() {
           </section>
         </div>
       </section>
+      {/* Notification choices follow the board and the request review, so on a phone the work is not pushed down. */}
+      <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} />
       <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />
       {session.role === 'submitter' && (
         <section className="panel threads-panel" aria-labelledby="inbox-title">
