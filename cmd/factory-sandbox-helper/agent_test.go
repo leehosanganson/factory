@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
@@ -36,7 +37,7 @@ name=$(basename "$0")
 printf '%s\n' "$@" > "$PWD/../$name.args"
 env > "$PWD/../$name.env"
 prompt=$(cat)
-key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN"
+key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$GEMINI_API_KEY"
 [ -z "$key" ] && key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
 echo "diagnostic: key=$key" >&2
 case "$prompt" in *fail*) exit 3 ;; esac
@@ -76,6 +77,11 @@ pi)
   for arg in "$@"; do [ "$prev" = "--session-dir" ] && dir=$arg; prev=$arg; done
   echo turn >> "$dir/1_thread.jsonl"
   echo "pi replied" ;;
+gemini)
+  sid=; prev=
+  for arg in "$@"; do case "$prev" in --session-id|--resume) sid=$arg ;; esac; prev=$arg; done
+  mkdir -p "$HOME/.gemini/tmp/chats" && echo turn >> "$HOME/.gemini/tmp/chats/s.json"
+  printf '{"session_id":"%s","response":"gemini replied"}\n' "$sid" ;;
 esac
 `
 
@@ -84,7 +90,7 @@ esac
 func agentEnv(t *testing.T) {
 	t.Helper()
 	bin := t.TempDir()
-	for _, name := range []string{"claude", "codex", "opencode", "pi"} {
+	for _, name := range []string{"claude", "codex", "opencode", "pi", "gemini"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(fakeAgent), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -94,6 +100,13 @@ func agentEnv(t *testing.T) {
 	t.Setenv("OPENAI_BASE_URL", gatewayHost+"/openai/v1")
 	t.Setenv("ANTHROPIC_API_KEY", gatewayToken)
 	t.Setenv("OPENAI_API_KEY", gatewayToken)
+	t.Setenv("GOOGLE_GEMINI_BASE_URL", gatewayHost+"/google")
+	t.Setenv("GEMINI_API_KEY", gatewayToken)
+	// Gemini's runner needs root-owned system settings, as the image ships;
+	// the fake agent does not read them.
+	settings := geminiSystemSettings
+	geminiSystemSettings = "/etc/passwd"
+	t.Cleanup(func() { geminiSystemSettings = settings })
 }
 
 // restoreHelperEnv restores, when t ends, the variables the helper sets for
@@ -210,6 +223,7 @@ func TestAgentModeReturnsTheChangesReplyAndState(t *testing.T) {
 		{"opencode", "openai", "opencode replied", "opencode-home/.local/share/opencode/s.json"},
 		{"pi", "anthropic", "pi replied", "1_thread.jsonl"},
 		{"pi", "openai", "pi replied", "1_thread.jsonl"},
+		{"gemini", "google", "gemini replied", "gemini-home/.gemini/tmp/chats/s.json"},
 	} {
 		t.Run(choice.adapter+"-"+choice.provider, func(t *testing.T) {
 			got := runAgent(t, agentJob(choice.adapter, choice.provider), baseProject, nil)
@@ -246,7 +260,8 @@ func TestAgentModeReturnsTheChangesReplyAndState(t *testing.T) {
 			if readText(t, filepath.Join(state, filepath.FromSlash(choice.state))) != "turn\n" {
 				t.Fatal("the agent's state did not come back")
 			}
-			if log := readText(t, filepath.Join(got.bundle.Dir, "logs", "agent.txt")); !strings.Contains(log, "diagnostic: key=[gateway token]") {
+			// Gemini's runner keeps no diagnostics, on a worker or here.
+			if log := readText(t, filepath.Join(got.bundle.Dir, "logs", "agent.txt")); choice.adapter != "gemini" && !strings.Contains(log, "diagnostic: key=[gateway token]") {
 				t.Fatalf("agent log = %q, want the diagnostic with the token removed", log)
 			}
 		})
@@ -277,6 +292,19 @@ func TestAgentModeTranslatesTheGatewayForEachAgent(t *testing.T) {
 		// The gateway carries no websockets, so Codex streams over HTTP.
 		if args := readText(t, filepath.Join(got.scratch, "codex.args")); !strings.Contains(args, `base_url="`+gatewayHost+`/openai/v1"`) || !strings.Contains(args, "supports_websockets=false") {
 			t.Fatalf("codex args = %q", args)
+		}
+	})
+	t.Run("gemini", func(t *testing.T) {
+		got := runAgent(t, agentJob("gemini", "google"), baseProject, nil)
+		env := environment(t, filepath.Join(got.scratch, "gemini.env"))
+		if env["GOOGLE_GEMINI_BASE_URL"] != gatewayHost+"/google" || env["GEMINI_API_KEY"] != gatewayToken || env["HTTPS_PROXY"] != "" {
+			t.Fatalf("gemini env = %v", env)
+		}
+		if env["HOME"] != filepath.Join(got.scratch, "job", "state", "gemini-home") || env["GEMINI_CLI_SYSTEM_SETTINGS_PATH"] != geminiSystemSettings {
+			t.Fatalf("gemini env = %v", env)
+		}
+		if args := readText(t, filepath.Join(got.scratch, "gemini.args")); !strings.Contains(args, "--model\ntest-model\n") {
+			t.Fatalf("gemini args = %q", args)
 		}
 	})
 	for provider, route := range map[string]struct{ key, url string }{
@@ -564,6 +592,40 @@ func TestAgentModeStartsANewConversationWhenTheSavedOneIsGone(t *testing.T) {
 	}
 }
 
+// Gemini keeps its session ID and history in the state, and starts a new
+// session when a resumed job brings none.
+func TestAgentModeResumesAGeminiSessionOrStartsANewOne(t *testing.T) {
+	agentEnv(t)
+	first := runAgent(t, agentJob("gemini", "google"), baseProject, nil)
+	state := map[string]string{}
+	for _, file := range first.bundle.Files {
+		if name, ok := strings.CutPrefix(file.Path, "state/"); ok {
+			state[name] = readText(t, filepath.Join(first.bundle.Dir, filepath.FromSlash(file.Path)))
+		}
+	}
+	id := strings.TrimSpace(state["gemini-session-id"])
+	if id == "" {
+		t.Fatalf("first run returned no session: %v", state)
+	}
+	spec := agentJob("gemini", "google")
+	spec.Resume = true
+	second := runAgent(t, spec, baseProject, state)
+	if args := readText(t, filepath.Join(second.scratch, "gemini.args")); !strings.Contains(args, "--resume\n"+id+"\n") {
+		t.Fatalf("second run args = %q, want --resume %s", args, id)
+	}
+	if readText(t, filepath.Join(second.bundle.Dir, "state", "gemini-home", ".gemini", "tmp", "chats", "s.json")) != "turn\nturn\n" {
+		t.Fatal("the resumed run did not continue the returned state")
+	}
+
+	fresh := runAgent(t, spec, baseProject, nil)
+	if fresh.result.Status.Outcome != sandbox.OutcomeSucceeded || fresh.result.Reply != "gemini replied" {
+		t.Fatalf("result = %+v", fresh.result)
+	}
+	if args := readText(t, filepath.Join(fresh.scratch, "gemini.args")); strings.Contains(args, "--resume") || !strings.Contains(args, "--session-id") {
+		t.Fatalf("args = %q, want a new session", args)
+	}
+}
+
 func TestAgentModeDropsStateTooLargeToReturn(t *testing.T) {
 	agentEnv(t)
 	spec := agentJob("claude", "anthropic")
@@ -714,7 +776,7 @@ const gatewayProxy = "http://factory:" + gatewayToken + "@model-gateway:8080"
 func loginEnv(t *testing.T, names ...string) {
 	t.Helper()
 	agentEnv(t)
-	for _, name := range []string{"ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"} {
+	for _, name := range []string{"ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "GOOGLE_GEMINI_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"} {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
 	}
@@ -740,6 +802,7 @@ func TestLoginModeGivesEachAgentTheProxyAndTheLoginWithoutGatewayRoutes(t *testi
 		{"opencode", "openai", "OPENAI_API_KEY"},
 		{"pi", "anthropic", "ANTHROPIC_API_KEY"},
 		{"pi", "openai", "OPENAI_API_KEY"},
+		{"gemini", "google", "GEMINI_API_KEY"},
 	} {
 		t.Run(choice.adapter+"-"+choice.provider, func(t *testing.T) {
 			loginEnv(t, choice.login)
@@ -751,8 +814,13 @@ func TestLoginModeGivesEachAgentTheProxyAndTheLoginWithoutGatewayRoutes(t *testi
 			if env["HTTPS_PROXY"] != gatewayProxy || env[choice.login] != operatorLogin {
 				t.Fatalf("%s env = %v, want the proxy and the login", choice.adapter, env)
 			}
+			// Gemini's runner always names the endpoint, which here is Google's
+			// own, and blanks the others.
+			if choice.adapter == "gemini" && env["GOOGLE_GEMINI_BASE_URL"] == gemini.OfficialBaseURL {
+				delete(env, "GOOGLE_GEMINI_BASE_URL")
+			}
 			for name, value := range env {
-				if strings.HasSuffix(name, "_BASE_URL") || name != choice.login && strings.Contains(value, operatorLogin) || name != "HTTPS_PROXY" && strings.Contains(value, gatewayToken) {
+				if strings.HasSuffix(name, "_BASE_URL") && value != "" || name != choice.login && strings.Contains(value, operatorLogin) || name != "HTTPS_PROXY" && strings.Contains(value, gatewayToken) {
 					t.Errorf("%s got %s=%s", choice.adapter, name, value)
 				}
 			}

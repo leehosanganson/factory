@@ -167,8 +167,8 @@ func TestBuildSnapshotCarriesTheJobAndStateToTheHelper(t *testing.T) {
 
 func TestBuildSnapshotRefusesAnInvalidJob(t *testing.T) {
 	spec := agentSpec()
-	spec.Adapter = "gemini"
+	spec.Adapter = "aider"
 	if _, err := sandbox.BuildSnapshot(context.Background(), project(t), spec, "", t.TempDir()); err == nil {
-		t.Fatal("BuildSnapshot accepted a Gemini job")
+		t.Fatal("BuildSnapshot accepted a job for an agent that cannot run in a sandbox")
 	}
 }

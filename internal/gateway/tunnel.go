@@ -25,6 +25,8 @@ import (
 var tunnelHosts = map[Provider][]string{
 	Anthropic: {"api.anthropic.com"},
 	OpenAI:    {"api.openai.com"},
+	// The Gemini API, which Gemini CLI calls with an API key.
+	Google: {"generativelanguage.googleapis.com"},
 }
 
 // tunnelNet is how the gateway finds and reaches tunnel hosts. Tests replace

@@ -48,11 +48,11 @@ const (
 )
 
 // gatewayProviders lists, per agent, the providers the model gateway serves
-// to it. Gemini is absent: its CLI speaks only to Google, which the gateway
-// does not route, so a sandboxed Gemini job fails closed here.
+// to it.
 var gatewayProviders = map[string][]string{
 	"claude":   {"anthropic"},
 	"codex":    {"openai"},
+	"gemini":   {"google"},
 	"opencode": {"anthropic", "openai"},
 	"pi":       {"anthropic", "openai"},
 }
@@ -135,8 +135,9 @@ var loginNamePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 // variables, in the worker's own environment, that hold the agent's native
 // login. The sandbox gets them by name, and reaches the providers only
 // through the gateway's tunnel. A name that would steer the sandbox, the
-// worker, or Docker is refused, and Codex must list CODEX_API_KEY, the only
-// variable it authenticates with.
+// worker, or Docker is refused. Codex must list CODEX_API_KEY, the only
+// variable it authenticates with, and Gemini must list only GEMINI_API_KEY, so
+// no Google sign-in or Vertex AI setting reaches its CLI.
 func ValidateLogin(adapter string, names []string) error {
 	if _, ok := gatewayProviders[adapter]; !ok {
 		return fmt.Errorf("agent %q cannot use an operator login in a sandbox", adapter)
@@ -154,6 +155,9 @@ func ValidateLogin(adapter string, names []string) error {
 	}
 	if adapter == "codex" && !slices.Contains(names, "CODEX_API_KEY") {
 		return errors.New("a Codex operator login must list CODEX_API_KEY, the only variable Codex authenticates with")
+	}
+	if adapter == "gemini" && !slices.Equal(names, []string{"GEMINI_API_KEY"}) {
+		return errors.New("a Gemini operator login must list only GEMINI_API_KEY: in a sandbox Gemini CLI signs in only with a Gemini API key, not with Google sign-in or Vertex AI")
 	}
 	return nil
 }

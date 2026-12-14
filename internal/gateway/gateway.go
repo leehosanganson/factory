@@ -39,13 +39,20 @@ type Provider string
 const (
 	Anthropic Provider = "anthropic"
 	OpenAI    Provider = "openai"
+	Google    Provider = "google"
 )
 
 type providerSpec struct {
 	defaultBaseURL string
 	// paths are the only upstream paths forwarded, matched exactly. Batch,
 	// file, and other endpoints whose work outlives a request are left out.
-	paths     map[string]bool
+	paths map[string]bool
+	// pathPattern also allows the paths it matches, for an API that names
+	// the model in the path.
+	pathPattern *regexp.Regexp
+	// query, when set, lists the only query parameters forwarded; the rest,
+	// such as a key the client put in the URL, are dropped.
+	query     []string
 	authorize func(header http.Header, key string)
 }
 
@@ -59,6 +66,13 @@ var providers = map[Provider]providerSpec{
 		defaultBaseURL: "https://api.openai.com",
 		paths:          map[string]bool{"/v1/responses": true, "/v1/chat/completions": true, "/v1/models": true},
 		authorize:      func(h http.Header, key string) { h.Set("Authorization", "Bearer "+key) },
+	},
+	// Google is the Gemini API as Gemini CLI calls it with an API key.
+	Google: {
+		defaultBaseURL: "https://generativelanguage.googleapis.com",
+		pathPattern:    regexp.MustCompile(`^/v1beta/models/[a-z0-9][a-z0-9._-]{0,127}:(streamGenerateContent|generateContent|countTokens)$`),
+		query:          []string{"alt"},
+		authorize:      func(h http.Header, key string) { h.Set("X-Goog-Api-Key", key) },
 	},
 }
 
@@ -426,7 +440,7 @@ func (gw *Gateway) route(r *http.Request) (Provider, upstream, string, bool) {
 	name, rest, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	provider := Provider(name)
 	up, configured := gw.upstreams[provider]
-	if !ok || !configured || !up.spec.paths["/"+rest] {
+	if !ok || !configured || !up.spec.paths["/"+rest] && (up.spec.pathPattern == nil || !up.spec.pathPattern.MatchString("/"+rest)) {
 		return "", upstream{}, "", false
 	}
 	return provider, up, "/" + rest, true
@@ -434,7 +448,7 @@ func (gw *Gateway) route(r *http.Request) (Provider, upstream, string, bool) {
 
 // clientToken reads the token from where the provider SDKs send their key.
 func clientToken(h http.Header) string {
-	if key := h.Get("X-Api-Key"); key != "" {
+	if key := cmp.Or(h.Get("X-Api-Key"), h.Get("X-Goog-Api-Key")); key != "" {
 		return key
 	}
 	auth := h.Get("Authorization")
@@ -497,7 +511,17 @@ func (gw *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.URL = &url.URL{Scheme: up.base.Scheme, Host: up.base.Host, Path: up.base.Path + upstreamPath, RawQuery: pr.In.URL.RawQuery}
+			query := pr.In.URL.RawQuery
+			if up.spec.query != nil {
+				in, kept := pr.In.URL.Query(), url.Values{}
+				for _, name := range up.spec.query {
+					if values, ok := in[name]; ok {
+						kept[name] = values
+					}
+				}
+				query = kept.Encode()
+			}
+			pr.Out.URL = &url.URL{Scheme: up.base.Scheme, Host: up.base.Host, Path: up.base.Path + upstreamPath, RawQuery: query}
 			pr.Out.Host = ""
 			for _, name := range clientCredentialHeaders {
 				pr.Out.Header.Del(name)

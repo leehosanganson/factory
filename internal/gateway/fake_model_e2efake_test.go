@@ -18,7 +18,7 @@ import (
 // The end-to-end build may call the fake model on the Compose network over
 // plain HTTP, and no other plain-HTTP origin.
 func TestE2EFakeBuildAcceptsOnlyTheFakeModelOverHTTP(t *testing.T) {
-	for _, provider := range []gateway.Provider{gateway.Anthropic, gateway.OpenAI} {
+	for _, provider := range []gateway.Provider{gateway.Anthropic, gateway.OpenAI, gateway.Google} {
 		if _, err := gateway.New(gateway.Config{Upstreams: map[gateway.Provider]gateway.Upstream{provider: {BaseURL: "http://model:8080"}}}); err != nil {
 			t.Fatalf("%s: the fake model was refused: %v", provider, err)
 		}
@@ -75,5 +75,15 @@ func TestE2EFakeBuildRoutesTunnelsToTheFakeProvider(t *testing.T) {
 	}
 	if got := connect("api.openai.com:443"); !strings.HasPrefix(got, "HTTP/1.1 403") {
 		t.Fatalf("tunnel to a host the grant does not allow = %q", got)
+	}
+	if got := connect("generativelanguage.googleapis.com:443"); !strings.HasPrefix(got, "HTTP/1.1 403") {
+		t.Fatalf("tunnel to a host the grant does not allow = %q", got)
+	}
+	token, err = gw.Issue(gateway.Grant{JobID: "job-2", Generation: 1, Providers: []gateway.Provider{gateway.Google}, ExpiresAt: time.Now().Add(time.Minute), MaxRequests: 5, MaxRequestBytes: 1 << 20, Tunnel: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := connect("generativelanguage.googleapis.com:443"); !strings.HasPrefix(got, "HTTP/1.1 200") || !strings.HasSuffix(got, "fake provider") {
+		t.Fatalf("tunnel to Google's API host = %q", got)
 	}
 }

@@ -92,8 +92,8 @@ func TestInitTurnsOnTheSandboxWithItsOwnGateway(t *testing.T) {
 	if gateway.AdminListen != ip.String()+":9090" {
 		t.Fatalf("admin_listen = %q, want %s:9090", gateway.AdminListen, ip)
 	}
-	if len(gateway.Upstreams) != 2 {
-		t.Fatalf("upstreams = %v, want anthropic and openai", gateway.Upstreams)
+	if _, ok := gateway.Upstreams["google"]; len(gateway.Upstreams) != 3 || !ok {
+		t.Fatalf("upstreams = %v, want anthropic, openai and google", gateway.Upstreams)
 	}
 	for name, upstream := range gateway.Upstreams {
 		if upstream.KeyFile != "" || upstream.BaseURL != "" {
@@ -106,6 +106,18 @@ func TestInitTurnsOnTheSandboxWithItsOwnGateway(t *testing.T) {
 	info, err := os.Stat(filepath.Join(options.RuntimeDir, "shared", "gateway-admin-secret"))
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("admin secret: %v %v", info, err)
+	}
+}
+
+func TestInitRunsGeminiCLIInTheSandbox(t *testing.T) {
+	options := sandboxOptions(t)
+	options.Harness = "claude,gemini"
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	worker, _ := loadSandboxStack(t, options)
+	if profile, ok := worker.HarnessProfiles["gemini"]; !ok || profile.Adapter != "gemini" {
+		t.Fatalf("harness profiles = %+v, want a sandboxed Gemini profile", worker.HarnessProfiles)
 	}
 }
 
@@ -203,8 +215,8 @@ func TestInitSetsTheGatewayUpstreamWhenAsked(t *testing.T) {
 	}
 	loadSandboxStack(t, options)
 	data, _ := os.ReadFile(filepath.Join(options.RuntimeDir, "gateway", "gateway.json"))
-	if strings.Count(string(data), `"base_url": "https://models.example.com/proxy"`) != 2 {
-		t.Fatalf("gateway.json = %s, want the upstream for both providers", data)
+	if strings.Count(string(data), `"base_url": "https://models.example.com/proxy"`) != 3 {
+		t.Fatalf("gateway.json = %s, want the upstream for every provider", data)
 	}
 	options.SandboxImage = ""
 	if _, err := Init(options); err == nil {
@@ -285,7 +297,6 @@ func TestInitRefusesWhatTheSandboxCannotRun(t *testing.T) {
 	for name, change := range map[string]func(*Options){
 		"unpinned image":    func(o *Options) { o.SandboxImage = "factory-sandbox-agent:local" },
 		"no socket group":   func(o *Options) { o.DockerGID = -1 },
-		"Gemini CLI":        func(o *Options) { o.Harness = "claude,gemini" },
 		"relative upstream": func(o *Options) { o.GatewayUpstream = "models.example.com" },
 	} {
 		t.Run(name, func(t *testing.T) {

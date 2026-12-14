@@ -91,7 +91,7 @@ func TestRemoteWorkerSandboxConfigRefusesUnsafeOrUnsupportedSettings(t *testing.
 		"no gateway container":         sandbox(`"container":"factory-model-gateway"`, `"container":""`),
 		"unsafe gateway container":     sandbox(`"http://factory-model-gateway:8080","container":"factory-model-gateway"`, `"http://-gw:8080","container":"-gw"`),
 		"negative budget":              sandbox(`"max_requests":500`, `"max_requests":-1`),
-		"login for Gemini":             sandbox(`"enabled":true`, `"enabled":true,"logins":{"gemini":{"env":["GEMINI_API_KEY"]}}`),
+		"Gemini login without its key": sandbox(`"enabled":true`, `"enabled":true,"logins":{"gemini":{"env":["GOOGLE_API_KEY"]}}`),
 		"login with no names":          sandbox(`"enabled":true`, `"enabled":true,"logins":{"claude":{"env":[]}}`),
 		"login with a lower-case name": sandbox(`"enabled":true`, `"enabled":true,"logins":{"claude":{"env":["anthropic_api_key"]}}`),
 		"login naming the proxy":       sandbox(`"enabled":true`, `"enabled":true,"logins":{"claude":{"env":["HTTPS_PROXY"]}}`),
@@ -100,7 +100,6 @@ func TestRemoteWorkerSandboxConfigRefusesUnsafeOrUnsupportedSettings(t *testing.
 		"login naming PATH":            sandbox(`"enabled":true`, `"enabled":true,"logins":{"pi":{"env":["PATH"]}}`),
 		"Codex login without its key":  sandbox(`"enabled":true`, `"enabled":true,"logins":{"codex":{"env":["OPENAI_API_KEY"]}}`),
 		"login with a value field":     sandbox(`"enabled":true`, `"enabled":true,"logins":{"claude":{"env":["ANTHROPIC_API_KEY"],"value":"sk-inline"}}`),
-		"Gemini profile":               strings.Replace(sandboxWorkerConfig(validSandbox), `"adapter":"claude","executable":"/usr/bin/claude"`, `"adapter":"gemini","executable":"/usr/bin/gemini"`, 1),
 		"A2A Pi profile":               strings.Replace(sandboxWorkerConfig(validSandbox), `"adapter":"pi","executable"`, `"adapter":"a2a-pi","executable"`, 1),
 		"generic profile":              strings.Replace(sandboxWorkerConfig(validSandbox), `"harness_profiles":{"claude":{"adapter":"claude","executable":"/usr/bin/claude","repositories":["widget"]},"pi":{"adapter":"pi","executable":"/usr/bin/pi","repositories":["widget"]}}`, `"harness_profiles":{"fast":{"executable":"pi","args":["{system_prompt}","{task}"],"repositories":["widget"]}}`, 1),
 	} {
@@ -117,13 +116,20 @@ func TestRemoteWorkerSandboxConfigRefusesUnsafeOrUnsupportedSettings(t *testing.
 }
 
 func TestRemoteWorkerSandboxConfigLoadsOperatorLoginNames(t *testing.T) {
-	document := sandboxWorkerConfig(strings.Replace(validSandbox, `"enabled":true`, `"enabled":true,"logins":{"claude":{"env":["CLAUDE_CODE_OAUTH_TOKEN"]},"pi":{"env":["ANTHROPIC_API_KEY","OPENAI_API_KEY"]}}`, 1))
+	document := sandboxWorkerConfig(strings.Replace(validSandbox, `"enabled":true`, `"enabled":true,"logins":{"claude":{"env":["CLAUDE_CODE_OAUTH_TOKEN"]},"pi":{"env":["ANTHROPIC_API_KEY","OPENAI_API_KEY"]},"gemini":{"env":["GEMINI_API_KEY"]}}`, 1))
 	config, err := loadWorkerConfigText(t, document)
 	if err != nil {
 		t.Fatalf("load sandbox config with logins: %v", err)
 	}
 	logins := config.Sandbox.Logins
-	if len(logins) != 2 || len(logins["claude"].Env) != 1 || logins["claude"].Env[0] != "CLAUDE_CODE_OAUTH_TOKEN" || len(logins["pi"].Env) != 2 {
+	if len(logins) != 3 || len(logins["claude"].Env) != 1 || logins["claude"].Env[0] != "CLAUDE_CODE_OAUTH_TOKEN" || len(logins["pi"].Env) != 2 || len(logins["gemini"].Env) != 1 {
 		t.Fatalf("logins = %+v", logins)
+	}
+}
+
+func TestRemoteWorkerSandboxConfigAcceptsAGeminiProfile(t *testing.T) {
+	document := strings.Replace(sandboxWorkerConfig(validSandbox), `"adapter":"claude","executable":"/usr/bin/claude"`, `"adapter":"gemini","executable":"/usr/bin/gemini"`, 1)
+	if _, err := loadWorkerConfigText(t, document); err != nil {
+		t.Fatalf("sandbox config with a Gemini profile refused: %v", err)
 	}
 }

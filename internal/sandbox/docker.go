@@ -329,6 +329,8 @@ func (d *Docker) gatewayEnv(access GatewayAccess, login []string) ([]string, err
 		"ANTHROPIC_API_KEY=" + access.Token,
 		"OPENAI_BASE_URL=" + access.URL + "/openai/v1",
 		"OPENAI_API_KEY=" + access.Token,
+		"GOOGLE_GEMINI_BASE_URL=" + access.URL + "/google",
+		"GEMINI_API_KEY=" + access.Token,
 	}, nil
 }
 

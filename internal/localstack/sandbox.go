@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 )
 
@@ -40,7 +39,7 @@ var pinnedImagePattern = regexp.MustCompile(`^([a-z0-9][a-z0-9._/:-]*@)?sha256:[
 // configureSandbox turns the Worker's Docker sandbox on or off. It manages
 // only a sandbox block it wrote, recognized by the gateway container named in
 // the env file, and refuses to replace one an operator wrote.
-func configureSandbox(options Options, agents []string, report *Report) error {
+func configureSandbox(options Options, report *Report) error {
 	root := options.RuntimeDir
 	workerPath := filepath.Join(root, "worker", "remote-worker.json")
 	if options.SandboxImage == "" && options.GatewayUpstream != "" {
@@ -86,9 +85,6 @@ func configureSandbox(options Options, agents []string, report *Report) error {
 	}
 	if options.DockerGID < 0 {
 		return errors.New("the sandbox needs the group ID that owns the Docker socket")
-	}
-	if slices.Contains(agents, "gemini") {
-		return errors.New("Gemini CLI cannot run in the sandbox: the model gateway has no Gemini provider; choose another harness or turn the sandbox off")
 	}
 	if options.GatewayUpstream != "" {
 		if u, err := url.Parse(options.GatewayUpstream); err != nil || !u.IsAbs() || u.Host == "" {
@@ -178,7 +174,7 @@ func configureSandbox(options Options, agents []string, report *Report) error {
 }
 
 // updateGatewayConfig sets the generated gateway config's admin address and,
-// when given, both providers' upstream, keeping anything else an operator
+// when given, every provider's upstream, keeping anything else an operator
 // added, such as a static key file.
 func updateGatewayConfig(path, gatewayIP, upstream string, report *Report) error {
 	config := map[string]json.RawMessage{}
@@ -190,7 +186,7 @@ func updateGatewayConfig(path, gatewayIP, upstream string, report *Report) error
 	}
 	upstreams := map[string]map[string]json.RawMessage{}
 	_ = json.Unmarshal(config["upstreams"], &upstreams)
-	for _, provider := range []string{"anthropic", "openai"} {
+	for _, provider := range []string{"anthropic", "openai", "google"} {
 		if upstreams[provider] == nil {
 			upstreams[provider] = map[string]json.RawMessage{}
 		}

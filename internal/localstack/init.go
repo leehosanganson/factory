@@ -183,7 +183,7 @@ func Init(options Options) (Report, error) {
 	if err := addProjectsFolder(filepath.Join(root, "worker", "remote-worker.json"), &report); err != nil {
 		return Report{}, err
 	}
-	if err := configureSandbox(options, agents, &report); err != nil {
+	if err := configureSandbox(options, &report); err != nil {
 		return Report{}, err
 	}
 	login := options.ClaudeCredentials

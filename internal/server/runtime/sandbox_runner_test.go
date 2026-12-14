@@ -702,9 +702,11 @@ func TestSandboxedModelCheckReportsAnUnknownServiceBeforeAMissingKey(t *testing.
 		{"known service without a key", "pi", "openai", "", harness.ReasonCredentialsUnavailable},
 		{"misspelled service without its operator login", "claude", "anthropci", "", harness.ReasonUnknownProvider},
 		{"known service without its operator login", "claude", "anthropic", "", harness.ReasonCredentialsUnavailable},
+		{"misspelled Gemini service without a key", "gemini", "gogle", "", harness.ReasonUnknownProvider},
+		{"Gemini service without a key", "gemini", "google", "", harness.ReasonCredentialsUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude"}, "pi": {adapter: "pi"}})}
+			client := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude"}, "gemini": {adapter: "gemini"}, "pi": {adapter: "pi"}})}
 			executor, _, grants := newTestSandboxExecutor(t, func(context.Context, sandbox.Job, string, string) error {
 				t.Error("the check ran a sandbox")
 				return nil
