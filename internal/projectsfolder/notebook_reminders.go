@@ -15,14 +15,16 @@ const MaxPageReminders = 200
 // reminderTextMax is the most runes of a reminder's text. A longer line ends in an ellipsis.
 const reminderTextMax = 120
 
-// PageReminder is one dated line in a page: a line with an @YYYY-MM-DD marker. Page is the file name,
-// such as plan.md. Line is 1-based. Text is the line without its list prefix and marker. Date is YYYY-MM-DD.
+// PageReminder is one dated line in a page: a line with an @YYYY-MM-DD marker, optionally followed by one
+// space and a 24-hour HH:MM time. Page is the file name, such as plan.md. Line is 1-based. Text is the line
+// without its list prefix and marker. Date is YYYY-MM-DD. Time is HH:MM, or empty when the marker has none.
 type PageReminder struct {
 	Page      string `json:"page"`
 	PageTitle string `json:"page_title"`
 	Line      int    `json:"line"`
 	Text      string `json:"text"`
 	Date      string `json:"date"`
+	Time      string `json:"time,omitempty"`
 }
 
 // PageReminderList is a notebook's dated lines in page-name then line order.
@@ -33,6 +35,9 @@ type PageReminderList struct {
 
 // reminderMarker finds "@" followed by a date-shaped run. The caller checks the character before it and the date itself.
 var reminderMarker = regexp.MustCompile(`@(\d{4}-\d{2}-\d{2})\b`)
+
+// reminderTime matches a 24-hour time, one space after a marker's date. A time that does not match stays in the text.
+var reminderTime = regexp.MustCompile(`^ ([01]\d|2[0-3]):[0-5]\d\b`)
 
 // reminderPrefix matches a heading, quote, list or task prefix at the start of a line. Group 1 is the task box, if any.
 var reminderPrefix = regexp.MustCompile(`^\s*(?:#{1,6}\s+)?(?:>\s*)*(?:(?:[-*+]|\d+[.)])\s+(?:\[([ xX])\]\s+)?)?`)
@@ -52,7 +57,7 @@ func (f *Folder) PageReminders(ctx context.Context, name string) (PageReminderLi
 				result.Truncated = true
 				return result, nil
 			}
-			result.Reminders = append(result.Reminders, PageReminder{Page: file, PageTitle: page.Title, Line: found.line, Text: found.text, Date: found.date})
+			result.Reminders = append(result.Reminders, PageReminder{Page: file, PageTitle: page.Title, Line: found.line, Text: found.text, Date: found.date, Time: found.time})
 		}
 	}
 	return result, nil
@@ -62,6 +67,7 @@ type reminderLine struct {
 	line int
 	text string
 	date string
+	time string
 }
 
 // pageReminderLines finds the dated lines of one page's text. Checked tasks, fenced code and lines with
@@ -86,7 +92,7 @@ func pageReminderLines(content string) []reminderLine {
 			fence = "~~~"
 			continue
 		}
-		date, start, end, ok := reminderDate(line)
+		date, clock, start, end, ok := reminderDate(line)
 		if !ok {
 			continue
 		}
@@ -104,14 +110,14 @@ func pageReminderLines(content string) []reminderLine {
 		if text == "" {
 			continue
 		}
-		found = append(found, reminderLine{line: index + 1, text: text, date: date})
+		found = append(found, reminderLine{line: index + 1, text: text, date: date, time: clock})
 	}
 	return found
 }
 
-// reminderDate returns the first valid marker in a line, its date, and the byte span of the "@" and date.
-// A marker must start the line or follow a character that is not a letter, digit, underscore or "@".
-func reminderDate(line string) (date string, start, end int, ok bool) {
+// reminderDate returns the first valid marker in a line, its date and time, and the byte span of the "@",
+// date and time. A marker must start the line or follow a character that is not a letter, digit, underscore or "@".
+func reminderDate(line string) (date, clock string, start, end int, ok bool) {
 	for _, match := range reminderMarker.FindAllStringSubmatchIndex(line, -1) {
 		if match[0] > 0 {
 			before, _ := utf8.DecodeLastRuneInString(line[:match[0]])
@@ -123,9 +129,13 @@ func reminderDate(line string) (date string, start, end int, ok bool) {
 		if _, err := time.Parse("2006-01-02", value); err != nil {
 			continue
 		}
-		return value, match[0], match[1], true
+		end = match[1]
+		if found := reminderTime.FindString(line[end:]); found != "" {
+			clock, end = found[1:], end+len(found)
+		}
+		return value, clock, match[0], end, true
 	}
-	return "", 0, 0, false
+	return "", "", 0, 0, false
 }
 
 // limitReminderText keeps the first reminderTextMax-1 runes and an ellipsis when the text is longer.

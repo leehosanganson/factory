@@ -26,7 +26,7 @@ const thisWeek = {
   waiting: [],
   reminders: [
     { notebook: 'home-plan', notebook_title: 'Home plan', page: 'bathroom.md', page_title: 'Bathroom', line: 4, text: 'Pay the tiler deposit', date: '2026-12-03', overdue: true },
-    { notebook: 'home-plan', notebook_title: 'Home plan', page: 'plan.md', page_title: 'Plan', line: 9, text: 'Plumber arrives', date: '2026-12-18' },
+    { notebook: 'home-plan', notebook_title: 'Home plan', page: 'plan.md', page_title: 'Plan', line: 9, text: 'Plumber arrives', date: '2026-12-18', time: '14:30' },
   ],
 };
 
@@ -95,7 +95,7 @@ test.describe('weekly digest reminders', () => {
     const section = comingUp(page);
     await expect(section.getByRole('heading', { name: 'Coming up' })).toBeVisible();
     await expect(section.getByText('Plumber arrives')).toBeVisible();
-    await expect(section).toContainText('Fri 18 Dec · Home plan, Plan');
+    await expect(section).toContainText('Fri 18 Dec, 14:30 · Home plan, Plan');
     await expect(section).toContainText('Thu 3 Dec · Home plan, Bathroom');
     await shoot(page, 'digest-desktop-light.png');
   });
@@ -136,7 +136,7 @@ test.describe('weekly digest reminders', () => {
     await page.getByRole('button', { name: 'Copy as text' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
-    expect(text).toContain('Coming up\n- Pay the tiler deposit · Thu 3 Dec · Home plan, Bathroom · Overdue since Thu 3 Dec\n- Plumber arrives · Fri 18 Dec · Home plan, Plan');
+    expect(text).toContain('Coming up\n- Pay the tiler deposit · Thu 3 Dec · Home plan, Bathroom · Overdue since Thu 3 Dec\n- Plumber arrives · Fri 18 Dec, 14:30 · Home plan, Plan');
     expect(text).not.toContain(moreNote);
   });
 
@@ -158,7 +158,7 @@ test.describe('weekly digest reminders', () => {
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain('Book the tiler');
     expect(text).toContain('· Owner: Carol Chen');
-    expect(text).toContain('Coming up\n- Pay the tiler deposit · Thu 3 Dec · Home plan, Bathroom · Overdue since Thu 3 Dec\n- Plumber arrives · Fri 18 Dec · Home plan, Plan');
+    expect(text).toContain('Coming up\n- Pay the tiler deposit · Thu 3 Dec · Home plan, Bathroom · Overdue since Thu 3 Dec\n- Plumber arrives · Fri 18 Dec, 14:30 · Home plan, Plan');
   });
 
   test('Group by owner keeps the Coming up list above the owner groups', async ({ page }) => {
