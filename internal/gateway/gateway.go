@@ -304,9 +304,12 @@ func (gw *Gateway) lookupLocked(token string) (string, *grant) {
 
 // admission is one request's claim on a grant: one request and up to
 // reserved body bytes, of which the unread part is returned afterwards.
+// budgetBound reports that the grant's remaining budget, not the body cap,
+// set reserved, so a body that runs past it has spent the budget.
 type admission struct {
-	grant    *grant
-	reserved int64
+	grant       *grant
+	reserved    int64
+	budgetBound bool
 }
 
 // admit checks token for provider and reserves budget for one request with
@@ -335,13 +338,13 @@ func (gw *Gateway) admit(token string, provider Provider, contentLength int64) (
 	// A declared length is reserved exactly, so concurrent requests do not
 	// starve each other; a body of unknown length may use what is left, up
 	// to the body cap.
-	reserved := contentLength
+	reserved, budgetBound := contentLength, false
 	if reserved < 0 {
-		reserved = min(gw.maxBody, entry.bytesLeft)
+		reserved, budgetBound = min(gw.maxBody, entry.bytesLeft), entry.bytesLeft <= gw.maxBody
 	}
 	entry.requestsLeft--
 	entry.bytesLeft -= reserved
-	return &admission{grant: entry, reserved: reserved}, 0, ""
+	return &admission{grant: entry, reserved: reserved, budgetBound: budgetBound}, 0, ""
 }
 
 // settle returns the reserved bytes a request did not use.
@@ -455,7 +458,7 @@ func (gw *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			var tooLarge *http.MaxBytesError
 			switch {
-			case errors.As(err, &tooLarge) && tooLarge.Limit < gw.maxBody:
+			case errors.As(err, &tooLarge) && admitted.budgetBound:
 				writeError(w, http.StatusTooManyRequests, msgBudget)
 			case errors.As(err, &tooLarge):
 				writeError(w, http.StatusRequestEntityTooLarge, msgTooLarge)

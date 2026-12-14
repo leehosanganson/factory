@@ -44,6 +44,12 @@ func useHarness(t *testing.T, h sandbox.HarnessFunc) {
 	t.Cleanup(func() { harness = previous })
 }
 
+func TestMain(m *testing.M) {
+	probeNetwork = func() string { return "not-probed" }
+	probeDNS = func() string { return "not-probed" }
+	os.Exit(m.Run())
+}
+
 func TestHelperRunsHarnessOnSnapshotAndWritesResultFrame(t *testing.T) {
 	useHarness(t, func(_ context.Context, job sandbox.Job, workDir, resultDir string) error {
 		if job.ID != jobID || job.Generation != 2 {
@@ -128,6 +134,9 @@ func TestProbeCallsGatewayRoutesWithTokenFromEnvironment(t *testing.T) {
 	report, err := os.ReadFile(filepath.Join(result, "logs", "run.txt"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(string(report), "network=not-probed\ndns=not-probed\n") {
+		t.Errorf("run.txt must report the injected network and DNS probes:\n%s", report)
 	}
 	if strings.Contains(string(report), "tok-a") || !strings.Contains(string(report), "env.ANTHROPIC_API_KEY=") {
 		t.Errorf("run.txt must list environment names with value hashes only:\n%s", report)

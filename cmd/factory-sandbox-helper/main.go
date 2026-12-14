@@ -37,6 +37,13 @@ func main() {
 // which calls no model; a model-backed harness replaces it in a later step.
 var harness sandbox.HarnessFunc = probeHarness
 
+// probeNetwork and probeDNS reach outside the process. Unit tests replace
+// them so they make no network or DNS calls; the image runs the real ones.
+var (
+	probeNetwork = dialDocumentationAddress
+	probeDNS     = lookupReservedName
+)
+
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	flags := flag.NewFlagSet("factory-sandbox-helper", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -137,9 +144,9 @@ func probeRootFS() string {
 	}
 }
 
-// probeNetwork dials a documentation-only address (RFC 5737), so a run that
-// does have a network sends nothing to a real host.
-func probeNetwork() string {
+// dialDocumentationAddress dials a documentation-only address (RFC 5737), so
+// a run that does have a network sends nothing to a real host.
+func dialDocumentationAddress() string {
 	conn, err := net.DialTimeout("tcp", "192.0.2.1:9", time.Second)
 	switch {
 	case err == nil:
@@ -167,9 +174,9 @@ func environmentReport() string {
 	return report.String()
 }
 
-// probeDNS looks up a reserved name (RFC 2606). Resolving it means the
-// container can send queries to a resolver outside its network.
-func probeDNS() string {
+// lookupReservedName looks up a reserved name (RFC 2606). Resolving it means
+// the container can send queries to a resolver outside its network.
+func lookupReservedName() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if _, err := net.DefaultResolver.LookupHost(ctx, "example.com"); err != nil {

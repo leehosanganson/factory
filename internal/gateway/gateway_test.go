@@ -336,6 +336,18 @@ func TestByteBudgetCountsRequestBodies(t *testing.T) {
 	}
 }
 
+func TestSpentByteBudgetIsTooManyRequestsEvenAtTheBodyCap(t *testing.T) {
+	s := newSetup(t, gateway.Config{MaxBodyBytes: 1024}, nil)
+	g := grant(gateway.Anthropic)
+	g.MaxRequestBytes = 1024
+	token := s.issue(t, g)
+	// The budget left equals the body cap, so a body of unknown length that
+	// runs past it has spent the budget.
+	req, _ := http.NewRequest(http.MethodPost, s.server.URL+"/anthropic/v1/messages", io.NopCloser(strings.NewReader(strings.Repeat("a", 2048))))
+	req.Header.Set("X-Api-Key", token)
+	wantStatus(t, do(t, req), http.StatusTooManyRequests)
+}
+
 func TestBodyCapRefusesLargeRequests(t *testing.T) {
 	s := newSetup(t, gateway.Config{MaxBodyBytes: 1024}, nil)
 	token := s.issue(t, grant(gateway.Anthropic))
