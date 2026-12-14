@@ -13,12 +13,13 @@ import (
 )
 
 // A notebook reminder is a phone alert on the day of a dated notebook line, such as "- Pay rent @2026-12-18".
-// It goes to the saved alert link when the operator saved it, from 08:00 in the zone of the browser that
-// saved the link. Each line is sent once; the lines sent are kept in the sealed alert file. The notebooks are
-// asked again every reminderRecheck through the day, so a line dated today that is added later is sent too.
+// It goes to the saved alert link when the operator saved it, at the line's time ("@2026-12-18 14:30") or
+// else 08:00, in the zone of the browser that saved the link. Each line is sent once; the lines sent are kept
+// in the sealed alert file. The notebooks are asked again every reminderRecheck through the day, and at the
+// next line's time when that is sooner, so a line dated today that is added later is sent too.
 
 const (
-	reminderHour = 8
+	defaultReminderTime = "08:00"
 	// maxRemindersPerDay bounds the messages, and the sent markers kept in the alert file, for one day.
 	maxRemindersPerDay = 20
 	reminderRetry      = time.Minute
@@ -54,7 +55,8 @@ type dueReminder struct {
 	line            notebookReminderLine
 }
 
-// key names the line without its line number, so a line that moves on its page is the same line.
+// key names the line without its line number or time, so a line that moves on its page, or whose time
+// changes after it is sent, is the same line.
 func (d dueReminder) key() string {
 	sum := sha256.Sum256([]byte(d.notebook + "\x00" + d.line.Page + "\x00" + d.line.Text + "\x00" + d.line.Date))
 	return hex.EncodeToString(sum[:8])
@@ -116,8 +118,22 @@ func (h *Handler) dueReminders(ctx context.Context, day string) (due []dueRemind
 	return due, complete
 }
 
+// sendAt is the line's local send time as HH:MM.
+func (d dueReminder) sendAt() string {
+	return cmp.Or(reminderClock(d.line.Time), defaultReminderTime)
+}
+
+// reminderClock keeps a Worker's HH:MM time, or returns empty for a value that is not one.
+func reminderClock(value string) string {
+	if parsed, err := time.Parse("15:04", value); err != nil || parsed.Format("15:04") != value {
+		return ""
+	}
+	return value
+}
+
 // SendNotebookReminders sends the operator's notebook lines due today to the saved alert link, once each.
-// It does nothing before 08:00 local time.
+// A line is due from its time, or 08:00 without one, local time. A line whose time has passed is sent at the
+// next check, as a line added later in the day is.
 func (h *Handler) SendNotebookReminders(ctx context.Context) error {
 	alerts := h.alerts
 	operator := h.config.DashboardOperatorID
@@ -133,10 +149,8 @@ func (h *Handler) SendNotebookReminders(ctx context.Context) error {
 	target := *alerts.target
 	alerts.mu.Unlock()
 	local := now.In(reminderLocation(target.TimeZone))
-	day := local.Format(digestDateLayout)
-	if local.Hour() < reminderHour {
-		return nil
-	}
+	day, clock := local.Format(digestDateLayout), local.Format("15:04")
+	next := now.Add(reminderRecheck)
 	sent := map[string]bool{}
 	if target.ReminderDay == day {
 		for _, key := range target.Reminded {
@@ -153,6 +167,12 @@ func (h *Handler) SendNotebookReminders(ctx context.Context) error {
 		}
 		key := reminder.key()
 		if sent[key] {
+			continue
+		}
+		if at := reminder.sendAt(); clock < at {
+			if when, err := time.ParseInLocation(digestDateLayout+" 15:04", day+" "+at, local.Location()); err == nil && when.After(now) && when.Before(next) {
+				next = when
+			}
 			continue
 		}
 		sendErr := alerts.send(ctx, target.URL, reminderMessage(reminder, link, named))
@@ -186,9 +206,9 @@ func (h *Handler) SendNotebookReminders(ctx context.Context) error {
 	// notebook that does not answer costs no writes. Markers saved for an earlier day are ignored.
 	alerts.mu.Lock()
 	defer alerts.mu.Unlock()
-	alerts.reminderRetryAt = h.now().Add(reminderRecheck)
-	if !complete {
-		alerts.reminderRetryAt = h.now().Add(reminderRetry)
+	alerts.reminderRetryAt = next
+	if retry := h.now().Add(reminderRetry); !complete && retry.Before(next) {
+		alerts.reminderRetryAt = retry
 	}
 	return nil
 }

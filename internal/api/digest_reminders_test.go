@@ -65,6 +65,13 @@ func reminderLine(page string, line int, text, date string) map[string]any {
 	return map[string]any{"page": page, "page_title": strings.TrimSuffix(page, ".md") + " page", "line": line, "text": text, "date": date}
 }
 
+// reminderLineAt is a dated line with a time, as "@2026-12-18 14:30" gives.
+func reminderLineAt(page string, line int, text, date, clock string) map[string]any {
+	answer := reminderLine(page, line, text, date)
+	answer["time"] = clock
+	return answer
+}
+
 // digestReminderRows decodes the digest's reminders as "notebook page line date overdue text" rows.
 func digestReminderRows(t *testing.T, body []byte) ([]string, digestResponse) {
 	t.Helper()
@@ -276,5 +283,37 @@ func TestDigestRemindersShareOneBudget(t *testing.T) {
 	}
 	if elapsed >= 5*time.Second {
 		t.Fatalf("digest took %v, want the budget to cut the %v call wait short", elapsed, notebookWaitTimeout)
+	}
+}
+
+// TestDigestRemindersCarryTheirTimeAndSortByIt lists a day's lines without a time first, then by time. A time
+// that is not HH:MM is dropped, so the line shows as one without a time.
+func TestDigestRemindersCarryTheirTimeAndSortByIt(t *testing.T) {
+	today := mondayIn(time.UTC).Format(digestDateLayout)
+	handler := reminderNotebooks(t, "house")
+	stop := serveNotebookWorker(handler, func(op notebookOpDeliver) (any, bool) {
+		if op.Kind != "reminders" {
+			return nil, false
+		}
+		return map[string]any{"reminders": []map[string]any{
+			reminderLineAt("plan.md", 1, "Call the lender", today, "14:30"),
+			reminderLineAt("plan.md", 2, "Surveyor", today, "09:15"),
+			reminderLine("plan.md", 3, "Bin day", today),
+			reminderLineAt("plan.md", 4, "Odd time", today, "25:00"),
+		}, "truncated": false}, true
+	})
+	defer stop()
+	response := operatorRequest(handler, http.MethodGet, "/v1/digest?tz=UTC&week_start="+today, "")
+	_, digest := digestReminderRows(t, response.Body.Bytes())
+	var got []string
+	for _, item := range digest.Reminders {
+		got = append(got, fmt.Sprintf("[%s] %s", item.Time, item.Text))
+	}
+	want := []string{"[] Bin day", "[] Odd time", "[09:15] Surveyor", "[14:30] Call the lender"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("reminders =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !strings.Contains(response.Body.String(), `"time":"14:30"`) || strings.Contains(response.Body.String(), `"time":""`) {
+		t.Fatalf("digest JSON = %s, want time only on timed lines", response.Body.String())
 	}
 }

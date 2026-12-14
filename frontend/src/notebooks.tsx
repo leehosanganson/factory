@@ -1625,7 +1625,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
       {editing && (
         <form className="page-editor" onSubmit={save}>
           <label htmlFor="page-text">Page text</label>
-          <p id="page-text-hint" className="muted page-text-hint">Use the buttons to add headings, bold text and lists. Add a date like @2026-12-18 to a line to see it on This week.</p>
+          <p id="page-text-hint" className="muted page-text-hint">Use the buttons to add headings, bold text and lists. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
           <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
             <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('heading')}>Heading</button>
             <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')}>Bold</button>

@@ -105,6 +105,7 @@ type digestReminder struct {
 	Line          int    `json:"line"`
 	Text          string `json:"text"`
 	Date          string `json:"date"`
+	Time          string `json:"time,omitempty"`
 	Overdue       bool   `json:"overdue,omitempty"`
 }
 
@@ -115,6 +116,7 @@ type notebookReminderLine struct {
 	Line      int    `json:"line"`
 	Text      string `json:"text"`
 	Date      string `json:"date"`
+	Time      string `json:"time,omitempty"`
 }
 
 // digestRemindersFor asks each ready notebook, in turn, for its dated lines. A line is shown when its date falls in the
@@ -157,7 +159,7 @@ func (h *Handler) digestRemindersFor(r *http.Request, window digestWindow, curre
 			if overdue && !overdueShown || !overdue && !window.contains(date) {
 				continue
 			}
-			reminders = append(reminders, digestReminder{Notebook: notebook.Name, NotebookTitle: notebook.Title, Page: line.Page, PageTitle: line.PageTitle, Line: line.Line, Text: line.Text, Date: line.Date, Overdue: overdue})
+			reminders = append(reminders, digestReminder{Notebook: notebook.Name, NotebookTitle: notebook.Title, Page: line.Page, PageTitle: line.PageTitle, Line: line.Line, Text: line.Text, Date: line.Date, Time: reminderClock(line.Time), Overdue: overdue})
 		}
 	}
 	slices.SortFunc(reminders, compareDigestReminders)
@@ -168,9 +170,9 @@ func (h *Handler) digestRemindersFor(r *http.Request, window digestWindow, curre
 	return reminders, truncated
 }
 
-// compareDigestReminders orders reminders by date, then notebook, page and line.
+// compareDigestReminders orders reminders by date, then time with lines without a time first, then notebook, page and line.
 func compareDigestReminders(a, b digestReminder) int {
-	return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(a.Notebook, b.Notebook), cmp.Compare(a.Page, b.Page), cmp.Compare(a.Line, b.Line))
+	return cmp.Or(cmp.Compare(a.Date, b.Date), cmp.Compare(a.Time, b.Time), cmp.Compare(a.Notebook, b.Notebook), cmp.Compare(a.Page, b.Page), cmp.Compare(a.Line, b.Line))
 }
 
 // digestMaxThreadPages bounds the Thread scan per request: 50 pages of MaxThreadListLimit Threads.

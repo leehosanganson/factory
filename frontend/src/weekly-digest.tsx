@@ -8,7 +8,7 @@ import { notebookPageHref, notebookResultHref } from './notebooks';
 // Owner fields are the request's owner label, shown to the same viewers the board shows it to; an unassigned request has none.
 export type DigestItem = { id: string; status: string; created_at: string; finished_at?: string; title?: string; project?: string; needs_answer?: boolean; pull_request?: { url: string; number: number }; notebook?: string; review_job_id?: string; owner?: string; owner_name?: string; owner_mine?: boolean };
 // DigestReminder is a dated line from one of the operator's notebooks. Overdue is true when its date is before the viewed week, which is the current week.
-export type DigestReminder = { notebook: string; notebook_title: string; page: string; page_title: string; line: number; text: string; date: string; overdue?: boolean };
+export type DigestReminder = { notebook: string; notebook_title: string; page: string; page_title: string; line: number; text: string; date: string; time?: string; overdue?: boolean };
 export type Digest = {
   truncated: boolean;
   week_start: string;
@@ -35,6 +35,11 @@ function dayFrom(value: string) {
 // reminderDay names a reminder's date as "Fri 18 Dec", whatever the viewer's language.
 function reminderDay(value: string) {
   return dayFrom(value).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+// reminderWhen is a reminder's day, with its time when the line has one: "Fri 18 Dec, 14:30".
+function reminderWhen(reminder: DigestReminder) {
+  return reminder.time ? `${reminderDay(reminder.date)}, ${reminder.time}` : reminderDay(reminder.date);
 }
 
 const dayWords: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' };
@@ -94,7 +99,7 @@ export function digestText(digest: Digest) {
     lines.push('Coming up');
     for (const reminder of digest.reminders) {
       const overdue = reminder.overdue ? ` · Overdue since ${reminderDay(reminder.date)}` : '';
-      lines.push(`- ${reminder.text} · ${reminderDay(reminder.date)} · ${reminder.notebook_title}, ${reminder.page_title}${overdue}`);
+      lines.push(`- ${reminder.text} · ${reminderWhen(reminder)} · ${reminder.notebook_title}, ${reminder.page_title}${overdue}`);
     }
     if (digest.reminders_truncated) lines.push(remindersTruncatedNote);
     lines.push('');
@@ -226,7 +231,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
         <h2 id="digest-coming-up">Coming up <span className="digest-count">{digest.reminders.length}</span></h2>
         <ul className="digest-list">{digest.reminders.map((reminder) => <li key={`${reminder.notebook}/${reminder.page}/${reminder.line}`} data-reminder>
           <Line title={reminder.text} meta={[
-            reminderDay(reminder.date),
+            reminderWhen(reminder),
             `${reminder.notebook_title}, ${reminder.page_title}`,
             reminder.overdue && <span className="digest-tag" key="overdue">Overdue</span>,
             <a href={notebookPageHref(reminder.notebook, reminder.page)}>Open page</a>,

@@ -305,7 +305,7 @@ function ownServerPrivacy(host: string) {
   return isPrivateHost(name) ? `${line} Your phone must be on the same network as this server, or reach it another way, to get alerts.` : line;
 }
 
-// browserTimeZone is this browser's time zone. Notebook reminders are sent at 8:00 in it.
+// browserTimeZone is this browser's time zone. Notebook reminders use it for their day and time.
 function browserTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
 }
@@ -324,7 +324,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
     : '';
   return <div className="phone-alerts phone-alerts-saved" ref={savedPanel} tabIndex={-1}>
     <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
-    <p>Factory also reminds your phone at 8:00 in the morning on the day a notebook line is dated. To date a line, type @ and the date (year-month-day), like @2026-12-18.</p>
+    <p>Factory also reminds your phone on the day a notebook line is dated, at 8:00 in the morning or at the time you add. To date a line, type @ and the date (year-month-day), like @2026-12-18. To choose the time, add it after a space, like @2026-12-18 14:30.</p>
     <div className="phone-alerts-links">
       <button type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
       <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>

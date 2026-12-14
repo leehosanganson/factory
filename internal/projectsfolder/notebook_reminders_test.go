@@ -178,3 +178,43 @@ func TestPageRemindersSkipPagesTheListSkips(t *testing.T) {
 		t.Fatalf("reminders = %v, want %v", lines, want)
 	}
 }
+
+func TestPageRemindersReadAnOptionalTimeAfterTheDate(t *testing.T) {
+	folder := openFolder(t, t.TempDir(), plentyLimits())
+	name := reminderPageFor(t, folder, "plan.md", strings.Join([]string{
+		"- [ ] Call the lender @2026-12-18 14:30",
+		"Plumber arrives @2026-12-18",
+		"Midnight @2026-12-18 00:00 sharp",
+		"Last minute @2026-12-18 23:59",
+		"Bad hour @2026-12-18 25:00",
+		"Bad minute @2026-12-18 12:60",
+		"Short @2026-12-18 9:5",
+		"One digit hour @2026-12-18 9:05",
+		"Two spaces @2026-12-18  14:30",
+		"Glued @2026-12-18 14:305",
+		"Write to ana@2026-12-18.example 14:30",
+	}, "\n"))
+	list, err := folder.PageReminders(context.Background(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, reminder := range list.Reminders {
+		got = append(got, fmt.Sprintf("%d %s [%s] %s", reminder.Line, reminder.Date, reminder.Time, reminder.Text))
+	}
+	want := []string{
+		"1 2026-12-18 [14:30] Call the lender",
+		"2 2026-12-18 [] Plumber arrives",
+		"3 2026-12-18 [00:00] Midnight sharp",
+		"4 2026-12-18 [23:59] Last minute",
+		"5 2026-12-18 [] Bad hour 25:00",
+		"6 2026-12-18 [] Bad minute 12:60",
+		"7 2026-12-18 [] Short 9:5",
+		"8 2026-12-18 [] One digit hour 9:05",
+		"9 2026-12-18 [] Two spaces 14:30",
+		"10 2026-12-18 [] Glued 14:305",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("reminders =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
