@@ -1,4 +1,4 @@
-# Sandbox mode: `make up SANDBOX=on` adds this file. The Worker starts each
+# Sandbox mode, the default for a new `make up` stack, adds this file. The Worker starts each
 # job's agent in its own locked-down container through the host's Docker
 # socket, and the agent reaches models only through the gateway, which holds
 # the keys saved in the Controller. `factory compose init --sandbox-image`

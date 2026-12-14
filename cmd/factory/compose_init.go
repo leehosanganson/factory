@@ -24,7 +24,7 @@ func runCompose(args []string, out io.Writer) error {
 	piDir := flags.String("pi-dir", "", "Pi agent directory to copy auth.json and models.json from")
 	harness := flags.String("harness", "claude", "Worker coding agents: claude, pi, codex, opencode, gemini, a comma list of them, or all")
 	claudeCredentials := flags.String("claude-credentials", "", "host path of a Claude Code credentials file to mount into the Worker")
-	sandboxImage := flags.String("sandbox-image", "", "run agents in the per-job Docker sandbox with this pinned agent image; omit to turn the sandbox off")
+	sandboxImage := flags.String("sandbox-image", "", "run agents in the per-job Docker sandbox with this pinned agent image; without it agents run in the Worker and the env file records FACTORY_SANDBOX=0")
 	dockerGID := flags.Int("docker-gid", -1, "group ID that owns the Docker socket, for the sandboxed Worker")
 	gatewayUpstream := flags.String("gateway-upstream", "", "model API origin the sandbox's gateway calls instead of each provider's official API")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 {
@@ -65,7 +65,8 @@ func runCompose(args []string, out io.Writer) error {
 			fmt.Fprintln(out, "note: no Pi credentials yet; rerun with --pi-dir to let the Worker run tasks")
 		}
 	case "claude":
-		if env, _ := os.ReadFile(*envFile); *claudeCredentials == "" && !strings.Contains(string(env), "CLAUDE_CREDENTIALS_FILE=") {
+		// The sandbox never uses the mounted login; make up explains the options.
+		if env, _ := os.ReadFile(*envFile); *sandboxImage == "" && *claudeCredentials == "" && !strings.Contains(string(env), "CLAUDE_CREDENTIALS_FILE=") {
 			fmt.Fprintln(out, "note: no Claude Code login yet; rerun with --claude-credentials (make up does this when ~/.claude/.credentials.json exists)")
 		}
 	}
