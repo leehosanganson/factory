@@ -438,6 +438,23 @@ func TestSandboxValidateSendsOnlyTheJobAndMapsTheReason(t *testing.T) {
 // records whether any check ran on the host.
 func runSandboxedHarness(t *testing.T, config restserver.RemoteWorkerConfig, heartbeat remoteHeartbeatResult, jobCtx context.Context, harnessFunc sandbox.HarnessFunc) (remoteWorkerFinish, *remotePublisherFake, *fakeGrants, error, bool) {
 	t.Helper()
+	executor, _, grants := newTestSandboxExecutor(t, harnessFunc)
+	run := runSandboxedHarnessWith(t, config, heartbeat, jobCtx, executor)
+	return run.finished, run.publisher, grants, run.err, run.ranOnHost
+}
+
+// sandboxedHarnessRun is what one attempt through runRemoteHarnessAttempt did.
+type sandboxedHarnessRun struct {
+	finished  remoteWorkerFinish
+	publisher *remotePublisherFake
+	err       error
+	ranOnHost bool
+	// blamed counts the reports that the agent failed to run.
+	blamed int
+}
+
+func runSandboxedHarnessWith(t *testing.T, config restserver.RemoteWorkerConfig, heartbeat remoteHeartbeatResult, jobCtx context.Context, executor *sandboxExecutor) sandboxedHarnessRun {
+	t.Helper()
 	root := resolvedTempDir(t)
 	initE2ERepository(t, root)
 	if err := os.WriteFile(filepath.Join(root, "Makefile"), []byte("test:\n\t@true\n"), 0o600); err != nil {
@@ -454,6 +471,8 @@ func runSandboxedHarness(t *testing.T, config restserver.RemoteWorkerConfig, hea
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var finished remoteWorkerFinish
+	var mu sync.Mutex
+	blamed := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if filepath.Base(r.URL.Path) == "provider-intent" {
@@ -461,6 +480,12 @@ func runSandboxedHarness(t *testing.T, config restserver.RemoteWorkerConfig, hea
 			return
 		}
 		if filepath.Base(r.URL.Path) == "harness" {
+			var report struct{ Result string }
+			if json.NewDecoder(r.Body).Decode(&report) == nil && report.Result == "execution_failed" {
+				mu.Lock()
+				blamed++
+				mu.Unlock()
+			}
 			_, _ = w.Write([]byte(`{}`))
 			return
 		}
@@ -470,12 +495,12 @@ func runSandboxedHarness(t *testing.T, config restserver.RemoteWorkerConfig, hea
 		_, _ = w.Write([]byte(`{"status":"finished"}`))
 	}))
 	t.Cleanup(server.Close)
-	executor, _, grants := newTestSandboxExecutor(t, harnessFunc)
 	publisher := &remotePublisherFake{}
 	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", publisher: publisher, sandbox: executor}
 	claim := remoteWorkerClaim{Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: sandboxTestJob}, Attempt: remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}}
 	claim.Job.Request.Repository = "widget"
 	claim.Job.Request.Task = "add a verified result file"
+	claim.Harness = &restapi.WorkerHarnessReply{HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}}
 	heartbeats := make(chan remoteHeartbeatResult, 1)
 	heartbeats <- heartbeat
 	config.CommitName, config.CommitEmail = "Human Operator", "human@example.test"
@@ -483,7 +508,8 @@ func runSandboxedHarness(t *testing.T, config restserver.RemoteWorkerConfig, hea
 	runner := native.runner(restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}, sandboxTestKey)
 	err := runRemoteHarnessAttempt(context.Background(), jobCtx, func() {}, heartbeats, config, client, claim, runner, root, resolvedTempDir(t), client.publisher, "")
 	_, statErr := os.Stat(marker)
-	return finished, publisher, grants, err, statErr == nil
+	server.Close()
+	return sandboxedHarnessRun{finished: finished, publisher: publisher, err: err, ranOnHost: statErr == nil, blamed: blamed}
 }
 
 // checkingAgent changes one file and reports the plan's checks with outcome.
@@ -632,5 +658,177 @@ func TestSandboxedAgentsAreReadyOnlyWithAControllerKey(t *testing.T) {
 		if want := sandbox.GatewayProviders(agent.Adapter); !slices.Equal(agent.KeyUsers, want) {
 			t.Fatalf("%s reports key providers %v, want %v", agent.Name, agent.KeyUsers, want)
 		}
+	}
+}
+
+func TestSandboxAttemptRefusesToReplaceFilesTheSnapshotLeftOut(t *testing.T) {
+	// A thread's later job reuses its worktree, which can hold an ignored
+	// file that never went into the sandbox.
+	worktree, stateDir, outputDir := sandboxWorkspace(t)
+	for name, content := range map[string]string{".gitignore": ".env\n", ".env": "SECRET=kept\n"} {
+		if err := os.WriteFile(filepath.Join(worktree, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var sawEnv bool
+	executor, _, grants := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, workDir, resultDir string) error {
+		_, err := os.Stat(filepath.Join(workDir, ".env"))
+		sawEnv = err == nil
+		result := succeeded("done")
+		result.files = map[string]string{"README.md": "changed\n", ".env": "SECRET=replaced\n"}
+		return result.write(t, resultDir)
+	})
+	_, _, err := testAgent(executor).runAttempt(context.Background(), sandboxTestJob, 2, harness.Task{WorkDir: worktree, StateDir: stateDir, Prompt: "p", ReplyLimit: 100, Resume: true}, nil, outputDir)
+	if !errors.Is(err, sandbox.ErrUnsafe) {
+		t.Fatalf("error = %v, want ErrUnsafe", err)
+	}
+	if sawEnv {
+		t.Fatal("the ignored file was sent into the sandbox")
+	}
+	for name, want := range map[string]string{".env": "SECRET=kept\n", "README.md": "baseline\n"} {
+		if got, _ := os.ReadFile(filepath.Join(worktree, name)); string(got) != want {
+			t.Fatalf("%s = %q after a refused result", name, got)
+		}
+	}
+	grants.allRevoked(t)
+}
+
+// opaqueStopBackend starts runs whose Wait, once its context ends, returns an
+// error that does not wrap the context's, as a docker CLI killed mid-run might.
+type opaqueStopBackend struct {
+	*fakeSandboxBackend
+	started chan struct{}
+}
+
+func (b opaqueStopBackend) Start(_ context.Context, _ sandbox.Job, snapshot io.Reader) (sandbox.Handle, error) {
+	_, err := io.Copy(io.Discard, snapshot)
+	close(b.started)
+	return opaqueStopHandle{}, err
+}
+
+type opaqueStopHandle struct{}
+
+func (opaqueStopHandle) Wait(ctx context.Context) (io.ReadCloser, error) {
+	<-ctx.Done()
+	return nil, errors.New("docker run exited with status 137")
+}
+func (opaqueStopHandle) Cancel()        {}
+func (opaqueStopHandle) Cleanup() error { return nil }
+
+func TestSandboxedCancelFinishesCanceledEvenWhenTheBackendHidesIt(t *testing.T) {
+	executor, backend, grants := newTestSandboxExecutor(t, nil)
+	started := make(chan struct{})
+	executor.backend = opaqueStopBackend{backend, started}
+	jobCtx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-started
+		cancel()
+	}()
+	run := runSandboxedHarnessWith(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{cancellationRequested: true}, jobCtx, executor)
+	if run.err != nil || run.finished.Status != restjobs.StatusCanceled || run.publisher.calls != 0 || run.blamed != 0 {
+		t.Fatalf("status=%s err=%v publications=%d blamed=%d", run.finished.Status, run.err, run.publisher.calls, run.blamed)
+	}
+	grants.allRevoked(t)
+}
+
+func TestSandboxedFailuresBlameTheAgentOnlyWhenItFailed(t *testing.T) {
+	agentFailed := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
+		return sandboxResult{status: sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}}.write(t, resultDir)
+	}
+	waitForEnd := func(ctx context.Context, _ sandbox.Job, _, _ string) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	for _, tc := range []struct {
+		name    string
+		harness sandbox.HarnessFunc
+		setup   func(*fakeSandboxBackend, *fakeGrants)
+		timeout time.Duration
+		blamed  int
+	}{
+		{name: "agent failed", harness: agentFailed, blamed: 1},
+		// The deadline must outlast preparing the worktree, so it ends the run.
+		{name: "job timed out", harness: waitForEnd, timeout: 2 * time.Second, blamed: 1},
+		{name: "sandbox run timed out", harness: func(context.Context, sandbox.Job, string, string) error {
+			return fmt.Errorf("%w after 30m", sandbox.ErrTimeout)
+		}, blamed: 1},
+		{name: "sandbox failed", harness: func(context.Context, sandbox.Job, string, string) error { return errors.New("docker daemon went away") }},
+		{name: "network not created", harness: agentFailed, setup: func(b *fakeSandboxBackend, _ *fakeGrants) { b.networkErr = errors.New("address pools exhausted") }},
+		{name: "grant not issued", harness: agentFailed, setup: func(_ *fakeSandboxBackend, g *fakeGrants) { g.issueErr = errors.New("gateway unreachable") }},
+		{name: "malformed result", harness: func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
+			return os.WriteFile(filepath.Join(resultDir, "unexpected.txt"), []byte("x"), 0o600)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			executor, backend, grants := newTestSandboxExecutor(t, tc.harness)
+			if tc.setup != nil {
+				tc.setup(backend, grants)
+			}
+			jobCtx := context.Background()
+			if tc.timeout > 0 {
+				var cancel context.CancelFunc
+				jobCtx, cancel = context.WithTimeout(jobCtx, tc.timeout)
+				defer cancel()
+			}
+			run := runSandboxedHarnessWith(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, jobCtx, executor)
+			if run.err != nil || run.finished.Status != restjobs.StatusFailed || run.publisher.calls != 0 {
+				t.Fatalf("status=%s err=%v publications=%d", run.finished.Status, run.err, run.publisher.calls)
+			}
+			if run.blamed != tc.blamed {
+				t.Fatalf("agent failure reports = %d, want %d", run.blamed, tc.blamed)
+			}
+		})
+	}
+}
+
+func TestSandboxedMissingToolSaysTheImageLacksIt(t *testing.T) {
+	executor, _, _ := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, workDir, resultDir string) error {
+		data, err := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(sandbox.JobFile)))
+		if err != nil {
+			return err
+		}
+		spec, err := sandbox.DecodeJobSpec(data)
+		if err != nil {
+			return err
+		}
+		result := succeeded("changed")
+		result.files = map[string]string{"verified-result": "actual change"}
+		for _, check := range spec.Checks {
+			result.checks = append(result.checks, sandbox.CheckResult{Name: check.Name, Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckMissingTool})
+		}
+		return result.write(t, resultDir)
+	})
+	run := runSandboxedHarnessWith(t, configRemoteWithChecks([][]string{{"make", "test"}}, nil), remoteHeartbeatResult{}, context.Background(), executor)
+	if run.finished.Status != restjobs.StatusFailed || run.blamed != 0 {
+		t.Fatalf("status=%s blamed=%d", run.finished.Status, run.blamed)
+	}
+	check := run.finished.Evidence.Checks[0]
+	if check.Outcome != restjobs.VerificationNotCompleted || check.Detail != sandboxMissingToolDetail {
+		t.Fatalf("check evidence = %+v", check)
+	}
+	if !restjobs.ValidVerificationChecks(run.finished.Evidence.Checks) {
+		t.Fatal("the Controller would refuse the check evidence")
+	}
+}
+
+func TestSandboxHostCheckPlanListsPagesAfterTheChange(t *testing.T) {
+	worktree := t.TempDir()
+	for name, content := range map[string]string{"index.html": "<p>hi</p>", "Makefile": "test:\n\t@true\n"} {
+		if err := os.WriteFile(filepath.Join(worktree, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stale := remoteCheckPlan{checks: []remoteCheck{{Name: restjobs.VerificationCheckWebsite, Website: true, Pages: []string{"removed.html"}}}}
+	commands := remoteCheckPlan{checks: []remoteCheck{{Name: restjobs.VerificationCheckTests, Argv: []string{"make", "test"}, Advisory: true}}}
+	website := websiteCheckPlan(worktree)
+	if got := sandboxHostCheckPlan(stale, commands, worktree); len(got.checks) != 1 || !slices.Equal(got.checks[0].Pages, []string{"index.html"}) {
+		t.Fatalf("a website project that gained a Makefile checks %+v", got)
+	}
+	if got := sandboxHostCheckPlan(stale, website, worktree); !slices.Equal(got.checks[0].Pages, []string{"index.html"}) {
+		t.Fatalf("a website project checks %+v", got)
+	}
+	none := remoteCheckPlan{limitation: restjobs.LimitationNoProjectChecksFound}
+	if got := sandboxHostCheckPlan(none, commands, worktree); len(got.checks) != 0 || got.limitation != restjobs.LimitationNoProjectChecksFound {
+		t.Fatalf("a project that gained a Makefile runs %+v on the host", got)
 	}
 }

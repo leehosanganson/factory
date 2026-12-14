@@ -28,8 +28,29 @@ const (
 	sandboxGrantSlack      = time.Minute
 	sandboxRevokeTimeout   = 10 * time.Second
 	sandboxValidateTimeout = 3 * time.Minute
-	sandboxValidateJob     = "validate-"
+	// sandboxValidateJob prefixes the job ID of a model check, which is no
+	// job: "validate-<adapter>" with generation 0 names its grant, network,
+	// and container on the gateway and Docker host. Job IDs are UUIDs, so it
+	// never matches a real job's.
+	sandboxValidateJob = "validate-"
+	// sandboxMissingToolDetail is the check detail for a check whose program
+	// is not in the sandbox image.
+	sandboxMissingToolDetail = "The check's program is not in the sandbox image; build an image with it from factory-sandbox-agent."
 )
+
+// errSandboxAgentFailed marks a sandboxed run that the agent itself failed:
+// the sandbox ran and returned a failed status. Every other error from a
+// sandboxed attempt, apart from a stop or a timeout, is the sandbox's or the
+// gateway's, and does not count against the agent's model settings.
+var errSandboxAgentFailed = errors.New("sandboxed agent run failed")
+
+// sandboxBlamesAgent reports whether a sandboxed attempt that ended with err
+// counts as the agent failing, as any failed run does on the host. A timeout
+// counts, as it does for a native agent; a sandbox, Docker, or gateway
+// failure does not.
+func sandboxBlamesAgent(ctx context.Context, err error) bool {
+	return errors.Is(err, errSandboxAgentFailed) || errors.Is(err, sandbox.ErrTimeout) || errors.Is(ctx.Err(), context.DeadlineExceeded)
+}
 
 // sandboxBackend starts sandboxed runs and gives each attempt a network of its
 // own that only the model gateway joins.
@@ -122,6 +143,8 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 	}
 	grant, err := e.grants.Issue(ctx, request)
 	if err != nil {
+		// A grant the gateway made after the request timed out cannot be
+		// revoked without its token; it expires within the run timeout.
 		return sandbox.Bundle{}, sandbox.Result{}, stoppedOr(ctx, fmt.Errorf("issue gateway grant: %w", err))
 	}
 	defer func() {
@@ -244,13 +267,18 @@ func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation i
 		return harness.Reply{}, nil, fmt.Errorf("keep sandboxed agent state: %w", err)
 	}
 	if result.Status.Outcome != sandbox.OutcomeSucceeded {
-		return harness.Reply{}, nil, fmt.Errorf("sandboxed agent run failed: %s", result.Status.Reason)
+		return harness.Reply{}, nil, fmt.Errorf("%w: %s", errSandboxAgentFailed, result.Status.Reason)
 	}
 	if len(result.Reply) > task.ReplyLimit {
 		return harness.Reply{}, nil, fmt.Errorf("%w: reply exceeds the job's limit", sandbox.ErrMalformed)
 	}
 	if !checksMatchPlan(checks, result.Checks) {
 		return harness.Reply{}, nil, fmt.Errorf("%w: check results do not match the plan", sandbox.ErrMalformed)
+	}
+	// A thread's later jobs reuse its worktree, which may hold ignored files
+	// and leftovers the snapshot did not send; the patch must not replace them.
+	if err := sandbox.CheckPatchSent(bundle, task.WorkDir, snapshot.Files); err != nil {
+		return harness.Reply{}, nil, fmt.Errorf("apply sandbox changes: %w", err)
 	}
 	if err := sandbox.ApplyPatch(bundle, task.WorkDir); err != nil {
 		return harness.Reply{}, nil, fmt.Errorf("apply sandbox changes: %w", err)
@@ -298,13 +326,19 @@ func keepSandboxLogs(bundle sandbox.Bundle, outputDir string) {
 	}
 }
 
-// warnIgnoredClaudeSignIn says once at start that a sandboxed Claude Code does
-// not use the Worker's own Claude sign-in or key.
-func warnIgnoredClaudeSignIn(config restserver.RemoteWorkerConfig) {
+// warnSandboxSettings logs, once at start, the settings a sandboxed Worker
+// ignores or that commonly fail in the sandbox.
+func warnSandboxSettings(config restserver.RemoteWorkerConfig) {
 	for _, profile := range config.HarnessProfiles {
 		if profile.Adapter == "claude" && claude.CredentialsReady() {
 			log.Print("sandbox: the Worker's own Claude sign-in is ignored; save an Anthropic API key in Settings for sandboxed Claude Code")
-			return
+			break
 		}
+	}
+	if !config.RequireHarnessCredentials() {
+		log.Print("sandbox: require_harness_credentials is off, so no API key saved in Settings reaches the gateway; the gateway's own key files must serve every model request")
+	}
+	if len(config.VerificationChecks) > 0 {
+		log.Print("sandbox: verification_checks run in the sandbox image, which has no compilers or language toolchains beyond Node; a required check whose program is missing fails the job, so build an image with your toolchain from factory-sandbox-agent")
 	}
 }

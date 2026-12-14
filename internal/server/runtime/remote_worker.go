@@ -584,7 +584,7 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 		if executor, docker, err = startRemoteSandbox(ctx, config); err != nil {
 			return fmt.Errorf("sandbox is not ready: %w", err)
 		}
-		warnIgnoredClaudeSignIn(config)
+		warnSandboxSettings(config)
 	}
 	if natives := configuredNativeHarnesses(config); len(natives) > 0 {
 		if !sandboxed {

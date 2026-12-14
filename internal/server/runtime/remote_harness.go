@@ -139,8 +139,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		// The source copies are not part of the result either.
 		removeNotebookSources(ws.WorktreePath)
 	}
-	if err != nil && !errors.Is(err, context.Canceled) && claim.Harness != nil {
-		client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		switch {
+		case sandboxed && !sandboxBlamesAgent(ctx, err):
+			// The sandbox, Docker, or the gateway failed, not the agent, so
+			// its model settings stay confirmed.
+			log.Printf("job %s failed in the sandbox infrastructure, not the agent: %v", job.ID, err)
+		case claim.Harness != nil:
+			client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
+		}
 	}
 	harnessSucceeded := err == nil
 	var awaitingAnswer *restjobs.AwaitingAnswer
@@ -155,11 +162,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	case sandboxed && commandChecks(plan):
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
-		// No command ran in the sandbox. The website check reads files only, so
-		// it lists the pages now, as on the host; a command check never runs here.
-		if after := attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook); !commandChecks(after) {
-			plan = after
-		}
+		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
@@ -239,6 +242,21 @@ func commandChecks(plan remoteCheckPlan) bool {
 	return len(plan.checks) > 0 && !plan.checks[0].Website
 }
 
+// sandboxHostCheckPlan is what a sandboxed Worker checks on its own host once
+// the patch is applied, when before, planned ahead of the agent, sent no
+// command into the sandbox. after is the plan for the changed project. A
+// command check never runs on the host, so a project that gained one keeps
+// before. The website check reads files only, so its pages are listed again.
+func sandboxHostCheckPlan(before, after remoteCheckPlan, worktree string) remoteCheckPlan {
+	switch {
+	case !commandChecks(after):
+		return after
+	case len(before.checks) > 0:
+		return websiteCheckPlan(worktree)
+	}
+	return before
+}
+
 func sandboxCheckSpecs(plan remoteCheckPlan) []sandbox.CheckSpec {
 	if !commandChecks(plan) {
 		return nil
@@ -258,6 +276,9 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 	var err error
 	for i, result := range results {
 		evidence.Checks[i].Outcome = string(result.Outcome)
+		if result.Reason == sandbox.CheckMissingTool {
+			evidence.Checks[i].Detail = sandboxMissingToolDetail
+		}
 		if result.Outcome != sandbox.CheckPassed && !plan.checks[i].Advisory && err == nil {
 			err = errors.New("configured Worker check did not pass")
 		}
