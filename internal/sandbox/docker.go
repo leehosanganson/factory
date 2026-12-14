@@ -44,7 +44,7 @@ const (
 )
 
 var (
-	imageDigestPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$`)
+	imageDigestPattern = regexp.MustCompile(`^([a-z0-9][a-z0-9._/:-]*@)?sha256:[0-9a-f]{64}$`)
 	dockerJobIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	containerIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	networkPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
@@ -65,8 +65,10 @@ const networkCheckFormat = `internal={{.Internal}} ipv6={{.EnableIPv6}} inhibit_
 type DockerConfig struct {
 	// Binary is the docker CLI. Default "docker", found on PATH.
 	Binary string
-	// Image is the helper image, pinned as name@sha256:<digest>. The image
-	// must already be present: containers start with --pull=never.
+	// Image is the helper image, pinned as name@sha256:<digest> or by its
+	// image ID, sha256:<id>. Docker refuses a tag that looks like an ID, so an
+	// ID always names the image whose content hashes to it. The image must
+	// already be present: containers start with --pull=never.
 	Image string
 	// MemoryBytes caps the container's memory, including its scratch tmpfs.
 	// Swap is disabled. Default 4 GiB.
@@ -104,10 +106,10 @@ type Docker struct {
 }
 
 // NewDocker checks cfg and fills its defaults. It refuses an image that is not
-// pinned by digest.
+// pinned by digest or image ID.
 func NewDocker(cfg DockerConfig) (*Docker, error) {
 	if !imageDigestPattern.MatchString(cfg.Image) {
-		return nil, fmt.Errorf("sandbox image %q must be pinned as name@sha256:<digest>", cfg.Image)
+		return nil, fmt.Errorf("sandbox image %q must be pinned as name@sha256:<digest> or by its image ID, sha256:<id>", cfg.Image)
 	}
 	if cfg.MemoryBytes < 0 || cfg.ScratchBytes < 0 || cfg.CPUs < 0 || cfg.PIDs < 0 || cfg.RunTimeout < 0 || cfg.IdleTimeout < 0 {
 		return nil, errors.New("sandbox limits and timeouts must not be negative")

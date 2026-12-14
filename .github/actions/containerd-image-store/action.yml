@@ -1,7 +1,7 @@
 name: Use Docker's containerd image store
 description: >-
-  Switch the runner's Docker to the containerd image store, which resolves a
-  local image pinned as name@<image ID>, as the sandbox requires. Restarting
+  Switch the runner's Docker to the containerd image store, so CI tests the
+  sandbox's image pins with it as well as with the classic store. Restarting
   Docker drops images built before this step.
 runs:
   using: composite

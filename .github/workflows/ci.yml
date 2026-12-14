@@ -116,8 +116,9 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      # Sandbox mode pins the sandbox image as name@<image ID>, which Docker
-      # resolves only from its containerd image store.
+      # Sandbox mode pins the sandbox image by its image ID with either image
+      # store. The sandbox-docker job tests the runner's default classic
+      # store, so this job uses the containerd store.
       - name: Use Docker's containerd image store
         uses: ./.github/actions/containerd-image-store
 
@@ -193,11 +194,9 @@ jobs:
         with:
           go-version: '1.26.3'
 
-      # The tests pin each sandbox image as name@<image ID>, which Docker
-      # resolves only from its containerd image store.
-      - name: Use Docker's containerd image store
-        uses: ./.github/actions/containerd-image-store
-
+      # This job keeps the runner's default classic image store, and the
+      # end-to-end suite switches to the containerd store, so the sandbox's
+      # image-ID pins are tested with both.
       - name: Run Docker sandbox integration tests
         run: make test-sandbox-docker
 

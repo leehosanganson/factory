@@ -52,7 +52,8 @@ type RemoteWorkerConfig struct {
 // docs/roadmap/docker-sandbox-execution.md.
 type RemoteSandboxConfig struct {
 	Enabled bool `json:"enabled"`
-	// Image is the agent image pinned as name@sha256:<digest>.
+	// Image is the agent image pinned as name@sha256:<digest> or by its
+	// image ID, sha256:<id>.
 	Image string `json:"image"`
 	// DockerBinary is an absolute path to the docker CLI. Default: docker on
 	// PATH. DOCKER_HOST in the Worker's environment selects a separate

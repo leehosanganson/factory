@@ -399,7 +399,9 @@ func fakeCalls(t *testing.T, dir, command string) int {
 	return count
 }
 
-func TestNewDockerRequiresImagePinnedByDigest(t *testing.T) {
+// An image is pinned by a registry digest or by its local image ID, which
+// Docker's classic image store needs for an image that was never pushed.
+func TestNewDockerRequiresImagePinnedByDigestOrID(t *testing.T) {
 	digest := "@sha256:" + strings.Repeat("a", 64)
 	for _, image := range []string{
 		"",
@@ -411,7 +413,10 @@ func TestNewDockerRequiresImagePinnedByDigest(t *testing.T) {
 		"-factory" + digest,
 		"--privileged" + digest,
 		"factory sandbox" + digest,
-		"sha256:" + strings.Repeat("a", 64),
+		"sha256:" + strings.Repeat("a", 63),
+		"sha256:" + strings.Repeat("A", 64),
+		strings.Repeat("a", 64),
+		"sha256:" + strings.Repeat("a", 64) + "x",
 	} {
 		if _, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image}); err == nil {
 			t.Errorf("NewDocker accepted image %q", image)
@@ -421,6 +426,7 @@ func TestNewDockerRequiresImagePinnedByDigest(t *testing.T) {
 		"factory-sandbox-helper" + digest,
 		"factory-sandbox-helper:local" + digest,
 		testImage,
+		"sha256:" + strings.Repeat("a", 64),
 	} {
 		if _, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image}); err != nil {
 			t.Errorf("NewDocker refused image %q: %v", image, err)
