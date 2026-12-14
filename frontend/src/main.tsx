@@ -26,6 +26,7 @@ import { GoalPage, GoalsPage, ThreadGoalControl, goalIDFromHash, type GoalRef } 
 import { WeeklyDigest } from './weekly-digest';
 import { NotebookReview, NotebookScreen, NotebooksPage, allowLeave, isNotebookRepository, readNotebooksOnce, notebookChecksSkippedLimitation, notebookReviewWords, refreshNotebookRepositories } from './notebooks';
 import { RepositoryField } from './repository-field';
+import { Markdown } from './markdown';
 import { AgentField, type AgentChoice } from './agent-field';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { InstallApp } from './install-app';
@@ -1508,7 +1509,7 @@ function App() {
                           {job.reply && (
                             <div className="safe-outcome">
                               <h3>Agent's reply</h3>
-                              <p className="task-reply">{job.reply}</p>
+                              <div className="task-reply"><Markdown source={job.reply} shift={3} /></div>
                               {job.reply_truncated && <p className="muted">Reply truncated.</p>}
                             </div>
                           )}
