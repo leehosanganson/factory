@@ -30,6 +30,9 @@ type GrantRequest struct {
 	MaxRequests     int                 `json:"max_requests,omitempty"`
 	MaxRequestBytes int64               `json:"max_bytes,omitempty"`
 	Keys            map[Provider]string `json:"keys,omitempty"`
+	// Tunnel asks for a tunnel grant; see Grant.Tunnel. It must not come
+	// with Keys.
+	Tunnel bool `json:"tunnel,omitempty"`
 }
 
 func (r GrantRequest) String() string {
@@ -38,8 +41,8 @@ func (r GrantRequest) String() string {
 		keys = append(keys, string(provider))
 	}
 	slices.Sort(keys)
-	return fmt.Sprintf("grant request job=%s generation=%d providers=%v ttl=%ds max_requests=%d max_request_bytes=%d keys_for=%v",
-		r.JobID, r.Generation, r.Providers, r.TTLSeconds, r.MaxRequests, r.MaxRequestBytes, keys)
+	return fmt.Sprintf("grant request job=%s generation=%d providers=%v ttl=%ds max_requests=%d max_request_bytes=%d keys_for=%v tunnel=%t",
+		r.JobID, r.Generation, r.Providers, r.TTLSeconds, r.MaxRequests, r.MaxRequestBytes, keys, r.Tunnel)
 }
 
 func (r GrantRequest) GoString() string { return r.String() }
@@ -213,6 +216,7 @@ func (a *admin) issue(w http.ResponseWriter, r *http.Request) {
 		MaxRequests:     cmp.Or(req.MaxRequests, a.maxRequests),
 		MaxRequestBytes: cmp.Or(req.MaxRequestBytes, a.maxReqBytes),
 		Keys:            req.Keys,
+		Tunnel:          req.Tunnel,
 	})
 	clear(req.Keys)
 	if err != nil {
@@ -220,7 +224,7 @@ func (a *admin) issue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	a.gw.log.Printf("model gateway admin: issued grant job=%s generation=%d providers=%v expires_in=%s", req.JobID, req.Generation, req.Providers, ttl)
+	a.gw.log.Printf("model gateway admin: issued grant job=%s generation=%d providers=%v expires_in=%s tunnel=%t", req.JobID, req.Generation, req.Providers, ttl, req.Tunnel)
 	writeJSON(w, IssuedGrant{Token: token, ExpiresAt: expiresAt.UTC()})
 }
 

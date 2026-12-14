@@ -43,8 +43,12 @@ func (c *AdminClient) Health(ctx context.Context) (Health, error) {
 	return health, err
 }
 
-// Issue asks the gateway for a token for one attempt.
+// Issue asks the gateway for a token for one attempt. A tunnel request with
+// keys is refused here, so those keys never leave the caller.
 func (c *AdminClient) Issue(ctx context.Context, req GrantRequest) (IssuedGrant, error) {
+	if req.Tunnel && len(req.Keys) > 0 {
+		return IssuedGrant{}, errors.New("gateway admin: a tunnel grant must not carry provider keys")
+	}
 	var issued IssuedGrant
 	if err := c.call(ctx, http.MethodPost, "/v1/grants", req, &issued); err != nil {
 		return IssuedGrant{}, err
