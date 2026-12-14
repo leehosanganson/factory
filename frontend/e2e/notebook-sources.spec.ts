@@ -11,10 +11,11 @@ const task = 'Summarise what the survey found about commute times.';
 const created = '2026-12-14T09:00:00Z';
 const jobID = 'sources-job-1';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
-const sources = [{ file: 'Survey 2026.pdf', size: 2_411_724 }, { file: 'commute-times.csv', size: 18_432 }, { file: 'interview-notes.txt', size: 640 }];
+const sources = [{ file: 'Survey 2026.pdf', size: 2_411_724 }, { file: 'Budget 2026.docx', size: 48_210 }, { file: 'commute-times.csv', size: 18_432 }, { file: 'interview-notes.txt', size: 640 }];
 const skipped = [
   { file: 'big scan.pdf', problem: 'Larger than 20 MB.' },
-  { file: 'notes.docx', problem: "This type can't be used. Use PDF, text, Markdown or CSV." },
+  { file: 'locked.docx', problem: "This Word file is protected with a password, so Factory can't read it. Save a copy without a password and use that." },
+  { file: 'notes.pages', problem: "This type can't be used. Use PDF, Word (.docx), text, Markdown or CSV." },
 ];
 const folderPath = '~/.factory/projects/thesis/sources';
 
@@ -29,7 +30,7 @@ function pageInfo() {
 }
 
 // serveFolder answers the notebook routes. listed is the sources list the hand-off form reads.
-function serveFolder(listed: { sources: object[]; skipped: object[] }, given: string[] = ['Survey 2026.pdf', 'interview-notes.txt', 'a.md']) {
+function serveFolder(listed: { sources: object[]; skipped: object[] }, given: string[] = ['Survey 2026.pdf', 'Budget 2026.docx', 'interview-notes.txt', 'a.md']) {
   return (route: Route) => {
     const path = new URL(route.request().url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
     if (path === '') return route.fulfill({ json: { notebooks: [{ name: 'thesis', title: 'Thesis' }] } });
@@ -39,7 +40,7 @@ function serveFolder(listed: { sources: object[]; skipped: object[] }, given: st
     if (path === `/thesis/results/${jobID}`) {
       return route.fulfill({ json: {
         kept: false, truncated: false, sources: given,
-        pages: [{ path: 'pages/sources-j-commute.md', title: 'Commute times', status: 'added', regions: [{ before_start: 1, before_end: 0, after_start: 1, after_end: 3, before: '', after: '# Commute times\n\nMost people commute under 30 minutes (Survey 2026.pdf, p. 4). The table is in data.md.' }] }],
+        pages: [{ path: 'pages/sources-j-commute.md', title: 'Commute times', status: 'added', regions: [{ before_start: 1, before_end: 0, after_start: 1, after_end: 3, before: '', after: '# Commute times\n\nMost people commute under 30 minutes (Survey 2026.pdf, p. 4). A bus pass costs 80 a month (Budget 2026.docx, section 2). The table is in data.md.' }] }],
       } });
     }
     return route.fulfill({ json: { page: pageInfo(), content: pageText } });
@@ -74,23 +75,25 @@ test('the hand-off form lists the source files and sends the chosen ones with th
   const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
   const picker = form.getByRole('group', { name: 'Sources (optional)' });
   await expect(picker).toContainText('names the file and the page or section for each fact');
-  await expect(picker.getByRole('checkbox')).toHaveCount(3);
+  await expect(picker.getByRole('checkbox')).toHaveCount(4);
   await expect(picker).toContainText('2.3 MB');
   await expect(picker.getByText(folderPath, { exact: true })).toBeVisible();
   await expect(picker).toContainText('Reopen this panel to see new files.');
-  await expect(picker).toContainText('PDF, text, Markdown or CSV, up to 20 MB each, 10 per hand-off.');
+  await expect(picker).toContainText('PDF, Word (.docx), text, Markdown or CSV, up to 20 MB each, 10 per hand-off.');
   await expect(picker.getByRole('list', { name: "Files that can't be used" }).getByRole('listitem')).toHaveText([
     'big scan.pdf — Larger than 20 MB.',
-    "notes.docx — This type can't be used. Use PDF, text, Markdown or CSV.",
+    "locked.docx — This Word file is protected with a password, so Factory can't read it. Save a copy without a password and use that.",
+    "notes.pages — This type can't be used. Use PDF, Word (.docx), text, Markdown or CSV.",
   ]);
   await form.getByLabel('What should the agent do?').fill(task);
   await picker.getByRole('checkbox', { name: /Survey 2026\.pdf/ }).check();
   // The whole row is the label, so tapping the file name chooses it.
   await picker.getByText('interview-notes.txt', { exact: true }).click();
   await expect(picker.getByRole('checkbox', { name: /interview-notes\.txt/ })).toBeChecked();
+  await picker.getByRole('checkbox', { name: /Budget 2026\.docx/ }).check();
   await checkScreen(page, 'hand-off-sources', { dark: true });
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
-  expect(posted).toEqual([{ repository: 'thesis', task, sources: ['Survey 2026.pdf', 'interview-notes.txt'] }]);
+  expect(posted).toEqual([{ repository: 'thesis', task, sources: ['Survey 2026.pdf', 'interview-notes.txt', 'Budget 2026.docx'] }]);
 });
 
 test('a hand-off without chosen sources sends no sources, and an empty folder says how to add files', async ({ page }) => {
@@ -116,7 +119,7 @@ test('the review names the sources the hand-off gave and which ones the changed 
   await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
   const list = page.getByRole('list', { name: 'Sources you gave the agent' });
   // a.md is part of data.md in the changed text, which does not name it.
-  await expect(list.getByRole('listitem')).toHaveText(['Survey 2026.pdf (named in these changes)', 'interview-notes.txt (not named in these changes)', 'a.md (not named in these changes)']);
+  await expect(list.getByRole('listitem')).toHaveText(['Survey 2026.pdf (named in these changes)', 'Budget 2026.docx (named in these changes)', 'interview-notes.txt (not named in these changes)', 'a.md (not named in these changes)']);
   await expect(page.getByText('Named means the file name appears in the changed text.')).toBeVisible();
   await checkScreen(page, 'review-sources', { dark: true, tap: false });
 });
@@ -206,12 +209,12 @@ test('Add files says plainly why a file of the wrong type or with a name already
   const uploads = serveUploads(listed);
   const picker = await openHandOffWith(page, uploads.handler);
   await picker.getByLabel('Add files').setInputFiles([
-    { name: 'notes.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK') },
+    { name: 'notes.pages', mimeType: 'application/octet-stream', buffer: Buffer.from('PK') },
     { name: 'commute-times.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') },
   ]);
   const progress = picker.getByRole('list', { name: 'Files you added' });
   await expect(progress.getByRole('listitem')).toHaveText([
-    "notes.docx — This kind of file can't be added. Use PDF, text, Markdown or CSV.",
+    "notes.pages — This kind of file can't be added. Use PDF, Word (.docx), text, Markdown or CSV.",
     `commute-times.csv — ${existsMessage('commute-times.csv')}`,
   ]);
   // The wrong type never leaves the browser; the refused name asks the Worker to drop anything it wrote.
@@ -224,6 +227,6 @@ test('Add files says plainly why a file of the wrong type or with a name already
 test('Add files is not offered when the Worker does not take added files', async ({ page }) => {
   await openHandOff(page, { sources, skipped });
   const picker = page.getByRole('form', { name: 'Hand to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
-  await expect(picker.getByRole('checkbox')).toHaveCount(3);
+  await expect(picker.getByRole('checkbox')).toHaveCount(4);
   await expect(picker.getByLabel('Add files')).toHaveCount(0);
 });

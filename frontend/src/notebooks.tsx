@@ -904,14 +904,14 @@ type SourceListing = { sources: NotebookSource[]; skipped: SkippedSource[]; trun
 const maxSources = 10;
 const maxListedSources = 200;
 const sourcesHelp = 'The agent reads the files you choose and names the file and the page or section for each fact it takes from them. Chosen files are sent to the AI service with your request.';
-const sourcesKinds = `PDF, text, Markdown or CSV, up to 20 MB each, ${maxSources} per hand-off.`;
+const sourcesKinds = `PDF, Word (.docx), text, Markdown or CSV, up to 20 MB each, ${maxSources} per hand-off.`;
 const sourcesFailure = "Factory couldn't list this notebook's source files. You can still send the request without them.";
 
 // A file is added in pieces that fit Factory's notebook channel; the Worker checks each piece again.
 const sourcePieceBytes = 256 * 1024;
 const maxSourceBytes = 20 * 1024 * 1024;
-const sourceKinds = /\.(pdf|txt|md|csv)$/i;
-const sourceKindProblem = "This kind of file can't be added. Use PDF, text, Markdown or CSV.";
+const sourceKinds = /\.(pdf|docx|txt|md|csv)$/i;
+const sourceKindProblem = "This kind of file can't be added. Use PDF, Word (.docx), text, Markdown or CSV.";
 const sourceSizeProblem = 'This file is larger than 20 MB. Choose a smaller file, or split it into parts.';
 const sourceUnreachable = "Factory couldn't reach this notebook, so the file wasn't added. Try again in a moment.";
 // AddedSource is one file the person chose to add, with how far it got or why it was not added.
@@ -1020,7 +1020,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled }: { csrf: string; 
       {listing?.uploads && (
         <label className="secondary hand-source-add" data-disabled={disabled || adding ? 'true' : undefined}>
           Add files
-          <input type="file" multiple accept=".pdf,.txt,.md,.csv" disabled={disabled || adding} onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void addFiles(files); }} />
+          <input type="file" multiple accept=".pdf,.docx,.txt,.md,.csv" disabled={disabled || adding} onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void addFiles(files); }} />
         </label>
       )}
       {added.length > 0 && (
