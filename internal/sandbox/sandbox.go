@@ -62,8 +62,9 @@ type Handle interface {
 }
 
 // Run sends snapshot into a new sandbox for job, waits for the run, and
-// extracts its validated result into a new directory under stagingParent. The sandbox is always cleaned up; a cleanup failure fails the
-// run and removes the extracted result.
+// extracts its validated result into a new directory under stagingParent.
+// The sandbox is always cleaned up; a cleanup failure fails the run and
+// removes the extracted result.
 func Run(ctx context.Context, sb Sandbox, job Job, snapshot []SourceFile, stagingParent string) (bundle Bundle, err error) {
 	frame, writer := io.Pipe()
 	written := make(chan error, 1)

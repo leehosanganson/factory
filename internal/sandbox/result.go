@@ -49,12 +49,15 @@ const (
 	ReasonAgentFailed Reason = "agent_failed"
 	// ReasonResultTooLarge: the changed files did not fit the result limits.
 	ReasonResultTooLarge Reason = "result_too_large"
+	// ReasonTokenInChanges: a changed file, its name, or a skipped path held
+	// the run's gateway token, so no changes came back.
+	ReasonTokenInChanges Reason = "token_in_changes"
 )
 
 // failureReasons also holds the harness validation reasons: a validation job
 // fails with the reason the agent's validation reports.
 var failureReasons = map[Reason]bool{
-	ReasonAgentFailed: true, ReasonResultTooLarge: true,
+	ReasonAgentFailed: true, ReasonResultTooLarge: true, ReasonTokenInChanges: true,
 	harness.ReasonUnknownProvider: true, harness.ReasonCredentialsUnavailable: true, harness.ReasonAuthenticationRejected: true,
 	harness.ReasonModelUnavailable: true, harness.ReasonProviderUnreachable: true, harness.ReasonTimeout: true, harness.ReasonUnknown: true,
 }
@@ -76,9 +79,13 @@ type Status struct {
 	ReplyTruncated bool      `json:"reply_truncated,omitempty"`
 	Skipped        []Skipped `json:"skipped,omitempty"`
 	SkippedCapped  bool      `json:"skipped_capped,omitempty"`
-	// StateDropped reports that the agent's state was too large to return;
-	// the next job on the thread then starts a new conversation.
+	// StateDropped reports that the agent's state could not be returned,
+	// because it was too large or unreadable; the next job on the thread then
+	// starts a new conversation.
 	StateDropped bool `json:"state_dropped,omitempty"`
+	// StateWithheld counts the state files left out because they held the
+	// run's gateway token; the rest of the state was returned.
+	StateWithheld int `json:"state_withheld,omitempty"`
 }
 
 // CheckOutcome uses the job evidence's check outcome values.
@@ -154,7 +161,7 @@ func ReadResult(bundle Bundle) (Result, error) {
 }
 
 func (s Status) valid() bool {
-	if s.Version != statusVersion || len(s.Skipped) > maxSkippedPaths {
+	if s.Version != statusVersion || len(s.Skipped) > maxSkippedPaths || s.StateWithheld < 0 || s.StateWithheld > ResultLimits().MaxEntries || s.StateDropped && s.StateWithheld != 0 {
 		return false
 	}
 	switch s.Outcome {

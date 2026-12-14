@@ -1,4 +1,12 @@
 # syntax=docker/dockerfile:1
+# Coding agent CLI versions, shared by the agent-worker and sandbox-agent
+# images so the two cannot drift apart.
+ARG PI_VERSION=1.3.0
+ARG CLAUDE_CODE_VERSION=2.1.337
+ARG CODEX_VERSION=0.175.0
+ARG OPENCODE_VERSION=1.19.6
+ARG GEMINI_CLI_VERSION=0.73.0
+
 FROM --platform=$BUILDPLATFORM golang:1.26.3-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
@@ -30,8 +38,13 @@ ENTRYPOINT ["/factory", "worker", "--config", "/etc/factory/worker.json"]
 # settings are root-owned here, outside /etc/factory (which Compose mounts over), so the CLI loads
 # them and a repository cannot override them.
 FROM node:24-alpine AS agent-worker
+ARG PI_VERSION
+ARG CLAUDE_CODE_VERSION
+ARG CODEX_VERSION
+ARG OPENCODE_VERSION
+ARG GEMINI_CLI_VERSION
 RUN apk add --no-cache git && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory \
-    && npm install --global @earendil-works/pi-coding-agent@1.3.0 @anthropic-ai/claude-code@2.1.337 @openai/codex@0.175.0 opencode-ai@1.19.6 @google/gemini-cli@0.73.0 \
+    && npm install --global @earendil-works/pi-coding-agent@${PI_VERSION} @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} @openai/codex@${CODEX_VERSION} opencode-ai@${OPENCODE_VERSION} @google/gemini-cli@${GEMINI_CLI_VERSION} \
     && npm cache clean --force
 COPY internal/harness/gemini/system-settings.json /opt/factory/gemini-system-settings.json
 COPY --from=build /out/factory /factory
@@ -59,11 +72,15 @@ ENTRYPOINT ["/factory-sandbox-helper"]
 # The agent sandbox: the helper in agent mode with the coding agents at the
 # agent-worker versions, except Gemini CLI, which cannot use the model gateway.
 # At run time the root filesystem is read-only and only the /work tmpfs is
-# writable, so HOME is under /work and /tmp points there. tini reaps the
-# processes agents leave behind.
+# writable, so HOME is under /work and /tmp points there. tini is the first
+# process; the helper itself stops what agents and checks leave running.
 FROM node:24-alpine AS sandbox-agent
+ARG PI_VERSION
+ARG CLAUDE_CODE_VERSION
+ARG CODEX_VERSION
+ARG OPENCODE_VERSION
 RUN apk add --no-cache git ripgrep fd tini && addgroup -S -g 65532 factory && adduser -S -D -H -h /work/home -u 65532 -G factory factory \
-    && npm install --global @earendil-works/pi-coding-agent@1.3.0 @anthropic-ai/claude-code@2.1.337 @openai/codex@0.175.0 opencode-ai@1.19.6 \
+    && npm install --global @earendil-works/pi-coding-agent@${PI_VERSION} @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} @openai/codex@${CODEX_VERSION} opencode-ai@${OPENCODE_VERSION} \
     && npm cache clean --force \
     && mv /tmp /var/tmp/build && ln -s /work/tmp /tmp
 COPY --from=sandbox-helper-build /out/factory-sandbox-helper /usr/local/bin/factory-sandbox-helper

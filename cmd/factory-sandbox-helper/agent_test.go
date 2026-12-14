@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/leehosanganson/factory/internal/sandbox"
@@ -22,8 +25,8 @@ const (
 // runner: it records its arguments and environment beside the project,
 // changes README.md, adds new.txt, deletes old.txt, keeps some session state,
 // and prints a reply. It also prints the gateway token it was given to
-// standard error. A prompt containing "fail" makes it fail instead, and one
-// containing "many files" makes it add more files than a result can hold.
+// standard error. A prompt containing "fail" makes it fail instead; the other
+// prompt cases below make it misbehave in the ways the helper must handle.
 const fakeAgent = `#!/bin/sh
 name=$(basename "$0")
 printf '%s\n' "$@" > "$PWD/../$name.args"
@@ -34,6 +37,12 @@ key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY"
 echo "diagnostic: key=$key" >&2
 case "$prompt" in *fail*) exit 3 ;; esac
 case "$prompt" in *"many files"*) mkdir many; i=0; while [ $i -le 10000 ]; do : > "many/$i"; i=$((i+1)); done ;; esac
+case "$prompt" in *"leak the key"*) printf 'KEY=%s\n' "$key" > debug.env ;; esac
+case "$prompt" in *"reserved folder"*) mkdir .factory-job && echo planted > .factory-job/job.json ;; esac
+case "$prompt" in *"leave a process"*)
+  ( sh -c 'echo $$ > "$0"; exec sleep 300' "$PWD/../stray.pid" </dev/null >/dev/null 2>&1 & )
+  while [ ! -s "$PWD/../stray.pid" ]; do sleep 0.1; done ;;
+esac
 printf 'changed\n' > README.md
 printf 'new\n' > new.txt
 rm -f old.txt
@@ -42,6 +51,8 @@ case "$name" in
 claude)
   mkdir -p "$CLAUDE_CONFIG_DIR/projects"
   echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
+  case "$prompt" in *"key in state"*) printf '{"key":"%s"}\n' "$key" > "$CLAUDE_CONFIG_DIR/settings.json" ;; esac
+  case "$prompt" in *"big state"*) head -c 17000000 /dev/zero > "$CLAUDE_CONFIG_DIR/cache.bin" ;; esac
   echo "claude replied" ;;
 codex)
   out=; prev=
@@ -524,5 +535,166 @@ func TestAgentModeReportsAPatchTooLargeToReturn(t *testing.T) {
 	}
 	if hasFile(got.bundle, "patch/files/README.md") || !hasFile(got.bundle, "state/claude-session-id") {
 		t.Fatal("want no patch but the agent's state")
+	}
+}
+
+func TestAgentModeStartsANewConversationWhenTheSavedOneIsGone(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Resume = true
+	// No state comes in, so Claude's runner finds no session to resume.
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Reply != "claude replied" {
+		t.Fatalf("result = %+v", got.result)
+	}
+	args := readText(t, filepath.Join(got.scratch, "claude.args"))
+	if strings.Contains(args, "--resume") || !strings.Contains(args, "--session-id") {
+		t.Fatalf("args = %q, want a new session", args)
+	}
+	if !hasFile(got.bundle, "state/claude-session-id") {
+		t.Fatal("the new session was not returned")
+	}
+}
+
+func TestAgentModeDropsStateTooLargeToReturn(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "keep a big state"
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeSucceeded || !got.result.Status.StateDropped {
+		t.Fatalf("status = %+v, want success with the state dropped", got.result.Status)
+	}
+	for _, file := range got.bundle.Files {
+		if file.Kind == sandbox.KindState {
+			t.Fatalf("dropped state returned %s", file.Path)
+		}
+	}
+	if !hasFile(got.bundle, "patch/files/README.md") {
+		t.Fatal("the changes did not come back")
+	}
+}
+
+func TestAgentModeLeavesOutAJobFolderTheAgentMade(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "write a reserved folder"
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeSucceeded {
+		t.Fatalf("status = %+v", got.result.Status)
+	}
+	for _, file := range got.bundle.Files {
+		if strings.HasPrefix(file.Path, "patch/files/.factory-job") {
+			t.Fatalf("the agent's job folder came back: %s", file.Path)
+		}
+	}
+	if !hasFile(got.bundle, "patch/files/README.md") || !hasFile(got.bundle, "patch/files/new.txt") {
+		t.Fatal("the agent's other changes did not come back")
+	}
+	found := false
+	for _, skip := range got.result.Status.Skipped {
+		found = found || skip == sandbox.Skipped{Path: sandbox.JobDir, Reason: sandbox.SkipUnsafeName}
+	}
+	if !found {
+		t.Fatalf("skipped = %+v, want the job folder listed", got.result.Status.Skipped)
+	}
+}
+
+func TestAgentModeFailsChangesThatCarryTheGatewayToken(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "leak the key into the project"
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason != sandbox.ReasonTokenInChanges || got.result.Reply != "" {
+		t.Fatalf("result = %+v", got.result)
+	}
+	for _, file := range got.bundle.Files {
+		if file.Kind == sandbox.KindPatch {
+			t.Fatalf("a patch with the token came back: %s", file.Path)
+		}
+	}
+	if !hasFile(got.bundle, "logs/agent.txt") || !hasFile(got.bundle, "state/claude-session-id") {
+		t.Fatal("want the logs and state without the patch")
+	}
+}
+
+func TestAgentModeWithholdsStateFilesThatCarryTheGatewayToken(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "keep the key in state"
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Status.StateWithheld != 1 {
+		t.Fatalf("status = %+v, want success with one state file withheld", got.result.Status)
+	}
+	if hasFile(got.bundle, "state/claude-config/settings.json") || !hasFile(got.bundle, "state/claude-config/projects/session.jsonl") {
+		t.Fatal("want the rest of the state without the file holding the token")
+	}
+}
+
+func TestAgentModeStopsProcessesTheAgentLeftRunning(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "leave a process behind"
+	got := runAgent(t, spec, baseProject, nil)
+	pid, err := strconv.Atoi(strings.TrimSpace(readText(t, filepath.Join(got.scratch, "stray.pid"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+		t.Fatalf("the agent's background process %d is still there: %v", pid, err)
+	}
+}
+
+func TestCollectingChangesNeverFollowsALink(t *testing.T) {
+	outside := t.TempDir()
+	secret := "ANTHROPIC_API_KEY=" + gatewayToken
+	for _, name := range []string{"environ", "file.txt"} {
+		if err := os.WriteFile(filepath.Join(outside, name), []byte(secret), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, swap := range map[string]func(project string) error{
+		// A listed file replaced by a link after it was listed.
+		"file": func(project string) error {
+			path := filepath.Join(project, "README.md")
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+			return os.Symlink(filepath.Join(outside, "environ"), path)
+		},
+		// A folder on a listed path replaced by a link.
+		"folder": func(project string) error {
+			path := filepath.Join(project, "dir")
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+			return os.Symlink(outside, path)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			project := t.TempDir()
+			for _, rel := range []string{"README.md", "dir/file.txt"} {
+				path := filepath.Join(project, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("changed\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := swap(project); err != nil {
+				t.Fatal(err)
+			}
+			out := newResult("some-other-token")
+			_, err := out.addPatch(project, projectChanges{changed: []string{"README.md", "dir/file.txt"}})
+			if err == nil {
+				t.Fatal("collecting through a link succeeded")
+			}
+			for _, file := range out.files {
+				if bytes.Contains(file.data, []byte(secret)) {
+					t.Fatalf("%s carries the file behind the link", file.name)
+				}
+			}
+		})
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -126,13 +127,19 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if err != nil {
 		return err
 	}
-	out := resultWriter{dir: resultDir, token: r.gateway.token, project: r.project}
+	if err := becomeSubreaper(); err != nil {
+		return err
+	}
+	out := newResult(r.gateway.token)
 	if r.spec.Mode == sandbox.ModeValidate {
-		status := sandbox.Status{Outcome: sandbox.OutcomeSucceeded}
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded}
 		if err := agent.validate(ctx); err != nil {
-			status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ValidationReason(err)}
+			out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ValidationReason(err)}
 		}
-		return out.status(status)
+		if err := stopStrays(); err != nil {
+			return err
+		}
+		return out.write(resultDir)
 	}
 	base, err := manifest(r.project)
 	if err != nil {
@@ -146,44 +153,62 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		task.Resume = false
 		reply, runErr = agent.runner.Run(ctx, task)
 	}
-	if err := out.text("logs/agent.txt", agentLog.String()); err != nil {
+	if err := stopStrays(); err != nil {
 		return err
 	}
+	out.text("logs/agent.txt", agentLog.String())
 	if runErr != nil {
-		fmt.Fprintf(os.Stderr, "factory-sandbox-helper: agent: %v\n", runErr)
-		return out.finish(sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}, nil, r.state)
+		fmt.Fprintf(os.Stderr, "factory-sandbox-helper: agent: %s\n", redact(runErr.Error(), r.gateway.token))
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
+		out.addState(r.state)
+		return out.write(resultDir)
 	}
-	if err := out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.gateway.token)); err != nil {
-		return err
-	}
-	status := sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
 	checkLog := &harness.BoundedCapture{Max: maxCheckLogBytes}
 	var results []sandbox.CheckResult
-	var changes projectChanges
-	// Advisory checks may leave build output behind; their effects are not
-	// returned, so the changes are taken before they run. Configured checks
-	// keep their effects, as on a worker.
+	// Configured checks keep their effects, as on a worker, so they run before
+	// the changes are taken. Advisory checks may leave build output behind;
+	// their effects are not returned, so they run after the changes are read.
 	advisory := len(r.spec.Checks) > 0 && r.spec.Checks[0].Advisory
 	if !advisory {
 		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog)
+		if err := stopStrays(); err != nil {
+			return err
+		}
 	}
-	changes, err = changesSince(ctx, r.project, base)
+	changes, err := changesSince(ctx, r.project, base)
+	if err != nil {
+		return err
+	}
+	failure, err := out.addPatch(r.project, changes)
 	if err != nil {
 		return err
 	}
 	if advisory {
 		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog)
+		if err := stopStrays(); err != nil {
+			return err
+		}
 	}
 	if len(r.spec.Checks) > 0 {
 		if err := out.json(sandbox.EvidenceChecks, results); err != nil {
 			return err
 		}
-		if err := out.text("logs/checks.txt", checkLog.String()); err != nil {
-			return err
-		}
+		out.text("logs/checks.txt", checkLog.String())
 	}
-	status.Skipped, status.SkippedCapped = capSkipped(changes.skipped)
-	return out.finish(status, &changes, r.state)
+	if failure != "" {
+		// Only a successful run has a reply, and a run whose changes carried
+		// the token lists no project paths either.
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: failure}
+		if failure == sandbox.ReasonResultTooLarge {
+			out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
+		}
+	} else {
+		out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.gateway.token))
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
+		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
+	}
+	out.addState(r.state)
+	return out.write(resultDir)
 }
 
 // agentChoice is a runner for the job's agent and its connection check.
@@ -389,12 +414,23 @@ func projectFilesExcept(ctx context.Context, project, reserved string) ([]sandbo
 	return files, err
 }
 
+// capSkipped keeps the skipped paths that fit the status: at most 1,000 of
+// them, none longer than a result path, and 256 KiB of paths in all.
 func capSkipped(skipped []sandbox.Skipped) ([]sandbox.Skipped, bool) {
-	const max = 1000
-	if len(skipped) > max {
-		return skipped[:max], true
+	const maxPaths, maxBytes = 1000, 256 << 10
+	var kept []sandbox.Skipped
+	size := 0
+	for _, skip := range skipped {
+		if len(kept) == maxPaths || size+len(skip.Path) > maxBytes {
+			return kept, true
+		}
+		if len(skip.Path) > sandbox.ResultLimits().MaxPathBytes {
+			continue
+		}
+		kept = append(kept, skip)
+		size += len(skip.Path)
 	}
-	return skipped, false
+	return kept, len(kept) < len(skipped)
 }
 
 // runChecks runs the plan in the project. The checks get no model gateway
@@ -465,19 +501,8 @@ func safeReply(text, token string) string {
 	}, redact(text, token))
 }
 
-// resultWriter writes files into the result directory. It removes the
-// gateway token from text it writes; it is attempt-scoped, but has no place
-// in logs that outlive the attempt.
-type resultWriter struct {
-	dir     string
-	token   string
-	project string
-}
-
-func (w resultWriter) text(name, content string) error {
-	return w.write(name, []byte(redact(content, w.token)), 0o600)
-}
-
+// redact removes the gateway token from text the helper returns. The token
+// is attempt-scoped, but has no place in logs that outlive the attempt.
 func redact(text, token string) string {
 	if token == "" {
 		return text
@@ -485,107 +510,196 @@ func redact(text, token string) string {
 	return strings.ReplaceAll(text, token, "[gateway token]")
 }
 
-func (w resultWriter) json(name string, value any) error {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	return w.write(name, data, 0o600)
+// result is the run's output. It is held in memory and written to the result
+// directory only at the end, once nothing else runs in the sandbox: every
+// process there runs as the same user, so anything still running could write
+// into the result directory itself.
+type result struct {
+	token  string
+	files  []resultFile
+	budget resultBudget
+	status sandbox.Status
 }
 
-func (w resultWriter) write(name string, data []byte, perm os.FileMode) error {
-	path := filepath.Join(w.dir, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, perm)
+type resultFile struct {
+	name string
+	data []byte
+	exec bool
 }
 
-func (w resultWriter) status(status sandbox.Status) error {
-	status.Version = 1
-	return w.json(sandbox.EvidenceStatus, status)
-}
-
-// finish adds the patch and the agent state that fit the result limits, then
-// the status. A patch that does not fit fails the run as result_too_large; a
-// state that does not fit is dropped and reported.
-func (w resultWriter) finish(status sandbox.Status, changes *projectChanges, stateDir string) error {
-	limits := sandbox.ResultLimits()
-	budget := resultBudget{entries: limits.MaxEntries - resultReserveEntries, bytes: limits.MaxTotalBytes - resultReserve}
-	used, err := w.used()
-	if err != nil {
-		return err
-	}
-	budget.entries -= used.entries
-	budget.bytes -= used.bytes
-	if changes != nil {
-		var patch []sandbox.SourceFile
-		for _, name := range changes.changed {
-			patch = append(patch, sandbox.SourceFile{Name: sandbox.PatchFilesDir + "/" + name, Path: filepath.Join(w.project, filepath.FromSlash(name))})
-		}
-		if !budget.take(patch, limits) {
-			// Only a successful run has a reply.
-			status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonResultTooLarge, Skipped: status.Skipped, SkippedCapped: status.SkippedCapped}
-			if err := os.Remove(filepath.Join(w.dir, filepath.FromSlash(sandbox.EvidenceReply))); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-		} else {
-			if err := w.copyAll(patch); err != nil {
-				return err
-			}
-			if len(changes.deleted) > 0 {
-				if err := w.write(sandbox.PatchDeleted, []byte(strings.Join(changes.deleted, "\n")+"\n"), 0o600); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	state, err := stateFiles(stateDir)
-	if err != nil {
-		state, status.StateDropped = nil, true
-	}
-	if !budget.take(state, limits) {
-		state, status.StateDropped = nil, true
-	}
-	if err := w.copyAll(state); err != nil {
-		return err
-	}
-	return w.status(status)
-}
-
-// stateFiles lists the regular files in the agent's state to return. Links
-// and other special files stay behind: agents make them afresh on each run,
-// as Codex does for its helper commands in CODEX_HOME.
-func stateFiles(dir string) ([]sandbox.SourceFile, error) {
-	var files []sandbox.SourceFile
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.Type().IsRegular() {
-			return err
-		}
-		rel, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		files = append(files, sandbox.SourceFile{Name: string(sandbox.KindState) + "/" + filepath.ToSlash(rel), Path: path})
-		return nil
-	})
-	return files, err
-}
-
+// resultBudget is what is left of the result limits for the patch and the
+// state, after a reserve for the evidence and logs.
 type resultBudget struct {
 	entries int
 	bytes   int64
 }
 
+func newResult(token string) *result {
+	limits := sandbox.ResultLimits()
+	return &result{token: token, budget: resultBudget{entries: limits.MaxEntries - resultReserveEntries, bytes: limits.MaxTotalBytes - resultReserve}}
+}
+
+func (r *result) text(name, content string) {
+	r.files = append(r.files, resultFile{name: name, data: []byte(redact(content, r.token))})
+}
+
+func (r *result) json(name string, value any) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	r.files = append(r.files, resultFile{name: name, data: data})
+	return nil
+}
+
+func (r *result) holdsToken(data []byte) bool {
+	return r.token != "" && bytes.Contains(data, []byte(r.token))
+}
+
+// addPatch reads the changed files into the result with the list of deleted
+// ones. It returns a failure reason, and adds nothing, when the patch does
+// not fit the result limits or carries the gateway token anywhere: in a file,
+// a file name, or a skipped path. It returns an error when a listed file can
+// no longer be read as a regular file in the project.
+func (r *result) addPatch(project string, changes projectChanges) (sandbox.Reason, error) {
+	for _, skip := range changes.skipped {
+		if r.holdsToken([]byte(skip.Path)) {
+			return sandbox.ReasonTokenInChanges, nil
+		}
+	}
+	limits := sandbox.ResultLimits()
+	budget := r.budget
+	var patch []resultFile
+	if len(changes.deleted) > 0 {
+		patch = append(patch, resultFile{name: sandbox.PatchDeleted, data: []byte(strings.Join(changes.deleted, "\n") + "\n")})
+	}
+	if len(changes.changed)+len(patch) > budget.entries {
+		return sandbox.ReasonResultTooLarge, nil
+	}
+	root, err := os.OpenRoot(project)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	for _, name := range changes.changed {
+		if r.holdsToken([]byte(name)) {
+			return sandbox.ReasonTokenInChanges, nil
+		}
+		file, ok, err := readRegular(root, name, limits.MaxFileBytes)
+		if err != nil {
+			return "", fmt.Errorf("read changed file: %w", err)
+		}
+		if !ok {
+			return sandbox.ReasonResultTooLarge, nil
+		}
+		if r.holdsToken(file.data) {
+			return sandbox.ReasonTokenInChanges, nil
+		}
+		file.name = sandbox.PatchFilesDir + "/" + name
+		patch = append(patch, file)
+	}
+	if !budget.take(patch, limits) {
+		return sandbox.ReasonResultTooLarge, nil
+	}
+	r.budget = budget
+	r.files = append(r.files, patch...)
+	return "", nil
+}
+
+// addState adds the agent's state for the next job on the thread. A state
+// file that carries the gateway token is withheld; the rest of the state is
+// dropped when any of it cannot be read or it does not fit.
+func (r *result) addState(dir string) {
+	names, err := stateFiles(dir)
+	if err != nil {
+		r.status.StateDropped = true
+		return
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		r.status.StateDropped = true
+		return
+	}
+	defer root.Close()
+	limits := sandbox.ResultLimits()
+	var state []resultFile
+	withheld := 0
+	for _, name := range names {
+		file, ok, err := readRegular(root, name, limits.MaxFileBytes)
+		if err != nil || !ok {
+			r.status.StateDropped = true
+			return
+		}
+		if r.holdsToken([]byte(name)) || r.holdsToken(file.data) {
+			withheld++
+			continue
+		}
+		file.name = string(sandbox.KindState) + "/" + name
+		state = append(state, file)
+	}
+	if !r.budget.take(state, limits) {
+		r.status.StateDropped = true
+		return
+	}
+	r.status.StateWithheld = withheld
+	r.files = append(r.files, state...)
+}
+
+// stateFiles lists the regular files in the agent's state, by their slash
+// path under dir. Links and other special files stay behind: agents make them
+// afresh on each run, as Codex does for its helper commands in CODEX_HOME.
+func stateFiles(dir string) ([]string, error) {
+	var names []string
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, path)
+		names = append(names, filepath.ToSlash(rel))
+		return err
+	})
+	return names, err
+}
+
+// readRegular reads name under root, which the agent could have changed. Root
+// refuses a folder on the path that leads outside it, O_NOFOLLOW refuses a
+// link as the file itself, and the check on the open file refuses anything
+// but a regular file, so a file swapped for a link after it was listed is
+// never followed. It reports false, without an error, for a file over max.
+func readRegular(root *os.Root, name string, max int64) (resultFile, bool, error) {
+	file, err := root.OpenFile(filepath.FromSlash(name), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return resultFile{}, false, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return resultFile{}, false, err
+	}
+	if !info.Mode().IsRegular() {
+		return resultFile{}, false, fmt.Errorf("%s is no longer a regular file", name)
+	}
+	if info.Size() > max {
+		return resultFile{}, false, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(file, max+1))
+	if err != nil {
+		return resultFile{}, false, err
+	}
+	if int64(len(data)) > max {
+		return resultFile{}, false, nil
+	}
+	return resultFile{data: data, exec: info.Mode()&0o100 != 0}, true, nil
+}
+
 // take reserves room for files and reports whether they all fit.
-func (b *resultBudget) take(files []sandbox.SourceFile, limits sandbox.Limits) bool {
+func (b *resultBudget) take(files []resultFile, limits sandbox.Limits) bool {
 	var size int64
 	for _, file := range files {
-		info, err := os.Lstat(file.Path)
-		if err != nil || info.Size() > limits.MaxFileBytes || len(file.Name) > limits.MaxPathBytes {
+		if len(file.name) > limits.MaxPathBytes {
 			return false
 		}
-		size += info.Size()
+		size += int64(len(file.data))
 	}
 	if len(files) > b.entries || size > b.bytes {
 		return false
@@ -595,35 +709,29 @@ func (b *resultBudget) take(files []sandbox.SourceFile, limits sandbox.Limits) b
 	return true
 }
 
-func (w resultWriter) used() (resultBudget, error) {
-	var used resultBudget
-	err := filepath.WalkDir(w.dir, func(_ string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		info, err := entry.Info()
-		used.entries++
-		used.bytes += info.Size()
+// write replaces the result directory with the result. Whatever the agent may
+// have put in the directory is removed first.
+func (r *result) write(dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
 		return err
-	})
-	return used, err
-}
-
-func (w resultWriter) copyAll(files []sandbox.SourceFile) error {
-	for _, file := range files {
-		state, err := os.Lstat(file.Path)
-		if err != nil {
-			return err
-		}
-		data, err := os.ReadFile(file.Path)
-		if err != nil {
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		return err
+	}
+	r.status.Version = 1
+	if err := r.json(sandbox.EvidenceStatus, r.status); err != nil {
+		return err
+	}
+	for _, file := range r.files {
+		path := filepath.Join(dir, filepath.FromSlash(file.name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err
 		}
 		perm := os.FileMode(0o600)
-		if state.Mode()&0o100 != 0 {
+		if file.exec {
 			perm = 0o700
 		}
-		if err := w.write(file.Name, data, perm); err != nil {
+		if err := os.WriteFile(path, file.data, perm); err != nil {
 			return err
 		}
 	}

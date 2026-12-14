@@ -243,14 +243,27 @@ func TestReadResultCarriesAnAgentFailure(t *testing.T) {
 	}
 }
 
+func TestReadResultCarriesATokenInTheChanges(t *testing.T) {
+	bundle := readResult(t, status(t, map[string]any{"version": 1, "outcome": "failed", "reason": "token_in_changes", "state_withheld": 1}))
+	result, err := sandbox.ReadResult(bundle)
+	if err != nil {
+		t.Fatalf("ReadResult: %v", err)
+	}
+	if result.Status.Reason != sandbox.ReasonTokenInChanges || result.Status.StateWithheld != 1 {
+		t.Fatalf("status = %+v", result.Status)
+	}
+}
+
 func TestReadResultRefusesInvalidEvidence(t *testing.T) {
 	for name, entries := range map[string][]rawEntry{
-		"no status":         {file("logs/agent.txt", "x")},
-		"unknown outcome":   {status(t, map[string]any{"version": 1, "outcome": "great"})},
-		"free-text reason":  {status(t, map[string]any{"version": 1, "outcome": "failed", "reason": "see /home/me/.env"})},
-		"failure no reason": {status(t, map[string]any{"version": 1, "outcome": "failed"})},
-		"unknown field":     {status(t, map[string]any{"version": 1, "outcome": "succeeded", "api_key": "sk"})},
-		"unsafe skip path":  {status(t, map[string]any{"version": 1, "outcome": "succeeded", "skipped": []map[string]string{{"path": "../x", "reason": "symlink"}}})},
+		"no status":            {file("logs/agent.txt", "x")},
+		"unknown outcome":      {status(t, map[string]any{"version": 1, "outcome": "great"})},
+		"free-text reason":     {status(t, map[string]any{"version": 1, "outcome": "failed", "reason": "see /home/me/.env"})},
+		"failure no reason":    {status(t, map[string]any{"version": 1, "outcome": "failed"})},
+		"unknown field":        {status(t, map[string]any{"version": 1, "outcome": "succeeded", "api_key": "sk"})},
+		"unsafe skip path":     {status(t, map[string]any{"version": 1, "outcome": "succeeded", "skipped": []map[string]string{{"path": "../x", "reason": "symlink"}}})},
+		"negative withheld":    {status(t, map[string]any{"version": 1, "outcome": "succeeded", "state_withheld": -1})},
+		"withheld and dropped": {status(t, map[string]any{"version": 1, "outcome": "succeeded", "state_withheld": 2, "state_dropped": true})},
 		"reply with a failure": {
 			status(t, map[string]any{"version": 1, "outcome": "failed", "reason": "agent_failed"}), file("evidence/reply.txt", "hi"),
 		},

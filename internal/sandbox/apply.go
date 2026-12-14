@@ -14,12 +14,18 @@ import (
 // ApplyPatch applies the patch in a result bundle to the project at target:
 // it deletes the listed files, then writes the changed and added ones.
 //
-// The whole patch is checked before anything changes: no path may be or lie
-// in .git (in any letter case) or JobDir, and no path may be both written and
-// deleted. While applying, no folder on a path may be a link or a nested
-// repository, and only regular files are replaced or deleted; each file is
-// written to a temporary file and renamed into place. If applying fails part
-// way, target may be partly changed and the caller should discard it.
+// Every path in the patch is checked before anything changes: no path may be
+// or lie in .git (in any letter case) or JobDir, and no path may be both
+// written and deleted. That check covers the paths alone. What is on disk is
+// checked as each file is applied: no folder on a path may be a link or a
+// nested repository, and only regular files are replaced or deleted, so a
+// project that breaks one of these rules stops the apply part way. Each file
+// is written to a temporary file and renamed into place. If applying fails,
+// target may be partly changed and the caller should discard it.
+//
+// Nothing else may write to target while the patch is applied, since the
+// checks on disk and the writes are separate steps; the caller applies into a
+// fresh worktree of its own.
 func ApplyPatch(bundle Bundle, target string) error {
 	writes, deletes, err := readPatch(bundle)
 	if err != nil {
@@ -193,6 +199,10 @@ func copyFileInto(folder, path, source string, perm os.FileMode) error {
 	return os.Rename(temp.Name(), path)
 }
 
+// renameState moves the state folders in ReplaceState. A test replaces it to
+// fail the swap, which no file system state can make fail on its own.
+var renameState = os.Rename
+
 // ReplaceState replaces stateDir with the agent state in a result bundle. It
 // builds the new state beside stateDir and then swaps it in, so a failure
 // leaves the old state in place. The state was written by the sandboxed agent,
@@ -223,11 +233,11 @@ func ReplaceState(bundle Bundle, stateDir string) error {
 		return err
 	}
 	defer os.RemoveAll(old)
-	if err := os.Rename(stateDir, filepath.Join(old, "state")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := renameState(stateDir, filepath.Join(old, "state")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := os.Rename(fresh, stateDir); err != nil {
-		if restoreErr := os.Rename(filepath.Join(old, "state"), stateDir); restoreErr != nil && !errors.Is(restoreErr, fs.ErrNotExist) {
+	if err := renameState(fresh, stateDir); err != nil {
+		if restoreErr := renameState(filepath.Join(old, "state"), stateDir); restoreErr != nil && !errors.Is(restoreErr, fs.ErrNotExist) {
 			return errors.Join(err, restoreErr)
 		}
 		return err

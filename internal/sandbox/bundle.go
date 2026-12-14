@@ -97,8 +97,12 @@ func SnapshotLimits() Limits {
 }
 
 // ResultLimits bound the result a sandbox returns: whole changed files, the
-// agent's resume state, evidence, and logs. The worker holds the result frame
-// in memory while it reads it, so the total stays well below a worker's memory.
+// agent's resume state, evidence, and logs. With tar headers, long-name
+// records, and padding, a result frame is at most 108,074,095 bytes (about
+// 103 MiB; see rawTarBytes). The Docker backend streams it to a temporary
+// file rather than memory, and ReadBundle extracts it as a stream, so the
+// worker's memory does not grow with the result. The helper holds the patch
+// and state in memory before it writes them, up to the 64 MiB total.
 func ResultLimits() Limits {
 	return Limits{MaxEntries: 10_000, MaxFileBytes: 16 << 20, MaxTotalBytes: 64 << 20, MaxPathBytes: 1024}
 }
