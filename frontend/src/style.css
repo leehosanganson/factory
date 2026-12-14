@@ -275,7 +275,6 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .welcome.requests-welcome { align-items: flex-start; }
 .phone-alerts-form h2 { margin: 0; font-size: 1.05rem; }
 .phone-alerts-form h3 { margin: 0; font-size: 1rem; }
-.notify-actions .phone-alerts-own { flex: 1 1 100%; max-width: none; margin-top: 0; }
 .phone-alerts-form p, .phone-alerts-form ol { margin: 0; }
 .phone-alerts-form ol { padding-left: 20px; }
 .phone-alerts-form code { word-break: break-all; }
@@ -284,7 +283,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .phone-alerts-code { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; max-width: 360px; min-width: 0; }
 .phone-alerts-code .notify-address code { white-space: normal; overflow-wrap: anywhere; overflow-x: visible; }
 .phone-alerts-qr { display: block; width: 100%; max-width: 240px; height: auto; border-radius: 8px; }
-.phone-alerts-other { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.phone-alerts-other, .phone-alerts-public { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
 .changed-files details summary { cursor: pointer; }
 .changed-files summary code { word-break: break-all; }
 .job-changes .diff-intro { margin: 0 0 4px; font-size: .9rem; }

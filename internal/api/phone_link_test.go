@@ -121,3 +121,50 @@ func TestPublicAlertRelayIsOnlyNtfySh(t *testing.T) {
 		}
 	}
 }
+
+// TestPhoneAlertNamesTheRequestOnlyOffTheNtfyShService sends one finished request to each kind of link and
+// checks the words that arrive. Slack, Discord and another ntfy server get the request's title; any link
+// that could reach the public ntfy.sh service, however its host is written, gets the unnamed wording.
+func TestPhoneAlertNamesTheRequestOnlyOffTheNtfyShService(t *testing.T) {
+	for link, named := range map[string]bool{
+		"https://hooks.slack.com/services/T0/B0/x": true,
+		"https://discord.com/api/webhooks/1/x":     true,
+		"https://ntfy.example.com/topic":           true,
+		"https://ntfy.sh.example.com/topic":        true,
+		"https://myntfy.sh/topic":                  true,
+		"https://ntfy.sh/topic":                    false,
+		"https://NTFY.SH/topic":                    false,
+		"https://ntfy.sh../topic":                  false,
+		"https://ntfy.sh:443/topic":                false,
+		"https://www.ntfy.sh/topic":                false,
+		"https://Push.NTFY.sh./topic":              false,
+		"https://user@ntfy.sh/topic":               false,
+		"https://hooks.slack.com@ntfy.sh/topic":    false,
+		"https://ntfy。sh/topic":                    false,
+		"https://ｎｔｆｙ.sh/topic":                    false,
+	} {
+		service := &fakeAlertService{}
+		server := httptest.NewServer(service)
+		h, inbox, _ := newAlertHandler(t, 11)
+		h.alerts.client = &http.Client{Transport: redirectTransport{strings.TrimPrefix(server.URL, "http://")}}
+		if response := postAlerts(t, h, namedPrincipalToken("admin"), `{"action":"save","url":"`+link+`"}`); response.Code != http.StatusOK {
+			t.Fatalf("%s: save: %d %s", link, response.Code, response.Body.String())
+		}
+		inbox.finish("admin", 1, "Fix the menu colours", restjobs.StatusSucceeded)
+		if err := h.SendPhoneAlerts(context.Background()); err != nil {
+			t.Fatalf("%s: %v", link, err)
+		}
+		server.Close()
+		got := service.messages()
+		if len(got) != 1 {
+			t.Fatalf("%s: want one message, got %+v", link, got)
+		}
+		text := got[0].title + got[0].body
+		if named != strings.Contains(text, "Fix the menu colours") {
+			t.Errorf("%s: message %+v; want named=%v", link, got[0], named)
+		}
+		if !named && !strings.Contains(text, "A request is finished") {
+			t.Errorf("%s: message %+v; want the unnamed wording", link, got[0])
+		}
+	}
+}

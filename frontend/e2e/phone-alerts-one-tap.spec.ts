@@ -46,11 +46,11 @@ function acceptSetup(body: Record<string, string>) {
 test('one tap saves a random ntfy link, sends a test, and shows the code to scan', async ({ page }) => {
   const { posted } = await openRequests(page, acceptSetup);
   const card = phoneCard(page);
-  await expect(card.getByRole('button', { name: 'Get alerts on my phone' })).toBeVisible();
-  await expect(card).toContainText('Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with the link can read them, and they never name your request or notebook: they only say that work finished or needs your answer. For alerts that name the request, choose Use Slack or Discord.');
-  await expect(card.locator('.phone-alerts-privacy')).toHaveClass(/calm/);
+  await expect(card.getByRole('button', { name: 'Set up with ntfy.sh' })).toBeVisible();
+  await expect(card).toContainText('Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished or needs your answer.');
+  await expect(card.locator('.phone-alerts-privacy')).not.toHaveClass(/calm/);
 
-  await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+  await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
 
   await expect(card.getByText('Install the free ntfy app on your phone. Scan this code with your phone\'s camera, or copy the link, then add it in the app. A test message is waiting.')).toBeVisible();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
@@ -67,12 +67,12 @@ test('each setup gets a new random topic that is not reused', async ({ page }) =
   const { posted } = await openRequests(page, acceptSetup);
   const card = phoneCard(page);
 
-  await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+  await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   await card.getByRole('button', { name: 'Turn off' }).click();
-  await expect(card.getByRole('button', { name: 'Get alerts on my phone' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Set up with ntfy.sh' })).toBeVisible();
 
-  await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+  await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
 
   const first = topicFrom(posted.find((body) => body.action === 'save')?.url);
@@ -89,7 +89,7 @@ test('the topic is shown only after setup, not after a reload', async ({ page })
     return { json: { ...status } };
   }, status);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+  await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   const url = posted[0]!.url!;
 
@@ -121,10 +121,10 @@ test('the other ways stay reachable: the secure-address note, the paste form, an
 test('a save that the server refuses says so and shows no code', async ({ page }) => {
   await openRequests(page, () => ({ status: 500, json: { error: { code: 'phone_alerts_unavailable', message: 'Factory could not save the alert link.' } } }));
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+  await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Factory could not save the alert link.' })).toBeVisible();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
-  await expect(card.getByRole('button', { name: 'Get alerts on my phone' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Set up with ntfy.sh' })).toBeVisible();
 });
 
 test('the one-tap card before and after setup, at both widths and both colour schemes', async ({ page }, testInfo) => {
@@ -139,7 +139,7 @@ test('the one-tap card before and after setup, at both widths and both colour sc
       await card.screenshot({ path: join(dir, `one-tap-before-${scheme}-${width}.png`) });
     }
   }
-  await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+  await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });

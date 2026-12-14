@@ -168,34 +168,36 @@ export function chatLinkIsWebhook(raw: string): boolean {
 }
 
 const chatLinkHint = 'This is not a Slack or Discord link. Slack links start with https://hooks.slack.com/ and Discord links start with https://discord.com/api/webhooks/. Factory saves any other https link as a private alert link for the ntfy app.';
-const chatLinkMissing = 'Paste the link Slack or Discord gave you. It starts with https://hooks.slack.com/ or https://discord.com/api/webhooks/.';
 
-// PhoneAlertsChat is the Slack or Discord option, shown beside the one-tap button. It
-// takes a webhook link, which names each request or notebook in the chat channel.
-export function PhoneAlertsChat({ s }: { s: PhoneAlertsState }) {
-  const [open, setOpen] = useState(false);
+const chatKinds = {
+  slack: {
+    name: 'Slack',
+    step: 'In Slack, add the Incoming Webhooks app to a channel, then copy its Webhook URL (the address that lets Factory post messages to that channel). It starts with https://hooks.slack.com/.',
+    missing: 'Paste the link Slack gave you. It starts with https://hooks.slack.com/.',
+    placeholder: 'https://hooks.slack.com/services/…',
+  },
+  discord: {
+    name: 'Discord',
+    step: "In Discord, open the channel's settings, choose Integrations, then Webhooks, create one and press Copy Webhook URL (the address that lets Factory post messages to that channel). It starts with https://discord.com/api/webhooks/.",
+    missing: 'Paste the link Discord gave you. It starts with https://discord.com/api/webhooks/.',
+    placeholder: 'https://discord.com/api/webhooks/…',
+  },
+};
+
+export type ChatKind = keyof typeof chatKinds;
+
+// PhoneAlertsChat is the Slack or Discord form, opened from its choice in the phone card. It takes
+// a webhook link; each message names the request or notebook. Cancel hands focus back to the card.
+export function PhoneAlertsChat({ s, kind, onCancel }: { s: PhoneAlertsState; kind: ChatKind; onCancel: () => void }) {
   const [link, setLink] = useState('');
   const [problem, setProblem] = useState('');
   const field = useRef<HTMLInputElement | null>(null);
-  const button = useRef<HTMLButtonElement | null>(null);
-  const returnFocus = useRef(false);
-  useEffect(() => {
-    if (!open && returnFocus.current) {
-      returnFocus.current = false;
-      button.current?.focus();
-    }
-  }, [open]);
-  if (!open) return <button className="secondary" type="button" ref={button} disabled={s.busy} onClick={() => setOpen(true)}>Use Slack or Discord</button>;
-  function cancel() {
-    returnFocus.current = true;
-    setProblem('');
-    setOpen(false);
-  }
+  const words = chatKinds[kind];
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const url = link.trim();
     if (!url) {
-      setProblem(chatLinkMissing);
+      setProblem(words.missing);
       field.current?.focus();
       return;
     }
@@ -204,29 +206,24 @@ export function PhoneAlertsChat({ s }: { s: PhoneAlertsState }) {
   }
   const hint = link.trim() && !chatLinkIsWebhook(link) ? chatLinkHint : '';
   return <form className="phone-alerts-form phone-alerts-chat" onSubmit={submit} aria-labelledby="chat-alerts-title">
-    <h3 id="chat-alerts-title">Send alerts to Slack or Discord</h3>
-    <p>Works anywhere you use Slack or Discord, and each message names the request or notebook.</p>
-    <ol>
-      <li><strong>Slack:</strong> In Slack, add the Incoming Webhooks app to a channel, then copy its Webhook URL (the address that lets Factory post messages to that channel). It starts with https://hooks.slack.com/.</li>
-      <li><strong>Discord:</strong> In Discord, open the channel's settings, choose Integrations, then Webhooks, create one and press Copy Webhook URL (the address that lets Factory post messages to that channel). It starts with https://discord.com/api/webhooks/.</li>
-    </ol>
+    <h3 id="chat-alerts-title">Send alerts to {words.name}</h3>
+    <p>Alerts name your request or notebook, and reach you anywhere you use {words.name}.</p>
+    <p>{words.step}</p>
     <p className="phone-alerts-privacy">Keep the link private. Anyone who has it can post to that channel. Factory stores it encrypted and does not show it again.</p>
-    <label htmlFor="chat-webhook-link">Slack or Discord link</label>
-    <input ref={field} id="chat-webhook-link" name="url" type="text" inputMode="url" value={link} onChange={(event) => setLink(event.currentTarget.value)} maxLength={2048} placeholder="https://hooks.slack.com/services/…" autoComplete="off" spellCheck={false} aria-describedby="chat-webhook-hint" autoFocus/>
+    <label htmlFor="chat-webhook-link">{words.name} link</label>
+    <input ref={field} id="chat-webhook-link" name="url" type="text" inputMode="url" value={link} onChange={(event) => setLink(event.currentTarget.value)} maxLength={2048} placeholder={words.placeholder} autoComplete="off" spellCheck={false} aria-describedby="chat-webhook-hint" autoFocus/>
     <p className="muted phone-alerts-hint" id="chat-webhook-hint" aria-live="polite">{hint}</p>
     {problem && <p className="phone-alerts-failure" role="alert">{problem}</p>}
-    <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={cancel}>Cancel</button></div>
+    <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setProblem(''); onCancel(); }}>Cancel</button></div>
   </form>;
 }
 
-// PhoneAlertsOwnServer is the operator's own ntfy server option, shown beside the one-tap
-// button. It makes a random topic on that server and saves it, as the one-tap setup does.
-export function PhoneAlertsOwnServer({ s }: { s: PhoneAlertsState }) {
-  const [open, setOpen] = useState(false);
+// PhoneAlertsOwnServer is the operator's own ntfy server form, opened from its choice in the phone
+// card. It makes a random topic on that server and saves it, as the ntfy.sh quick setup does.
+export function PhoneAlertsOwnServer({ s, onCancel }: { s: PhoneAlertsState; onCancel: () => void }) {
   const [server, setServer] = useState('');
   const [problem, setProblem] = useState('');
   const field = useRef<HTMLInputElement | null>(null);
-  if (!open) return <button className="secondary" type="button" disabled={s.busy} onClick={() => setOpen(true)}>Use my own ntfy server</button>;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const checked = ownServerBase(server);
@@ -241,12 +238,54 @@ export function PhoneAlertsOwnServer({ s }: { s: PhoneAlertsState }) {
   return <form className="phone-alerts-form phone-alerts-own" onSubmit={submit} aria-labelledby="own-ntfy-title">
     <h3 id="own-ntfy-title">Use my own ntfy server</h3>
     <p>Your own ntfy server is one you or your IT team run, instead of the public ntfy.sh service. Most people do not need one.</p>
-    <p className="phone-alerts-privacy">Messages go through your server, not ntfy.sh. Anyone who knows the link can read the messages.</p>
+    <p className="phone-alerts-privacy">Messages go through your server, not ntfy.sh, so alerts name your request or notebook. Anyone who knows the link can read the messages.</p>
     <label htmlFor="own-ntfy-server">Server address</label>
     <input ref={field} id="own-ntfy-server" name="server" type="text" inputMode="url" value={server} onChange={(event) => setServer(event.currentTarget.value)} placeholder="https://ntfy.example.com" autoComplete="off" spellCheck={false} maxLength={512} autoFocus/>
     {problem && <p className="phone-alerts-failure" role="alert">{problem}</p>}
-    <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setOpen(false); setProblem(''); }}>Cancel</button></div>
+    <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setProblem(''); onCancel(); }}>Cancel</button></div>
   </form>;
+}
+
+type Choice = ChatKind | 'own';
+const choiceNames: Record<Choice, string> = { slack: 'Slack', discord: 'Discord', own: 'My own ntfy server' };
+
+// PhoneAlertsChoices is the phone card's setup at a loopback address. The choices whose alerts name the
+// request come first; the public ntfy.sh quick setup comes after them, with its warning shown before it is
+// chosen. One form is open at a time, and Cancel returns focus to the choice that opened it.
+export function PhoneAlertsChoices({ s }: { s: PhoneAlertsState }) {
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const buttons = useRef<Partial<Record<Choice, HTMLButtonElement | null>>>({});
+  const returnTo = useRef<Choice | null>(null);
+  useEffect(() => {
+    if (choice || !returnTo.current) return;
+    buttons.current[returnTo.current]?.focus();
+    returnTo.current = null;
+  }, [choice]);
+  function cancel() {
+    returnTo.current = choice;
+    setChoice(null);
+  }
+  return <>
+    <p>Choose where Factory sends alerts when your requests finish. Alerts sent to Slack, Discord or your own ntfy server name your request.</p>
+    <div className="notify-actions phone-alerts-choices">
+      {(Object.keys(choiceNames) as Choice[]).map((name) => <button key={name} className={choice === name ? undefined : 'secondary'} type="button" ref={(element) => { buttons.current[name] = element; }} aria-expanded={choice === name} disabled={s.busy} onClick={() => setChoice(choice === name ? null : name)}>{choiceNames[name]}</button>)}
+    </div>
+    {choice === 'own' ? <PhoneAlertsOwnServer s={s} onCancel={cancel}/> : choice ? <PhoneAlertsChat key={choice} s={s} kind={choice} onCancel={cancel}/> : null}
+    <div className="phone-alerts-public">
+      <p><strong>Quick setup through the public ntfy.sh service</strong></p>
+      <p className="phone-alerts-privacy">Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished or needs your answer.</p>
+      <p>Factory makes a hard-to-guess link, saves it, and shows a code to scan with the free ntfy app.</p>
+      <div className="notify-actions"><button className="secondary" type="button" disabled={s.busy} onClick={() => void s.oneTap()}>Set up with ntfy.sh</button></div>
+    </div>
+  </>;
+}
+
+// publicNtfyHost matches the server's rule for the public ntfy.sh service, whose alerts never name the
+// request: ntfy.sh or any name under it, compared in lower case without trailing dots, and any host with
+// characters outside ASCII, which a browser or the server may turn into ntfy.sh.
+export function publicNtfyHost(raw: string) {
+  const host = raw.toLowerCase().replace(/:\d+$/, '').replace(/\.+$/, '');
+  return host === 'ntfy.sh' || host.endsWith('.ntfy.sh') || /[^\x00-\x7f]/.test(host);
 }
 
 // ownServerPrivacy names the operator's own ntfy server by its name. A bare IP address means
@@ -261,8 +300,8 @@ function ownServerPrivacy(host: string) {
     // Keep the address as written; the private check then works on that text.
   }
   const numeric = /^\d{1,3}(\.\d{1,3}){3}$/.test(name) || name.includes(':');
-  const line = numeric ? 'Messages go through your own ntfy server on your network, not the public ntfy.sh service. Keep the link private.'
-    : `Messages go through your own ntfy server (${host}), not the public ntfy.sh service. Keep the link private.`;
+  const line = numeric ? 'Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your request. Keep the link private.'
+    : `Messages go through your own ntfy server (${host}), not the public ntfy.sh service, so they name your request. Keep the link private.`;
   return isPrivateHost(name) ? `${line} Your phone must be on the same network as this server, or reach it another way, to get alerts.` : line;
 }
 
@@ -271,11 +310,12 @@ function ownServerPrivacy(host: string) {
 export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   const { status, busy, act, begin, turnOff, note, error, savedPanel } = s;
   if (!status?.configured) return null;
-  const host = (status.host || '').toLowerCase().replace(/\.$/, '');
-  const privacy = status.service === 'ntfy' && host === 'ntfy.sh' ? 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your request or notebook: they only say that work finished or needs your answer. For alerts that name the request, choose Change link and paste a Slack or Discord link.'
+  const host = (status.host || '').toLowerCase().replace(/\.+$/, '');
+  const publicRelay = status.service === 'ntfy' && publicNtfyHost(host);
+  const privacy = publicRelay ? 'Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your request or notebook: they only say that work finished or needs your answer. For alerts that name the request, choose Change link and paste a Slack or Discord link.'
     : status.service === 'ntfy' && host ? ownServerPrivacy(host)
-    : status.service === 'slack' ? 'Messages go through Slack. Keep the link private.'
-    : status.service === 'discord' ? 'Messages go through Discord. Keep the link private.'
+    : status.service === 'slack' ? 'Messages go through Slack and name your request. Keep the link private.'
+    : status.service === 'discord' ? 'Messages go through Discord and name your request. Keep the link private.'
     : '';
   return <div className="phone-alerts phone-alerts-saved" ref={savedPanel} tabIndex={-1}>
     <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
@@ -284,7 +324,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
       <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>
       <button className="secondary phone-alerts-off" type="button" disabled={busy} onClick={() => void turnOff()}>Turn off</button>
     </div>
-    {privacy && <p className={`phone-alerts-privacy${status.service === 'ntfy' && host === 'ntfy.sh' ? ' calm' : ''}`}>{privacy}</p>}
+    {privacy && <p className={`phone-alerts-privacy${publicRelay ? ' calm' : ''}`}>{privacy}</p>}
     {status.last_failure && !s.open && <p className="phone-alerts-failure">The last alert was not sent{status.last_failure_at ? ` (${new Date(status.last_failure_at).toLocaleString()})` : ''}: {status.last_failure} Check the link, then use Send a test.</p>}
     {note && <p className="phone-alerts-note" role="status">{note}</p>}
     {error && <p className="phone-alerts-failure" role="alert">{error}</p>}

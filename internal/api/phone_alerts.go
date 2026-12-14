@@ -197,13 +197,13 @@ func validAlertOrigin(raw string) bool {
 }
 
 // alertService names the message format a link expects. The host is lowercase
-// and has no trailing dot, so NTFY.SH. and ntfy.sh name the same server.
+// and has no trailing dots, so NTFY.SH. and ntfy.sh name the same server.
 func alertService(raw string) (service, host string) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
 		return "", ""
 	}
-	host = strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")
+	host = strings.TrimRight(strings.ToLower(parsed.Hostname()), ".")
 	switch {
 	case host == "hooks.slack.com":
 		return "slack", host
@@ -214,11 +214,16 @@ func alertService(raw string) (service, host string) {
 	}
 }
 
-// publicAlertRelay reports whether link posts to the public ntfy.sh service, where anyone who
-// knows the link can read the messages. Messages sent there never name the request.
+// publicAlertRelay reports whether link may post to the public ntfy.sh service, where anyone who
+// knows the link can read the messages. Messages sent there never name the request. That is ntfy.sh
+// and any name under it. A host with characters outside ASCII also counts, because the HTTP client
+// turns such a name into ASCII before connecting, and "ｎｔｆｙ.sh" or "ntfy。sh" become ntfy.sh.
 func publicAlertRelay(link string) bool {
 	service, host := alertService(link)
-	return service == "ntfy" && host == "ntfy.sh"
+	if service != "ntfy" {
+		return false
+	}
+	return host == "ntfy.sh" || strings.HasSuffix(host, ".ntfy.sh") || strings.ContainsFunc(host, func(r rune) bool { return r > unicode.MaxASCII })
 }
 
 type alertMessage struct {
