@@ -163,6 +163,10 @@ Each notebook answers with at most 200 dated lines, and the digest asks at most 
 
 The digest asks the notebooks one at a time within one 3-second budget. The first notebook that does not answer ends the pass, and the list shows the lines found so far without a notice, so a Worker that is not answering costs one wait rather than one per notebook.
 
+### Phone reminders
+
+When the operator has saved a phone alert link, Factory also sends one reminder for each dated line on its date, as described in [phone alerts](rest-web-ui.md#phone-reminders-for-dated-notes). The day and the 8:00 send time are in the time zone of the browser that saved the alert link, which is the zone the **Coming up** list uses in that browser.
+
 ## Current limits
 
 - Listing pages skips entries that are symlinks, folders, names outside the page-name rule, files over 256 KB, or files that are not text, and reports each one with a plain reason. When a notebook has more than 200 valid pages, the first 200 in name order are listed and the list is marked truncated.

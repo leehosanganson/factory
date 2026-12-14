@@ -111,7 +111,7 @@ test('a Slack webhook link is saved through the same endpoint, then a test is se
   await expect(page.locator('#chat-webhook-hint')).toBeEmpty();
   await form.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
-  expect(posted[0]).toEqual({ action: 'save', url: slackLink, origin: new URL(page.url()).origin });
+  expect(posted[0]).toEqual({ action: 'save', url: slackLink, origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
   expect(posted[1]).toEqual({ action: 'test' });
   await expect(card.getByText('Messages go through Slack and name your request. Keep the link private.', { exact: true })).toBeVisible();
 });
@@ -125,7 +125,7 @@ test('a Discord webhook link is saved through the same endpoint and the panel na
   await expect(page.locator('#chat-webhook-hint')).toBeEmpty();
   await form.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
-  expect(posted[0]).toEqual({ action: 'save', url: discordLink, origin: new URL(page.url()).origin });
+  expect(posted[0]).toEqual({ action: 'save', url: discordLink, origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
   expect(posted[1]).toEqual({ action: 'test' });
   await expect(card.getByText('Messages go through Discord and name your request. Keep the link private.', { exact: true })).toBeVisible();
 });

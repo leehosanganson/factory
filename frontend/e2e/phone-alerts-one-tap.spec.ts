@@ -47,7 +47,7 @@ test('one tap saves a random ntfy link, sends a test, and shows the code to scan
   const { posted } = await openRequests(page, acceptSetup);
   const card = phoneCard(page);
   await expect(card.getByRole('button', { name: 'Set up with ntfy.sh' })).toBeVisible();
-  await expect(card).toContainText('Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished or needs your answer.');
+  await expect(card).toContainText('Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.');
   await expect(card.locator('.phone-alerts-privacy')).not.toHaveClass(/calm/);
 
   await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
@@ -115,7 +115,7 @@ test('the other ways stay reachable: the secure-address note, the paste form, an
   await form.getByLabel('Alert link').fill('https://hooks.slack.com/services/T000/B000/XXXX');
   await form.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
-  expect(posted[0]).toEqual({ action: 'save', url: 'https://hooks.slack.com/services/T000/B000/XXXX', origin: new URL(page.url()).origin });
+  expect(posted[0]).toEqual({ action: 'save', url: 'https://hooks.slack.com/services/T000/B000/XXXX', origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
 });
 
 test('a save that the server refuses says so and shows no code', async ({ page }) => {
