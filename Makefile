@@ -65,11 +65,14 @@ SANDBOX_CHECK = case "$(SANDBOX)" in ""|on|off) ;; *) echo 'SANDBOX must be on o
 PIN_IMAGE = pin() { id="$$(docker image inspect --format '{{.Id}}' "$$1")" && repo="$${1%@*}" && \
 	  case "$${repo\#\#*/}" in *:*) repo="$${repo%:*}" ;; esac && \
 	  docker tag "$$id" "$$repo:pin-$$(printf %.12s "$${id\#sha256:}")" && echo "$$id"; }
+# A literal "#" for use inside function calls, where Make 3.81 (macOS) would
+# otherwise start a comment.
+HASH := \#
 # unpin REF removes the pin tags of a stack's previous sandbox image unless a
 # container, such as another stack's Worker, is labelled with it.
-unpin = $(if $(1),ref='$(1)'; id="$${ref#*@}"; [ -n "$$(docker ps --all --quiet --filter "label=factory.sandbox.image=$$ref")" ] || \
+unpin = $(if $(1),ref='$(1)'; id="$${ref$(HASH)*@}"; [ -n "$$(docker ps --all --quiet --filter "label=factory.sandbox.image=$$ref")" ] || \
 	  docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$$ref" 2>/dev/null | \
-	  grep -x "[^@]*:pin-$$(printf %.12s "$${id#sha256:}")" | xargs -r docker image rm >/dev/null || true)
+	  grep -x "[^@]*:pin-$$(printf %.12s "$${id$(HASH)sha256:}")" | xargs -r docker image rm >/dev/null || true)
 SANDBOX_PINNED := $(shell sed -n 's/^FACTORY_SANDBOX_IMAGE=//p' .env 2>/dev/null | tail -n 1)
 # The sandboxed Worker joins the group that owns the Docker socket as Docker
 # itself sees it, which differs from the host's on Docker Desktop.
