@@ -164,6 +164,28 @@ test('the several-questions list fits at 390 and 1280, in light and dark', async
   await checkScreen(page, 'several-questions', { dark: true, dir: shotDir, shoot: process.env.SEVERAL_QUESTIONS_SHOTS === '1' });
 });
 
+test('at 390 the several-questions form fits inside the page and its box, in light and dark', async ({ page }) => {
+  await mockJobs(page, []);
+  await openSeveral(page);
+  await page.getByLabel('Question 1', { exact: true }).fill('Who is the builder, and when can the kitchen work start?');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const scheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const fit = await page.locator('.several-questions').evaluate((box) => {
+      const form = box.closest('form')!;
+      const edge = box.getBoundingClientRect().right;
+      const outside = Array.from(box.querySelectorAll<HTMLElement>('*')).filter((element) => element.getBoundingClientRect().right > edge).map((element) => element.textContent || element.tagName);
+      return {
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        form: form.scrollWidth - form.clientWidth,
+        box: box.scrollWidth - box.clientWidth,
+        outside,
+      };
+    });
+    expect(fit, scheme).toEqual({ page: 0, form: 0, box: 0, outside: [] });
+  }
+});
+
 test('Ask several questions is hidden while the list is open, and comes back after Use', async ({ page }) => {
   await mockJobs(page, []);
   await openSeveral(page);

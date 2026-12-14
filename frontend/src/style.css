@@ -972,3 +972,9 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   :root:not([data-theme="light"]) .teammates-settings .secondary { border-color: #a39780; }
   :root:not([data-theme="light"]) .teammates-settings .github-danger { border-color: #b5685a; }
 }
+/* Dark only: the --line edge of a disabled button and the browser's grey placeholder are under 3.5:1 on the dark panels.
+   :where keeps these at the base rules' specificity, so component-specific disabled styles still win. */
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme="light"])) button:disabled, :where(:root:not([data-theme="light"])) .teammates-settings [aria-disabled="true"], :where(:root:not([data-theme="light"])) .choose-password-save[aria-disabled="true"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
+  :where(:root:not([data-theme="light"])) ::placeholder { color: var(--muted); opacity: 1; }
+}
