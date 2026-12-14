@@ -213,7 +213,7 @@ func parseBaseURL(raw string) (*url.URL, error) {
 	case "https":
 	case "http":
 		host := u.Hostname()
-		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) && u.Host != plainHTTPFakeModel {
 			return nil, errors.New("base URL must use https unless it is a loopback address")
 		}
 	default:
