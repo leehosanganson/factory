@@ -6,12 +6,14 @@ const unsaved = { revision: 0, validation: 0, provider: '', model: '', status: '
 export const reportedModels = [{ provider: 'anthropic', model: 'sonnet' }];
 
 // The returned control makes the helper ready from outside, as another operator's setup would.
-export async function mockAISetup(page: Page, options: { ready?: boolean } = {}): Promise<{ makeReady: () => void; makeNotReady: () => void }> {
+// repositories, when given, replaces the projects the session lists, such as the practice project local.
+export async function mockAISetup(page: Page, options: { ready?: boolean; repositories?: string[] } = {}): Promise<{ makeReady: () => void; makeNotReady: () => void }> {
   const state = { ready: options.ready ?? false, settings: { ...unsaved } };
   // Sign-in returns the session too, so it is answered the same way as the session read.
   const withReadiness = async (route: Route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), execution_ready: state.ready } });
+    const projects = options.repositories ? { repositories: options.repositories } : {};
+    await route.fulfill({ response, json: { ...await response.json(), execution_ready: state.ready, ...projects } });
   };
   await page.route('**/ui/session', withReadiness);
   await page.route('**/ui/login', withReadiness);
