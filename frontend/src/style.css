@@ -883,6 +883,8 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .goals-page > .goal-heading h1 { margin: 0; }
 .goals-page > p.muted { margin: 0 0 24px; }
 .notebook-page > .page-tools { margin: 22px 0 28px; }
+.notebook-page > .notebook-lede { margin: -12px 0 24px; }
+.notebook-lede a { color: var(--accent); font-weight: 600; text-underline-offset: .2em; white-space: nowrap; }
 .page-tools { display: flex; flex-wrap: wrap; gap: 10px; }
 .page-tools .page-tool { width: auto; }
 

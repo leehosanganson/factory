@@ -325,6 +325,14 @@ export async function loadNotebooks(): Promise<NotebookSummary[]> {
   return value.notebooks;
 }
 
+// readNotebooksOnce reads the notebook list once, without the retries loadNotebooks waits through. It rejects on any failure.
+export async function readNotebooksOnce(signal: AbortSignal): Promise<NotebookSummary[]> {
+  const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal });
+  if (!response.ok) throw new Error('The notebook list could not be read.');
+  const value = await response.json() as { notebooks?: NotebookSummary[] };
+  return value.notebooks ?? [];
+}
+
 // refreshNotebookRepositories reads the notebook names. A failed read keeps the names already known.
 export async function refreshNotebookRepositories(): Promise<void> {
   try {
@@ -490,12 +498,15 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
     return () => { active = false; };
   }, [attempt]);
   const workingSummary = workingCounts ? workingSummaryLine(workingCounts) : '';
+  // Working on is left out while it loads and when it has nothing to show, so an empty list adds no weight to the page.
+  const showWorking = workingFailed || (working?.length ?? 0) > 0 || workingSummary !== '';
   return (
     <section className="notebook-page" aria-labelledby="notebooks-title">
       <div className="notebook-heading">
         <h1 id="notebooks-title">Notebooks</h1>
         {!creating && <button type="button" onClick={() => setCreating(true)}>New notebook</button>}
       </div>
+      <p className="muted notebook-lede">Pages you write and hand to Factory to check, research or draft. <a href="#workbench">See all requests</a></p>
       {creating && <NewNotebook csrf={csrf} cancel={() => setCreating(false)} />}
       {failed && <p role="alert" className="notebook-error">{failed} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
       {!failed && !notebooks && <p className="muted" role="status">Loading notebooks…</p>}
@@ -507,7 +518,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
           ))}
         </ul>
       )}
-      <section className="working-on" aria-labelledby="working-on-title">
+      {showWorking && <section className="working-on" aria-labelledby="working-on-title">
         <h2 id="working-on-title">Working on{working && <span className="working-count"> ({working.length}{workingMore ? '+' : ''})</span>}</h2>
         {workingCounts && workingSummary && (
           <p className="working-summary" role="status">
@@ -521,7 +532,6 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
             <button type="button" className="secondary" onClick={loadWorking}>Try again</button>
           </div>
         )}
-        {!workingFailed && !working && <p className="muted" role="status">Loading…</p>}
         {working && working.length === 0 && <p className="muted">Nothing is being worked on right now.</p>}
         {working && working.length > 0 && (
           <ul className="working-list" aria-label="Working on">
@@ -542,7 +552,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
             })}
           </ul>
         )}
-      </section>
+      </section>}
     </section>
   );
 }

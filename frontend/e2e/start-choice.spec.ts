@@ -41,7 +41,8 @@ async function cropTop(page: Page, block: Locator, name: string, width: number) 
 
 // open signs in with a session whose projects, folders and role are given, and whose notebooks are listed.
 // A notebook list of null makes the notebook read fail, as it does when no Worker has synced.
-async function open(page: Page, options: { repositories: string[]; folders?: string[]; notebooks: Notebooks | null; role?: 'operator' | 'submitter' }) {
+// An operator with only notebooks opens on Notebooks, so those tests open the Requests page by its link (#workbench).
+async function open(page: Page, options: { repositories: string[]; folders?: string[]; notebooks: Notebooks | null; role?: 'operator' | 'submitter'; hash?: string }) {
   const runtime = await fixture();
   const withSession = async (route: Route) => {
     const response = await route.fetch();
@@ -63,7 +64,7 @@ async function open(page: Page, options: { repositories: string[]; folders?: str
     if (/^\/[^/]+\/pages\/plan\.md$/.test(path)) return route.fulfill({ json: { page: { file: 'plan.md', title: 'Renovation plan', hash: 'h1', size: 40, updated_at: '2026-12-10T09:00:00Z' }, content: '# Renovation plan\n\nStart here.' } });
     return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
   });
-  await page.goto(runtime.url);
+  await page.goto(options.hash ? new URL(`/ui/${options.hash}`, runtime.url).href : runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
@@ -119,7 +120,7 @@ test('the software project choice opens the add-project controls in Settings', a
 
 test('an operator who only has notebooks sees them listed on Requests, with no setup block', async ({ page }) => {
   // The server lists a notebook folder in both repositories and folder_projects.
-  await open(page, { repositories: ['local', 'house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] });
+  await open(page, { repositories: ['local', 'house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
   const panel = page.getByRole('region', { name: 'Your notebooks' });
   await expect(panel.getByRole('link', { name: 'House renovation plan' })).toHaveAttribute('href', '#notebook/house-plan');
   await expect(page.getByRole('heading', choiceTitle)).toHaveCount(0);
@@ -127,7 +128,7 @@ test('an operator who only has notebooks sees them listed on Requests, with no s
 });
 
 test('a notebook folder does not count as a project', async ({ page }) => {
-  await open(page, { repositories: ['local', 'house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] });
+  await open(page, { repositories: ['local', 'house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
   await expect(page.getByRole('region', { name: 'Your notebooks' })).toBeVisible();
 });
 
@@ -169,7 +170,7 @@ test('when the notebook list cannot load, no choice is offered and the setup blo
 });
 
 test('a notebook says where its text goes, on the notebook and its hand-off form', async ({ page }) => {
-  await open(page, { repositories: ['local'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] });
+  await open(page, { repositories: ['local'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
   await page.getByRole('link', { name: 'Notebooks', exact: true }).first().click();
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'House renovation plan', exact: true, level: 1 })).toBeVisible();
