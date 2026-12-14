@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -53,10 +54,12 @@ type Handler struct {
 	loginSlots    chan struct{}
 	loginAttempts int
 	loginWindow   time.Time
+	limits        *signInLimits
+	logf          func(format string, args ...any)
 }
 
 func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) http.Handler {
-	h := &Handler{api: api, operatorID: operatorID, sessions: make(map[string]session), now: time.Now, loginSlots: make(chan struct{}, 2)}
+	h := &Handler{api: api, operatorID: operatorID, sessions: make(map[string]session), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
 	if len(passwords) > 0 {
 		h.passwords = passwords[0]
 	}
@@ -249,6 +252,10 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
+		client, user, allowed := h.signInLock(w, r, r.Form.Get("username"))
+		if !allowed {
+			return
+		}
 		release, allowed := h.passwordCheckSlot(w)
 		if !allowed {
 			return
@@ -263,9 +270,12 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			principal, ok = passwords.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
 		}
 		if !ok {
+			h.signInFailed(client, user)
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
+		defer h.signInSucceeded(client, user)
+		h.rememberDevice(w, r.Form.Get("username"))
 	} else {
 		if len(r.Form) != 1 || len(r.Form["token"]) != 1 || r.Form.Get("token") == "" {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
