@@ -269,8 +269,8 @@ func TestInitTurnsTheSandboxOffAgain(t *testing.T) {
 	}
 }
 
-// make up runs a stack whose env file has no FACTORY_SANDBOX in the sandbox
-// only when there is no env file yet, so init records a native stack as 0.
+// make up keeps an env file without FACTORY_SANDBOX native as a stack from
+// before the sandbox default, so init records a native stack as 0.
 func TestInitRecordsANativeStackAsSandboxOff(t *testing.T) {
 	options := testOptions(t)
 	if _, err := Init(options); err != nil {
