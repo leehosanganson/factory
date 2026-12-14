@@ -124,7 +124,7 @@ ifeq ($(SANDBOX_MODE)$(filter claude,$(HARNESS)),1claude)
 endif
 
 watch:
-	$(COMPOSE) -f docker-compose.yaml -f docker-compose.dev.yaml up --build --watch
+	$(COMPOSE) $(or $(strip $(SANDBOX_FILES)),-f docker-compose.yaml) -f docker-compose.dev.yaml up --build --watch
 
 down:
 	$(COMPOSE)$(SANDBOX_FILES) down
@@ -162,8 +162,8 @@ compose-check:
 	  launcher="$$(POSTGRES_PASSWORD=check FACTORY_RUNTIME_DIR=/factory-compose-check FACTORY_IMAGE_TAG=check $(COMPOSE) --project-name factory-compose-check --env-file /dev/null -f internal/launcher/compose.yaml config --format json | jq -S "$$normalize")"; \
 	  if [ "$$root" != "$$launcher" ]; then echo 'internal/launcher/compose.yaml has drifted from docker-compose.yaml; compare their services, networks and volumes' >&2; exit 1; fi
 	@# Sandbox mode, from dry runs in a scratch copy: make up turns it on without an .env, keeps an .env from
-	@# before that default native with a notice, and otherwise follows SANDBOX, then FACTORY_SANDBOX; down
-	@# and logs follow .env, and e2e only SANDBOX. A "!" pattern must not appear.
+	@# before that default native with a notice, and otherwise follows SANDBOX, then FACTORY_SANDBOX; down,
+	@# logs and watch follow .env, and e2e only SANDBOX. A "!" pattern must not appear.
 	@set -eu; dir="$$(mktemp -d)"; trap 'rm -rf "$$dir"' EXIT; cp Makefile "$$dir/"; touch "$$dir/login.json"; \
 	  expect() { env="$$1" sandbox="$$2" goal="$$3"; shift 3; rm -f "$$dir/.env"; \
 	    [ "$$env" = none ] || printf 'POSTGRES_PASSWORD=check\n%s\n' "$$env" >"$$dir/.env"; \
@@ -183,6 +183,8 @@ compose-check:
 	  expect FACTORY_SANDBOX=1 '' 'down logs' 'docker-compose.sandbox.yaml down' 'docker-compose.sandbox.yaml logs'; \
 	  expect FACTORY_SANDBOX=0 '' 'down logs' '!docker-compose.sandbox.yaml'; \
 	  expect FACTORY_UI_PORT=8443 '' 'down logs' '!docker-compose.sandbox.yaml'; \
+	  expect FACTORY_SANDBOX=1 '' watch 'docker-compose.sandbox.yaml -f docker-compose.dev.yaml up --build --watch'; \
+	  expect FACTORY_SANDBOX=0 '' watch 'compose -f docker-compose.yaml -f docker-compose.dev.yaml up --build --watch' '!docker-compose.sandbox.yaml'; \
 	  expect none '' e2e-up '!docker-compose.sandbox.yaml' '!--sandbox-image'; \
 	  expect none on e2e-up 'docker-compose.sandbox.yaml' --sandbox-image
 
