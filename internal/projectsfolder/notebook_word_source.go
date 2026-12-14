@@ -16,6 +16,9 @@ const (
 	maxWordXMLBytes = 50 << 20
 	// maxWordTextBytes is the most text Factory takes from one Word file.
 	maxWordTextBytes = MaxSourceBytes
+	// maxWordXMLDepth is the deepest nesting of elements Factory reads. Word documents nest a few dozen deep;
+	// the XML reader keeps every open element, so a file nested millions deep would use memory without end.
+	maxWordXMLDepth = 1000
 	// wordMainPart is the part of a .docx that holds the document's text.
 	wordMainPart = "word/document.xml"
 	// wordCopySuffix ends the name of the text copy of a Word file. No source name ends this way, so the
@@ -92,6 +95,7 @@ func wordDocumentText(r io.Reader) (string, error) {
 	decoder := xml.NewDecoder(r)
 	var out bytes.Buffer
 	inText := false
+	depth := 0
 	fallback := 0   // depth inside mc:Fallback, which repeats the text of the mc:Choice before it
 	var cells []int // cells seen so far in each open table row, innermost last
 	inCell := func() bool { return len(cells) > 0 }
@@ -106,6 +110,9 @@ func wordDocumentText(r io.Reader) (string, error) {
 		}
 		switch t := token.(type) {
 		case xml.StartElement:
+			if depth++; depth > maxWordXMLDepth {
+				return "", ErrSourceWordUnreadable
+			}
 			if t.Name.Local == "Fallback" {
 				fallback++
 			}
@@ -135,6 +142,7 @@ func wordDocumentText(r io.Reader) (string, error) {
 				}
 			}
 		case xml.EndElement:
+			depth--
 			if t.Name.Local == "Fallback" && fallback > 0 {
 				fallback--
 				continue

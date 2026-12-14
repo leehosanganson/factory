@@ -3,11 +3,14 @@ package projectsfolder
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
 	"context"
 	"errors"
+	"hash/crc32"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -85,6 +88,30 @@ func oversizedDocx(t *testing.T, xmlBytes int) []byte {
 	return out.Bytes()
 }
 
+// lyingDocx is a Word file whose main part says it unpacks to 100 bytes but unpacks to over the cap.
+func lyingDocx(t *testing.T) []byte {
+	t.Helper()
+	content := []byte(wordDocumentOf(`<w:p><w:r><w:t>` + strings.Repeat("a", maxWordXMLBytes+1) + `</w:t></w:r></w:p>`))
+	var packed bytes.Buffer
+	deflate, err := flate.NewWriter(&packed, flate.BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deflate.Write(content)
+	deflate.Close()
+	var out bytes.Buffer
+	archive := zip.NewWriter(&out)
+	w, err := archive.CreateRaw(&zip.FileHeader{Name: "word/document.xml", Method: zip.Deflate, CRC32: crc32.ChecksumIEEE(content), CompressedSize64: uint64(packed.Len()), UncompressedSize64: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Write(packed.Bytes())
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
 func TestWordSourceTextRefusesFilesItCannotUseSafely(t *testing.T) {
 	encrypted := func() []byte {
 		var out bytes.Buffer
@@ -98,13 +125,16 @@ func TestWordSourceTextRefusesFilesItCannotUseSafely(t *testing.T) {
 		data []byte
 		want error
 	}{
-		"not a zip":          {[]byte("plain text named .docx"), ErrSourceWordUnreadable},
-		"no document part":   {docxOf(t, map[string]string{"word/styles.xml": "<w:styles/>"}), ErrSourceWordUnreadable},
-		"broken xml":         {docxOf(t, map[string]string{"word/document.xml": "<w:document><w:body><w:p>"}), ErrSourceWordUnreadable},
-		"password protected": {append([]byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}, make([]byte, 600)...), ErrSourceWordLocked},
-		"encrypted entry":    {encrypted, ErrSourceWordLocked},
-		"part over the cap":  {oversizedDocx(t, maxWordXMLBytes+1), ErrSourceWordTooLarge},
-		"text over the cap":  {oversizedDocx(t, MaxSourceBytes+(1<<20)), ErrSourceWordTooLarge},
+		"not a zip":           {[]byte("plain text named .docx"), ErrSourceWordUnreadable},
+		"no document part":    {docxOf(t, map[string]string{"word/styles.xml": "<w:styles/>"}), ErrSourceWordUnreadable},
+		"broken xml":          {docxOf(t, map[string]string{"word/document.xml": "<w:document><w:body><w:p>"}), ErrSourceWordUnreadable},
+		"password protected":  {append([]byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}, make([]byte, 600)...), ErrSourceWordLocked},
+		"encrypted entry":     {encrypted, ErrSourceWordLocked},
+		"part over the cap":   {oversizedDocx(t, maxWordXMLBytes+1), ErrSourceWordTooLarge},
+		"text over the cap":   {oversizedDocx(t, MaxSourceBytes+(1<<20)), ErrSourceWordTooLarge},
+		"nested too deep":     {docxOf(t, map[string]string{"word/document.xml": strings.Repeat("<a>", maxWordXMLDepth+1) + strings.Repeat("</a>", maxWordXMLDepth+1)}), ErrSourceWordUnreadable},
+		"entity in a doctype": {docxOf(t, map[string]string{"word/document.xml": `<!DOCTYPE w:document [<!ENTITY boom "boom">]>` + wordDocumentOf(`<w:p><w:r><w:t>&boom;</w:t></w:r></w:p>`)}), ErrSourceWordUnreadable},
+		"size that lies":      {lyingDocx(t), ErrSourceWordUnreadable},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
