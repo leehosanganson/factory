@@ -1017,6 +1017,31 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   :where(:root:not([data-theme="light"])) button:disabled, :where(:root:not([data-theme="light"])) .teammates-settings [aria-disabled="true"], :where(:root:not([data-theme="light"])) .choose-password-save[aria-disabled="true"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
   :where(:root:not([data-theme="light"])) ::placeholder { color: var(--muted); opacity: 1; }
 }
+.invite-page input, .invite-page button, .invite-page .invite-sign-in { min-height: 44px; }
+.invite-page .invite-hint { margin: 0 0 6px; font-size: .875rem; }
+.invite-page .invite-expiry { margin: 4px 0 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--accent-tint); border-radius: 0 6px 6px 0; color: var(--ink-soft); }
+.invite-page .invite-error { margin: 4px 0 0; font-weight: 600; }
+.invite-page .invite-submit { margin-top: 14px; }
+.invite-page .invite-submit[aria-disabled="true"] { background: var(--sunk); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: not-allowed; }
+.invite-page h1:focus { outline: none; }
+.invite-page .invite-sign-in { display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; color: var(--accent); font-weight: 600; text-underline-offset: .2em; }
+.teammates-link .teammates-password code { font-family: var(--font-mono); font-size: .9rem; flex: 1 1 260px; min-width: 0; }
+.teammates-link .teammates-password button { min-width: 44px; min-height: 44px; }
+.teammates-link .teammates-link-once { margin: 12px 0 4px; padding: 10px 12px; border-left: 3px solid var(--warn); border-radius: 0 6px 6px 0; background: var(--warn-tint); color: var(--warn); font-size: 1.05rem; }
+.teammates-settings select { max-width: 220px; min-height: 44px; }
+.teammates-invite-box { margin: 24px 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.teammates-invite-box .teammates-invite-form { margin: 0; }
+.teammates-invite-box .teammates-invite-form .github-subheading { margin-top: 0; }
+.teammates-invite-box .teammates-invites-title { margin: 28px 0 0; padding-top: 20px; border-top: 1px solid var(--line); }
+.teammates-invite-box .teammates-invites { margin: 8px 0 0; gap: 0; }
+.teammates-settings .teammates-invites .teammates-invite-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; }
+.teammates-settings .teammates-invites .teammates-invite-row:first-child { border-top: 0; }
+.teammates-invite-identity { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.teammates-invite-identity .muted { font-size: .875rem; }
+.teammates-invite-row .github-danger { justify-self: end; min-width: 44px; min-height: 44px; }
+@media (max-width: 640px) { .teammates-settings select { max-width: 100%; } }
+.invite-page input[aria-invalid="true"] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.invite-page .invite-field-error { margin: 0; color: var(--bad); font-size: .9rem; font-weight: 600; }
 /* Installing Factory: one calm control, shown only when the browser can install it or, on an iPhone or iPad, as the Home Screen line. */
 .topbar-account { display: flex; align-items: center; gap: 4px 12px; }
 /* The account controls keep a 44px tap area; the negative margin keeps the bar its usual height. */

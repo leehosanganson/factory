@@ -19,15 +19,16 @@ const (
 
 func isAccountPath(path string) bool {
 	switch path {
-	case teammatesPath, teammateResetPath, teammateRemovePath, changePasswordPath:
+	case teammatesPath, teammateResetPath, teammateRemovePath, changePasswordPath, invitesPath, inviteRevokePath:
 		return true
 	}
 	return false
 }
 
-// serveAccounts handles the operator's teammate calls and a teammate's password
-// change. Operator calls are hidden from everyone else, and a teammate's password
-// change is the only call a session that must change its password may make.
+// serveAccounts handles the operator's teammate and invite calls and a teammate's
+// password change. Teammate calls are hidden from everyone else, invite calls
+// refuse them with 403, and a teammate's password change is the only call a
+// session that must change its password may make.
 func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 	current, ok := h.getSession(r)
 	if !ok {
@@ -52,6 +53,14 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		h.resetTeammate(w, r)
 	case r.URL.Path == teammateRemovePath && r.Method == http.MethodPost && operator:
 		h.removeTeammate(w, r)
+	case (r.URL.Path == invitesPath || r.URL.Path == inviteRevokePath) && !operator:
+		writeAccountError(w, http.StatusForbidden, "forbidden", "Only the admin can manage invites.")
+	case r.URL.Path == invitesPath && r.Method == http.MethodGet:
+		h.listInvites(w)
+	case r.URL.Path == invitesPath && r.Method == http.MethodPost:
+		h.createInvite(w, r, current)
+	case r.URL.Path == inviteRevokePath && r.Method == http.MethodPost:
+		h.revokeInvite(w, r)
 	case r.URL.Path == changePasswordPath && r.Method == http.MethodPost && current.principal.Role == "submitter":
 		h.changePassword(w, r, current)
 	default:
@@ -202,11 +211,11 @@ func writeAccountFailure(w http.ResponseWriter, err error) {
 	}
 	status := http.StatusConflict
 	switch accountErr.Code {
-	case "invalid_name", "invalid_username", "invalid_password", "same_password":
+	case "invalid_name", "invalid_username", "invalid_password", "same_password", "invalid_expiry":
 		status = http.StatusBadRequest
 	case "wrong_password":
 		status = http.StatusForbidden
-	case "not_found":
+	case "not_found", "invite_invalid":
 		status = http.StatusNotFound
 	case "unavailable":
 		status = http.StatusServiceUnavailable

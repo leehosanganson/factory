@@ -1,0 +1,185 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
+
+// The token travels in the address's fragment (#...), which browsers never send to a server or in a Referer header.
+// The page posts it in a request body, so it stays out of every request line and access log.
+const usernamePattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const minimumBytes = 16;
+const maximumBytes = 1024;
+const unreachable = 'Could not reach Factory. Check your connection, then try again.';
+const failure = 'Factory could not create your account. Try again.';
+const tooMany = 'Too many tries. Wait a few minutes, then try again.';
+// Server codes for the choices on this page, turned into plain sentences; unknown codes keep the server's message.
+const friendly: Record<string, string> = {
+  invalid_username: 'Use letters, numbers, dashes or underscores for the username, starting with a letter or number, up to 64 characters.',
+  username_taken: 'That username is already used on this server. Choose another.',
+  invalid_password: 'Use a password of at least 16 characters.',
+  account_limit: 'This server has reached its limit of accounts. Ask the person who invited you.',
+};
+
+type Field = 'username' | 'password' | 'confirm';
+type FieldError = { field: Field; message: string } | null;
+
+type State = { step: 'checking' } | { step: 'ready'; expiresAt: string } | { step: 'invalid' } | { step: 'blocked'; message: string };
+
+async function post(path: string, body: unknown) {
+  const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body) });
+  const value = await response.json().catch(() => ({}));
+  return { response, value, code: (value.error?.code as string | undefined) || '' };
+}
+
+function expiryWords(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function Frame({ children }: { children: ReactNode }) {
+  return <>
+    <header className="topbar">
+      <div className="brand-group">
+        <a className="brand" href="/ui">Factory</a>
+        <span>Join</span>
+      </div>
+    </header>
+    <main>{children}</main>
+  </>;
+}
+
+// InvitePage lets a person with an invite link choose their own username and password, then signs them in.
+export function InvitePage() {
+  const [token] = useState(() => window.location.hash.replace(/^#/, ''));
+  const [state, setState] = useState<State>(() => token ? { step: 'checking' } : { step: 'invalid' });
+  const [attempt, setAttempt] = useState(0);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  // fieldError belongs to one field and shows under it; error is for the whole form (rate limit, network).
+  const [fieldError, setFieldError] = useState<FieldError>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const usernameField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
+  const confirmField = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    void (async () => {
+      try {
+        const { response, value, code } = await post('/ui/api/v1/invites/check', { token });
+        if (!live) return;
+        if (response.ok) setState({ step: 'ready', expiresAt: value.expires_at || '' });
+        else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooMany });
+        else if (code === 'invite_invalid' || response.status === 404) setState({ step: 'invalid' });
+        else setState({ step: 'blocked', message: value.error?.message || unreachable });
+      } catch {
+        if (live) setState({ step: 'blocked', message: unreachable });
+      }
+    })();
+    return () => { live = false; };
+  }, [token, attempt]);
+
+  useEffect(() => {
+    if (state.step === 'invalid' || state.step === 'blocked') heading.current?.focus();
+  }, [state.step]);
+
+  const fields: Record<Field, RefObject<HTMLInputElement | null>> = { username: usernameField, password: passwordField, confirm: confirmField };
+
+  function fail(field: Field, message: string) {
+    setError('');
+    setFieldError({ field, message });
+    fields[field].current?.focus();
+  }
+
+  // fieldProps links a field to its hint and, while it has one, to its error.
+  function fieldProps(field: Field, hint?: string) {
+    const invalid = fieldError?.field === field;
+    const described = [invalid ? `invite-${field}-error` : '', hint || ''].filter(Boolean).join(' ');
+    return { 'aria-invalid': invalid || undefined, 'aria-describedby': described || undefined };
+  }
+
+  function fieldMessage(field: Field) {
+    return fieldError?.field === field ? <p className="invite-field-error" id={`invite-${field}-error`}>{fieldError.message}</p> : null;
+  }
+
+  function edited(field: Field) {
+    if (fieldError?.field === field) setFieldError(null);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const chosen = username.trim();
+    const bytes = new TextEncoder().encode(password).length;
+    if (!usernamePattern.test(chosen)) { fail('username', friendly.invalid_username); return; }
+    if (bytes < minimumBytes) { fail('password', friendly.invalid_password); return; }
+    if (bytes > maximumBytes) { fail('password', 'Use a password of at most 1024 bytes.'); return; }
+    if (password !== confirm) { fail('confirm', 'The passwords do not match. Type the same password in both boxes.'); return; }
+    setError('');
+    setFieldError(null);
+    setBusy(true);
+    try {
+      const { response, value, code } = await post('/ui/api/v1/invites/accept', { token, username: chosen, password });
+      if (response.ok) {
+        // Replacing the address drops the used link from this tab's history.
+        window.location.replace('/ui/');
+        return;
+      }
+      if (code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
+      const message = friendly[code] || value.error?.message || (response.status === 429 ? tooMany : failure);
+      if (code === 'invalid_username' || code === 'username_taken') fail('username', message);
+      else if (code === 'invalid_password') fail('password', message);
+      else setError(message);
+    } catch {
+      setError(unreachable);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (state.step === 'checking') return <Frame><p className="session-opening" role="status">Checking your invite link…</p></Frame>;
+
+  if (state.step === 'invalid' || state.step === 'blocked') {
+    const invalid = state.step === 'invalid';
+    return <Frame>
+      <section className="panel narrow invite-page" aria-labelledby="invite-title">
+        <p className="eyebrow">Factory invite</p>
+        <h1 id="invite-title" tabIndex={-1} ref={heading}>{invalid ? "This invite link can't be used" : 'Try again in a few minutes'}</h1>
+        {invalid
+          ? <p>This invite link doesn't work any more. Ask the person who invited you for a new one.</p>
+          : <p role="alert">{state.message}</p>}
+        <div className="actions">
+          {!invalid && <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>}
+          <a className="invite-sign-in" href="/ui">I already have an account</a>
+        </div>
+      </section>
+    </Frame>;
+  }
+
+  const expires = expiryWords(state.expiresAt);
+  return <Frame>
+    <section className="panel narrow invite-page" aria-labelledby="invite-title">
+      <p className="eyebrow">Factory invite</p>
+      <h1 id="invite-title">Join Factory</h1>
+      <p>You've been invited to send requests and follow the team board. Choose the username and password you'll sign in with.</p>
+      {expires && <p className="muted invite-expiry">This link works once, until {expires}.</p>}
+      <form onSubmit={submit} noValidate>
+        <label htmlFor="invite-username">Username</label>
+        <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => { setUsername(event.target.value); edited('username'); }} readOnly={busy} {...fieldProps('username', 'invite-username-hint')} ref={usernameField}/>
+        {fieldMessage('username')}
+        <p className="muted invite-hint" id="invite-username-hint">Letters, numbers, dashes or underscores, starting with a letter or number.</p>
+        <label htmlFor="invite-password">Password</label>
+        <input id="invite-password" name="password" type="password" autoComplete="new-password" maxLength={1024} value={password} onChange={(event) => { setPassword(event.target.value); edited('password'); }} readOnly={busy} {...fieldProps('password', 'invite-password-hint')} ref={passwordField}/>
+        {fieldMessage('password')}
+        <p className="muted invite-hint" id="invite-password-hint">At least 16 characters. A few unrelated words make a strong password.</p>
+        <label htmlFor="invite-confirm">Confirm password</label>
+        <input id="invite-confirm" name="confirm_password" type="password" autoComplete="new-password" maxLength={1024} value={confirm} onChange={(event) => { setConfirm(event.target.value); edited('confirm'); }} readOnly={busy} {...fieldProps('confirm')} ref={confirmField}/>
+        {fieldMessage('confirm')}
+        {error && <p className="error invite-error" role="alert">{error}</p>}
+        <button type="submit" className="invite-submit" aria-disabled={busy}>{busy ? 'Creating your account…' : 'Create account and sign in'}</button>
+      </form>
+    </section>
+  </Frame>;
+}
