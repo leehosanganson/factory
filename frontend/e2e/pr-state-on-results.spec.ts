@@ -91,6 +91,18 @@ test.describe('pull request state on results', () => {
     await expect(line.getByRole('link', { name: 'Pull request #3 opened' })).toHaveAttribute('href', prLink);
   });
 
+  test('on a phone the pull request link is tall enough to tap', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { url, submitterToken } = await fixture();
+    await mockRequest(page, 'pr-result', [job('with-pr', { changes, pull_request: { url: prLink, number: 3 } })]);
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    await page.locator('[data-thread-id="pr-result"]').click();
+    const link = page.locator('.thread-result .delivery-line').getByRole('link', { name: 'Pull request #3 opened' });
+    await expect(link).toBeVisible();
+    expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  });
+
   test('a result without GitHub says the change is a zip to download', async ({ page }) => {
     const { url, submitterToken } = await fixture();
     await mockRequest(page, 'zip-result', [job('zip', { changes, download: true })]);

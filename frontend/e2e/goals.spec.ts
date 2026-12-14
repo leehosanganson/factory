@@ -135,8 +135,11 @@ test('the goal page fits a 390px phone without horizontal scrolling', async ({ p
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, 'submitter');
   await openGoals(page);
+  // Links that stand on their own line are tall enough to tap with a thumb.
+  expect((await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();
+  for (const name of ['All goals', 'Check the prices']) expect((await page.getByRole('link', { name, exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   await shot(page, 'goal-creator-phone', true);

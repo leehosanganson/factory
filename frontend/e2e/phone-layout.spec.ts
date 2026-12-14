@@ -70,3 +70,43 @@ for (const scheme of ['light', 'dark'] as const) {
     }
   });
 }
+
+// A phone browser zooms in when a field with text under 16px gets focus, which hides the rest of the form.
+async function expectFieldsAtLeast16px(page: Page) {
+  const small = await page.evaluate(() => [...document.querySelectorAll('input, textarea, select')]
+    .filter((el) => !['checkbox', 'radio', 'hidden', 'file'].includes((el as HTMLInputElement).type) && (el as HTMLElement).offsetParent !== null)
+    .map((el) => ({ name: el.getAttribute('aria-label') || el.id || el.tagName, size: parseFloat(getComputedStyle(el).fontSize) }))
+    .filter((field) => field.size < 16));
+  expect(small).toEqual([]);
+}
+
+test('form fields on a phone use text large enough that the browser does not zoom in', async ({ page }) => {
+  const fixture = await runtime();
+  await page.goto(fixture.url);
+  await expectFieldsAtLeast16px(page);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  const nav = page.locator('nav[aria-label="Pages"]');
+  for (const label of pageLinks) {
+    await nav.getByRole('link', { name: label, exact: true }).click();
+    await expect(nav.locator('a[aria-current="page"]')).toHaveText(label);
+    await page.waitForLoadState('networkidle');
+    await expectFieldsAtLeast16px(page);
+  }
+});
+
+test('page links and the brand are at least 44px wide and tall on a phone', async ({ page }) => {
+  const fixture = await runtime();
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
+  const links = [page.locator('.topbar .brand'), ...await page.locator('nav[aria-label="Pages"]').getByRole('link').all()];
+  expect(links).toHaveLength(pageLinks.length + 1);
+  for (const link of links) {
+    const box = await link.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+  }
+});
