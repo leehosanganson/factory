@@ -77,7 +77,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
   const add = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = link.trim();
-    void run('link', 'Factory could not copy that link. Check that it is a public https link to a repository, then try again.', async () => {
+    void run('link', 'Factory could not copy that link. Check that it is a public https link to a code project (a Git repository), then try again.', async () => {
       const added = await call<LinkProject>(csrf, '', 'POST', { url: value });
       setStatus((previous) => previous && { ...previous, projects: [...previous.projects.filter((item) => item.alias !== added.alias), added] });
       setLink('');
@@ -97,7 +97,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
 
   return <section className="panel narrow github-settings" aria-labelledby="git-link-title">
     <p className="eyebrow">Your code</p><h1 id="git-link-title">Add a project from a link</h1>
-    <p>Paste the link to a public repository, for example from GitLab. Factory copies it and works on the copy. Finished work comes back as a download (.zip), not a pull request.</p>
+    <p>Paste the link to a public code project (a Git repository), for example from GitLab. Factory copies it and works on the copy. Finished work comes back as a download (.zip), not a pull request (a proposed change for review).</p>
     {!status && !loadError && <p role="status">Loading link projects...</p>}
     {loadError && <p className="error" role="alert">{loadError}</p>}
     {status && <>

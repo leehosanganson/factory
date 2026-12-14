@@ -10,12 +10,12 @@ const base = '/ui/api/v1/folder/projects';
 const loadFailure = 'Factory could not load your projects folder. Refresh the page to try again.';
 const stateWords: Record<string, string> = {
   ready: 'Ready',
-  needs_version_control: 'Needs version control',
+  needs_version_control: 'Not tracking changes yet',
   too_large: 'Too large',
   rename: 'Rename this folder',
   unsupported: 'Not available',
   secrets_tracked: 'Secrets to remove',
-  unsafe_git_config: 'Git settings to remove',
+  unsafe_git_config: 'Unsafe settings to remove',
 };
 
 // RequestFailure keeps the server's plain message for the screen; the HTTP status never reaches the page.
@@ -125,7 +125,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
 
   return <section className="panel narrow github-settings" aria-labelledby="folder-title">
     <p className="eyebrow">Your code</p><h1 id="folder-title">Your projects folder</h1>
-    <p>Factory keeps the projects you work on in one folder on this computer. Each folder is a project. Factory saves each finished result as its own branch in the project, so you can apply it or undo it.</p>
+    <p>Factory keeps the projects you work on in one folder on this computer. Each folder is a project. Factory saves each finished result as its own separate saved copy of the change in the project (a branch), so you can apply it or undo it.</p>
     {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <button type="button" className="secondary" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))}>Copy</button></p>}
     {!view && !loadError && <p role="status">Loading your projects folder...</p>}
     {loadError && <p className="error" role="alert">{loadError}</p>}
@@ -137,7 +137,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
       <ul className="github-repositories" aria-label="Projects in your folder">
         {view.projects.map((project) => <li key={project.name}>
           <div><strong>{project.name}</strong><br/><span className="folder-state">{stateWords[project.state] || 'Not available'}</span>{project.reason && <><br/><span className="muted">{project.reason}</span></>}</div>
-          {project.state === 'needs_version_control' && <div className="actions"><button type="button" disabled={busy} onClick={() => setUp(project.name)}>{`Set up version control for ${project.name}`}</button></div>}
+          {project.state === 'needs_version_control' && <div className="actions"><button type="button" disabled={busy} onClick={() => setUp(project.name)}>{`Set up ${project.name} to track changes`}</button></div>}
         </li>)}
       </ul>
       <form className="github-form" onSubmit={create}>
