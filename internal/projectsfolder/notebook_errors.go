@@ -30,10 +30,17 @@ var (
 	ErrResultHandled     = errors.New("You kept your own pages, so this result is done.")
 	ErrSettledElsewhere  = errors.New("You already settled these changes another way.")
 	ErrKeepBothTooLong   = errors.New("Keeping both versions would make a page too long. Choose one version instead.")
-	ErrBadSourceName     = errors.New("That source file name cannot be used. Use a PDF, text, Markdown or CSV file whose name starts with a letter or number.")
+	ErrBadSourceName     = errors.New("That source file name cannot be used. Use a PDF, Word (.docx), text, Markdown or CSV file whose name starts with a letter or number.")
 	ErrSourceMissing     = errors.New("A source file is no longer in the notebook's sources folder. Open the hand-off again and choose your sources.")
 	ErrSourceTooLarge    = errors.New("A source file is larger than 20 MB.")
-	ErrSourceUnsupported = errors.New("Factory can't use this source file. It must be a PDF, text, Markdown or CSV file, and not a link or a folder.")
+	ErrSourceUnsupported = errors.New("Factory can't use this source file. It must be a PDF, Word (.docx), text, Markdown or CSV file, and not a link or a folder.")
+)
+
+// Plain-words reasons a Word (.docx) source can't be used.
+var (
+	ErrSourceWordLocked     = errors.New("This Word file is protected with a password, so Factory can't read it. Save a copy without a password and use that.")
+	ErrSourceWordUnreadable = errors.New("Factory can't read the text in this Word file. Open it in Word and save it again as a .docx file.")
+	ErrSourceWordTooLarge   = errors.New("This Word file holds too much text for Factory to use. Split it into smaller files.")
 )
 
 // Plain-words errors for adding a file to a notebook's sources folder from the dashboard.
@@ -80,6 +87,6 @@ var NotebookErrors = []error{
 	ErrVersionNotFound, ErrResultKept, ErrResultRestored, ErrResultNotKept, ErrResultMissing, ErrResultUnsupported,
 	ErrChangesClash, ErrPagesChangedSince, ErrResultSuperseded, ErrNoClash, ErrResultReleased,
 	ErrResultHandled, ErrSettledElsewhere, ErrKeepBothTooLong, ErrBadSourceName, ErrSourceMissing,
-	ErrSourceTooLarge, ErrSourceUnsupported, ErrSourceExists, ErrSourceKindMismatch, ErrSourceUploadTooLarge,
+	ErrSourceTooLarge, ErrSourceUnsupported, ErrSourceWordLocked, ErrSourceWordUnreadable, ErrSourceWordTooLarge, ErrSourceExists, ErrSourceKindMismatch, ErrSourceUploadTooLarge,
 	ErrSourceUploadLost, ErrSourceUploadsBusy,
 }

@@ -34,15 +34,15 @@ const (
 )
 
 const (
-	problemSourceKind = "This type can't be used. Use PDF, text, Markdown or CSV."
+	problemSourceKind = "This type can't be used. Use PDF, Word (.docx), text, Markdown or CSV."
 	problemSourceName = "This name can't be used. Use letters, numbers, spaces, dots, dashes, underscores and brackets, starting with a letter or number."
 	problemSourceType = "This file is not the kind its name says, such as a PDF that is not a PDF, or text that is not plain text."
 	problemSourceSize = "Larger than 20 MB."
 )
 
 var (
-	sourceNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}\.(?i:pdf|txt|md|csv)$`)
-	sourceKindPattern = regexp.MustCompile(`\.(?i:pdf|txt|md|csv)$`)
+	sourceNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}\.(?i:pdf|docx|txt|md|csv)$`)
+	sourceKindPattern = regexp.MustCompile(`\.(?i:pdf|docx|txt|md|csv)$`)
 )
 
 // ValidSourceName reports whether name is a flat file name Factory will use as a source. It has no
@@ -108,7 +108,8 @@ func (f *Folder) ListSources(ctx context.Context, name string) (SourceList, erro
 	return list, nil
 }
 
-// PrepareSources copies the named sources into dest/.factory-sources, so the agent can read them.
+// PrepareSources copies the named sources into dest/.factory-sources, so the agent can read them. A Word
+// file is given as a plain-text copy named by SourceCopyName, because an agent can't read a .docx well.
 // Every name is checked again here, because the request that names them is not trusted. A failure
 // removes whatever was copied, so an agent never starts with part of its sources.
 func (f *Folder) PrepareSources(ctx context.Context, name, dest string, files []string) error {
@@ -147,7 +148,7 @@ func (f *Folder) PrepareSources(ctx context.Context, name, dest string, files []
 		return ErrUnsupportedLayout
 	}
 	for _, file := range files {
-		if err := copySource(sourcesDir, file, filepath.Join(target, file)); err != nil {
+		if err := copySource(sourcesDir, file, filepath.Join(target, SourceCopyName(file))); err != nil {
 			_ = os.RemoveAll(target)
 			return err
 		}
@@ -197,19 +198,24 @@ func openSource(sourcesDir *os.File, file string) (*os.File, int64, error) {
 	return opened, info.Size(), nil
 }
 
-// checkSource reports a usable source's size.
+// checkSource reports a usable source's size. A Word file's text is taken as for an agent, so a file
+// listed as usable is one the agent can be given.
 func checkSource(sourcesDir *os.File, file string) (int64, error) {
 	opened, size, err := openSource(sourcesDir, file)
 	if err != nil {
 		return 0, err
 	}
 	defer opened.Close()
-	_, err = readSourceHead(opened, file)
+	if _, err := readSourceHead(opened, file); err != nil {
+		return 0, err
+	}
+	if isWordSource(file) {
+		_, err = wordSourceText(opened, size)
+	}
 	return size, err
 }
 
-// readSourceHead reads the start of a source and checks that it matches the kind its name says:
-// a PDF header for .pdf, and no NUL bytes for text.
+// readSourceHead reads the start of a source and checks that it matches the kind its name says.
 func readSourceHead(opened *os.File, file string) ([]byte, error) {
 	head := make([]byte, sourceSniffBytes)
 	n, err := io.ReadFull(opened, head)
@@ -217,23 +223,36 @@ func readSourceHead(opened *os.File, file string) ([]byte, error) {
 		return nil, ErrSourceUnsupported
 	}
 	head = head[:n]
-	if !sourceHeadMatches(head, file) {
-		return nil, ErrSourceUnsupported
+	if err := checkSourceHead(head, file); err != nil {
+		return nil, err
 	}
 	return head, nil
 }
 
-// sourceHeadMatches reports whether the start of a source matches the kind its name says.
-func sourceHeadMatches(head []byte, file string) bool {
-	if strings.EqualFold(filepath.Ext(file), ".pdf") {
-		return bytes.HasPrefix(head, []byte("%PDF-"))
+// checkSourceHead checks that the start of a source matches the kind its name says: a PDF header for
+// .pdf, a zip header for .docx, and no NUL bytes for text. A password-protected Word file says so.
+func checkSourceHead(head []byte, file string) error {
+	switch {
+	case strings.EqualFold(filepath.Ext(file), ".pdf") && bytes.HasPrefix(head, []byte("%PDF-")):
+		return nil
+	case strings.EqualFold(filepath.Ext(file), ".pdf"):
+		return ErrSourceUnsupported
+	case isWordSource(file) && bytes.HasPrefix(head, zipHeader):
+		return nil
+	case isWordSource(file) && bytes.HasPrefix(head, lockedWordHeader):
+		return ErrSourceWordLocked
+	case isWordSource(file):
+		return ErrSourceUnsupported
+	case bytes.IndexByte(head, 0) >= 0:
+		return ErrSourceUnsupported
 	}
-	return bytes.IndexByte(head, 0) < 0
+	return nil
 }
 
-// copySource copies one checked source to dest, writing at most MaxSourceBytes.
+// copySource copies one checked source to dest, writing at most MaxSourceBytes. A Word file is written as
+// its text, after a line naming the file.
 func copySource(sourcesDir *os.File, file, dest string) error {
-	opened, _, err := openSource(sourcesDir, file)
+	opened, size, err := openSource(sourcesDir, file)
 	if err != nil {
 		return err
 	}
@@ -242,6 +261,15 @@ func copySource(sourcesDir *os.File, file, dest string) error {
 	if err != nil {
 		return err
 	}
+	// rest is what follows head: the rest of the file, or nothing once a Word file is turned into its text.
+	var rest io.Reader = opened
+	if isWordSource(file) {
+		text, err := wordSourceText(opened, size)
+		if err != nil {
+			return err
+		}
+		head, rest = []byte(wordCopyHeader(file)+text), bytes.NewReader(nil)
+	}
 	out, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return ErrUnsupportedLayout
@@ -249,7 +277,7 @@ func copySource(sourcesDir *os.File, file, dest string) error {
 	_, err = out.Write(head)
 	var written int64
 	if err == nil {
-		written, err = io.Copy(out, io.LimitReader(opened, MaxSourceBytes+1-int64(len(head))))
+		written, err = io.Copy(out, io.LimitReader(rest, MaxSourceBytes+1-int64(len(head))))
 	}
 	if closeErr := out.Close(); err == nil {
 		err = closeErr
@@ -276,6 +304,8 @@ func sourceProblem(err error, entry fs.DirEntry) string {
 		return problemSourceName
 	case errors.Is(err, ErrSourceTooLarge):
 		return problemSourceSize
+	case errors.Is(err, ErrSourceWordLocked), errors.Is(err, ErrSourceWordUnreadable), errors.Is(err, ErrSourceWordTooLarge):
+		return err.Error()
 	case errors.Is(err, ErrSourceUnsupported):
 		return problemSourceType
 	}

@@ -477,6 +477,8 @@ func notebookMessage(err error) (string, string) {
 		return "changes_clash", projectsfolder.ErrChangesClash.Error()
 	case errors.Is(err, projectsfolder.ErrPagesChangedSince):
 		return "pages_changed", projectsfolder.ErrPagesChangedSince.Error()
+	case errors.Is(err, projectsfolder.ErrSourceWordLocked), errors.Is(err, projectsfolder.ErrSourceWordUnreadable), errors.Is(err, projectsfolder.ErrSourceWordTooLarge):
+		return "unsupported", err.Error()
 	case errors.Is(err, projectsfolder.ErrSourceUnsupported):
 		return "unsupported", projectsfolder.ErrSourceUnsupported.Error()
 	case errors.Is(err, projectsfolder.ErrSourceKindMismatch):
