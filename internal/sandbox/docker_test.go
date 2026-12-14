@@ -320,6 +320,7 @@ func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		"--network=none",
+		"--ipc=private",
 		"--pids-limit=256",
 		"--memory=2147483648",
 		"--memory-swap=2147483648",

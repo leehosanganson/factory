@@ -104,6 +104,7 @@ Each `Start` runs `docker run --interactive --rm` with these flags, in this orde
 | `--cap-drop=ALL` | No capabilities. |
 | `--security-opt=no-new-privileges` | No privilege gain through exec. |
 | `--network=none` | Loopback only. |
+| `--ipc=private` | Its own shared-memory namespace, even if the daemon defaults to shareable. |
 | `--pids-limit=<n>` | Default 256. |
 | `--memory=<bytes>` and `--memory-swap=<same bytes>` | Default 2 GiB, no swap. The tmpfs counts against it. |
 | `--cpus=<n>` | Default 1. |
@@ -140,6 +141,11 @@ Not built yet: a model-backed harness, a way into the sandbox for the prompt, th
 
 ## Open decisions
 
+- Seccomp and AppArmor: the backend relies on the daemon's default profiles and does not check them, so a daemon set to `unconfined` would weaken the sandbox. The wiring step should refuse to run sandboxes when `docker info` shows them off, unless gVisor is in use.
+- `--init` and a `--ulimit nofile` cap, once a real agent starts child processes inside the sandbox.
+- The default scratch space (1 GiB) is smaller than the snapshot limit (2 GiB); a larger snapshot fails closed. The wiring step should size them together.
+- The real-Docker cancel test races a fast helper; a helper mode that waits would prove a long-running container is killed.
+- A `Cancel` after a run already finished successfully does not change the result `Wait` returns.
 - How the agent's reply text and the logs of a failed run come back. Today `Wait` returns a result only when the run succeeds.
 - Whether the snapshot is a plain tree or includes Git history, and whether the patch is made inside the sandbox or by the worker from the returned tree.
 - Whether to reject names that differ only by letter case, which matters for macOS workers.

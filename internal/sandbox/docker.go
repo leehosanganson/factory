@@ -126,6 +126,7 @@ func (d *Docker) runArgs(job Job, name string, labels []string) []string {
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		"--network=none",
+		"--ipc=private",
 		"--pids-limit="+strconv.Itoa(d.cfg.PIDs),
 		"--memory="+strconv.FormatInt(d.cfg.MemoryBytes, 10),
 		"--memory-swap="+strconv.FormatInt(d.cfg.MemoryBytes, 10),
