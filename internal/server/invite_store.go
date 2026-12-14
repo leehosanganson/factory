@@ -30,7 +30,7 @@ var inviteFieldNames = map[string]bool{"id": true, "token_hash": true, "name": t
 
 // errInviteInvalid is the one refusal for an expired, used, revoked or unknown
 // invite, so the reply never says which it was.
-var errInviteInvalid = &AccountError{Code: "invite_invalid", Message: "This invite link can't be used. It may have expired, been used already, or been revoked. Ask the person who invited you for a new link."}
+var errInviteInvalid = &AccountError{Code: "invite_invalid", Message: "This invite link doesn't work any more. Ask the person who invited you for a new one."}
 
 // Invite is a pending invite as the operator sees it. It carries no token material.
 type Invite struct {
@@ -102,14 +102,22 @@ func (s *AccountStore) CreateInvite(name, createdBy string, days int) (Invite, s
 		return Invite{}, "", errAccountsUnavailable
 	}
 	now := s.clock().UTC().Truncate(time.Second)
-	pending := 0
+	pending, stored := 0, 0
 	for _, invite := range s.invites {
 		if invite.pending(now) {
 			pending++
 		}
+		// The next write drops invites past their expiry, so they do not count.
+		if now.Before(invite.ExpiresAt) {
+			stored++
+		}
 	}
-	if pending >= maxPendingInvites || len(s.invites) >= maxStoredInvites {
+	if pending >= maxPendingInvites {
 		return Invite{}, "", &AccountError{Code: "invite_limit", Message: "This server has 50 invites waiting. Revoke one before creating another."}
+	}
+	if stored >= maxStoredInvites {
+		// Used and revoked invites are kept until their expiry, so revoking does not free room here.
+		return Invite{}, "", &AccountError{Code: "invite_limit", Message: "Too many invites were created recently. Used and revoked invites count until their link would have expired. Wait for older invites to expire, then try again."}
 	}
 	if len(s.accounts) >= MaxWebAccounts {
 		return Invite{}, "", &AccountError{Code: "account_limit", Message: "This server has reached its limit of 100 accounts, including removed teammates."}

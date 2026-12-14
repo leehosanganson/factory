@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent, ReactNode, RefObject } from 'react';
 
 // The token travels in the address's fragment (#...), which browsers never send to a server or in a Referer header.
 // The page posts it in a request body, so it stays out of every request line and access log.
@@ -16,6 +16,9 @@ const friendly: Record<string, string> = {
   invalid_password: 'Use a password of at least 16 characters.',
   account_limit: 'This server has reached its limit of accounts. Ask the person who invited you.',
 };
+
+type Field = 'username' | 'password' | 'confirm';
+type FieldError = { field: Field; message: string } | null;
 
 type State = { step: 'checking' } | { step: 'ready'; expiresAt: string } | { step: 'invalid' } | { step: 'blocked'; message: string };
 
@@ -51,6 +54,8 @@ export function InvitePage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  // fieldError belongs to one field and shows under it; error is for the whole form (rate limit, network).
+  const [fieldError, setFieldError] = useState<FieldError>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const usernameField = useRef<HTMLInputElement>(null);
@@ -80,9 +85,27 @@ export function InvitePage() {
     if (state.step === 'invalid' || state.step === 'blocked') heading.current?.focus();
   }, [state.step]);
 
-  function fail(message: string, field: HTMLInputElement | null) {
-    setError(message);
-    field?.focus();
+  const fields: Record<Field, RefObject<HTMLInputElement | null>> = { username: usernameField, password: passwordField, confirm: confirmField };
+
+  function fail(field: Field, message: string) {
+    setError('');
+    setFieldError({ field, message });
+    fields[field].current?.focus();
+  }
+
+  // fieldProps links a field to its hint and, while it has one, to its error.
+  function fieldProps(field: Field, hint?: string) {
+    const invalid = fieldError?.field === field;
+    const described = [invalid ? `invite-${field}-error` : '', hint || ''].filter(Boolean).join(' ');
+    return { 'aria-invalid': invalid || undefined, 'aria-describedby': described || undefined };
+  }
+
+  function fieldMessage(field: Field) {
+    return fieldError?.field === field ? <p className="invite-field-error" id={`invite-${field}-error`}>{fieldError.message}</p> : null;
+  }
+
+  function edited(field: Field) {
+    if (fieldError?.field === field) setFieldError(null);
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -90,11 +113,12 @@ export function InvitePage() {
     if (busy) return;
     const chosen = username.trim();
     const bytes = new TextEncoder().encode(password).length;
-    if (!usernamePattern.test(chosen)) { fail(friendly.invalid_username, usernameField.current); return; }
-    if (bytes < minimumBytes) { fail('Use a password of at least 16 characters.', passwordField.current); return; }
-    if (bytes > maximumBytes) { fail('Use a password of at most 1024 bytes.', passwordField.current); return; }
-    if (password !== confirm) { fail('The passwords do not match. Type the same password in both boxes.', confirmField.current); return; }
+    if (!usernamePattern.test(chosen)) { fail('username', friendly.invalid_username); return; }
+    if (bytes < minimumBytes) { fail('password', friendly.invalid_password); return; }
+    if (bytes > maximumBytes) { fail('password', 'Use a password of at most 1024 bytes.'); return; }
+    if (password !== confirm) { fail('confirm', 'The passwords do not match. Type the same password in both boxes.'); return; }
     setError('');
+    setFieldError(null);
     setBusy(true);
     try {
       const { response, value, code } = await post('/ui/api/v1/invites/accept', { token, username: chosen, password });
@@ -105,8 +129,8 @@ export function InvitePage() {
       }
       if (code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
       const message = friendly[code] || value.error?.message || (response.status === 429 ? tooMany : failure);
-      if (code === 'invalid_username' || code === 'username_taken') fail(message, usernameField.current);
-      else if (code === 'invalid_password') fail(message, passwordField.current);
+      if (code === 'invalid_username' || code === 'username_taken') fail('username', message);
+      else if (code === 'invalid_password') fail('password', message);
       else setError(message);
     } catch {
       setError(unreachable);
@@ -124,7 +148,7 @@ export function InvitePage() {
         <p className="eyebrow">Factory invite</p>
         <h1 id="invite-title" tabIndex={-1} ref={heading}>{invalid ? "This invite link can't be used" : 'Try again in a few minutes'}</h1>
         {invalid
-          ? <p>It may have expired, been used already, or been revoked. Ask the person who invited you for a new link.</p>
+          ? <p>This invite link doesn't work any more. Ask the person who invited you for a new one.</p>
           : <p role="alert">{state.message}</p>}
         <div className="actions">
           {!invalid && <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>}
@@ -143,13 +167,16 @@ export function InvitePage() {
       {expires && <p className="muted invite-expiry">This link works once, until {expires}.</p>}
       <form onSubmit={submit} noValidate>
         <label htmlFor="invite-username">Username</label>
-        <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => setUsername(event.target.value)} readOnly={busy} aria-describedby="invite-username-hint" ref={usernameField}/>
+        <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => { setUsername(event.target.value); edited('username'); }} readOnly={busy} {...fieldProps('username', 'invite-username-hint')} ref={usernameField}/>
+        {fieldMessage('username')}
         <p className="muted invite-hint" id="invite-username-hint">Letters, numbers, dashes or underscores, starting with a letter or number.</p>
         <label htmlFor="invite-password">Password</label>
-        <input id="invite-password" name="password" type="password" autoComplete="new-password" maxLength={1024} value={password} onChange={(event) => setPassword(event.target.value)} readOnly={busy} aria-describedby="invite-password-hint" ref={passwordField}/>
+        <input id="invite-password" name="password" type="password" autoComplete="new-password" maxLength={1024} value={password} onChange={(event) => { setPassword(event.target.value); edited('password'); }} readOnly={busy} {...fieldProps('password', 'invite-password-hint')} ref={passwordField}/>
+        {fieldMessage('password')}
         <p className="muted invite-hint" id="invite-password-hint">At least 16 characters. A few unrelated words make a strong password.</p>
         <label htmlFor="invite-confirm">Confirm password</label>
-        <input id="invite-confirm" name="confirm_password" type="password" autoComplete="new-password" maxLength={1024} value={confirm} onChange={(event) => setConfirm(event.target.value)} readOnly={busy} ref={confirmField}/>
+        <input id="invite-confirm" name="confirm_password" type="password" autoComplete="new-password" maxLength={1024} value={confirm} onChange={(event) => { setConfirm(event.target.value); edited('confirm'); }} readOnly={busy} {...fieldProps('confirm')} ref={confirmField}/>
+        {fieldMessage('confirm')}
         {error && <p className="error invite-error" role="alert">{error}</p>}
         <button type="submit" className="invite-submit" aria-disabled={busy}>{busy ? 'Creating your account…' : 'Create account and sign in'}</button>
       </form>

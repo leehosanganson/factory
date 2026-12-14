@@ -181,6 +181,31 @@ func TestAcceptingAnInviteSignsTheTeammateIn(t *testing.T) {
 	}
 }
 
+// Opening an invite in a browser that is already signed in replaces that
+// session: the old one must end on the server, not only lose its cookie, so a
+// copy of the old cookie cannot keep acting as the previous account.
+func TestAcceptingInASignedInBrowserEndsTheOldSession(t *testing.T) {
+	h, _ := teammateHandler(t)
+	operator, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+	token, _ := createInviteAs(t, h, operator, `{}`)
+	r := httptest.NewRequest(http.MethodPost, "https://factory.example/ui/api/v1/invites/accept", strings.NewReader(`{"token":"`+token+`","username":"dana","password":"`+inviteePassword+`"}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "https://factory.example")
+	r.RemoteAddr = "192.0.2.10:4000"
+	r.AddCookie(operator.cookie)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("accept: %d %s", w.Code, w.Body)
+	}
+	if fresh := sessionCookie(w); fresh == nil || fresh.Value == operator.cookie.Value {
+		t.Fatalf("accept did not start a new session: %+v", fresh)
+	}
+	if got := operator.send(t, h, http.MethodGet, "/ui/api/v1/teammates", ""); got.Code != http.StatusUnauthorized {
+		t.Fatalf("old session after accept: %d %s", got.Code, got.Body)
+	}
+}
+
 func TestUnusableInviteLinksGetOneAnswer(t *testing.T) {
 	h, dir := teammateHandler(t)
 	operator, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)

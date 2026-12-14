@@ -22,7 +22,6 @@ const friendly: Record<string, string> = {
   removed: 'This teammate was removed, so their password cannot be reset. Add them again with a new username.',
   not_found: 'That teammate is no longer on the list. Reload the page to see the current list.',
   unavailable: 'Factory could not save the account change. Reload and try again.',
-  invite_limit: 'There are 50 invites waiting. Revoke one before creating another.',
 };
 
 // RequestFailure keeps the server's code and plain message for the screen.
@@ -235,7 +234,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
       <h2 id="teammates-link-title">{link.name ? `Invite link for ${link.name}` : 'Invite link ready'}</h2>
       <p>Send this link to {link.name || 'your teammate'}. It works once, until {when(link.expiresAt)}.</p>
       <div className="teammates-password"><code>{link.url}</code><button type="button" className="secondary" onClick={() => copy(link.url, 'link')}>{copied ? 'Copied' : 'Copy link'}</button></div>
-      <p className="teammates-copy-now"><strong>Copy it now. It won't be shown again.</strong></p>
+      <p className="teammates-link-once" role="note"><strong>Copy it now. It won't be shown again.</strong></p>
       <p className="teammates-pass-on">Anyone with the link can join, so send it privately, in a message only {link.name || 'your teammate'} will read. You can revoke it below until it is used.</p>
       <div className="actions"><button type="button" onClick={() => { setLink(null); setCopied(false); focusAfterRender('invite-name'); }}>Done, I have sent it</button></div>
     </section>}
@@ -276,7 +275,8 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
     {notice && <p role="status" className="muted" tabIndex={-1} ref={at('notice')}>{notice}</p>}
     {actionError && <p className="github-field-error" role="alert">{actionError}</p>}
 
-    {invites !== null && <form className="github-form teammates-form teammates-invite-form" onSubmit={invite} noValidate>
+    {invites !== null && <div className="teammates-invite-box">
+    <form className="github-form teammates-form teammates-invite-form" onSubmit={invite} noValidate>
       <h2 className="github-subheading">Invite a teammate</h2>
       <p className="muted">Factory makes a link that works once. The person who opens it chooses their own username and password and is signed in.</p>
       <label htmlFor="invite-name">Their name (optional)</label>
@@ -288,19 +288,21 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
       </select>
       {inviteError && <p className="github-field-error" role="alert">{inviteError}</p>}
       <div className="actions"><button type="submit" aria-disabled={busy !== ''}>{busy === 'invite' ? 'Creating link...' : 'Create invite link'}</button></div>
-    </form>}
+    </form>
 
     {invites && invites.length > 0 && <>
-      <h2 className="github-subheading" id="teammates-invites-title">Pending invites</h2>
+      <h2 className="github-subheading teammates-invites-title" id="teammates-invites-title">Pending invites</h2>
       <ul className="github-repositories teammates-list teammates-invites" aria-labelledby="teammates-invites-title">
-        {invites.map((pending) => <li key={pending.id}>
-          <div className="teammate-identity"><strong>{pending.name || 'Unnamed invite'}</strong> <span className="muted">Expires {when(pending.expires_at)} · created by {pending.created_by}</span></div>
-          <div className="actions">
-            <button type="button" className="github-danger" aria-disabled={busy !== ''} aria-label={`Revoke invite${pending.name ? ` for ${pending.name}` : ''}`} onClick={() => { if (busy === '') void revoke(pending); }}>{busy === `revoke:${pending.id}` ? 'Revoking...' : 'Revoke'}</button>
+        {invites.map((pending) => <li key={pending.id} className="teammates-invite-row">
+          <div className="teammates-invite-identity">
+            <strong>{pending.name || 'Unnamed invite'}</strong>
+            <span className="muted">Expires {when(pending.expires_at)}</span>
           </div>
+          <button type="button" className="github-danger" aria-disabled={busy !== ''} aria-label={`Revoke invite${pending.name ? ` for ${pending.name}` : ''}`} onClick={() => { if (busy === '') void revoke(pending); }}>{busy === `revoke:${pending.id}` ? 'Revoking...' : 'Revoke'}</button>
         </li>)}
       </ul>
     </>}
+    </div>}
 
     <form className="github-form teammates-form" onSubmit={add} noValidate>
       <h2 className="github-subheading">{invites === null ? 'Add a teammate' : 'Add with a starting password'}</h2>

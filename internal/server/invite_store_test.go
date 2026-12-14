@@ -266,8 +266,35 @@ func TestPendingInvitesAreCapped(t *testing.T) {
 	for range maxPendingInvites {
 		createInvite(t, store, "", 7)
 	}
-	if _, _, err := store.CreateInvite("", "owner", 7); accountCode(err) != "invite_limit" {
-		t.Fatalf("invite over the limit: %v", err)
+	_, _, err := store.CreateInvite("", "owner", 7)
+	if accountCode(err) != "invite_limit" || !strings.Contains(err.Error(), "50 invites waiting") {
+		t.Fatalf("invite over the pending limit: %v", err)
+	}
+}
+
+// Used and revoked invites stay stored until their expiry, so creating and
+// revoking many invites reaches the stored cap even with few pending. The
+// refusal must say what helps: waiting for the old invites to expire.
+func TestStoredInvitesAreCappedUntilOldOnesExpire(t *testing.T) {
+	store, _ := newAccountStore(t, nil)
+	now := time.Date(2026, 12, 14, 9, 0, 0, 0, time.UTC)
+	store.clock = func() time.Time { return now }
+	for range maxStoredInvites {
+		invite, _ := createInvite(t, store, "", 1)
+		if err := store.RevokeInvite(invite.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, err := store.CreateInvite("", "owner", 7)
+	if accountCode(err) != "invite_limit" || strings.Contains(err.Error(), "waiting") || !strings.Contains(err.Error(), "expire") {
+		t.Fatalf("invite over the stored limit: %v", err)
+	}
+	if len(store.PendingInvites()) != 0 {
+		t.Fatal("revoked invites still pending")
+	}
+	store.clock = func() time.Time { return now.Add(25 * time.Hour) }
+	if _, _, err := store.CreateInvite("", "owner", 7); err != nil {
+		t.Fatalf("invite after the old ones expired: %v", err)
 	}
 }
 

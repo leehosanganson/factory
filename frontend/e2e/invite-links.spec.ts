@@ -71,15 +71,21 @@ test('an admin sends an invite link once, and the invited person chooses their o
   await invited.page.getByLabel('Password', { exact: true }).fill('short');
   await invited.page.getByLabel('Confirm password', { exact: true }).fill('short');
   await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
-  await expect(invited.page.getByRole('alert')).toHaveText('Use a password of at least 16 characters.');
-  await expect(invited.page.getByLabel('Password', { exact: true })).toBeFocused();
+  const passwordField = invited.page.getByLabel('Password', { exact: true });
+  await expect(passwordField).toBeFocused();
+  await expect(passwordField).toHaveAttribute('aria-invalid', 'true');
+  await expect(passwordField).toHaveAccessibleDescription(/^Use a password of at least 16 characters\./);
+  await expect(invited.page.getByRole('alert')).toHaveCount(0);
   const chosen = 'morgan picks a long phrase';
   await invited.page.getByLabel('Username', { exact: true }).fill('operator');
   await invited.page.getByLabel('Password', { exact: true }).fill(chosen);
   await invited.page.getByLabel('Confirm password', { exact: true }).fill(chosen);
   await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
-  await expect(invited.page.getByRole('alert')).toHaveText('That username is already used on this server. Choose another.');
-  await expect(invited.page.getByLabel('Username', { exact: true })).toBeFocused();
+  const usernameField = invited.page.getByLabel('Username', { exact: true });
+  await expect(usernameField).toBeFocused();
+  await expect(usernameField).toHaveAttribute('aria-invalid', 'true');
+  await expect(usernameField).toHaveAccessibleDescription(/^That username is already used on this server\. Choose another\./);
+  await expect(passwordField).not.toHaveAttribute('aria-invalid', 'true');
   await invited.page.getByLabel('Username', { exact: true }).fill('morgan');
   await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
   await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
@@ -94,7 +100,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
 
   const reused = await openInvite(browser, link);
   await expect(unusable(reused.page)).toBeVisible();
-  await expect(reused.page.getByText('It may have expired, been used already, or been revoked. Ask the person who invited you for a new link.')).toBeVisible();
+  await expect(reused.page.getByText("This invite link doesn't work any more. Ask the person who invited you for a new one.", { exact: true })).toBeVisible();
   await expect(reused.page.getByLabel('Username', { exact: true })).toHaveCount(0);
   await reused.context.close();
 });

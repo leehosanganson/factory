@@ -138,6 +138,12 @@ func (h *Handler) serveInviteRedeem(w http.ResponseWriter, r *http.Request) {
 		writeAccountError(w, http.StatusServiceUnavailable, "session_unavailable", "Your account is ready, but Factory could not sign you in. Sign in with your new username and password.")
 		return
 	}
+	// The new cookie replaces any session this browser had; end that one on the server too.
+	if previous, err := r.Cookie(cookieName); err == nil {
+		h.mu.Lock()
+		delete(h.sessions, previous.Value)
+		h.mu.Unlock()
+	}
 	h.rememberDevice(w, account.Username)
 	writeJSON(w, http.StatusOK, h.sessionReply(current))
 }
