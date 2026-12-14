@@ -129,6 +129,10 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			}
 		}
 	}
+	signInProviders, signInNote, err := loadSignInProviders(config.WebUI.SignInProviders)
+	if err != nil {
+		return err
+	}
 	key := principals.APIKey()
 	workersEnabled := config.WorkersEnabledValue()
 	var bootID string
@@ -208,6 +212,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	logger := options.Log
 	if logger == nil {
 		logger = log.Default()
+	}
+	if signInNote != "" {
+		logger.Print(signInNote)
 	}
 	var localFront *restweb.LocalFront
 	if config.WebUI.SetupDirectory != "" {
@@ -603,7 +610,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		mux.Handle("/v1/", apiHandler)
 		if config.WebUI.SetupDirectory != "" {
 			mux.Handle("/ui/setup", restweb.NewSetup(config.WebUI.SetupDirectory, config.WebUI.OperatorID, localFront))
-			mux.Handle("/", restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, accounts, localFront))
+			mux.Handle("/", restweb.NewWithSetup(apiHandler, config.WebUI.OperatorID, accounts, localFront, signInProviders...))
 		} else {
 			mux.Handle("/", restweb.New(apiHandler, config.WebUI.OperatorID, passwords))
 		}

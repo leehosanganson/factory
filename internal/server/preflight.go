@@ -37,6 +37,19 @@ func CheckLocalPrerequisites(config Config) []string {
 			issues = append(issues, "web_ui.model_key_secret_file: unavailable or invalid")
 		}
 	}
+	if providers := config.WebUI.SignInProviders; providers != nil {
+		for _, provider := range []struct {
+			name   string
+			config *SignInProviderConfig
+		}{{"google", providers.Google}, {"github", providers.GitHub}} {
+			if provider.config == nil {
+				continue
+			}
+			if _, err := LoadSignInClientSecret(provider.config.ClientSecretFile); err != nil {
+				issues = append(issues, "web_ui.sign_in_providers."+provider.name+".client_secret_file: unavailable or invalid")
+			}
+		}
+	}
 	if config.GitHubWebhook.Enabled() {
 		if _, err := LoadWebhookSecret(config.GitHubWebhook.SecretFile); err != nil {
 			issues = append(issues, "github_webhook.secret_file: unavailable or invalid")

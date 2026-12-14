@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
-type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean };
+type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[] };
 type Issued = { name: string; username: string; password: string; kind: 'added' | 'reset' };
 type Invite = { id: string; name: string; created_by: string; created_at: string; expires_at: string };
 type CreatedLink = { url: string; name: string; expiresAt: string };
@@ -255,7 +255,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
         const inProgress = busy.endsWith(`:${teammate.username}`);
         const status = statusOf(teammate);
         return <li key={teammate.username}>
-          <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}>{status.words}</span>{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step">Two-step sign-in on</span>}</div>
+          <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}>{status.words}</span>{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step">Two-step sign-in on</span>}{teammate.enabled && (teammate.sign_in_providers ?? []).map((provider) => <span key={provider} className="teammate-status" data-state="provider">{provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : provider}</span>)}</div>
           {teammate.enabled && !removing && !resettingTwoStep && <div className="actions">
             <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => { if (busy === '') void reset(teammate); }}>{inProgress && busy.startsWith('reset:') ? 'Resetting...' : 'Reset password'}</button>
             {teammate.two_step && <button type="button" className="secondary" aria-disabled={busy !== ''} ref={at(`two-step:${teammate.username}`)} onClick={() => {

@@ -60,10 +60,14 @@ type Handler struct {
 	logf          func(format string, args ...any)
 	// tickets are the sign-ins waiting for a two-step code, by cookie value.
 	tickets map[string]*secondStepTicket
+	// providers are the configured sign-in providers, in the order the sign-in page shows them.
+	providers []*SignInProvider
+	// flows are the provider round trips under way, by cookie value.
+	flows map[string]*signInFlow
 }
 
 func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) http.Handler {
-	h := &Handler{api: api, operatorID: operatorID, sessions: make(map[string]session), tickets: make(map[string]*secondStepTicket), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
+	h := &Handler{api: api, operatorID: operatorID, sessions: make(map[string]session), tickets: make(map[string]*secondStepTicket), flows: make(map[string]*signInFlow), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
 	if len(passwords) > 0 {
 		h.passwords = passwords[0]
 	}
@@ -71,10 +75,11 @@ func New(api *restapi.Handler, operatorID string, passwords ...*restserver.Passw
 }
 
 // NewWithSetup serves the UI for an installation that creates its account at
-// first run. front, when not nil, is the trusted local web proxy.
-func NewWithSetup(api *restapi.Handler, operatorID string, accounts *restserver.AccountStore, front *LocalFront) http.Handler {
+// first run. front, when not nil, is the trusted local web proxy. providers
+// are the sign-in providers accounts may link.
+func NewWithSetup(api *restapi.Handler, operatorID string, accounts *restserver.AccountStore, front *LocalFront, providers ...*SignInProvider) http.Handler {
 	h := New(api, operatorID).(*Handler)
-	h.accounts, h.front = accounts, front
+	h.accounts, h.front, h.providers = accounts, front, providers
 	return h
 }
 
@@ -93,11 +98,16 @@ func (h *Handler) mustChangePassword(current session) bool {
 
 // sessionReply is the status the UI reads after sign-in or on load. A session that must
 // change its password gets only what it needs to do that.
+// Both name the sign-in providers, so the sign-in page can offer them after sign-out.
 func (h *Handler) sessionReply(current session) map[string]any {
-	if h.mustChangePassword(current) {
-		return map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": true, "must_change_password": true}
+	reply := map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": true, "must_change_password": true}
+	if !h.mustChangePassword(current) {
+		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()}
 	}
-	return map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()}
+	if h.accounts != nil {
+		reply["sign_in_providers"] = h.signInProviderNames()
+	}
+	return reply
 }
 
 func (h *Handler) passwordAccounts() *restserver.PasswordAccounts {
@@ -135,6 +145,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	secureHeaders(w)
+	// A provider's callback carries its code and state in the query.
+	if h.accounts != nil && !open && strings.HasPrefix(r.URL.Path, signInFlowPrefix) {
+		h.serveProviderSignIn(w, r)
+		return
+	}
 	if r.URL.RawQuery != "" && !(strings.HasPrefix(r.URL.Path, "/ui/api/") && r.Method == http.MethodGet) {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
@@ -207,7 +222,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if current, ok := h.getSession(r); ok {
 			writeJSON(w, http.StatusOK, h.sessionReply(current))
 		} else {
-			writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "password_login": h.passwordLoginEnabled(), "execution_ready": h.api.CanExecute()})
+			reply := map[string]any{"authenticated": false, "password_login": h.passwordLoginEnabled(), "execution_ready": h.api.CanExecute()}
+			if h.accounts != nil {
+				reply["sign_in_providers"] = h.signInProviderNames()
+			}
+			writeJSON(w, http.StatusOK, reply)
 		}
 		return
 	}

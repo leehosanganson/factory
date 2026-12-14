@@ -53,10 +53,19 @@ func isTwoStepPath(path string) bool {
 // sign-in on. It neither signs in nor clears the failure counts: only a right
 // code does, so a known password cannot be used to reset them.
 func (h *Handler) startSecondStep(w http.ResponseWriter, r *http.Request, account restserver.Account) {
+	if status, err := h.issueSecondStepTicket(w, r, account); err != nil {
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "second_step": true})
+}
+
+// issueSecondStepTicket records a sign-in that waits for a code and sets its
+// cookie. A provider sign-in with two-step sign-in on uses it too.
+func (h *Handler) issueSecondStepTicket(w http.ResponseWriter, r *http.Request, account restserver.Account) (int, error) {
 	id, err := randomValue()
 	if err != nil {
-		http.Error(w, "session unavailable", http.StatusServiceUnavailable)
-		return
+		return http.StatusServiceUnavailable, errors.New("session unavailable")
 	}
 	now := h.now()
 	h.mu.Lock()
@@ -70,13 +79,12 @@ func (h *Handler) startSecondStep(w http.ResponseWriter, r *http.Request, accoun
 	}
 	if len(h.tickets) >= maxSecondStepTickets {
 		h.mu.Unlock()
-		http.Error(w, "try again later", http.StatusTooManyRequests)
-		return
+		return http.StatusTooManyRequests, errors.New("try again later")
 	}
 	h.tickets[id] = &secondStepTicket{account: account, expires: now.Add(secondStepTTL)}
 	h.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: secondStepCookieName, Value: id, Path: loginCodePath, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, Expires: now.Add(secondStepTTL), MaxAge: int(secondStepTTL.Seconds())})
-	writeJSON(w, http.StatusOK, map[string]any{"authenticated": false, "second_step": true})
+	return http.StatusOK, nil
 }
 
 func clearSecondStepCookie(w http.ResponseWriter) {

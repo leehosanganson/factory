@@ -47,16 +47,18 @@ type accountFile struct {
 }
 
 type accountJSON struct {
-	Username           string    `json:"username"`
-	PrincipalID        string    `json:"principal_id"`
-	Salt               string    `json:"salt"`
-	PasswordHash       string    `json:"password_hash"`
-	Role               *string   `json:"role,omitempty"`
-	DisplayName        *string   `json:"display_name,omitempty"`
-	Enabled            *bool     `json:"enabled,omitempty"`
-	MustChangePassword *bool     `json:"must_change_password,omitempty"`
-	CreatedAt          *string   `json:"created_at,omitempty"`
-	TOTP               *totpJSON `json:"totp,omitempty"`
+	Username           string         `json:"username"`
+	PrincipalID        string         `json:"principal_id"`
+	Salt               string         `json:"salt"`
+	PasswordHash       string         `json:"password_hash"`
+	Role               *string        `json:"role,omitempty"`
+	DisplayName        *string        `json:"display_name,omitempty"`
+	Enabled            *bool          `json:"enabled,omitempty"`
+	MustChangePassword *bool          `json:"must_change_password,omitempty"`
+	CreatedAt          *string        `json:"created_at,omitempty"`
+	TOTP               *totpJSON      `json:"totp,omitempty"`
+	NoPassword         *bool          `json:"no_password,omitempty"`
+	Identities         []identityJSON `json:"identities,omitempty"`
 }
 
 type storedAccount struct {
@@ -70,8 +72,11 @@ type storedAccount struct {
 	MustChange  bool
 	CreatedAt   string
 	// TwoStep is nil while two-step sign-in is off.
-	TwoStep  *twoStep
-	teammate bool
+	TwoStep *twoStep
+	// NoPassword marks a teammate who joined through a sign-in provider; no password signs in.
+	NoPassword bool
+	Identities []storedIdentity
+	teammate   bool
 }
 
 // Teammate is a teammate account as the operator sees it. It carries no password material.
@@ -83,6 +88,8 @@ type Teammate struct {
 	MustChangePassword bool
 	CreatedAt          string
 	TwoStep            bool
+	// SignInProviders names the providers linked for sign-in, such as "google".
+	SignInProviders []string
 }
 
 // Account is the identity a successful password sign-in resolves to. It is
@@ -193,7 +200,7 @@ func (s *AccountStore) Authenticate(username, password string) (Account, bool) {
 	generation := s.generation
 	s.mu.Unlock()
 	got, err := pbkdf2.Key(sha256.New, password, salt, PasswordIterations, 32)
-	if err != nil || subtle.ConstantTimeCompare(got, want) != 1 || index < 0 || !record.Enabled {
+	if err != nil || subtle.ConstantTimeCompare(got, want) != 1 || index < 0 || !record.Enabled || record.NoPassword {
 		return Account{}, false
 	}
 	return Account{Username: record.Username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: generation, credential: record.credential(), secondStep: record.TwoStep != nil}, true
@@ -300,7 +307,7 @@ func (s *AccountStore) ResetTeammate(username string) (Teammate, string, error) 
 		return Teammate{}, "", errTeammateRemoved
 	}
 	next := slices.Clone(s.accounts)
-	next[index].Salt, next[index].Hash, next[index].MustChange = salt, hash, true
+	next[index].Salt, next[index].Hash, next[index].MustChange, next[index].NoPassword = salt, hash, true, false
 	if err := s.commitLocked(next, s.invites); err != nil {
 		return Teammate{}, "", err
 	}
@@ -345,6 +352,8 @@ func (s *AccountStore) ChangePassword(username, currentPassword, newPassword str
 		record = s.accounts[index]
 		if !record.Enabled {
 			err = errTeammateRemoved
+		} else if record.NoPassword {
+			err = errNoPassword
 		}
 	}
 	s.mu.Unlock()
@@ -509,7 +518,11 @@ func (a storedAccount) credential() string {
 }
 
 func (a storedAccount) view() Teammate {
-	return Teammate{Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt, TwoStep: a.TwoStep != nil}
+	providers := []string{}
+	for _, identity := range a.Identities {
+		providers = append(providers, identity.Provider)
+	}
+	return Teammate{Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt, TwoStep: a.TwoStep != nil, SignInProviders: providers}
 }
 
 func (a storedAccount) json() accountJSON {
@@ -522,6 +535,13 @@ func (a storedAccount) json() accountJSON {
 	if a.CreatedAt != "" {
 		created := a.CreatedAt
 		out.CreatedAt = &created
+	}
+	if a.NoPassword {
+		noPassword := true
+		out.NoPassword = &noPassword
+	}
+	for _, identity := range a.Identities {
+		out.Identities = append(out.Identities, identity.json())
 	}
 	return out
 }
@@ -552,10 +572,10 @@ func parseAccountFile(data []byte, operatorID string, configured []PrincipalConf
 			submitters[principal.ID] = true
 		}
 	}
-	seen := map[string]bool{}
+	seen, identities := map[string]bool{}, map[string]bool{}
 	accounts := make([]storedAccount, 0, len(doc.Accounts))
 	for _, a := range doc.Accounts {
-		account, err := a.stored(doc.Version, operatorID, submitters, ids)
+		account, err := a.stored(doc.Version, operatorID, submitters, ids, identities)
 		if err != nil || seen[account.Username] {
 			return nil, nil, invalid
 		}
@@ -565,7 +585,9 @@ func parseAccountFile(data []byte, operatorID string, configured []PrincipalConf
 	return accounts, invites, nil
 }
 
-func (a accountJSON) stored(version int, operatorID string, submitters, configured map[string]bool) (storedAccount, error) {
+// stored validates one account. identities holds the identities of the
+// accounts before it, so no identity is linked twice.
+func (a accountJSON) stored(version int, operatorID string, submitters, configured, identities map[string]bool) (storedAccount, error) {
 	invalid := errors.New("invalid web password account")
 	salt, saltErr := hex.DecodeString(a.Salt)
 	hash, hashErr := hex.DecodeString(a.PasswordHash)
@@ -574,7 +596,7 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 	}
 	account := storedAccount{Username: a.Username, PrincipalID: a.PrincipalID, Salt: salt, Hash: hash, Enabled: true}
 	if version == 1 {
-		if a.Role != nil || a.DisplayName != nil || a.Enabled != nil || a.MustChangePassword != nil || a.CreatedAt != nil || a.TOTP != nil {
+		if a.Role != nil || a.DisplayName != nil || a.Enabled != nil || a.MustChangePassword != nil || a.CreatedAt != nil || a.TOTP != nil || a.NoPassword != nil || a.Identities != nil {
 			return storedAccount{}, invalid
 		}
 		switch {
@@ -607,9 +629,17 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 		}
 		account.TwoStep = state
 	}
+	if a.NoPassword != nil {
+		account.NoPassword = *a.NoPassword
+	}
+	linked, err := parseIdentities(a.Identities, identities)
+	if err != nil {
+		return storedAccount{}, invalid
+	}
+	account.Identities = linked
 	switch {
 	case account.Role == "operator":
-		if a.PrincipalID != operatorID || !account.Enabled || account.MustChange {
+		if a.PrincipalID != operatorID || !account.Enabled || account.MustChange || account.NoPassword {
 			return storedAccount{}, invalid
 		}
 	case account.Role == "submitter" && submitters[a.PrincipalID]:

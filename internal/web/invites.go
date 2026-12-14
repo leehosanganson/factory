@@ -117,7 +117,7 @@ func (h *Handler) serveInviteRedeem(w http.ResponseWriter, r *http.Request) {
 			h.inviteRefused(w, client, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"expires_at": invite.ExpiresAt.UTC().Format(time.RFC3339)})
+		writeJSON(w, http.StatusOK, map[string]any{"expires_at": invite.ExpiresAt.UTC().Format(time.RFC3339), "sign_in_providers": h.signInProviderNames()})
 		return
 	}
 	release, allowed := h.passwordCheckSlot(w)

@@ -88,7 +88,8 @@ func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID 
 }
 
 // Version 1 fixes PBKDF2-HMAC-SHA256 at PasswordIterations with a 16-byte salt.
-// Version 2 adds the teammate fields, two-step sign-in and invites in the
+// Version 2 adds the teammate fields, two-step sign-in, linked sign-in
+// identities and invites in the
 // setup-directory account file only; extended is false for the strict server-JSON password file, which
 // stays version 1.
 func validatePasswordJSON(data []byte, extended bool) error {
@@ -98,6 +99,7 @@ func validatePasswordJSON(data []byte, extended bool) error {
 		accountObject
 		inviteObject
 		totpObject
+		identityObject
 	)
 	array := func(each func() error) error {
 		value, err := dec.Token()
@@ -160,9 +162,9 @@ func validatePasswordJSON(data []byte, extended bool) error {
 				if err != nil {
 					return err
 				}
-			} else if kind == inviteObject {
-				if !inviteFieldNames[name] {
-					return errors.New("unknown invite field")
+			} else if kind == inviteObject || kind == identityObject {
+				if kind == inviteObject && !inviteFieldNames[name] || kind == identityObject && !identityFieldNames[name] {
+					return errors.New("unknown field")
 				}
 				if value, err := dec.Token(); err != nil {
 					return errors.New("expected value")
@@ -173,8 +175,12 @@ func validatePasswordJSON(data []byte, extended bool) error {
 				if err := object(totpObject); err != nil {
 					return err
 				}
+			} else if kind == accountObject && name == "identities" && extended {
+				if err := array(func() error { return object(identityObject) }); err != nil {
+					return err
+				}
 			} else if kind == accountObject {
-				if name != "username" && name != "principal_id" && name != "salt" && name != "password_hash" && !(extended && teammateFieldNames[name]) {
+				if name != "username" && name != "principal_id" && name != "salt" && name != "password_hash" && !(extended && (teammateFieldNames[name] || name == "no_password")) {
 					return errors.New("unknown account field")
 				}
 				value, err := dec.Token()
@@ -182,7 +188,7 @@ func validatePasswordJSON(data []byte, extended bool) error {
 					return errors.New("expected value")
 				}
 				switch name {
-				case "enabled", "must_change_password":
+				case "enabled", "must_change_password", "no_password":
 					if _, ok := value.(bool); !ok {
 						return errors.New("expected boolean")
 					}

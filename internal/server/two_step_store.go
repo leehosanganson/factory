@@ -249,6 +249,9 @@ func (s *AccountStore) lockAfterPassword(username, password string, ready func(s
 	if err != nil {
 		return -1, nil, err
 	}
+	if record.NoPassword {
+		return -1, nil, errNoPassword
+	}
 	if len(password) > maxPasswordBytes {
 		return -1, nil, errWrongPassword
 	}

@@ -22,7 +22,7 @@ func isAccountPath(path string) bool {
 	case teammatesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
 		return true
 	}
-	return isTwoStepPath(path)
+	return isTwoStepPath(path) || isAccountSignInPath(path)
 }
 
 // serveAccounts handles the operator's teammate and invite calls and a teammate's
@@ -57,6 +57,8 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		h.resetTeammateTwoStep(w, r, current)
 	case isTwoStepPath(r.URL.Path):
 		h.serveTwoStep(w, r, current)
+	case isAccountSignInPath(r.URL.Path):
+		h.serveAccountSignIn(w, r, current)
 	case (r.URL.Path == invitesPath || r.URL.Path == inviteRevokePath) && !operator:
 		writeAccountError(w, http.StatusForbidden, "forbidden", "Only the admin can manage invites.")
 	case r.URL.Path == invitesPath && r.Method == http.MethodGet:
@@ -80,10 +82,12 @@ type teammateView struct {
 	MustChangePassword bool   `json:"must_change_password"`
 	CreatedAt          string `json:"created_at,omitempty"`
 	TwoStep            bool   `json:"two_step"`
+	// SignInProviders names the linked providers only; the operator never sees the identities.
+	SignInProviders []string `json:"sign_in_providers"`
 }
 
 func viewTeammate(teammate restserver.Teammate) teammateView {
-	return teammateView{Username: teammate.Username, Name: teammate.Name, PrincipalID: teammate.PrincipalID, Enabled: teammate.Enabled, MustChangePassword: teammate.MustChangePassword, CreatedAt: teammate.CreatedAt, TwoStep: teammate.TwoStep}
+	return teammateView{Username: teammate.Username, Name: teammate.Name, PrincipalID: teammate.PrincipalID, Enabled: teammate.Enabled, MustChangePassword: teammate.MustChangePassword, CreatedAt: teammate.CreatedAt, TwoStep: teammate.TwoStep, SignInProviders: teammate.SignInProviders}
 }
 
 func (h *Handler) listTeammates(w http.ResponseWriter) {

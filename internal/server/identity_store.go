@@ -1,0 +1,274 @@
+package restserver
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"slices"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+const (
+	maxIdentitySubjectBytes = 255
+	maxIdentityLabelBytes   = 320
+)
+
+// identityProviders are the sign-in providers an account can link.
+var identityProviders = map[string]bool{"google": true, "github": true}
+
+var identityFieldNames = map[string]bool{"provider": true, "subject": true, "label": true, "linked_at": true}
+
+var (
+	// errIdentityTaken does not say which account holds the identity.
+	errIdentityTaken = &AccountError{Code: "identity_taken", Message: "That sign-in can't be linked to this account. Use a different one."}
+	errNoPassword    = &AccountError{Code: "no_password", Message: "Your account has no password, so this change can't be confirmed. Ask your Factory admin to reset your password, then try again."}
+)
+
+// Identity is an account at a sign-in provider: Google's subject or GitHub's
+// numeric user ID. Label is what the person recognises it by, such as an email
+// address or a login, and is shown only to the account's owner.
+type Identity struct {
+	Provider string
+	Subject  string
+	Label    string
+}
+
+// LinkedIdentity is an identity as its account's owner sees it.
+type LinkedIdentity struct {
+	Provider string
+	Label    string
+	LinkedAt string
+}
+
+type storedIdentity struct {
+	Identity
+	LinkedAt string
+}
+
+type identityJSON struct {
+	Provider string `json:"provider"`
+	Subject  string `json:"subject"`
+	Label    string `json:"label"`
+	LinkedAt string `json:"linked_at"`
+}
+
+// ConfirmPassword checks username's password before a sign-in provider is
+// linked, and returns the account's credential. LinkIdentity refuses the link
+// when the account changed since, such as a password change or a reset.
+func (s *AccountStore) ConfirmPassword(username, password string) (string, error) {
+	index, unlock, err := s.lockAfterPassword(username, password, func(storedAccount) error { return nil })
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	return s.accounts[index].credential(), nil
+}
+
+// LinkIdentity links identity to username, whose credential must still be the
+// one ConfirmPassword returned. An identity links to one account, and an
+// account links one identity per provider.
+func (s *AccountStore) LinkIdentity(username, credential string, identity Identity) error {
+	if !validIdentity(identity) {
+		return errIdentityTaken
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index, err := s.enabledAccountLocked(username)
+	if err != nil {
+		return err
+	}
+	if s.accounts[index].credential() != credential {
+		return &AccountError{Code: "changed_elsewhere", Message: "Your account was changed elsewhere. Sign in again."}
+	}
+	if slices.ContainsFunc(s.accounts[index].Identities, func(linked storedIdentity) bool { return linked.Provider == identity.Provider }) {
+		return &AccountError{Code: "provider_linked", Message: "Your account already has a " + providerName(identity.Provider) + " account linked. Unlink it first."}
+	}
+	if s.identityIndexLocked(identity.Provider, identity.Subject) >= 0 {
+		return errIdentityTaken
+	}
+	next := slices.Clone(s.accounts)
+	next[index].Identities = append(slices.Clone(next[index].Identities), storedIdentity{Identity: identity, LinkedAt: s.clock().UTC().Format(time.RFC3339)})
+	return s.commitLocked(next, s.invites)
+}
+
+// UnlinkIdentity removes username's linked identity at provider when password
+// is the account's password.
+func (s *AccountStore) UnlinkIdentity(username, password, provider string) error {
+	index, unlock, err := s.lockAfterPassword(username, password, func(record storedAccount) error {
+		if !slices.ContainsFunc(record.Identities, func(linked storedIdentity) bool { return linked.Provider == provider }) {
+			return &AccountError{Code: "not_linked", Message: "No " + providerName(provider) + " account is linked. Reload the page."}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	next := slices.Clone(s.accounts)
+	next[index].Identities = slices.DeleteFunc(slices.Clone(next[index].Identities), func(linked storedIdentity) bool { return linked.Provider == provider })
+	return s.commitLocked(next, s.invites)
+}
+
+// SignInWithIdentity finds the enabled account linked to the identity. The
+// returned account still needs the second step when two-step sign-in is on.
+func (s *AccountStore) SignInWithIdentity(provider, subject string) (Account, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ensureLoadedLocked() != nil {
+		return Account{}, false
+	}
+	index := s.identityIndexLocked(provider, subject)
+	if index < 0 || !s.accounts[index].Enabled {
+		return Account{}, false
+	}
+	record := s.accounts[index]
+	return Account{Username: record.Username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: s.generation, credential: record.credential(), secondStep: record.TwoStep != nil}, true
+}
+
+// LinkedIdentities lists username's linked identities.
+func (s *AccountStore) LinkedIdentities(username string) []LinkedIdentity {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	linked := []LinkedIdentity{}
+	if s.ensureLoadedLocked() != nil {
+		return linked
+	}
+	if index := s.indexLocked(username); index >= 0 {
+		for _, identity := range s.accounts[index].Identities {
+			linked = append(linked, LinkedIdentity{Provider: identity.Provider, Label: identity.Label, LinkedAt: identity.LinkedAt})
+		}
+	}
+	return linked
+}
+
+// HasPassword reports whether username can sign in with a password. A teammate
+// who accepted an invite through a sign-in provider has none until an admin
+// resets it.
+func (s *AccountStore) HasPassword(username string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ensureLoadedLocked() != nil {
+		return false
+	}
+	index := s.indexLocked(username)
+	return index >= 0 && !s.accounts[index].NoPassword
+}
+
+// CheckInviteUsername reports whether token is a pending invite that username
+// can accept, so a sign-in provider round trip starts only when the accept can
+// work. AcceptInviteWithIdentity checks again.
+func (s *AccountStore) CheckInviteUsername(token, username string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.pendingInviteLocked(token); err != nil {
+		return err
+	}
+	if !webUsernamePattern.MatchString(username) {
+		return errInvalidUsername
+	}
+	return s.usernameFreeLocked(username)
+}
+
+// AcceptInviteWithIdentity creates an enabled teammate with the chosen username,
+// linked to identity and without a password, and uses up the invite, in one
+// file write. The teammate signs in through the provider; an admin reset gives
+// them a password.
+func (s *AccountStore) AcceptInviteWithIdentity(token, username string, identity Identity) (Account, error) {
+	if !validIdentity(identity) {
+		return Account{}, errIdentityTaken
+	}
+	// The hash of a random secret matches no password; NoPassword makes that explicit.
+	random := make([]byte, 32)
+	if _, err := rand.Read(random); err != nil {
+		return Account{}, errAccountsUnavailable
+	}
+	salt, hash, err := hashPassword(hex.EncodeToString(random))
+	if err != nil {
+		return Account{}, errAccountsUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	index, err := s.pendingInviteLocked(token)
+	if err != nil {
+		return Account{}, err
+	}
+	if !webUsernamePattern.MatchString(username) {
+		return Account{}, errInvalidUsername
+	}
+	if err := s.usernameFreeLocked(username); err != nil {
+		return Account{}, err
+	}
+	if s.identityIndexLocked(identity.Provider, identity.Subject) >= 0 {
+		return Account{}, errIdentityTaken
+	}
+	now := s.clock().UTC().Truncate(time.Second)
+	invite := s.invites[index]
+	name := invite.Name
+	if name == "" {
+		name = username
+	}
+	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, NoPassword: true, DisplayName: name, Enabled: true, CreatedAt: now.Format(time.RFC3339), Identities: []storedIdentity{{Identity: identity, LinkedAt: now.Format(time.RFC3339)}}, teammate: true}
+	invites := slices.Clone(s.invites)
+	invites[index].UsedAt, invites[index].UsedBy = now, username
+	if err := s.commitLocked(append(slices.Clone(s.accounts), record), invites); err != nil {
+		return Account{}, err
+	}
+	return Account{Username: username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: s.generation, credential: record.credential()}, nil
+}
+
+// identityIndexLocked returns the index of the account linked to the identity,
+// enabled or not, so a removed teammate's identity stays reserved. The caller holds mu.
+func (s *AccountStore) identityIndexLocked(provider, subject string) int {
+	return slices.IndexFunc(s.accounts, func(account storedAccount) bool {
+		return slices.ContainsFunc(account.Identities, func(linked storedIdentity) bool {
+			return linked.Provider == provider && linked.Subject == subject
+		})
+	})
+}
+
+func validIdentity(identity Identity) bool {
+	return identityProviders[identity.Provider] && identity.Subject != "" && len(identity.Subject) <= maxIdentitySubjectBytes && printable(identity.Subject) && len(identity.Label) <= maxIdentityLabelBytes && printable(identity.Label)
+}
+
+func printable(text string) bool {
+	if !utf8.ValidString(text) {
+		return false
+	}
+	for _, r := range text {
+		if unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func providerName(provider string) string {
+	if provider == "github" {
+		return "GitHub"
+	}
+	return "Google"
+}
+
+func (i storedIdentity) json() identityJSON {
+	return identityJSON{Provider: i.Provider, Subject: i.Subject, Label: i.Label, LinkedAt: i.LinkedAt}
+}
+
+// parseIdentities validates an account's identities: known providers, one per
+// provider, each held by no other account in seen.
+func parseIdentities(raw []identityJSON, seen map[string]bool) ([]storedIdentity, error) {
+	invalid := errors.New("invalid identity")
+	providers := map[string]bool{}
+	identities := make([]storedIdentity, 0, len(raw))
+	for _, item := range raw {
+		identity := Identity{Provider: item.Provider, Subject: item.Subject, Label: item.Label}
+		key := item.Provider + "\x00" + item.Subject
+		if _, err := time.Parse(time.RFC3339, item.LinkedAt); err != nil || !validIdentity(identity) || providers[item.Provider] || seen[key] {
+			return nil, invalid
+		}
+		providers[item.Provider], seen[key] = true, true
+		identities = append(identities, storedIdentity{Identity: identity, LinkedAt: item.LinkedAt})
+	}
+	return identities, nil
+}
