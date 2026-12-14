@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -30,6 +31,7 @@ const (
 	sandboxID = "65532"
 
 	labelSandbox    = "factory.sandbox"
+	labelWorker     = "factory.sandbox.worker"
 	labelJob        = "factory.sandbox.job"
 	labelGeneration = "factory.sandbox.generation"
 	labelRun        = "factory.sandbox.run"
@@ -47,10 +49,12 @@ var (
 	dockerJobIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	containerIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	networkPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	runtimePattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	workerIDPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	gatewayTokenChars  = regexp.MustCompile(`^[A-Za-z0-9._-]{1,256}$`)
 )
 
-// NoNetwork is the default DockerConfig.Network: loopback only.
+// NoNetwork is the network of a run without gateway access: loopback only.
 const NoNetwork = "none"
 
 // networkCheckFormat reports the properties a gateway network must have: no
@@ -81,13 +85,15 @@ type DockerConfig struct {
 	// the first result byte arrives, each stall in the result stream. Default
 	// 2 minutes.
 	IdleTimeout time.Duration
-	// Network is NoNetwork (the default), or the name of a Docker network
-	// where the model gateway is the only other endpoint. With a network,
-	// every job must carry gateway access, and Start refuses the network
-	// unless it is internal (no route out) and the host has no address on it:
-	//
-	//	docker network create --internal --opt com.docker.network.bridge.inhibit_ipv4=true NAME
-	Network string
+	// Runtime is the OCI runtime for containers, such as "runsc" for gVisor.
+	// Default: the daemon's default runtime. Preflight picks it.
+	Runtime string
+	// WorkerID, when set, labels every container and network this worker
+	// creates, so Sweep can remove this worker's leftovers and no other's.
+	WorkerID string
+	// Gateway is the model gateway's container name. CreateNetwork connects
+	// it to each attempt network, where it is the sandbox's only peer.
+	Gateway string
 }
 
 // Docker runs each attempt in a fresh, locked-down container through the
@@ -108,11 +114,14 @@ func NewDocker(cfg DockerConfig) (*Docker, error) {
 	if cfg.Binary == "" {
 		cfg.Binary = "docker"
 	}
-	if cfg.Network == "" {
-		cfg.Network = NoNetwork
+	if cfg.Runtime != "" && !runtimePattern.MatchString(cfg.Runtime) {
+		return nil, fmt.Errorf("sandbox runtime %q must be a runtime name such as runsc or runc", cfg.Runtime)
 	}
-	if !networkPattern.MatchString(cfg.Network) || cfg.Network == "host" || cfg.Network == "bridge" {
-		return nil, fmt.Errorf("sandbox network %q must be %q or the name of an internal network", cfg.Network, NoNetwork)
+	if cfg.WorkerID != "" && !workerIDPattern.MatchString(cfg.WorkerID) {
+		return nil, fmt.Errorf("sandbox worker ID %q must be 1 to 64 letters, digits, '.', '_' or '-'", cfg.WorkerID)
+	}
+	if cfg.Gateway != "" && !networkPattern.MatchString(cfg.Gateway) {
+		return nil, fmt.Errorf("sandbox gateway container %q must be a container name", cfg.Gateway)
 	}
 	if cfg.MemoryBytes == 0 {
 		cfg.MemoryBytes = 2 << 30
@@ -132,6 +141,9 @@ func NewDocker(cfg DockerConfig) (*Docker, error) {
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = 2 * time.Minute
 	}
+	if cfg.ScratchBytes >= cfg.MemoryBytes {
+		return nil, errors.New("sandbox memory must be larger than its scratch space, which counts against it")
+	}
 	return &Docker{cfg: cfg}, nil
 }
 
@@ -140,7 +152,11 @@ func NewDocker(cfg DockerConfig) (*Docker, error) {
 // Environment flags carry names only: the docker CLI copies their values from
 // its own environment, so the token is not on the command line.
 func (d *Docker) runArgs(job Job, name string, labels []string, envNames []string) []string {
-	args := []string{"run", "--interactive", "--rm", "--pull=never", "--name=" + name}
+	args := []string{"run", "--interactive", "--rm", "--pull=never"}
+	if d.cfg.Runtime != "" {
+		args = append(args, "--runtime="+d.cfg.Runtime)
+	}
+	args = append(args, "--name="+name)
 	for _, label := range labels {
 		args = append(args, "--label="+label)
 	}
@@ -150,7 +166,7 @@ func (d *Docker) runArgs(job Job, name string, labels []string, envNames []strin
 		"--tmpfs="+ScratchDir+":rw,noexec,nosuid,nodev,size="+strconv.FormatInt(d.cfg.ScratchBytes, 10)+",mode=0700,uid="+sandboxID+",gid="+sandboxID,
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
-		"--network="+d.cfg.Network,
+		"--network="+cmp.Or(job.Gateway.Network, NoNetwork),
 	)
 	for _, env := range envNames {
 		args = append(args, "--env="+env)
@@ -198,7 +214,7 @@ func (d *Docker) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle
 	}
 	h := &dockerHandle{
 		docker:      d,
-		labels:      []string{labelSandbox + "=true", labelJob + "=" + job.ID, labelGeneration + "=" + strconv.FormatInt(job.Generation, 10), labelRun + "=" + run},
+		labels:      d.labels(job.ID, job.Generation, run),
 		name:        "factory-sandbox-" + run,
 		maxResult:   int64(frameHeadPrefix+maxJobIDBytes+digestBytes) + ResultLimits().rawTarBytes(),
 		stderr:      &tailBuffer{max: stderrTailBytes},
@@ -235,17 +251,26 @@ func (d *Docker) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle
 	return h, nil
 }
 
-// gatewayEnv checks the run's gateway access against the configured network
-// and returns the container's whole added environment: the gateway's routes
-// as the provider SDKs' base URLs, and the attempt token as their key. The
-// routes are the model gateway's (internal/gateway). Without a network there
-// is no gateway access and no environment.
+// labels are the labels of one run's container or one attempt network.
+func (d *Docker) labels(jobID string, generation int64, run string) []string {
+	labels := []string{labelSandbox + "=true"}
+	if d.cfg.WorkerID != "" {
+		labels = append(labels, labelWorker+"="+d.cfg.WorkerID)
+	}
+	return append(labels, labelJob+"="+jobID, labelGeneration+"="+strconv.FormatInt(generation, 10), labelRun+"="+run)
+}
+
+// gatewayEnv checks the run's gateway access and its network, and returns the
+// container's whole added environment: the gateway's routes as the provider
+// SDKs' base URLs, and the attempt token as their key. The routes are the
+// model gateway's (internal/gateway). Without gateway access the run has no
+// network and no environment.
 func (d *Docker) gatewayEnv(access GatewayAccess) ([]string, error) {
-	if d.cfg.Network == NoNetwork {
-		if access != (GatewayAccess{}) {
-			return nil, errors.New("sandbox has no network, so it cannot take gateway access")
-		}
+	if access == (GatewayAccess{}) {
 		return nil, nil
+	}
+	if !networkPattern.MatchString(access.Network) || access.Network == NoNetwork || access.Network == "host" || access.Network == "bridge" {
+		return nil, errors.New("sandbox gateway access needs the attempt's own internal network")
 	}
 	u, err := url.Parse(access.URL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
@@ -254,12 +279,8 @@ func (d *Docker) gatewayEnv(access GatewayAccess) ([]string, error) {
 	if !gatewayTokenChars.MatchString(access.Token) {
 		return nil, errors.New("sandbox gateway token must be 1 to 256 letters, digits, '.', '_' or '-'")
 	}
-	out, err := d.command("network", "inspect", "--format="+networkCheckFormat, d.cfg.Network)
-	if err != nil {
-		return nil, fmt.Errorf("check sandbox network: %w", err)
-	}
-	if strings.TrimSpace(string(out)) != "internal=true ipv6=false inhibit_ipv4=true" {
-		return nil, fmt.Errorf("sandbox network %q must be internal, without IPv6, and give the host no address; create it with docker network create --internal --opt com.docker.network.bridge.inhibit_ipv4=true", d.cfg.Network)
+	if err := d.checkNetwork(context.Background(), access.Network); err != nil {
+		return nil, err
 	}
 	return []string{
 		"ANTHROPIC_BASE_URL=" + access.URL + "/anthropic",
@@ -517,7 +538,12 @@ func (h *dockerHandle) containers() ([]string, error) {
 
 // command runs a short docker CLI command and returns its standard output.
 func (d *Docker) command(args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), dockerCommandTimeout)
+	return d.commandContext(context.Background(), dockerCommandTimeout, args...)
+}
+
+// commandContext is command bounded by ctx and timeout.
+func (d *Docker) commandContext(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, d.cfg.Binary, args...)
 	stderr := &tailBuffer{max: stderrTailBytes}

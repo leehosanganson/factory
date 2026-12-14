@@ -2,7 +2,7 @@
 
 ## Status
 
-This is direction, not shipped behavior. The user decided it on 2026-12-14. The first three steps exist: the `internal/sandbox` package, which defines the sandbox interface, the frame format, and the checks on returned results, with an in-process fake for tests; a Docker backend with an in-image helper that runs a test-only harness; and the `internal/gateway` model gateway, with a Docker option that attaches the container to a network where only the gateway is reachable. No job runs in a sandbox, and nothing starts the gateway, yet. The [REST server](../features/rest-server.md) guide and the [optional host-isolation reference](oci-sandbox-host-contract.md) still describe what ships today: Factory runs jobs as local processes and provides no sandbox.
+This is direction, not shipped behavior. The user decided it on 2026-12-14. The first three steps exist: the `internal/sandbox` package, which defines the sandbox interface, the frame format, and the checks on returned results, with an in-process fake for tests; a Docker backend with an in-image helper that runs a test-only harness; and the `internal/gateway` model gateway. Part of the fourth step exists too: `factory gateway`, which runs the gateway as a service with an admin API for per-attempt grants; a network of its own for each attempt, where the gateway is the only other container; gVisor selection; a host preflight; a sweep for leftovers; and the worker's `sandbox` settings. No job runs in a sandbox yet, and no worker uses these parts. The [REST server](../features/rest-server.md) guide and the [optional host-isolation reference](oci-sandbox-host-contract.md) still describe what ships today: Factory runs jobs as local processes and provides no sandbox.
 
 ## Decided direction
 
@@ -15,7 +15,7 @@ The artifact rules follow the worker-to-pod protocol in the [Kubernetes executio
 
 ## Interface
 
-A `Sandbox` starts runs. Each `Start(ctx, job, snapshot)` creates a new sandbox for one job attempt and returns a `Handle`. The job context is the job ID, the attempt generation, the prompt, and, for a run with model access, the gateway's URL and an attempt-scoped gateway token. It never carries a provider key. `Start` reads the whole snapshot frame before it returns, and `ctx` bounds only the start.
+A `Sandbox` starts runs. Each `Start(ctx, job, snapshot)` creates a new sandbox for one job attempt and returns a `Handle`. The job context is the job ID, the attempt generation, the prompt, and, for a run with model access, the attempt's own network, the gateway's URL on it, and an attempt-scoped gateway token. It never carries a provider key. `Start` reads the whole snapshot frame before it returns, and `ctx` bounds only the start.
 
 A `Handle` has three operations:
 
@@ -74,27 +74,29 @@ The reader extracts into a new private directory under a parent the caller choos
 
 ## What is wired
 
-Nothing in the job path uses `internal/sandbox` yet. Jobs still run through the local and remote worker paths described in [execution modes](execution-modes.md). The fake backend runs a Go function in a goroutine with its own directory, using the same frames a real backend would. It isolates nothing and exists for tests. The Docker backend, its helper image, and the model gateway are built and tested, but no worker, server setting, or Compose service starts them.
+Nothing in the job path uses `internal/sandbox` yet. Jobs still run through the local and remote worker paths described in [execution modes](execution-modes.md). The fake backend runs a Go function in a goroutine with its own directory, using the same frames a real backend would. It isolates nothing and exists for tests. The Docker backend, its helper image, the model gateway and `factory gateway`, attempt networks, the preflight, the sweep, and the worker's `sandbox` settings are built and tested, but no worker uses them and no Compose service starts the gateway.
 
 ## Steps
 
 1. **Interface and rules (built).** The `Sandbox` interface, the frame format, bundle validation, and the fake backend, with tests for a round trip, each rejection, limits before extraction, cancel and cleanup, and malformed frames.
 2. **Docker backend (built).** One fresh container per job from a digest-pinned image. A fixed helper in the image reads the snapshot frame on standard input with the same reader and writes the result frame on standard output with the same writer. The container runs as a non-root user with a read-only root filesystem, all capabilities dropped, no new privileges, CPU, memory, process, and scratch-space limits, and no network. Factory labels each container with its job and attempt, and cleanup removes only containers that carry the expected labels. Tests use a helper-only harness, since there is no model access yet. [The Docker backend](#the-docker-backend) describes what was built.
 3. **Model gateway (built, not wired).** A trusted reverse proxy outside the sandbox holds the model API keys and accepts bounded model requests tied to one job attempt through a token. The Docker backend can attach a container to an internal network where the gateway is the only other endpoint and pass it the gateway URL and token. Nothing starts the gateway or issues tokens in the job path yet. [The model gateway](#the-model-gateway) describes what was built.
-4. **Wire the job path.** The worker runs native-harness jobs through `sandbox.Run` when the operator turns sandboxes on. If the sandbox cannot start, the job fails rather than falling back to a local process. The worker applies the validated patch or notebook output to its own workspace, runs checks, and publishes as it does today. Jobs on the same project run one after another.
-5. **Automatic gVisor.** Factory detects the gVisor runtime and uses it for the containers when the server has it. An operator who requires it can make jobs fail rather than run without it.
+4. **Wire the job path.** The sandbox is the worker's normal way to run native-harness jobs. If the sandbox cannot start, the job fails rather than falling back to a local process. The worker applies the validated patch or notebook output to its own workspace, runs checks, and publishes as it does today. The gateway service, attempt networks, the preflight, the sweep, and the worker settings are built ([the gateway service](#the-gateway-service), [attempt networks](#attempt-networks), [preflight and sweep](#preflight-and-sweep)); the agent image and the wiring into the worker are not.
+5. **Automatic gVisor (built, not wired).** The preflight uses the gVisor runtime (`runsc`) when the daemon has it, and an operator who requires it can make the worker refuse to start without it. See [preflight and sweep](#preflight-and-sweep).
 
 ## The Docker backend
 
-`sandbox.NewDocker` builds the backend from a small `DockerConfig`: the docker CLI path, the helper image, and the limits and timeouts below. It drives the docker CLI through `os/exec`, so Factory gains no Docker SDK dependency. It refuses an image that is not pinned as `name@sha256:<64 hex digits>`, including a tag-only or bare-ID reference and anything starting with `-`. It also refuses a job ID that is not letters, digits, `.`, `_`, and `-`, because the ID becomes a label and a filter value.
+`sandbox.NewDocker` builds the backend from a small `DockerConfig`: the docker CLI path, the helper image, the limits and timeouts below, the OCI runtime, the worker's ID, and the gateway container's name. It drives the docker CLI through `os/exec`, so Factory gains no Docker SDK dependency. It refuses an image that is not pinned as `name@sha256:<64 hex digits>`, including a tag-only or bare-ID reference and anything starting with `-`. It also refuses a job ID that is not letters, digits, `.`, `_`, and `-`, because the ID becomes a label and a filter value, and a memory cap that is not larger than the scratch space, because the tmpfs counts against it.
 
 Each `Start` runs `docker run --interactive --rm` with these flags, in this order, and nothing else:
 
 | Flag | Purpose |
 | --- | --- |
 | `--pull=never` | The image must already be on the host; a run never pulls. |
+| `--runtime=<runtime>` | Only when a runtime is set, such as `runsc` for gVisor. Otherwise the daemon's default. |
 | `--name=factory-sandbox-<run>` | `<run>` is 16 random hex characters, new for each `Start`. |
 | `--label=factory.sandbox=true` | Marks every Factory sandbox container. |
+| `--label=factory.sandbox.worker=<worker ID>` | Only when the worker ID is set: the worker that started it, for the sweep. |
 | `--label=factory.sandbox.job=<job ID>` | The job. |
 | `--label=factory.sandbox.generation=<n>` | The attempt. |
 | `--label=factory.sandbox.run=<run>` | This one run. |
@@ -103,15 +105,15 @@ Each `Start` runs `docker run --interactive --rm` with these flags, in this orde
 | `--tmpfs=/work:rw,noexec,nosuid,nodev,size=<bytes>,mode=0700,uid=65532,gid=65532` | The only writable path. Default 1 GiB. |
 | `--cap-drop=ALL` | No capabilities. |
 | `--security-opt=no-new-privileges` | No privilege gain through exec. |
-| `--network=none` | Loopback only. With a gateway network configured, `--network=<name>` instead; see [the model gateway](#the-model-gateway). |
-| `--env=<name>` | Only with a gateway network: exactly `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_API_KEY`, in that order, by name only. |
+| `--network=none` | Loopback only. A run with gateway access gets `--network=<its attempt network>` instead; see [attempt networks](#attempt-networks). |
+| `--env=<name>` | Only with gateway access: exactly `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_API_KEY`, in that order, by name only. |
 | `--ipc=private` | Its own shared-memory namespace, even if the daemon defaults to shareable. |
 | `--pids-limit=<n>` | Default 256. |
 | `--memory=<bytes>` and `--memory-swap=<same bytes>` | Default 2 GiB, no swap. The tmpfs counts against it. |
 | `--cpus=<n>` | Default 1. |
 | `--log-driver=none` | The result frame is not copied into daemon logs on the host. |
 
-The image follows, then `--job-id=<job ID> --generation=<n>` for the helper. There are no `--volume`, `--mount`, `--device`, or port flags, so the container gets no host files and no Docker socket. Without a gateway network there are no `--env` flags either, so the container gets only the environment the image sets.
+The image follows, then `--job-id=<job ID> --generation=<n>` for the helper. There are no `--volume`, `--mount`, `--device`, or port flags, so the container gets no host files and no Docker socket. Without gateway access there are no `--env` flags either, so the container gets only the environment the image sets.
 
 `docker run --interactive --rm` was chosen over `docker create`, `docker start --attach`, and `docker rm`. One CLI process carries the snapshot in on standard input and the result out on standard output, and its exit status is the container's. Closing standard input is how the helper sees the end of the frame. With `--rm` the daemon removes a container that exits, even if the worker has died. A container that was created but never started, or a removal that did not finish, is still found by cleanup through its labels.
 
@@ -124,23 +126,23 @@ The image follows, then `--job-id=<job ID> --generation=<n>` for the helper. The
 
 `Cancel`, the end of `Wait`'s context, a timeout, and `Cleanup` all stop a run the same way. They run `docker kill --signal=KILL` on the run's container, repeating every 500 ms in case the stop arrived before the daemon created it, and kill the CLI process only if it has not exited within 10 seconds. Killing only the CLI would leave the container running.
 
-`Cleanup` stops the run, waits for the CLI, and lists containers with `docker ps --all` filtered on all four labels: the fixed label, the job, the attempt, and the run. It removes each listed container with `docker rm --force`. A container that is already gone, or that `--rm` is already removing, is listed again after a short wait. Cleanup succeeds once the listing is empty, so it can be called any number of times, and it fails if the container is still listed after about 5 seconds. It never removes a container that lacks any of the four labels, including one from another run of the same job and attempt.
+`Cleanup` stops the run, waits for the CLI, and lists containers with `docker ps --all` filtered on all of its labels: the fixed label, the worker when set, the job, the attempt, and the run. It removes each listed container with `docker rm --force`. A container that is already gone, or that `--rm` is already removing, is listed again after a short wait. Cleanup succeeds once the listing is empty, so it can be called any number of times, and it fails if the container is still listed after about 5 seconds. It never removes a container that lacks any of these labels, including one from another run of the same job and attempt.
 
 The helper is `cmd/factory-sandbox-helper`, a separate command rather than a `factory` subcommand, so the image holds only this program and its frame code, not the CLI and its server, provider, and credential code. It reads the snapshot frame with `ReadBundle` and snapshot limits into `/work`, runs the harness on it, and writes the result frame with `WriteBundle` and result limits. It writes nothing else to standard output and exits non-zero on any error. The harness is a `sandbox.HarnessFunc` variable in the helper. The harness calls no model: it writes `patch/snapshot.sha256`, a checksum line per snapshot file, and `logs/run.txt`, which reports the job and attempt, the file count, the user ID, whether the root filesystem is read-only, whether an outside address is unreachable, whether a public DNS name resolves, the network interfaces, and each environment variable's name with a SHA-256 of its value. When the gateway variables are set, it also sends one small request to each gateway route with the token and records the status and reply in `logs/gateway-anthropic.txt` and `logs/gateway-openai.txt`. The prompt is not passed into the sandbox yet.
 
 The `sandbox-helper` Dockerfile target builds the helper from only `go.mod`, the helper, and `internal/sandbox`, and copies it into `gcr.io/distroless/static-debian13:nonroot`, the base the controller image already uses, running as `65532:65532`. The existing images are unchanged. `make sandbox-helper-image` builds it as `factory-sandbox-helper:local`.
 
-Unit tests use the test binary as a fake docker CLI, so `make test` needs no Docker. They check the exact run arguments and labels, the digest-only image rule, the job ID rule, failure on a non-zero exit with a valid frame, a truncated frame, an oversized stream, cancel, the end of `Wait`'s context, the run and idle timeouts, a snapshot that is never read, idempotent cleanup, a container that is already gone, and that cleanup leaves containers with other labels alone. `make test-sandbox-docker` builds the helper image, pins it by its image digest, and runs integration tests against real containers. They check a round trip through `sandbox.Run` with its result files, that the container ran as user 65532 with a read-only root filesystem, an unreachable network, and only the loopback interface, a non-zero helper exit, cancel, and that no container with the job's label remains. Pinning a locally built image by its image ID works with Docker's containerd image store; with the classic image store a local build has no digest reference, so the test needs an image pushed to a registry and pinned by that digest.
+Unit tests use the test binary as a fake docker CLI, so `make test` needs no Docker. They check the exact run arguments and labels, including the runtime and worker label, the digest-only image rule, the job ID rule, failure on a non-zero exit with a valid frame, a truncated frame, an oversized stream, cancel, the end of `Wait`'s context, the run and idle timeouts, a snapshot that is never read, idempotent cleanup, a container that is already gone, and that cleanup leaves containers with other labels alone. `make test-sandbox-docker` builds the helper image, pins it by its image digest, and runs integration tests against real containers. They check a round trip through `sandbox.Run` with its result files, that the container ran as user 65532 with a read-only root filesystem, an unreachable network, and only the loopback interface, a non-zero helper exit, cancel, and that no container with the job's label remains. Pinning a locally built image by its image ID works with Docker's containerd image store; with the classic image store a local build has no digest reference, so the test needs an image pushed to a registry and pinned by that digest.
 
-Not built yet: a model-backed harness, a way into the sandbox for the prompt, gVisor, image pulling and distribution, operator settings, any wiring into the job path, and a sweep for containers left by a worker that died before it could clean up.
+Not built yet: a model-backed harness, a way into the sandbox for the prompt, image distribution beyond the preflight's pull, and any wiring into the job path.
 
 ## The model gateway
 
-`internal/gateway` is an `http.Handler` that forwards model API calls. It holds one upstream per provider from its config: the provider's API base URL, which defaults to the official API, and the provider key. A base URL must be `https`; plain `http` is accepted only for a loopback address, which the tests use. A base URL may carry a path prefix for an OpenAI-compatible service. The gateway sends the key only to that upstream and never through a proxy from the environment.
+`internal/gateway` is an `http.Handler` that forwards model API calls. It holds one upstream per provider from its config: the provider's API base URL, which defaults to the official API, and an optional static provider key. A base URL must be `https`; plain `http` is accepted only for a loopback address, which the tests use. A base URL may carry a path prefix for an OpenAI-compatible service. The gateway sends the key only to that upstream and never through a proxy from the environment.
 
 ### Tokens
 
-`Issue(grant)` returns a token for one grant: a job ID, an attempt generation, the providers it may call, an expiry, a maximum number of requests, and a maximum total of request body bytes. Every field is required, so a token is never unbounded. The token is `fxgw_`, a 24-hex-digit ID, `_`, and a 64-hex-digit secret from `crypto/rand`. The gateway keeps only the ID and a SHA-256 of the secret, finds the grant by ID, and compares the hash in constant time. `Revoke(token)` removes the grant and stops its in-flight requests; the expiry does the same. Issuing a token also drops expired grants. Grants live in memory, so a gateway restart revokes every token. Token budgets from model usage (input and output tokens) are not counted, because that needs parsing each provider's streamed usage events; request and byte budgets bound an attempt instead.
+`Issue(grant)` returns a token for one grant: a job ID, an attempt generation, the providers it may call, an expiry, a maximum number of requests, a maximum total of request body bytes, and optionally the provider keys for this grant only. Every other field is required, so a token is never unbounded. A grant's own key wins over the upstream's static key; a provider with neither is refused at issue, as is a key for a provider the grant does not allow. The token is `fxgw_`, a 24-hex-digit ID, `_`, and a 64-hex-digit secret from `crypto/rand`. The gateway keeps only the ID and a SHA-256 of the secret, finds the grant by ID, and compares the hash in constant time. `Revoke(token)` removes the grant, stops its in-flight requests, and drops its keys; the expiry does the same at the expiry time, without waiting for traffic. Grants and their keys live only in memory, so a gateway restart revokes every token. Token budgets from model usage (input and output tokens) are not counted, because that needs parsing each provider's streamed usage events; request and byte budgets bound an attempt instead.
 
 ### Requests
 
@@ -165,43 +167,105 @@ A refused request never reaches the upstream. An unknown, malformed, expired, or
 
 Responses stream: the proxy flushes after every write, so server-sent events reach the sandbox as they arrive. The gateway logs one line per request with the job, generation, provider, method, allowlisted path, status, request and response bytes, and duration. It never logs the token, the key, or a path that did not match the allowlist, and no error message contains the key.
 
-### The gateway network
+### The gateway service
 
-`DockerConfig.Network` is `none` by default, which keeps `--network=none`. Set to a network name, every job must carry gateway access (`Job.Gateway`: the gateway's URL and the token), and a job with gateway access is refused on `none`. Before each run, `Start` checks the network with `docker network inspect` and refuses it unless it is internal (no route out), has IPv6 off, and has `com.docker.network.bridge.inhibit_ipv4=true`, which leaves the host without an address on it. Create it with `docker network create --internal --opt com.docker.network.bridge.inhibit_ipv4=true <name>`, and attach only the gateway to it besides the sandboxes. `host` and `bridge` are refused by name.
+`factory gateway --config <absolute path>` runs the gateway on its own, outside the worker that controls Docker. It is not used by any job yet. The config is strict JSON: unknown fields, duplicate keys, and trailing data are refused, and secrets live in their own files, never in the JSON.
+
+| Field | Meaning |
+| --- | --- |
+| `listen` | Address for sandbox traffic, such as `:8080`. |
+| `admin_listen` | Address for the admin API. It must differ from `listen`; publish it only to the worker, never on a sandbox network. |
+| `admin_secret_file` | Absolute path of an owner-only (0600 or 0400) file holding the admin bearer secret: 32 to 4,096 printable bytes, no newline. |
+| `upstreams` | `anthropic` and `openai`, each with an optional `base_url` and an optional `key_file`, a static key in the same kind of private file. Without a static key, every grant for that provider must bring its own. |
+| `default_max_requests`, `default_max_bytes` | A grant's budget when the request names none. Defaults 2,000 requests and 256 MiB. |
+
+The admin API needs `Authorization: Bearer <secret>` on every call. The gateway compares SHA-256 hashes of the presented and configured secrets in constant time, so neither content nor length leaks, and refuses anything else with `401`. Replies carry `Cache-Control: no-store`.
+
+| Call | Body | Reply |
+| --- | --- | --- |
+| `GET /v1/health` | none | `{"status":"ok","providers":[...]}` |
+| `POST /v1/grants` | `job_id`, `generation`, `providers`, `ttl_seconds` (1 to 86,400), optional `max_requests`, `max_bytes`, and `keys` (provider to key) | `{"token":...,"expires_at":...}` |
+| `POST /v1/grants/revoke` | `{"token":...}` | `204`, also for an unknown or already revoked token |
+
+Requests are one JSON object of at most 64 KiB with known fields only; anything else gets `400` or `413`, and error replies never repeat a key. The service logs one line per issue and revoke with the job, attempt, providers, and lifetime, and never a key, token, or the secret. `gateway.AdminClient` is the worker's client for these calls; it ignores proxy settings so the secret and keys go only to the gateway.
+
+### Attempt networks
+
+Each attempt gets its own network, so concurrent attempts cannot reach each other. `Docker.CreateNetwork(ctx, job, generation)` runs `docker network create --driver=bridge --internal --ipv6=false --opt=com.docker.network.bridge.inhibit_ipv4=true` with the same labels as the attempt's containers and the name `factory-sbx-<16 hex>`, checks the network with `docker network inspect`, and connects the gateway container to it with `docker network connect`. If any step fails, it removes the network again. A daemon that has run out of address pools gives `ErrAddressPool` with the `default-address-pools` setting to raise; Docker's defaults hold about 31 bridge networks.
+
+The run's `GatewayAccess` carries the network's name, the gateway's URL on it (`http://<gateway container>:<port>`, which Docker's DNS resolves on the network), and the token. A run without gateway access keeps `--network=none`; a run with it is refused unless its network is internal (no route out), has IPv6 off, and has `inhibit_ipv4`, which leaves the host without an address on it. `none`, `host`, and `bridge` are refused by name.
+
+`Network.Remove()` disconnects every container still on the network, the gateway included, and removes it. It runs after the attempt's sandbox is cleaned up, and a network that is already gone counts as removed, so it can be repeated.
 
 The container gets exactly four variables: `ANTHROPIC_BASE_URL=<gateway>/anthropic`, `ANTHROPIC_API_KEY=<token>`, `OPENAI_BASE_URL=<gateway>/openai/v1`, and `OPENAI_API_KEY=<token>`. They are passed as `--env=<name>` with the value in the docker CLI's own environment, so the token is not on the command line. The CLI's environment is the worker's with those four names replaced, so a key the worker holds under the same name can never be copied in.
 
+### Preflight and sweep
+
+`sandbox.Preflight(ctx, config, options)` checks the Docker host before the worker takes a job and returns a `*PreflightError` naming the check that failed, with what to do about it:
+
+- `docker info` must answer and show a Linux daemon. The docker CLI may reach a daemon on the same machine through its socket, or a separate sandbox host through `DOCKER_HOST` or the `docker_binary` setting; a public service should use a separate host.
+- Seccomp must be active and not `unconfined`.
+- The runtime mode is `auto` (the default: `runsc` when the daemon has it, otherwise the daemon's default), `runsc`, or `runc`. With `require_gvisor`, the preflight fails unless containers will run under gVisor. The report's runtime is what the worker passes as `DockerConfig.Runtime`.
+- Without gVisor, a daemon with neither AppArmor nor SELinux gets a warning, not a failure. Rootless mode is reported.
+- The pinned image must be present, and is pulled if it is not; `docker image inspect` must show the pinned digest as its ID or one of its repository digests.
+- The gateway check is the caller's function, such as `AdminClient.Health`, because the sandbox package does not import the gateway.
+- With a gateway container set, an attempt network is created, joined by the gateway, and removed.
+- It warns when fewer than about 8 address pools are free.
+
+`Docker.Sweep(ctx)` removes the containers and networks labelled `factory.sandbox=true` and with this worker's `factory.sandbox.worker` label, disconnecting what is still on a network first. It never touches another worker's leftovers. It needs the worker ID, runs at worker start before the worker takes a job, and can be repeated.
+
+### Worker settings
+
+The remote worker config takes a `sandbox` block, checked only when `enabled` is true. The worker does not use it yet.
+
+| Field | Meaning |
+| --- | --- |
+| `enabled` | Turns the sandbox on. |
+| `image` | The agent image, pinned as `name@sha256:<digest>`. |
+| `docker_binary` | Absolute path of the docker CLI. Default `docker` on `PATH`. |
+| `runtime`, `require_gvisor` | `auto`, `runsc`, or `runc`; `require_gvisor` with `runc` is refused. |
+| `limits` | `memory_bytes`, `scratch_bytes`, `cpus`, `pids`, and `run_timeout`, which must not exceed `limits.job_timeout` and defaults to it. |
+| `gateway` | `admin_url` (HTTPS, loopback HTTP, or HTTP with `allow_insecure_http`), `admin_secret_file` (absolute), `url` (the gateway on attempt networks; its host must be `container`), `container` (the gateway container's name), and the per-attempt `max_requests` and `max_bytes`. |
+
+With the sandbox on, every harness profile must use the `claude`, `codex`, `opencode`, or `pi` adapter; generic profiles, `a2a-pi`, and `gemini` are refused.
+
 ### Which harnesses can use it
 
-| Harness | Key from | Base URL from | Through the gateway |
+The first version supports Claude Code, Codex, OpenCode, and Pi. Gemini CLI is not supported: the gateway has no Gemini provider, and Gemini sends `X-Goog-Api-Key` to `/v1beta/models/<model>:generateContent` paths.
+
+| Harness | Key from | Base URL to set | Paths it calls |
 | --- | --- | --- | --- |
-| Claude Code | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL` | Yes, with the four variables as they are. |
-| OpenCode | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | `OPENCODE_CONFIG_CONTENT` with the provider's `baseURL` | Yes, once the helper sets the config variable from the base URL. |
-| Codex | `CODEX_API_KEY` | `-c openai_base_url=...` | Yes, once the helper passes the token and base URL that way. It calls `/v1/responses`. |
-| Gemini CLI | `GEMINI_API_KEY` | `GOOGLE_GEMINI_BASE_URL` | No: the gateway has no Gemini provider yet. Gemini sends `X-Goog-Api-Key` and uses `/v1beta/models/<model>:generateContent` paths. |
-| Pi | Pi's own `auth.json` | Pi's own `models.json` | No: Factory passes Pi only its agent directory, so the helper would have to write a `models.json` that points a provider at the gateway. |
+| Claude Code | `ANTHROPIC_API_KEY` | `ANTHROPIC_BASE_URL=<gateway>/anthropic`, as passed | `/v1/messages` (with `?beta=true`), `/v1/messages/count_tokens`, `/v1/models` |
+| Codex | `CODEX_API_KEY` | `<gateway>/openai/v1` | `/v1/responses` |
+| OpenCode | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | the provider's `baseURL`: `<gateway>/anthropic/v1` or `<gateway>/openai/v1` | `/v1/messages`, or `/v1/responses` and `/v1/chat/completions` |
+| Pi | a key in its `models.json` provider | `baseUrl` in `models.json`: `<gateway>/openai/v1` with `api` `openai-completions`, or `<gateway>/anthropic` with `anthropic-messages` | `/v1/chat/completions`, or `/v1/messages` |
+
+These paths come from Factory's end-to-end fake model and its Pi `models.json` and are all in the gateway's allowlist, so the allowlist needs no change. They have not been checked against each real CLI through the gateway yet. The agent image's harness must set each agent's variables or config from the four gateway variables.
 
 Claude subscription login (`CLAUDE_CODE_OAUTH_TOKEN` or a credentials file) is not part of the gateway and stays a self-host option outside the sandbox.
 
 ### Tests
 
-Unit tests use `httptest` for the client and the upstream. They cover the real key replacing the token and the client's credentials and hop-by-hop headers being dropped, the OpenAI bearer key and base path, unknown, tampered, expired, revoked, and wrong-provider tokens, paths, methods, and upgrades outside the allowlist, request and byte budgets with declared and unknown lengths, the body cap, a hung upstream and a long stream cut by the timeout, events flushed one at a time, revoke stopping an in-flight stream, the token and key absent from logs and responses even when the upstream echoes the key, and 60 concurrent requests sharing one budget under `-race`. Docker unit tests check the network and the four name-only `--env` flags, the values the docker CLI sees, that a worker key under the same name does not reach it, `--network=none` without a network, and refusals for a mismatch, a non-internal, IPv6, host-addressed, or missing network, and bad gateway URLs and tokens.
+Unit tests use `httptest` for the client and the upstream. They cover the real key replacing the token and the client's credentials and hop-by-hop headers being dropped, the OpenAI bearer key and base path, unknown, tampered, expired, revoked, and wrong-provider tokens, paths, methods, and upgrades outside the allowlist, request and byte budgets with declared and unknown lengths, the body cap, a hung upstream and a long stream cut by the timeout, events flushed one at a time, revoke stopping an in-flight stream, the token and key absent from logs and responses even when the upstream echoes the key, and 60 concurrent requests sharing one budget under `-race`. They also cover per-grant keys being sent upstream, winning over a static key, and being dropped on revoke and on expiry without traffic; the admin API's authentication, issue, revoke, defaults, refusals, and logs without secrets; the strict service config; and `factory gateway`'s argument and config checks. Docker unit tests check the network and the four name-only `--env` flags, the values the docker CLI sees, that a worker key under the same name does not reach it, `--network=none` without gateway access, and refusals for a missing, non-internal, IPv6, host-addressed, `none`, `host`, or `bridge` network, and bad gateway URLs and tokens. They also check attempt network creation, labels, the gateway joining, removal after a failed step, address-pool exhaustion, idempotent removal, the sweep leaving other workers' containers and networks alone, the preflight's reading of sample `docker info` output (seccomp off or unconfined, gVisor present or absent or required, rootless, no AppArmor, address pools), the image pull and digest check, and the gateway and network checks.
 
 `make test-sandbox-docker` also runs a real-Docker test. It creates a uniquely named internal network with `inhibit_ipv4`, checks that the host bridge has no address, and runs the gateway on it from `internal/sandbox/testdata/gateway-fixture`, a test-only program built by the test and run from the helper image with a read-only mount, so no other image is needed. The fixture puts a fake provider on its own loopback and holds a random fake key; no real provider is called. A sandbox run on the network then reaches both gateway routes with its token and gets the fake provider's reply that it saw the real key and not the token. The run also shows the outside address unreachable, a public name unresolvable, the environment limited to the image's own variables and the four gateway variables, the key variables equal to the token, and the real key in no variable and no result file. The gateway's log has both requests with the job and attempt, and neither the key nor the token. The test removes the containers and the network it created.
 
+A second real-Docker test runs `factory gateway` as a container from the helper image, with the factory binary built by the test and mounted read-only, and a fake provider (`internal/sandbox/testdata/netprobe`) on the gateway's loopback. It issues each of two attempts a grant with its own fake key through the admin API, gives each an attempt network, and shows that each sandbox reaches both gateway routes and the fake provider gets that attempt's key. A listener on one attempt network cannot be reached from the other by name or by address, while a container on its own network can reach it. The sweep removes only this worker's containers and networks, leaving another worker's, and the preflight passes against the real daemon and gateway. The gateway's log holds no key, token, or admin secret.
+
 ## What later steps need from the Docker backend
 
-- Step 3 delivered the gateway network option and the token hand-off. Still needed: a model-backed harness behind the helper's `harness` seam, with the prompt passed in, for example inside the snapshot.
-- Step 4, wiring: a process that runs the gateway with the provider keys from the Controller's saved AI model keys or its environment, on the gateway network and a network with a route to the providers, and not inside the worker that controls Docker; creating the gateway network; issuing a token per attempt with a budget and an expiry no later than the run timeout, and revoking it when the attempt ends, whatever the outcome; setting each harness's key and base-URL variables inside the sandbox from the four gateway variables; server settings for the image, limits, and timeouts; pulling the pinned image before a run, since runs use `--pull=never`; the worker's access to a Docker daemon without giving that access to the sandbox; failing the job when the sandbox cannot start; applying the validated result to the worker's workspace; and a sweep at worker start for containers labelled `factory.sandbox=true` that a previous worker process left behind.
-- Both: the tmpfs is `noexec`, which an agent that builds and runs programs in its scratch space will need lifted, and the default memory cap must stay larger than the scratch size because tmpfs pages count against it.
+- A model-backed harness behind the helper's `harness` seam in an agent image, with the prompt passed in, for example inside the snapshot, and each agent's key and base URL set from the four gateway variables.
+- Wiring into the remote worker: load the `sandbox` settings and the admin secret; run the preflight and the sweep at start and refuse to start when the preflight fails; per attempt, create the attempt network, issue a grant with an expiry no later than the run timeout and the configured budget, run `sandbox.Run`, then revoke the grant and remove the network whatever the outcome; fail the job when the sandbox cannot start; and apply the validated result to the worker's workspace.
+- Where the per-grant keys come from: the Controller's saved AI model keys, sent per attempt, or static key files on the gateway.
+- A Compose service or deployment guide that runs `factory gateway` on a network with a route to the providers, not inside the worker that controls Docker.
+- The tmpfs is `noexec`, which an agent that builds and runs programs in its scratch space will need lifted.
 
 ## Open decisions
 
-- Sandboxes that share a gateway network can reach each other as well as the gateway. Disabling inter-container traffic on the bridge would also cut them off from the gateway, so isolating concurrent attempts needs a network per attempt, with the gateway attached and detached around each run, or a gateway per attempt.
 - Model-token budgets. Counting input and output tokens means parsing each provider's usage, including streamed events, and a request can overrun a budget before its usage is known.
-- Gemini and Pi through the gateway; see [which harnesses can use it](#which-harnesses-can-use-it).
+- Gemini through the gateway; see [which harnesses can use it](#which-harnesses-can-use-it).
 - Whether the gateway should accept an outbound proxy for operators who need one. It ignores proxy environment variables today.
-- Seccomp and AppArmor: the backend relies on the daemon's default profiles and does not check them, so a daemon set to `unconfined` would weaken the sandbox. The wiring step should refuse to run sandboxes when `docker info` shows them off, unless gVisor is in use.
+- The preflight checks the daemon's seccomp setting, not each container's profile; a daemon with a custom default profile is trusted as configured.
 - `--init` and a `--ulimit nofile` cap, once a real agent starts child processes inside the sandbox.
 - The default scratch space (1 GiB) is smaller than the snapshot limit (2 GiB); a larger snapshot fails closed. The wiring step should size them together.
 - The real-Docker cancel test races a fast helper; a helper mode that waits would prove a long-running container is killed.

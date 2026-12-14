@@ -4155,3 +4155,22 @@ func TestMonitorListAndGetPersistedMetadata(t *testing.T) {
 		t.Fatal("unsafe job id accepted")
 	}
 }
+
+func TestGatewayCommandRequiresAbsoluteConfigAndRefusesInvalidConfig(t *testing.T) {
+	for _, args := range [][]string{{"gateway"}, {"gateway", "--config", "relative.json"}, {"gateway", "--config", "/tmp/gateway.json", "extra"}} {
+		if err := run(args, strings.NewReader(""), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "factory gateway --config") {
+			t.Errorf("run(%v) error=%v, want gateway usage", args, err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "gateway.json")
+	if err := os.WriteFile(path, []byte(`{"listen":":8080","admin_listen":":9090","admin_secret_file":"/missing","upstreams":{"anthropic":{}},"extra":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"gateway", "--config", path}, strings.NewReader(""), io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "gateway config") {
+		t.Fatalf("run(gateway) with an invalid config error=%v", err)
+	}
+	var out bytes.Buffer
+	if err := run([]string{"gateway", "--help"}, strings.NewReader(""), &out, io.Discard); err != nil || !strings.Contains(out.String(), "factory gateway --config") {
+		t.Fatalf("gateway help = %q, %v", out.String(), err)
+	}
+}
