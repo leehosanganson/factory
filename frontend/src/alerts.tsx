@@ -37,12 +37,20 @@ function appleDevice() {
   return isAppleDevice(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
 }
 
-function openedFromHomeScreen() {
-  return Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+// openedAsApp is Factory opened as an installed app: from the Home Screen on an
+// iPhone or iPad, or in its own window elsewhere.
+export function openedAsApp() {
+  return Boolean((navigator as Navigator & { standalone?: boolean }).standalone) || window.matchMedia('(display-mode: standalone)').matches;
+}
+
+// addsToHomeScreen is an iPhone or iPad tab: it has no install prompt, so Factory is
+// added from the Share menu instead.
+export function addsToHomeScreen() {
+  return appleDevice() && !openedAsApp();
 }
 
 export function needsHomeScreen() {
-  return appleDevice() && !openedFromHomeScreen() && !pushSupported();
+  return addsToHomeScreen() && !pushSupported();
 }
 
 // A phone or tablet is the device the person is holding, so it needs one card, not a card about a phone.
@@ -273,7 +281,7 @@ function computerChoice(alerts: ReturnType<typeof useDoneAlerts>) {
 // handheldBody is the content of the one card on a phone or tablet. It uses the
 // same states as the phone card, so the reason shown is the one that applies.
 function handheldBody(alerts: ReturnType<typeof useDoneAlerts>, s: Phone) {
-  const apple = appleDevice() && !openedFromHomeScreen();
+  const apple = addsToHomeScreen();
   const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), apple);
   const saved = s.linked ? <PhoneAlertsSaved s={s}/> : null;
   if (way === 'ready' || (way === 'no-push' && 'Notification' in window)) return <>{computerChoice(alerts)}{saved}</>;
@@ -286,7 +294,7 @@ function handheldBody(alerts: ReturnType<typeof useDoneAlerts>, s: Phone) {
 // opened at. Once a phone link is saved, the card shows the saved panel instead.
 function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
   const [copied, setCopied] = useState(false);
-  const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), appleDevice() && !openedFromHomeScreen());
+  const way = phoneWay(window.location.hostname, window.isSecureContext, pushSupported(), addsToHomeScreen());
   const address = `${window.location.origin}/ui/`;
   const help = <button className="secondary" type="button" onClick={() => { window.open(phoneHelpUrl, '_blank', 'noopener'); }}>How to set this up</button>;
   const actions = <div className="notify-actions">{help}</div>;

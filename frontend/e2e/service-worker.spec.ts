@@ -27,7 +27,7 @@ test('the service worker shows a pushed notification', async ({ page, context })
     });
   });
   await client.send('ServiceWorker.enable');
-  // The page is at /, outside the worker's scope, as the dashboard often is.
+  // The page registers the worker for /ui/, as the dashboard does.
   await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.register('/ui/sw.js', { scope: '/ui/' });
     const pending = registration.installing || registration.waiting;

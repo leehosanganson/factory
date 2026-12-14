@@ -1,6 +1,7 @@
 {
   "name": "Factory",
   "short_name": "Factory",
+  "id": "/ui/",
   "start_url": "/ui/",
   "scope": "/ui/",
   "display": "standalone",

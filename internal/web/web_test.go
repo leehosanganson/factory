@@ -392,13 +392,13 @@ func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 		"/ui/assets/icon-192.png":         "image/png",
 		"/ui/assets/icon-512.png":         "image/png",
 	}
-	for _, path := range []string{"/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png"} {
+	for _, path := range []string{"/ui/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png"} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
 			t.Errorf("GET %s status=%d body=%q", path, recorder.Code, recorder.Body.String())
 		}
-		if path == "/" && (strings.Contains(recorder.Body.String(), "<script>") || strings.Contains(recorder.Body.String(), "<style") || strings.Contains(recorder.Body.String(), "style=")) {
+		if path == "/ui/" && (strings.Contains(recorder.Body.String(), "<script>") || strings.Contains(recorder.Body.String(), "<style") || strings.Contains(recorder.Body.String(), "style=")) {
 			t.Error("dashboard entry page contains inline script or style content")
 		}
 		if path == "/ui/assets/dashboard.js" && (strings.Contains(recorder.Body.String(), "sourceMappingURL") || strings.Contains(recorder.Body.String(), "react-refresh") || strings.Contains(recorder.Body.String(), "vite/client")) {
@@ -421,6 +421,57 @@ func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 		if recorder.Header().Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" {
 			t.Errorf("GET %s content security policy=%q", path, recorder.Header().Get("Content-Security-Policy"))
 		}
+	}
+}
+
+// The app is installed from /ui/, the manifest's scope, so the server's bare
+// address sends the browser there instead of serving a page outside that scope.
+func TestServerAddressOpensTheAppInsideItsInstallScope(t *testing.T) {
+	handler := testWebHandler(t)
+	for _, path := range []string{"/", "/ui"} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Code != http.StatusFound || recorder.Header().Get("Location") != "/ui/" {
+			t.Errorf("GET %s status=%d location=%q, want 302 to /ui/", path, recorder.Code, recorder.Header().Get("Location"))
+		}
+		if recorder.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("GET %s redirect may be cached: Cache-Control=%q", path, recorder.Header().Get("Cache-Control"))
+		}
+		post := httptest.NewRecorder()
+		handler.ServeHTTP(post, httptest.NewRequest(http.MethodPost, path, nil))
+		if post.Code != http.StatusMethodNotAllowed {
+			t.Errorf("POST %s status=%d, want 405", path, post.Code)
+		}
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/ui/", nil))
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `<link rel="manifest" href="/ui/assets/manifest.webmanifest" />`) {
+		t.Fatalf("GET /ui/ status=%d did not serve the app page with its manifest: %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// The manifest's id keeps the installed app's identity fixed at /ui/, inside its
+// scope, so a later start_url change does not make browsers see a different app.
+func TestManifestNamesTheInstalledAppInsideItsScope(t *testing.T) {
+	recorder := httptest.NewRecorder()
+	testWebHandler(t).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/ui/assets/manifest.webmanifest", nil))
+	if recorder.Code != http.StatusOK || recorder.Header().Get("Content-Type") != "application/manifest+json" {
+		t.Fatalf("manifest status=%d content type=%q", recorder.Code, recorder.Header().Get("Content-Type"))
+	}
+	var manifest struct {
+		ID       string `json:"id"`
+		StartURL string `json:"start_url"`
+		Scope    string `json:"scope"`
+		Display  string `json:"display"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &manifest); err != nil {
+		t.Fatalf("manifest is not JSON: %v", err)
+	}
+	if manifest.ID != "/ui/" || !strings.HasPrefix(manifest.ID, manifest.Scope) || !strings.HasPrefix(manifest.StartURL, manifest.Scope) {
+		t.Fatalf("manifest id=%q start_url=%q scope=%q, want id /ui/ with id and start_url inside the scope", manifest.ID, manifest.StartURL, manifest.Scope)
+	}
+	if manifest.Display != "standalone" {
+		t.Fatalf("manifest display=%q, want standalone so the installed app opens in its own window", manifest.Display)
 	}
 }
 

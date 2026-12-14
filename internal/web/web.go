@@ -160,6 +160,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w, http.MethodGet)
 			return
 		}
+		// The app lives at /ui/, the manifest's scope, so browsers offer to install
+		// it from there; the server's bare address sends people to it.
+		if r.URL.Path != "/ui/" {
+			http.Redirect(w, r, "/ui/", http.StatusFound)
+			return
+		}
 		h.asset(w, "assets/index.html")
 		return
 	}
