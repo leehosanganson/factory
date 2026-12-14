@@ -166,7 +166,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		// The app lives at /ui/, the manifest's scope, so browsers offer to install
 		// it from there; the server's bare address sends people to it.
-		if r.URL.Path != "/ui/" {
+		if r.URL.Path != "/ui/" && r.URL.Path != invitePagePath {
 			http.Redirect(w, r, "/ui/", http.StatusFound)
 			return
 		}
