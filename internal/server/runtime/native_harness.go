@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"os"
+	"slices"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
@@ -144,6 +145,13 @@ func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 // own login in place of a gateway key.
 func (h nativeHarness) hasOperatorLogin() bool {
 	return h.sandbox != nil && h.sandbox.login(h.adapter) != nil
+}
+
+// unknownProvider reports a provider that a sandboxed agent cannot use
+// because the gateway does not serve it to this agent. It is false outside
+// the sandbox, where the harness's own check names an unknown provider.
+func (h nativeHarness) unknownProvider(provider string) bool {
+	return h.sandbox != nil && !slices.Contains(sandbox.GatewayProviders(h.adapter), provider)
 }
 
 // apiKeyProviders are the providers whose browser-saved API key this harness

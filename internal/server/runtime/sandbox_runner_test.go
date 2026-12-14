@@ -688,6 +688,48 @@ func TestSandboxedModelCheckLogsWhyTheSandboxFailed(t *testing.T) {
 	}
 }
 
+// A sandboxed model check names an AI service the gateway does not serve the
+// agent before it reports a missing key or login, as a native check does, so
+// a misspelled service is not reported as a missing key.
+func TestSandboxedModelCheckReportsAnUnknownServiceBeforeAMissingKey(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	for _, tc := range []struct {
+		name, agent, provider, key, want string
+	}{
+		{"misspelled service with a saved key", "pi", "opeani", "sk-saved", harness.ReasonUnknownProvider},
+		{"misspelled service without a key", "pi", "opeani", "", harness.ReasonUnknownProvider},
+		{"known service without a key", "pi", "openai", "", harness.ReasonCredentialsUnavailable},
+		{"misspelled service without its operator login", "claude", "anthropci", "", harness.ReasonUnknownProvider},
+		{"known service without its operator login", "claude", "anthropic", "", harness.ReasonCredentialsUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude"}, "pi": {adapter: "pi"}})}
+			executor, _, grants := newTestSandboxExecutor(t, func(context.Context, sandbox.Job, string, string) error {
+				t.Error("the check ran a sandbox")
+				return nil
+			})
+			executor.logins = map[string][]string{"claude": {"CLAUDE_CODE_OAUTH_TOKEN"}}
+			client.useSandbox(executor)
+			client.harnessMu.Lock()
+			client.applyAgentReplyLocked(restapi.WorkerHarnessReply{Agents: map[string]restapi.WorkerAgentReply{tc.agent: {HarnessSettings: restapi.HarnessSettings{Revision: 1, Validation: 1, Provider: tc.provider, Model: "some-model"}, APIKey: tc.key}}})
+			client.harnessMu.Unlock()
+
+			client.validateRun(context.Background(), tc.agent)
+
+			client.harnessMu.Lock()
+			result, reason := client.harnessRuns[tc.agent].result, client.harnessRuns[tc.agent].reason
+			client.harnessMu.Unlock()
+			if result != "failed" || reason != tc.want {
+				t.Fatalf("check = %s, %s; want failed, %s", result, reason, tc.want)
+			}
+			if len(grants.issued) != 0 {
+				t.Fatal("a check that cannot pass got a gateway grant")
+			}
+		})
+	}
+}
+
 func TestSandboxAttemptRefusesToReplaceFilesTheSnapshotLeftOut(t *testing.T) {
 	// A thread's later job reuses its worktree, which can hold an ignored
 	// file that never went into the sandbox.
