@@ -109,6 +109,20 @@ func TestInitTurnsOnTheSandboxWithItsOwnGateway(t *testing.T) {
 	}
 }
 
+// Docker's classic image store has no digest for an image built locally, so
+// make up pins the image by its ID.
+func TestInitTakesASandboxImagePinnedByID(t *testing.T) {
+	options := sandboxOptions(t)
+	options.SandboxImage = "sha256:" + strings.Repeat("c", 64)
+	if _, err := Init(options); err != nil {
+		t.Fatal(err)
+	}
+	worker, env := loadSandboxStack(t, options)
+	if worker.Sandbox.Image != options.SandboxImage || env["FACTORY_SANDBOX_IMAGE"] != options.SandboxImage {
+		t.Fatalf("sandbox image = %q, env %q; want %q", worker.Sandbox.Image, env["FACTORY_SANDBOX_IMAGE"], options.SandboxImage)
+	}
+}
+
 func TestInitKeepsTheSandboxStackStableAndTakesANewImage(t *testing.T) {
 	options := sandboxOptions(t)
 	if _, err := Init(options); err != nil {

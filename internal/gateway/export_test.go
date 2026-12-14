@@ -1,7 +1,10 @@
 package gateway
 
 import (
+	"context"
+	"net"
 	"net/http"
+	"net/netip"
 	"time"
 )
 
@@ -21,4 +24,10 @@ func HeldKeys(gw *Gateway) int {
 // authentication cooldown.
 func (gw *Gateway) AdminHandlerAt(cfg AdminConfig, now func() time.Time) (http.Handler, error) {
 	return gw.adminHandler(cfg, now)
+}
+
+// SetTunnelNet replaces the tunnel host table, resolver, and dialer. Call it
+// before the gateway serves any request.
+func SetTunnelNet(gw *Gateway, hosts map[Provider][]string, lookup func(ctx context.Context, host string) ([]netip.Addr, error), dial func(ctx context.Context, network, address string) (net.Conn, error)) {
+	gw.tunnel = tunnelNet{hosts: hosts, lookup: lookup, dial: dial}
 }
