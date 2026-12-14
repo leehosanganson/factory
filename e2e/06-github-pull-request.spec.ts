@@ -39,7 +39,7 @@ test.describe("@github", () => {
     await expect(page.getByRole("status").filter({ hasText: `${repository} was added.` })).toBeVisible({ timeout: 60_000 });
     expect(await page.content()).not.toContain(token);
 
-    await page.getByRole("banner").getByRole("link", { name: "Workbench", exact: true }).click();
+    await page.getByRole("banner").getByRole("link", { name: "Requests", exact: true }).click();
     const draft = await addDraft(page, task, project);
     await draft.getByRole("button", { name: "Send", exact: true }).click();
 

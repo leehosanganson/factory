@@ -47,7 +47,7 @@ test('the Requests page fits a phone without sideways scrolling and its key butt
 });
 
 // The top navigation wraps onto more rows at a phone width, so every label stays whole and inside the screen.
-const pageLinks = ['Workbench', 'Goals', 'Notebooks', 'This week', 'Tasks and schedules', 'Settings'];
+const pageLinks = ['Requests', 'Goals', 'Notebooks', 'This week', 'Tasks and schedules', 'Settings'];
 for (const scheme of ['light', 'dark'] as const) {
   test(`the top navigation fits a phone with whole labels on every page, ${scheme}`, async ({ page }) => {
     const fixture = await runtime();
