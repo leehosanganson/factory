@@ -65,7 +65,9 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "GET" and path == "/ui/api/v1/intake" and not parsed.query
             or self.command == "PUT" and re.fullmatch(r"/ui/api/v1/intake/[A-Za-z0-9_.-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/teammates" and not parsed.query
-            or self.command == "POST" and path in ("/ui/api/v1/teammates", "/ui/api/v1/teammates/reset", "/ui/api/v1/teammates/remove", "/ui/api/v1/account/password") and not parsed.query
+            or self.command == "POST" and path in ("/ui/api/v1/teammates", "/ui/api/v1/teammates/reset", "/ui/api/v1/teammates/remove", "/ui/api/v1/teammates/two-step/reset", "/ui/api/v1/account/password") and not parsed.query
+            or self.command == "GET" and path == "/ui/api/v1/account/two-step" and not parsed.query
+            or self.command == "POST" and path in ("/ui/login/code", "/ui/api/v1/account/two-step/start", "/ui/api/v1/account/two-step/enable", "/ui/api/v1/account/two-step/disable", "/ui/api/v1/account/two-step/recovery-codes") and not parsed.query
             or self.command == "GET" and path in ("/ui/invite", "/ui/api/v1/invites") and not parsed.query
             or self.command == "POST" and path in ("/ui/api/v1/invites", "/ui/api/v1/invites/revoke", "/ui/api/v1/invites/check", "/ui/api/v1/invites/accept") and not parsed.query
         )
@@ -213,6 +215,11 @@ def main() -> int:
             admin_password_file.write_text(operator_password + "\n")
             admin_password_file.chmod(0o600)
             config["web_ui"]["setup_directory"] = str(setup_directory)
+            # The server key, kept outside the setup directory, seals two-step sign-in secrets.
+            server_key_file = root / "model-key-secret"
+            server_key_file.write_text(secrets.token_urlsafe(32) + "\n")
+            server_key_file.chmod(0o600)
+            config["web_ui"]["model_key_secret_file"] = str(server_key_file)
             setup_environment = {"FACTORY_ADMIN_USERNAME": "operator", "FACTORY_ADMIN_PASSWORD_FILE": str(admin_password_file)}
         config_path = root / "server.json"
         config_path.write_text(json.dumps(config))

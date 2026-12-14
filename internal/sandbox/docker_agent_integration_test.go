@@ -105,8 +105,8 @@ func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 		t.Run(agent.adapter, func(t *testing.T) {
 			job := sandbox.Job{ID: "agent-" + agent.adapter + "-" + randomHex(t), Generation: 1}
 			gw := startGateway(t, job.ID)
-			job.Gateway = sandbox.GatewayAccess{URL: "http://model-gateway:8080", Token: gw.token}
-			d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute, Network: gw.network})
+			job.Gateway = sandbox.GatewayAccess{Network: gw.network, URL: "http://model-gateway:8080", Token: gw.token}
+			d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -188,8 +188,8 @@ func TestDockerIntegrationAgentCancelRemovesContainer(t *testing.T) {
 	image := agentTestImage(t)
 	job := sandbox.Job{ID: "agent-cancel-" + randomHex(t), Generation: 1}
 	gw := startGateway(t, job.ID)
-	job.Gateway = sandbox.GatewayAccess{URL: "http://model-gateway:8080", Token: gw.token}
-	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute, Network: gw.network})
+	job.Gateway = sandbox.GatewayAccess{Network: gw.network, URL: "http://model-gateway:8080", Token: gw.token}
+	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}

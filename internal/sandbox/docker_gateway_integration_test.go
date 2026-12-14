@@ -29,9 +29,9 @@ func TestDockerIntegrationReachesOnlyTheGateway(t *testing.T) {
 	name, token, realKey := gw.network, gw.token, gw.realKey
 	image := integrationImage(t)
 
-	d, job := dockerIntegration(t, name)
+	d, job := dockerIntegration(t)
 	job.ID = jobID
-	job.Gateway = sandbox.GatewayAccess{URL: "http://model-gateway:8080", Token: token}
+	job.Gateway = sandbox.GatewayAccess{Network: name, URL: "http://model-gateway:8080", Token: token}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	bundle, err := sandbox.Run(ctx, d, job, nil, t.TempDir())

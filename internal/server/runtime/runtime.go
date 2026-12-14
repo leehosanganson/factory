@@ -122,6 +122,12 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			return err
 		}
 		modelKeysFile = filepath.Join(config.WebUI.SetupDirectory, "model-keys.json")
+		// The same key, kept apart from the setup directory, seals two-step sign-in secrets.
+		if secret, ok := modelKeySecret.Key(); ok && accounts != nil {
+			if err := accounts.UseTwoStepKey(secret); err != nil {
+				return err
+			}
+		}
 	}
 	key := principals.APIKey()
 	workersEnabled := config.WorkersEnabledValue()

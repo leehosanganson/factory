@@ -1,0 +1,369 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, Ref } from 'react';
+import { QrCode } from './qr-code';
+
+const base = '/ui/api/v1/account/two-step';
+const unreachable = 'Could not reach Factory. Check your connection, then try again.';
+const wrongCode = "That code didn't work. Try again.";
+const unavailable = "Two-step sign-in isn't available on this server. It needs the server's secret key file, which the person who set up Factory controls.";
+// Server codes the page turns into sentences; any other code keeps the server's own plain message.
+const friendly: Record<string, string> = {
+  wrong_code: wrongCode,
+  wrong_password: 'That password is not right.',
+  enrollment_expired: 'This setup has expired. Select Cancel, then start again.',
+  two_step_on: 'Two-step sign-in is already on. Reload the page.',
+  two_step_off: 'Two-step sign-in is already off. Reload the page.',
+  two_step_unavailable: unavailable,
+  changed_elsewhere: 'Your account was changed somewhere else. Reload the page.',
+};
+
+type Reply = { ok: boolean; status: number; code: string; message: string; value: Record<string, unknown> };
+
+// send posts a JSON body and returns the reply in one shape; a 429 reply is plain text.
+async function send(csrf: string, path: string, body: unknown): Promise<Reply> {
+  try {
+    const response = await fetch(`${base}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }, credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body) });
+    if (response.status === 429) return { ok: false, status: 429, code: 'too_many', message: (await response.text()).trim() || 'Too many tries. Wait a few minutes, then try again.', value: {} };
+    const value = await response.json().catch(() => ({}));
+    const code: string = value.error?.code || '';
+    return { ok: response.ok, status: response.status, code, message: friendly[code] || value.error?.message || 'Factory could not save this change. Try again.', value };
+  } catch {
+    return { ok: false, status: 0, code: 'network', message: unreachable, value: {} };
+  }
+}
+
+// groups splits a secret into groups of four, the way people read them out.
+function groups(text: string) {
+  return text.match(/.{1,4}/g) ?? [text];
+}
+
+function CodeField({ id, label, value, onChange, error, recovery = false, readOnly, inputRef, hint }: { id: string; label: string; value: string; onChange: (value: string) => void; error: string; recovery?: boolean; readOnly?: boolean; inputRef?: Ref<HTMLInputElement>; hint?: string }) {
+  const described = [error ? `${id}-error` : '', hint ? `${id}-hint` : ''].filter(Boolean).join(' ') || undefined;
+  return <>
+    <label htmlFor={id}>{label}</label>
+    {hint && <p className="muted two-step-hint" id={`${id}-hint`}>{hint}</p>}
+    <input
+      id={id}
+      className={recovery ? 'two-step-code is-recovery' : 'two-step-code'}
+      ref={inputRef}
+      value={value}
+      onChange={(event) => onChange(recovery ? event.target.value : event.target.value.replace(/\D/g, '').slice(0, 6))}
+      inputMode={recovery ? 'text' : 'numeric'}
+      autoComplete={recovery ? 'off' : 'one-time-code'}
+      autoCapitalize="none"
+      spellCheck={false}
+      maxLength={recovery ? 32 : 6}
+      readOnly={readOnly}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={described}
+    />
+    {error && <p className="two-step-field-error" id={`${id}-error`} role="alert">{error}</p>}
+  </>;
+}
+
+// SignInCode is the second step of a sign-in with two-step sign-in on: a code
+// from the authenticator app, or a recovery code. The password step has already
+// passed; this step's ticket lives in an HttpOnly cookie for five minutes.
+export function SignInCode<S>({ onSignedIn, onStartOver }: { onSignedIn: (session: S) => void; onStartOver: (message: string) => void }) {
+  const [code, setCode] = useState('');
+  const [recovery, setRecovery] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  // inFlight blocks a second submit before the re-render, so a double click cannot use up the one-time ticket.
+  const inFlight = useRef(false);
+  const field = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { field.current?.focus(); }, [recovery]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    const typed = code.trim();
+    if (!recovery && !/^\d{6}$/.test(typed)) { setError('Enter the 6-digit code from your authenticator app.'); field.current?.focus(); return; }
+    if (recovery && typed.replace(/[\s-]/g, '').length < 10) { setError('Enter one of your recovery codes, for example abcd-efgh-jkmn.'); field.current?.focus(); return; }
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/ui/login/code', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ code: typed }), cache: 'no-store' });
+      if (response.ok) { onSignedIn(await response.json()); return; }
+      if (response.status === 429) { setError((await response.text()).trim() || 'Too many sign-in attempts. Try again in a few minutes.'); return; }
+      const value = await response.json().catch(() => ({}));
+      if (value.error?.code === 'sign_in_expired') { onStartOver(value.error?.message || 'Your sign-in has expired. Enter your password again.'); return; }
+      setCode('');
+      setError(value.error?.code === 'wrong_code' ? (recovery ? "That recovery code didn't work. Each one works only once." : wrongCode) : value.error?.message || 'Factory could not sign you in. Try again.');
+      field.current?.focus();
+    } catch {
+      setError(unreachable);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <section className="panel narrow two-step-sign-in" aria-labelledby="two-step-title">
+    <p className="eyebrow">FACTORY ACCESS</p>
+    <h1 id="two-step-title">Enter your code</h1>
+    <p className="muted">{recovery ? 'Enter one of the recovery codes you saved when you turned on two-step sign-in. Each one works once.' : 'Open your authenticator app and enter the code it shows for Factory.'}</p>
+    <form onSubmit={submit} noValidate>
+      <CodeField id="sign-in-code" label={recovery ? 'Recovery code' : '6-digit code'} value={code} onChange={(value) => { setCode(value); if (error) setError(''); }} error={error} recovery={recovery} readOnly={busy} inputRef={field}/>
+      <button type="submit" aria-disabled={busy}>{busy ? 'Checking…' : 'Sign in'}</button>
+    </form>
+    <div className="two-step-links">
+      <button type="button" className="link-button" onClick={() => { setRecovery(!recovery); setCode(''); setError(''); }}>{recovery ? 'Use a code from your app instead' : 'Use a recovery code instead'}</button>
+      <button type="button" className="link-button" onClick={() => onStartOver('')}>Start over</button>
+    </div>
+  </section>;
+}
+
+type State =
+  | { step: 'loading' }
+  | { step: 'failed' }
+  | { step: 'unavailable' }
+  | { step: 'off' }
+  | { step: 'setup'; secret: string; uri: string }
+  | { step: 'codes'; codes: string[]; fresh: boolean }
+  | { step: 'on'; left: number };
+
+// TwoStepSettings turns two-step sign-in on and off for the signed-in account and replaces its recovery codes.
+export function TwoStepSettings({ csrf }: { csrf: string }) {
+  const [state, setState] = useState<State>({ step: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  // open names the form shown while two-step sign-in is on: new recovery codes, or turning it off.
+  const [open, setOpen] = useState<'' | 'codes' | 'off'>('');
+  const [code, setCode] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<{ field: 'code' | 'password' | 'form'; message: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [copied, setCopied] = useState('');
+  const [notice, setNotice] = useState('');
+  const codeField = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const codesHeading = useRef<HTMLHeadingElement>(null);
+  const [focusNext, setFocusNext] = useState<'' | 'code' | 'password' | 'heading' | 'codes'>('');
+
+  useEffect(() => {
+    if (!focusNext) return;
+    const target = { code: codeField.current, password: passwordField.current, heading: heading.current, codes: codesHeading.current }[focusNext];
+    target?.focus();
+    setFocusNext('');
+  }, [focusNext]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (response.status === 404) { setState({ step: 'unavailable' }); return; }
+        const value = await response.json();
+        if (!response.ok) throw new Error();
+        if (value.enabled) setState({ step: 'on', left: value.recovery_codes_left ?? 0 });
+        else setState(value.available ? { step: 'off' } : { step: 'unavailable' });
+      } catch {
+        if (!controller.signal.aborted) setState({ step: 'failed' });
+      }
+    })();
+    return () => controller.abort();
+  }, [attempt]);
+
+  function reset() {
+    setCode('');
+    setPassword('');
+    setError(null);
+    setCopied('');
+  }
+
+  // fail shows a refusal under the field it belongs to and moves focus there; other problems appear above the buttons.
+  function fail(reply: Reply) {
+    const where = reply.code === 'wrong_password' ? 'password' : reply.code === 'wrong_code' || reply.code === 'enrollment_expired' || reply.code === 'too_many' ? 'code' : 'form';
+    if (reply.code === 'wrong_code') setCode('');
+    setError({ field: where, message: reply.message });
+    if (where !== 'form') setFocusNext(where);
+  }
+
+  // post sends one change at a time; a second submit while one is in flight is ignored.
+  async function post(path: string, body: unknown): Promise<Reply | null> {
+    if (inFlight.current) return null;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      return await send(csrf, path, body);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function start() {
+    if (inFlight.current) return;
+    reset();
+    setNotice('');
+    const reply = await post('/start', {});
+    if (!reply) return;
+    if (!reply.ok) { setError({ field: 'form', message: reply.message }); return; }
+    setState({ step: 'setup', secret: String(reply.value.secret), uri: String(reply.value.uri) });
+    setFocusNext('heading');
+  }
+
+  async function enable(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    if (!password) { setError({ field: 'password', message: 'Enter your password.' }); setFocusNext('password'); return; }
+    if (!/^\d{6}$/.test(code)) { setError({ field: 'code', message: 'Enter the 6-digit code your authenticator app shows for Factory.' }); setFocusNext('code'); return; }
+    setError(null);
+    const reply = await post('/enable', { password, code });
+    if (!reply) return;
+    if (!reply.ok) { fail(reply); return; }
+    reset();
+    setState({ step: 'codes', codes: reply.value.recovery_codes as string[], fresh: true });
+    setFocusNext('codes');
+  }
+
+  async function replaceCodes(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    if (!/^\d{6}$/.test(code)) { setError({ field: 'code', message: 'Enter the 6-digit code your authenticator app shows for Factory.' }); setFocusNext('code'); return; }
+    setError(null);
+    const reply = await post('/recovery-codes', { code });
+    if (!reply) return;
+    if (!reply.ok) { fail(reply); return; }
+    reset();
+    setOpen('');
+    setState({ step: 'codes', codes: reply.value.recovery_codes as string[], fresh: false });
+    setFocusNext('codes');
+  }
+
+  async function disable(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    if (!password) { setError({ field: 'password', message: 'Enter your password.' }); setFocusNext('password'); return; }
+    if (code.replace(/[\s-]/g, '').length < 6) { setError({ field: 'code', message: 'Enter the 6-digit code from your app, or a recovery code.' }); setFocusNext('code'); return; }
+    setError(null);
+    const reply = await post('/disable', { password, code: code.trim() });
+    if (!reply) return;
+    if (!reply.ok) { fail(reply); return; }
+    reset();
+    setOpen('');
+    setState({ step: 'off' });
+    setNotice('Two-step sign-in is off. Your other signed-in browsers were signed out.');
+  }
+
+  function copy(text: string, what: string) {
+    void navigator.clipboard?.writeText(text).then(
+      () => setCopied(what),
+      () => setError({ field: 'form', message: `Copy did not work. Select the ${what} and copy it by hand.` }),
+    );
+  }
+
+  const formError = error?.field === 'form' ? <p className="github-field-error" role="alert">{error.message}</p> : null;
+  const codeError = error?.field === 'code' ? error.message : '';
+  const passwordInput = (id: string) => <>
+    <label htmlFor={id}>Password</label>
+    <input id={id} type="password" autoComplete="current-password" ref={passwordField} value={password} maxLength={1024} readOnly={busy} onChange={(event) => { setPassword(event.target.value); if (error?.field === 'password') setError(null); }} aria-invalid={error?.field === 'password' ? true : undefined} aria-describedby={error?.field === 'password' ? `${id}-error` : undefined}/>
+    {error?.field === 'password' && <p className="two-step-field-error" id={`${id}-error`} role="alert">{error.message}</p>}
+  </>;
+
+  let body;
+  switch (state.step) {
+    case 'loading':
+      body = <p role="status">Loading…</p>;
+      break;
+    case 'failed':
+      body = <>
+        <p className="github-field-error" role="alert">Factory could not load your sign-in settings.</p>
+        <div className="actions"><button type="button" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
+      </>;
+      break;
+    case 'unavailable':
+      body = <p className="muted">{unavailable}</p>;
+      break;
+    case 'off':
+      body = <>
+        <p>Two-step sign-in is <strong>off</strong>. Turn it on to ask for a code from an authenticator app on your phone after your password, so a stolen password alone can't open your account.</p>
+        {notice && <p className="muted" role="status">{notice}</p>}
+        {formError}
+        <div className="actions"><button type="button" aria-disabled={busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Turn on two-step sign-in'}</button></div>
+      </>;
+      break;
+    case 'setup':
+      body = <>
+        <h2 className="github-subheading" id="two-step-setup-title" tabIndex={-1} ref={heading}>Add Factory to your authenticator app</h2>
+        <ol className="two-step-steps">
+          <li>
+            <p>Scan this code with an authenticator app, such as the one built into your phone's password manager.</p>
+            <div className="two-step-qr"><QrCode text={state.uri} label="QR code that adds Factory to an authenticator app"/></div>
+            <p className="two-step-open"><a href={state.uri}>Open in an authenticator app on this device</a></p>
+          </li>
+          <li>
+            <p>Can't scan it? Choose to enter a setup key, and type this key:</p>
+            <div className="teammates-password two-step-key"><code aria-label={`Setup key ${state.secret.split('').join(' ')}`}>{groups(state.secret).map((group, index) => <span key={index}>{group}</span>)}</code><button type="button" className="secondary" onClick={() => copy(state.secret, 'key')}>{copied === 'key' ? 'Copied' : 'Copy key'}</button></div>
+          </li>
+          <li>
+            <form className="github-form two-step-form" onSubmit={enable} noValidate>
+              <p>Confirm with your password and the code the app shows.</p>
+              {passwordInput('two-step-enable-password')}
+              <CodeField id="two-step-enable-code" label="Enter the 6-digit code the app shows" value={code} onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
+              {formError}
+              <div className="actions">
+                <button type="submit" aria-disabled={busy}>{busy ? 'Checking…' : 'Turn on'}</button>
+                <button type="button" className="secondary" onClick={() => { reset(); setState({ step: 'off' }); }}>Cancel</button>
+              </div>
+            </form>
+          </li>
+        </ol>
+      </>;
+      break;
+    case 'codes':
+      body = <section className="teammates-issued two-step-recovery" aria-labelledby="two-step-codes-title">
+        <h2 id="two-step-codes-title" tabIndex={-1} ref={codesHeading}>{state.fresh ? 'Two-step sign-in is on. Save your recovery codes' : 'Your new recovery codes'}</h2>
+        <p>If you lose your phone, sign in with one of these instead of a code. Each works once.{state.fresh ? '' : ' Your old recovery codes no longer work.'}</p>
+        <p className="two-step-save-now">Save them now, in a password manager or on paper. They won't be shown again.</p>
+        <ol className="two-step-codes">{state.codes.map((value) => <li key={value}><code>{value}</code></li>)}</ol>
+        <div className="actions"><button type="button" className="secondary" onClick={() => copy(state.codes.join('\n'), 'codes')}>{copied === 'codes' ? 'Copied' : 'Copy codes'}</button></div>
+        {formError}
+        <div className="actions"><button type="button" onClick={() => { reset(); setState({ step: 'on', left: state.codes.length }); setFocusNext('heading'); }}>Done, I have saved them</button></div>
+      </section>;
+      break;
+    case 'on':
+      body = <>
+        <p tabIndex={-1} ref={heading}>Two-step sign-in is <strong>on</strong>. After your password, Factory asks for a code from your authenticator app.</p>
+        <p className={state.left <= 2 ? 'two-step-left is-low' : 'two-step-left muted'}>{state.left === 1 ? '1 recovery code left.' : `${state.left} recovery codes left.`}{state.left <= 2 ? ' Make new ones so you are not locked out.' : ''}</p>
+        {notice && <p className="muted" role="status">{notice}</p>}
+        {open === '' && <div className="actions">
+          <button type="button" className="secondary" onClick={() => { reset(); setOpen('codes'); setFocusNext('code'); }}>New recovery codes</button>
+          <button type="button" className="github-danger" onClick={() => { reset(); setOpen('off'); setFocusNext('password'); }}>Turn off</button>
+        </div>}
+        {open === 'codes' && <form className="github-form two-step-form" onSubmit={replaceCodes} noValidate aria-labelledby="two-step-new-codes-title">
+          <h2 className="github-subheading" id="two-step-new-codes-title">New recovery codes</h2>
+          <p className="muted">Your old recovery codes stop working when you make new ones.</p>
+          <CodeField id="two-step-codes-code" label="6-digit code from your app" value={code} onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
+          {formError}
+          <div className="actions">
+            <button type="submit" aria-disabled={busy}>{busy ? 'Checking…' : 'Make new codes'}</button>
+            <button type="button" className="secondary" onClick={() => { reset(); setOpen(''); }}>Cancel</button>
+          </div>
+        </form>}
+        {open === 'off' && <form className="github-form two-step-form two-step-off" onSubmit={disable} noValidate aria-labelledby="two-step-off-title">
+          <h2 className="github-subheading" id="two-step-off-title">Turn off two-step sign-in</h2>
+          <p className="muted">Your password alone will sign you in again, and your other signed-in browsers are signed out.</p>
+          {passwordInput('two-step-off-password')}
+          <CodeField id="two-step-off-code" label="6-digit code or recovery code" value={code} recovery onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
+          {formError}
+          <div className="actions">
+            <button type="submit" className="danger" aria-disabled={busy}>{busy ? 'Turning off…' : 'Turn off two-step sign-in'}</button>
+            <button type="button" className="secondary" onClick={() => { reset(); setOpen(''); }}>Keep it on</button>
+          </div>
+        </form>}
+      </>;
+      break;
+  }
+
+  return <section className="panel narrow github-settings two-step-settings" aria-labelledby="two-step-settings-title">
+    <p className="eyebrow">Your account</p>
+    <h1 id="two-step-settings-title">Two-step sign-in</h1>
+    {body}
+  </section>;
+}

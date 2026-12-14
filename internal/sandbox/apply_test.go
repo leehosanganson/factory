@@ -39,7 +39,7 @@ func worktree(t *testing.T) string {
 	return dir
 }
 
-func readFile(t *testing.T, path string) string {
+func fileText(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -59,7 +59,7 @@ func TestApplyPatchWritesChangedAndAddedFilesAndDeletesRemovedOnes(t *testing.T)
 	if err := sandbox.ApplyPatch(bundle, dir); err != nil {
 		t.Fatalf("ApplyPatch: %v", err)
 	}
-	if got := readFile(t, filepath.Join(dir, "README.md")); got != "new readme" {
+	if got := fileText(t, filepath.Join(dir, "README.md")); got != "new readme" {
 		t.Fatalf("README.md = %q", got)
 	}
 	info, err := os.Stat(filepath.Join(dir, "tools", "new.sh"))
@@ -77,7 +77,7 @@ func TestApplyPatchWritesChangedAndAddedFilesAndDeletesRemovedOnes(t *testing.T)
 	if _, err := os.Stat(filepath.Join(dir, ".git", "HEAD")); err != nil {
 		t.Errorf("Git metadata disturbed: %v", err)
 	}
-	if got := readFile(t, filepath.Join(dir, "README.md")); strings.Contains(got, "done") {
+	if got := fileText(t, filepath.Join(dir, "README.md")); strings.Contains(got, "done") {
 		t.Fatal("a log reached the project")
 	}
 }
@@ -88,7 +88,7 @@ func TestApplyPatchReplacesAFileWithAFolder(t *testing.T) {
 	if err := sandbox.ApplyPatch(bundle, dir); err != nil {
 		t.Fatalf("ApplyPatch: %v", err)
 	}
-	if got := readFile(t, filepath.Join(dir, "old.txt", "inner.txt")); got != "now a folder" {
+	if got := fileText(t, filepath.Join(dir, "old.txt", "inner.txt")); got != "now a folder" {
 		t.Fatalf("inner.txt = %q", got)
 	}
 }
@@ -116,7 +116,7 @@ func TestApplyPatchRefusesUnsafePathsWithoutChangingTheProject(t *testing.T) {
 			if _, err := os.Lstat(filepath.Join(dir, "README.md.new")); !errors.Is(err, os.ErrNotExist) {
 				t.Fatal("a refused patch was partly applied")
 			}
-			if got := readFile(t, filepath.Join(dir, ".git", "HEAD")); got != "ref: refs/heads/main\n" {
+			if got := fileText(t, filepath.Join(dir, ".git", "HEAD")); got != "ref: refs/heads/main\n" {
 				t.Fatalf(".git/HEAD = %q", got)
 			}
 		})
@@ -166,7 +166,7 @@ func TestApplyPatchNeverWritesOrDeletesThroughALink(t *testing.T) {
 			if err := sandbox.ApplyPatch(bundle, dir); !errors.Is(err, sandbox.ErrUnsafe) {
 				t.Fatalf("ApplyPatch error = %v, want %v", err, sandbox.ErrUnsafe)
 			}
-			if got := readFile(t, filepath.Join(outside, "victim.txt")); got != "keep" {
+			if got := fileText(t, filepath.Join(outside, "victim.txt")); got != "keep" {
 				t.Fatalf("file outside the project = %q", got)
 			}
 			if info, err := os.Stat(filepath.Join(dir, "src")); err != nil || !info.IsDir() {
@@ -190,7 +190,7 @@ func TestReplaceStateKeepsOnlyTheReturnedState(t *testing.T) {
 	if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
 		t.Fatalf("ReplaceState: %v", err)
 	}
-	if got := readFile(t, filepath.Join(stateDir, "codex-home", "sessions", "s.jsonl")); got != "{}\n" {
+	if got := fileText(t, filepath.Join(stateDir, "codex-home", "sessions", "s.jsonl")); got != "{}\n" {
 		t.Fatalf("returned state = %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(stateDir, "stale.txt")); !errors.Is(err, os.ErrNotExist) {

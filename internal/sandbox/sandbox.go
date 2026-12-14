@@ -29,13 +29,16 @@ type Job struct {
 	Gateway GatewayAccess
 }
 
-// GatewayAccess is a run's way to the model gateway: the gateway's URL on the
-// sandbox network, and a token issued for this one attempt. The token is not
-// a provider key; it works only through the gateway, until the attempt ends,
-// and within the attempt's budget.
+// GatewayAccess is a run's way to the model gateway: the attempt's network,
+// the gateway's URL on it, and a token issued for this one attempt. The token
+// is not a provider key; it works only through the gateway, until the attempt
+// ends, and within the attempt's budget.
 type GatewayAccess struct {
-	URL   string
-	Token string
+	// Network is the attempt's own Docker network, from Docker.CreateNetwork:
+	// internal, with no host address, and joined only by the gateway.
+	Network string
+	URL     string
+	Token   string
 }
 
 // Sandbox starts isolated runs. Each Start creates a new sandbox for one
