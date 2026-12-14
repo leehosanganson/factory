@@ -787,6 +787,19 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .hand-sources-skipped p { margin: 0; }
 .hand-sources-skipped li { overflow-wrap: anywhere; }
 .hand-sources code { overflow-wrap: break-word; }
+/* Add files is a label styled as a button over a transparent file input, so the input itself is the 44px tap target. */
+.hand-source-add { position: relative; display: inline-flex; align-items: center; justify-self: start; min-height: 44px; padding: 0 16px; border-radius: var(--radius); font-size: 1rem; font-weight: 600; cursor: pointer; }
+.hand-source-add input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 44px; margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; }
+.hand-source-add:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.hand-source-add[data-disabled="true"] { background: var(--hover); color: var(--muted); cursor: not-allowed; }
+.hand-source-add[data-disabled="true"] input { cursor: not-allowed; }
+.hand-source-adding { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.hand-source-adding li { overflow-wrap: anywhere; }
+.hand-source-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); font-weight: 600; }
+.hand-source-progress progress { flex: 1 1 140px; max-width: 240px; height: 10px; accent-color: var(--accent); }
+.hand-source-where summary { cursor: pointer; width: fit-content; min-height: 44px; padding: 10px 0; color: var(--accent); font-weight: 600; }
+.hand-source-where p { margin: 0 0 4px; }
+@media (max-width: 640px) { .hand-source-add { justify-self: stretch; justify-content: center; } }
 .review-sources { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--sunk); }
 .review-sources p { margin: 0; }
 .hand-excerpt p { margin: 0; }

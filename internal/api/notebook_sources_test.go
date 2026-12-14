@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // sourcesTestHandler is a notebook handler whose folder report holds the notebook plan and the plain project site.
@@ -107,8 +110,10 @@ func TestSourcesListQueuesItsCall(t *testing.T) {
 	if call.Kind != "list_sources" || call.Notebook != "plan" || response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"file":"paper.pdf"`) || !strings.Contains(response.Body.String(), `"folder":"projects/plan/sources"`) {
 		t.Fatalf("call = %+v status = %d body = %s", call, response.Code, response.Body.String())
 	}
-	if refused := operatorRequest(handler, http.MethodPost, "/v1/folder/notebooks/plan/sources", "{}"); refused.Code != http.StatusNotFound {
-		t.Fatalf("POST sources status = %d, want 404", refused.Code)
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		if refused := operatorRequest(handler, method, "/v1/folder/notebooks/plan/sources", "{}"); refused.Code != http.StatusNotFound {
+			t.Fatalf("%s sources status = %d, want 404", method, refused.Code)
+		}
 	}
 }
 
@@ -200,5 +205,133 @@ func TestHandOffWithSourcesOnAStaleReportSaysTheNotebookIsUnreachable(t *testing
 	message := handler.notebookSourcesError(restjobs.Request{Repository: "plan", Task: "x", Sources: []string{"a.pdf"}})
 	if !strings.Contains(message, "can't be reached right now") {
 		t.Fatalf("stale report message = %q", message)
+	}
+}
+
+const testUpload = "0123456789abcdef0123456789abcdef"
+
+func uploadBody(file string, offset int, data []byte, done bool) string {
+	body, _ := json.Marshal(map[string]any{"upload": testUpload, "file": file, "offset": offset, "data": base64.StdEncoding.EncodeToString(data), "done": done})
+	return string(body)
+}
+
+func TestAddSourcePassesEachPieceToTheWorker(t *testing.T) {
+	handler := sourcesTestHandler(t)
+	piece := []byte("%PDF-1.7\n" + strings.Repeat("x", 100))
+	response, call := historyAnswer(t, handler, http.MethodPost, "/v1/folder/notebooks/plan/sources", uploadBody("Survey 2026.pdf", 0, piece, true), notebookResultDTO{OK: true, Message: "Added.", Data: json.RawMessage(`{"file":"Survey 2026.pdf","size":110,"done":true}`)})
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"size":110`) {
+		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
+	}
+	var args struct {
+		Upload string `json:"upload"`
+		File   string `json:"file"`
+		Offset int64  `json:"offset"`
+		Data   []byte `json:"data"`
+		Done   bool   `json:"done"`
+	}
+	if err := json.Unmarshal(call.Args, &args); err != nil || call.Kind != "add_source" || call.Notebook != "plan" || args.Upload != testUpload || args.File != "Survey 2026.pdf" || string(args.Data) != string(piece) || !args.Done {
+		t.Fatalf("call = %+v args = %+v err = %v", call, args, err)
+	}
+
+	aborted, call := historyAnswer(t, handler, http.MethodPost, "/v1/folder/notebooks/plan/sources", `{"upload":"`+testUpload+`","abort":true}`, notebookResultDTO{OK: true, Message: "Stopped.", Data: json.RawMessage(`{"aborted":true}`)})
+	if aborted.Code != http.StatusOK || call.Kind != "abort_source" || string(call.Args) != `{"upload":"`+testUpload+`"}` {
+		t.Fatalf("abort status = %d call = %+v", aborted.Code, call)
+	}
+}
+
+func TestAddSourceRefusesBadPiecesBeforeTheWorker(t *testing.T) {
+	handler := sourcesTestHandler(t)
+	notebookWorkerSync(handler)
+	cases := []struct {
+		name, body string
+		status     int
+		message    string
+	}{
+		{"wrong type", uploadBody("notes.docx", 0, []byte("x"), true), http.StatusBadRequest, "This kind of file can't be added. Use PDF, text, Markdown or CSV."},
+		{"bad name", uploadBody("-draft.pdf", 0, []byte("%PDF-"), true), http.StatusBadRequest, "Rename the file, then add it again."},
+		{"traversal", uploadBody("../paper.pdf", 0, []byte("%PDF-"), true), http.StatusBadRequest, "Rename the file"},
+		{"too large", uploadBody("big.pdf", projectsfolder.MaxSourceBytes, []byte("x"), true), http.StatusRequestEntityTooLarge, projectsfolder.ErrSourceUploadTooLarge.Error()},
+		{"big piece", uploadBody("a.pdf", 0, make([]byte, projectsfolder.MaxSourceChunkBytes+1), false), http.StatusBadRequest, ""},
+		{"negative offset", uploadBody("a.pdf", -1, []byte("x"), true), http.StatusBadRequest, ""},
+		{"bad upload id", `{"upload":"../x","file":"a.pdf","offset":0,"data":"eA==","done":true}`, http.StatusBadRequest, ""},
+		{"unknown field", `{"upload":"` + testUpload + `","file":"a.pdf","offset":0,"data":"eA==","done":true,"path":"/etc"}`, http.StatusBadRequest, ""},
+		{"abort with data", `{"upload":"` + testUpload + `","abort":true,"data":"eA=="}`, http.StatusBadRequest, ""},
+	}
+	for _, tc := range cases {
+		response := operatorRequest(handler, http.MethodPost, "/v1/folder/notebooks/plan/sources", tc.body)
+		if response.Code != tc.status || !strings.Contains(response.Body.String(), tc.message) {
+			t.Errorf("%s: status = %d body = %s, want %d with %q", tc.name, response.Code, response.Body.String(), tc.status, tc.message)
+		}
+	}
+	if pending := notebookWorkerSync(handler); len(pending.Ops) != 0 {
+		t.Fatalf("a refused piece reached the Worker: %+v", pending.Ops)
+	}
+}
+
+func TestAddSourceAnswersTheWorkersRefusalsPlainly(t *testing.T) {
+	handler := sourcesTestHandler(t)
+	cases := []struct {
+		result notebookResultDTO
+		status int
+		code   string
+	}{
+		{notebookResultDTO{Code: "source_exists", Message: (&projectsfolder.SourceExistsError{File: "a.pdf"}).Error()}, http.StatusConflict, "source_exists"},
+		{notebookResultDTO{Code: "unsupported", Message: projectsfolder.ErrSourceKindMismatch.Error()}, http.StatusUnprocessableEntity, "unsupported"},
+		{notebookResultDTO{Code: "source_too_large", Message: projectsfolder.ErrSourceUploadTooLarge.Error()}, http.StatusRequestEntityTooLarge, "source_too_large"},
+		{notebookResultDTO{Code: "upload_lost", Message: projectsfolder.ErrSourceUploadLost.Error()}, http.StatusConflict, "upload_lost"},
+		{notebookResultDTO{Code: "uploads_busy", Message: projectsfolder.ErrSourceUploadsBusy.Error()}, http.StatusConflict, "notebook_busy"},
+		// A Worker from before added files does not know the call, and the person is told to update it.
+		{notebookResultDTO{Code: "invalid", Message: notebookKindUnknownMessage}, http.StatusBadRequest, "worker_outdated"},
+	}
+	for _, tc := range cases {
+		response, _ := historyAnswer(t, handler, http.MethodPost, "/v1/folder/notebooks/plan/sources", uploadBody("a.pdf", 0, []byte("%PDF-1.7"), true), tc.result)
+		var answer struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil || response.Code != tc.status || answer.Error.Code != tc.code || answer.Error.Message == "" {
+			t.Errorf("%s: status = %d body = %s", tc.result.Code, response.Code, response.Body.String())
+		}
+		if tc.code == "worker_outdated" && !strings.Contains(answer.Error.Message, "Update") {
+			t.Errorf("outdated message = %q", answer.Error.Message)
+		}
+	}
+}
+
+func TestAddSourceIsForTheOperatorOnly(t *testing.T) {
+	handler := sourcesTestHandler(t)
+	notebookWorkerSync(handler)
+	req := httptest.NewRequest(http.MethodPost, "/v1/folder/notebooks/plan/sources", strings.NewReader(uploadBody("a.txt", 0, []byte("hi"), true)))
+	req.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	handler.ServeAsDashboardSubmitter(response, req, restserver.Principal{ID: "alice", Role: "submitter"})
+	if response.Code != http.StatusNotFound {
+		t.Fatalf("teammate add status = %d, want 404", response.Code)
+	}
+	if pending := notebookWorkerSync(handler); len(pending.Ops) != 0 {
+		t.Fatalf("a teammate's piece reached the Worker: %+v", pending.Ops)
+	}
+}
+
+// Pieces of files are large, so one sync hands the Worker no more than its answer limit can hold:
+// a second large call waits for the next sync instead of making the answer too large to read.
+func TestNotebookSyncHandsLargeCallsOneAtATime(t *testing.T) {
+	handler := sourcesTestHandler(t)
+	notebookWorkerSync(handler)
+	large := json.RawMessage(`{"data":"` + strings.Repeat("A", notebookDeliverBytes/2+1) + `"}`)
+	for range 2 {
+		if _, err := handler.notebooks.enqueue("add_source", "plan", large); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := handler.notebooks.enqueue("list_pages", "plan", json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []int{1, 2, 0} {
+		if got := len(notebookWorkerSync(handler).Ops); got != want {
+			t.Fatalf("sync %d delivered %d calls, want %d", i, got, want)
+		}
 	}
 }

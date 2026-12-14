@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -36,4 +37,56 @@ func (h *Handler) notebookSourcesError(request restjobs.Request) string {
 		seen[source] = true
 	}
 	return ""
+}
+
+// The Worker calls that add a file to a notebook's sources folder, one piece at a time, and stop one.
+const (
+	notebookAddSourceKind   = "add_source"
+	notebookAbortSourceKind = "abort_source"
+)
+
+// sourceUploadOutdatedMessage is the refusal when the Worker that holds the notebook can't take added files.
+const sourceUploadOutdatedMessage = "The Worker that holds this notebook is running an older Factory, so files can't be added from here. Update it, or put the files in the notebook's sources folder."
+
+// addSource passes one piece of a file the person adds to the notebook's sources folder to the Worker, or
+// stops that file. The piece is checked here so a bad one never reaches the Worker; the Worker checks
+// the name, the kind, the size and the folder again as it writes.
+func (h *Handler) addSource(w http.ResponseWriter, r *http.Request, name string) {
+	var input struct {
+		Upload string `json:"upload"`
+		File   string `json:"file"`
+		Offset int64  `json:"offset"`
+		Data   []byte `json:"data"`
+		Done   bool   `json:"done"`
+		Abort  bool   `json:"abort"`
+	}
+	if !decodeRemoteWorkerJSON(w, r, &input, maxNotebookRequestBytes) {
+		return
+	}
+	if !projectsfolder.ValidSourceUploadID(input.Upload) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	if input.Abort {
+		if input.File != "" || input.Offset != 0 || input.Data != nil || input.Done {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+		h.notebookCall(w, r, http.StatusOK, notebookAbortSourceKind, name, map[string]string{"upload": input.Upload})
+		return
+	}
+	if problem := projectsfolder.SourceNameProblem(input.File); problem != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", problem)
+		return
+	}
+	if input.Offset < 0 || len(input.Data) > projectsfolder.MaxSourceChunkBytes || len(input.Data) == 0 && !input.Done {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	if input.Offset > projectsfolder.MaxSourceBytes-int64(len(input.Data)) {
+		writeError(w, http.StatusRequestEntityTooLarge, "source_too_large", projectsfolder.ErrSourceUploadTooLarge.Error())
+		return
+	}
+	args := map[string]any{"upload": input.Upload, "file": input.File, "offset": input.Offset, "data": input.Data, "done": input.Done}
+	h.notebookCall(w, r, http.StatusOK, notebookAddSourceKind, name, args)
 }

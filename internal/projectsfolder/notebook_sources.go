@@ -91,6 +91,8 @@ func (f *Folder) ListSources(ctx context.Context, name string) (SourceList, erro
 	if err != nil && !errors.Is(err, io.EOF) {
 		return SourceList{}, ErrUnsupportedLayout
 	}
+	// Files being added are left out, so a partial file is never shown or chosen.
+	entries = slices.DeleteFunc(entries, func(entry fs.DirEntry) bool { return strings.HasPrefix(entry.Name(), sourceUploadPrefix) })
 	slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	if len(entries) > MaxListedSources {
 		entries, list.Truncated = entries[:MaxListedSources], true
@@ -215,14 +217,18 @@ func readSourceHead(opened *os.File, file string) ([]byte, error) {
 		return nil, ErrSourceUnsupported
 	}
 	head = head[:n]
-	matches := bytes.IndexByte(head, 0) < 0
-	if strings.EqualFold(filepath.Ext(file), ".pdf") {
-		matches = bytes.HasPrefix(head, []byte("%PDF-"))
-	}
-	if !matches {
+	if !sourceHeadMatches(head, file) {
 		return nil, ErrSourceUnsupported
 	}
 	return head, nil
+}
+
+// sourceHeadMatches reports whether the start of a source matches the kind its name says.
+func sourceHeadMatches(head []byte, file string) bool {
+	if strings.EqualFold(filepath.Ext(file), ".pdf") {
+		return bytes.HasPrefix(head, []byte("%PDF-"))
+	}
+	return bytes.IndexByte(head, 0) < 0
 }
 
 // copySource copies one checked source to dest, writing at most MaxSourceBytes.
