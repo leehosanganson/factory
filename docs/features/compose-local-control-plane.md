@@ -110,6 +110,26 @@ Not yet protected:
 
 To leave public mode, remove `FACTORY_PUBLIC` from `.env`, set `FACTORY_UI_BIND` back to `127.0.0.1` or remove it, and run `make up` again.
 
+## Run agents in a sandbox
+
+Sandbox mode runs each job's coding agent in its own locked-down Docker container instead of inside the Worker. The container sees only a copy of the job's files, has a read-only root filesystem and no network except a private one to the model gateway, and is removed when the job ends; the Worker applies the agent's changes afterwards. The gateway holds the API keys, so the agent never sees them. It is off by default. See [Docker sandbox execution](../roadmap/docker-sandbox-execution.md) for the design.
+
+```sh
+make up SANDBOX=on
+```
+
+It needs Docker Engine on Linux with the containerd image store, because the Worker pins the sandbox image by its image ID; `make up` stops with "enable the containerd image store" otherwise. Only Docker on Linux was tested; Docker Desktop is not.
+
+`make up SANDBOX=on` builds the sandbox image `factory-sandbox-agent:local`, adds `docker-compose.sandbox.yaml`, and runs `factory compose init --sandbox-image` with the image's pinned name and the group that owns the Docker socket. Init writes `FACTORY_SANDBOX=1` in `.env`, so later `make up`, `make down` and `make logs` stay in sandbox mode until you run `make up SANDBOX=off`. It also adds a `sandbox` block to `worker/remote-worker.json`, gives the Worker its own ID (`local-worker-<random>`), writes the gateway's `gateway/gateway.json` and a random admin secret `shared/gateway-admin-secret`, and chooses a gateway container name and a small private network (`FACTORY_GATEWAY_CONTAINER`, `FACTORY_SANDBOX_SUBNET` in `.env`), so two stacks on one Docker host do not collide. Change `FACTORY_SANDBOX_SUBNET` in `.env` if it overlaps one of your networks, then run `make up` again. Init refuses to replace a `sandbox` block you wrote yourself. When the image changes, `make up` recreates the Worker so it uses the new one. Rebuilding the same sources keeps the image. Rebuilding `factory-sandbox-agent:local` from changed sources any other way, such as with `make test-sandbox-docker` after pulling, removes the image the running Worker pinned, and jobs then fail until the next `make up`.
+
+Agents use only the API key saved in **AI model settings**: paste an Anthropic key for Claude Code or OpenCode, or an OpenAI key for Codex or OpenCode. Your Claude Code login (`~/.claude/.credentials.json`) is not used in the sandbox. Gemini CLI cannot run there, because the gateway has no Gemini provider, so `make up SANDBOX=on HARNESS=gemini` stops with an error. The model check in **Save, test and use this model** also runs in a sandbox.
+
+The sandbox image has Git, Node and the coding agents, and no other language toolchains. If your verification checks need one, build your own image from it, such as `examples/sandbox-image/Dockerfile`, which adds Go and Python, and pass it each time: `docker build --tag factory-sandbox-go:local examples/sandbox-image`, then `make up SANDBOX=on SANDBOX_IMAGE=factory-sandbox-go:local`.
+
+The Worker starts sandboxes through the host's Docker socket, which `docker-compose.sandbox.yaml` mounts into it. Anyone who controls the Worker container controls this computer's Docker, and so this computer. That is the trade-off for a single-user setup on your own machine. For a shared or public service, point the Worker at a separate Docker host used only for sandboxes, for example by replacing the socket mount with `DOCKER_HOST` and TLS client certificates in your own Compose override; the gateway container must then run on that host too.
+
+To leave sandbox mode, run `make up SANDBOX=off`. It stops the stack, removes the `sandbox` block, the gateway container and its network, starts the stack again without them, and keeps the generated names for next time.
+
 ## Projects folder
 
 `docker-compose.yaml` and the desktop launcher's `compose.yaml` both mount `${FACTORY_PROJECTS_DIR:-${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/projects}` into the Worker at `/var/lib/factory/projects`, read-write, with `create_host_path: false`. Compose does not create that folder, so create it before `docker compose up`, or start with `factory start`, which does. The Controller receives `FACTORY_PROJECTS_DISPLAY` from `.env` and shows it as the folder's path. When it is empty, the page shows only `projects`. `make compose-check` keeps both files in step.

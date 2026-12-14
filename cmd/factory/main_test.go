@@ -36,6 +36,8 @@ func TestImageRoleCommandAndConfigRestrictions(t *testing.T) {
 		{name: "controller rejects alternate config", role: "controller", args: []string{"server", "--config", "/tmp/server.json"}, want: "controller image requires config /etc/factory/server.json"},
 		{name: "controller rejects server utilities", role: "controller", args: []string{"server", "backup", "--config", "/etc/factory/server.json", "--destination", "/tmp/backup"}, want: "controller image only supports the REST control plane"},
 		{name: "controller allows probe", role: "controller", args: []string{"probe", "--url", "http://localhost/readyz"}},
+		{name: "controller allows the model gateway with its designated config", role: "controller", args: []string{"gateway", "--config", "/etc/factory/gateway.json"}},
+		{name: "controller rejects an alternate gateway config", role: "controller", args: []string{"gateway", "--config", "/tmp/gateway.json"}, want: "controller image only supports the REST control plane"},
 		{name: "worker allows worker with designated config", role: "worker", args: []string{"worker", "--config", "/etc/factory/worker.json"}},
 		{name: "worker rejects server", role: "worker", args: []string{"server", "--config", "/etc/factory/server.json"}, want: "worker image only supports the PostgreSQL job worker"},
 		{name: "worker rejects alternate config", role: "worker", args: []string{"worker", "--config", "/tmp/worker.json"}, want: "worker image requires config /etc/factory/worker.json"},

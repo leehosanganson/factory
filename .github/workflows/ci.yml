@@ -116,6 +116,11 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      # Sandbox mode pins the sandbox image as name@<image ID>, which Docker
+      # resolves only from its containerd image store.
+      - name: Use Docker's containerd image store
+        uses: ./.github/actions/containerd-image-store
+
       - name: Check Compose contract
         run: make compose-check
 
@@ -124,6 +129,9 @@ jobs:
 
       - name: End-to-end suite
         run: make e2e
+
+      - name: End-to-end suite with agents in the Docker sandbox
+        run: make e2e SANDBOX=on
 
       - name: Collect end-to-end service logs
         if: failure()
@@ -188,14 +196,7 @@ jobs:
       # The tests pin each sandbox image as name@<image ID>, which Docker
       # resolves only from its containerd image store.
       - name: Use Docker's containerd image store
-        run: |
-          sudo mkdir -p /etc/docker
-          config="$(sudo cat /etc/docker/daemon.json 2>/dev/null || true)"
-          if [ -z "${config//[[:space:]]/}" ]; then config='{}'; fi
-          jq '.features["containerd-snapshotter"] = true' <<<"$config" > "$RUNNER_TEMP/daemon.json"
-          sudo install -m 0644 "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
-          sudo systemctl restart docker
-          docker info --format '{{.Driver}} {{json .DriverStatus}}'
+        uses: ./.github/actions/containerd-image-store
 
       - name: Run Docker sandbox integration tests
         run: make test-sandbox-docker

@@ -41,7 +41,29 @@ CLAUDE_LOGIN := $(if $(filter claude,$(HARNESS)),$(wildcard $(patsubst ~%,$(HOME
 # otherwise the last FACTORY_PUBLIC line in .env counts. PUBLIC_CHECK refuses
 # any value other than empty, 0 or 1, so PUBLIC_MODE below only sees those.
 PUBLIC_MODE := $(or $(strip $(FACTORY_PUBLIC)),$(shell sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1))
-UP_COMPOSE := $(COMPOSE)$(if $(filter 1,$(PUBLIC_MODE)), -f docker-compose.yaml -f docker-compose.public.yaml)
+# Sandbox mode: SANDBOX=on runs each job's agent in its own Docker container
+# (docker-compose.sandbox.yaml) with SANDBOX_IMAGE, pinned by its image ID.
+# compose init records it in the env file, so later runs keep it until
+# SANDBOX=off.
+SANDBOX ?=
+SANDBOX_IMAGE ?= $(SANDBOX_AGENT_IMAGE)
+sandbox_recorded = $(shell sed -n 's/^FACTORY_SANDBOX=//p' $(1) 2>/dev/null | tail -n 1)
+sandbox_mode = $(if $(filter on,$(SANDBOX)),1,$(if $(filter off,$(SANDBOX)),,$(call sandbox_recorded,$(1))))
+SANDBOX_MODE := $(call sandbox_mode,.env)
+# Turning the sandbox off first stops the stack with the overlay, which also
+# removes the gateway and its control network.
+SANDBOX_LEAVE := $(and $(filter off,$(SANDBOX)),$(filter 1,$(call sandbox_recorded,.env)))
+SANDBOX_FILES := $(if $(filter 1,$(SANDBOX_MODE)), -f docker-compose.yaml -f docker-compose.sandbox.yaml)
+UP_COMPOSE := $(COMPOSE)$(if $(filter 1,$(PUBLIC_MODE))$(filter 1,$(SANDBOX_MODE)), -f docker-compose.yaml$(if $(filter 1,$(PUBLIC_MODE)), -f docker-compose.public.yaml)$(if $(filter 1,$(SANDBOX_MODE)), -f docker-compose.sandbox.yaml))
+SANDBOX_CHECK = case "$(SANDBOX)" in ""|on|off) ;; *) echo 'SANDBOX must be on or off.' >&2; exit 2 ;; esac
+# pin NAME prints NAME@<image ID>, which needs Docker's containerd image store.
+PIN_IMAGE = pin() { id="$$(docker image inspect --format '{{.Id}}' "$$1")"; ref="$${1%:*}@$$id"; \
+	  docker image inspect "$$ref" >/dev/null 2>&1 || { echo "Docker cannot find $$1 by its image ID; enable the containerd image store" >&2; return 1; }; echo "$$ref"; }
+# The sandboxed Worker joins the group that owns the Docker socket as Docker
+# itself sees it, which differs from the host's on Docker Desktop.
+sandbox_init_args = $(PIN_IMAGE); sandbox_image="$$(pin '$(1)')"; \
+	  docker_gid="$$(docker run --rm --mount type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock --entrypoint stat factory-agent-worker:local -c %g /var/run/docker.sock)"; \
+	  sandbox_args="--sandbox-image $$sandbox_image --docker-gid $$docker_gid$(2)"
 # docker-compose.public.yaml uses the !override tag, added in Compose 2.24.4.
 PUBLIC_CHECK = public="$${FACTORY_PUBLIC:-$$(sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1)}"; \
 	case "$$public" in \
@@ -56,12 +78,15 @@ PUBLIC_CHECK = public="$${FACTORY_PUBLIC:-$$(sed -n 's/^FACTORY_PUBLIC=//p' .env
 up:
 	@if [ -n "$(PI_DIR)" ] && [ -z "$(PI_SOURCE)" ]; then echo "PI_DIR $(PI_DIR) is not a directory" >&2; exit 2; fi
 	@$(PUBLIC_CHECK)
+	@$(SANDBOX_CHECK)
+	$(if $(SANDBOX_LEAVE),$(COMPOSE) -f docker-compose.yaml -f docker-compose.sandbox.yaml down)
 	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
-	docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
+	$(if $(filter 1,$(SANDBOX_MODE)),$(MAKE) --no-print-directory sandbox-agent-image)
+	$(if $(filter 1,$(SANDBOX_MODE)),set -e; $(call sandbox_init_args,$(SANDBOX_IMAGE));) docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
 		--entrypoint /factory factory-agent-worker:local compose init --harness $(HARNESS) \
-		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))")
+		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))") $$sandbox_args
 	env -u POSTGRES_PASSWORD $(UP_COMPOSE) up --build --detach --wait
 ifeq ($(PUBLIC_MODE),1)
 	@name="$${FACTORY_UI_HOSTNAME:-$$(sed -n 's/^FACTORY_UI_HOSTNAME=//p' .env)}"; printf '\nFactory is running at https://%s/ui\n' "$$name"
@@ -74,10 +99,10 @@ watch:
 	$(COMPOSE) -f docker-compose.yaml -f docker-compose.dev.yaml up --build --watch
 
 down:
-	$(COMPOSE) down
+	$(COMPOSE)$(SANDBOX_FILES) down
 
 logs:
-	$(COMPOSE) logs --follow
+	$(COMPOSE)$(SANDBOX_FILES) logs --follow
 
 container-build:
 	version=$$(git describe --tags --always --dirty 2>/dev/null || echo dev); \
@@ -94,6 +119,14 @@ compose-check:
 	@# Public mode publishes only the UI, on ports 80 and 443 with the public Caddyfile, and tells the Controller.
 	@POSTGRES_PASSWORD=check FACTORY_UI_HOSTNAME=factory.example.com $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.public.yaml config --format json \
 		| jq -e '([.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and ([.services.ui.ports[] | .published] == ["80", "443"]) and (.services.ui.command | index("/etc/caddy/public.Caddyfile")) != null and .services.controller.environment.FACTORY_PUBLIC == "1"' >/dev/null || { echo 'docker-compose.public.yaml must publish only the ui ports 80 and 443 with the public Caddyfile and set FACTORY_PUBLIC for the Controller' >&2; exit 1; }
+	@# Sandbox mode adds the gateway, which publishes nothing, stays off the web network and alone holds the
+	@# control network's fixed address; only the Worker gets the Docker socket.
+	@POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check \
+	  $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.sandbox.yaml config --format json \
+		| jq -e '([.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and ((.services.gateway.networks | keys) == ["default", "sandbox-control"]) and (.services.gateway.networks["sandbox-control"].ipv4_address == "10.213.0.18") and ((.services.worker.networks | keys) == ["default", "sandbox-control"]) and .networks["sandbox-control"].internal and ([.services | to_entries[] | select(any(.value.volumes[]?; .source == "/var/run/docker.sock")) | .key] == ["worker"]) and (.services.worker.group_add == ["999"])' >/dev/null \
+		|| { echo 'docker-compose.sandbox.yaml must keep the gateway unpublished and off the web network, give only it the control address, and give only the Worker the Docker socket' >&2; exit 1; }
+	@POSTGRES_PASSWORD=check FACTORY_GATEWAY_CONTAINER=factory-gateway-check FACTORY_SANDBOX_SUBNET=10.213.0.16/28 FACTORY_GATEWAY_IP=10.213.0.18 FACTORY_DOCKER_GID=999 FACTORY_SANDBOX_IMAGE=check \
+	  $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f e2e/compose.yaml -f docker-compose.sandbox.yaml -f e2e/compose.sandbox.yaml config --quiet
 	@# The desktop launcher's Compose file must match docker-compose.yaml except for
 	@# image references, which it pulls instead of building.
 	@normalize='{services: (.services | with_entries(.value |= del(.image, .build))), networks, volumes}'; \
@@ -109,7 +142,12 @@ E2E_PROJECT ?= factory-e2e
 E2E_PORT ?= 18444
 E2E_DIR = $(CURDIR)/.local/e2e
 E2E_ENV = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT)
-E2E_COMPOSE_ARGS = $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml
+E2E_SANDBOX := $(call sandbox_mode,$(E2E_DIR)/.env)
+E2E_COMPOSE_ARGS = $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml$(if $(filter 1,$(E2E_SANDBOX)), -f docker-compose.sandbox.yaml -f e2e/compose.sandbox.yaml)
+# Its own tag, so rebuilding it never replaces the image another stack pinned.
+E2E_SANDBOX_IMAGE = factory-sandbox-agent-e2e:local
+# The sandboxed stack's Worker labels its sandbox containers and networks with its ID.
+E2E_SANDBOX_LABEL = label=factory.sandbox.worker=$$(sed -n 's/^ *"worker_id": "\(.*\)",*$$/\1/p' $(E2E_DIR)/runtime/worker/remote-worker.json)
 # Most specs exercise account setup and sign-in; @sign-in-off runs last with the Compose default.
 E2E_COMPOSE = $(E2E_ENV) FACTORY_SIGN_IN=required $(E2E_COMPOSE_ARGS)
 # Playwright shares the UI container's network, so https://localhost is Caddy
@@ -117,7 +155,7 @@ E2E_COMPOSE = $(E2E_ENV) FACTORY_SIGN_IN=required $(E2E_COMPOSE_ARGS)
 E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PROJECT)-ui-1 --user "$$(id -u):$$(id -g)" --env HOME=/tmp \
 	--env E2E_MODEL_IP="$$(docker inspect -f '{{(index .NetworkSettings.Networks "$(E2E_PROJECT)_web").IPAddress}}' $(E2E_PROJECT)-model-1)" \
 	--env E2E_GITHUB_IP="$$(docker inspect -f '{{(index .NetworkSettings.Networks "$(E2E_PROJECT)_web").IPAddress}}' $(E2E_PROJECT)-github-fake-1)" \
-	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime --env E2E_HARNESS=$(HARNESS) --env E2E_TOUR=$(E2E_TOUR) \
+	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime --env E2E_HARNESS=$(HARNESS) --env E2E_TOUR=$(E2E_TOUR) --env E2E_SANDBOX=$(E2E_SANDBOX) \
 	--volume "$(CURDIR):/work" --workdir /work/e2e mcr.microsoft.com/playwright:v1.58.2-noble
 
 e2e:
@@ -135,6 +173,16 @@ e2e-run: e2e-up
 	$(E2E_COMPOSE) exec -T worker sh -c 'getent hosts controller >/dev/null && ! getent hosts ui'
 	ui_ip="$$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(E2E_PROJECT)-ui-1)"; test -n "$$ui_ip" && \
 	docker run --rm --network $(E2E_PROJECT)_default curlimages/curl:8.11.1 sh -c "curl -sf --max-time 3 -o /dev/null http://controller:8080/healthz && ! curl -sk --max-time 3 -o /dev/null https://$$ui_ip/ui"
+ifeq ($(E2E_SANDBOX),1)
+	@# Every agent run starts a sandbox container, and none is left after its job.
+	@set -eu; events="$$(mktemp)"; docker events --filter type=container --filter event=start --filter "$(E2E_SANDBOX_LABEL)" --format '{{.Actor.Attributes.name}}' >"$$events" & watcher=$$!; \
+	  trap 'kill $$watcher 2>/dev/null || true; rm -f "$$events"' EXIT; \
+	  $(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test 01 02 03 --grep-invert "@after-restart|@github|@sign-in-off"'; \
+	  $(E2E_PLAYWRIGHT) npx playwright test --grep @github; \
+	  started="$$(wc -l <"$$events")"; echo "Sandbox containers started: $$started"; test "$$started" -ge 3 || { echo 'Expected a sandbox container for each agent run' >&2; exit 1; }; \
+	  left="$$(docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)") $$(docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)")"; \
+	  test -z "$$(echo $$left)" || { echo "Sandbox containers or networks left after their jobs: $$left" >&2; exit 1; }
+else
 	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert "@after-restart|@github|@sign-in-off"'
 	$(E2E_COMPOSE) restart controller worker
 	$(E2E_COMPOSE) up --detach --wait
@@ -142,23 +190,34 @@ e2e-run: e2e-up
 	$(E2E_PLAYWRIGHT) npx playwright test --grep @github
 	$(E2E_ENV) FACTORY_SIGN_IN=off $(E2E_COMPOSE_ARGS) up --detach --wait controller
 	$(E2E_PLAYWRIGHT) npx playwright test --grep @sign-in-off
+endif
 
 e2e-up:
+	@$(SANDBOX_CHECK)
 	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
-	docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
+	$(if $(filter 1,$(E2E_SANDBOX)),$(MAKE) --no-print-directory sandbox-agent-image SANDBOX_AGENT_IMAGE=$(E2E_SANDBOX_IMAGE))
+	$(if $(filter 1,$(E2E_SANDBOX)),set -e; $(call sandbox_init_args,$(E2E_SANDBOX_IMAGE), --gateway-upstream http://model:8080);) docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" --entrypoint /factory factory-agent-worker:local \
-		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --harness $(HARNESS) $(if $(filter pi,$(HARNESS)),--pi-dir e2e/pi) >/dev/null
+		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --harness $(HARNESS) $(if $(filter pi,$(HARNESS)),--pi-dir e2e/pi) $$sandbox_args >/dev/null
 	$(E2E_COMPOSE) up --build --detach --wait
 
 e2e-down:
+ifeq ($(E2E_SANDBOX),1)
+	@# Stop the Worker before removing its sandboxes, so it starts no more.
+	if [ -f "$(E2E_DIR)/.env" ]; then $(E2E_COMPOSE) stop worker; \
+	  docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)" | xargs -r docker rm --force; fi
+endif
 	if [ -f "$(E2E_DIR)/.env" ]; then $(E2E_COMPOSE) down --volumes --remove-orphans; fi
+ifeq ($(E2E_SANDBOX),1)
+	if [ -f "$(E2E_DIR)/.env" ]; then docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)" | xargs -r docker network rm; fi
+endif
 	rm -rf "$(E2E_DIR)"
 
 test:
 	go test ./...
 
-# Per-job sandbox images (no job uses them yet): the probe-mode helper and the
-# agent sandbox. test-sandbox-docker runs the Docker backend's integration
+# Per-job sandbox images: the probe-mode helper and the agent sandbox, which
+# sandbox mode runs. test-sandbox-docker runs the Docker backend's integration
 # tests against both, each pinned by its image ID, which needs Docker's
 # containerd image store; make test does not need Docker.
 SANDBOX_HELPER_IMAGE ?= factory-sandbox-helper:local
@@ -167,12 +226,13 @@ SANDBOX_AGENT_IMAGE ?= factory-sandbox-agent:local
 sandbox-helper-image:
 	docker build --quiet --target sandbox-helper --tag $(SANDBOX_HELPER_IMAGE) . >/dev/null
 
+# Without a provenance record, which holds the build time, rebuilding unchanged
+# sources keeps the image ID, so a running sandboxed stack keeps its pinned image.
 sandbox-agent-image:
-	docker build --quiet --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) . >/dev/null
+	docker build --quiet --provenance=false --target sandbox-agent --tag $(SANDBOX_AGENT_IMAGE) . >/dev/null
 
 test-sandbox-docker: sandbox-helper-image sandbox-agent-image
-	@set -eu; pin() { id="$$(docker image inspect --format '{{.Id}}' "$$1")"; ref="$${1%:*}@$$id"; \
-	  docker image inspect "$$ref" >/dev/null 2>&1 || { echo "Docker cannot find $$1 by its image ID; enable the containerd image store" >&2; return 1; }; echo "$$ref"; }; \
+	@set -eu; $(PIN_IMAGE); \
 	  helper="$$(pin '$(SANDBOX_HELPER_IMAGE)')"; agent="$$(pin '$(SANDBOX_AGENT_IMAGE)')"; \
 	  FACTORY_TEST_SANDBOX_IMAGE="$$helper" FACTORY_TEST_SANDBOX_AGENT_IMAGE="$$agent" go test ./internal/sandbox -run DockerIntegration -count=1 -v
 
@@ -234,7 +294,7 @@ clean:
 
 help:
 	@printf '%-20s %s\n' \
-		up 'Build and start Factory locally with Claude Code; HARNESS=pi PI_DIR=~/.pi/agent uses Pi; HARNESS=codex uses OpenAI Codex; HARNESS=opencode uses OpenCode; HARNESS=gemini uses Gemini CLI' \
+		up 'Build and start Factory locally with Claude Code; HARNESS=pi PI_DIR=~/.pi/agent uses Pi; HARNESS=codex uses OpenAI Codex; HARNESS=opencode uses OpenCode; HARNESS=gemini uses Gemini CLI; SANDBOX=on runs each job in a Docker sandbox (SANDBOX_IMAGE picks its image), SANDBOX=off turns it off' \
 		watch 'Run the stack with rebuild-on-change (after make up)' \
 		down 'Stop the stack and keep its data' \
 		logs 'Follow service logs' \
@@ -244,8 +304,8 @@ help:
 		frontend-check 'Build React dashboard assets and verify the checked-in assets are current' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
-		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port' \
-		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi, codex, opencode or gemini tests that agent' \
+		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port, the sandbox overlay' \
+		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi, codex, opencode or gemini tests that agent; SANDBOX=on tests the sandbox' \
 		e2e-up 'Start the end-to-end stack without running tests (for iterating on a spec)' \
 		e2e-down 'Remove the end-to-end stack and its runtime' \
 		e2e-tour 'Run the end-to-end suite and save screenshots of each step to .local/tour' \

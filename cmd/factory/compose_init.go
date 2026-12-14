@@ -11,7 +11,7 @@ import (
 	"github.com/leehosanganson/factory/internal/localstack"
 )
 
-const composeInitUsage = "usage: factory compose init [--runtime-dir DIR] [--env-file FILE] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials FILE] [--pi-dir DIR]"
+const composeInitUsage = "usage: factory compose init [--runtime-dir DIR] [--env-file FILE] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials FILE] [--pi-dir DIR] [--sandbox-image NAME@sha256:DIGEST --docker-gid GID [--gateway-upstream URL]]"
 
 func runCompose(args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "init" {
@@ -24,6 +24,9 @@ func runCompose(args []string, out io.Writer) error {
 	piDir := flags.String("pi-dir", "", "Pi agent directory to copy auth.json and models.json from")
 	harness := flags.String("harness", "claude", "Worker coding agents: claude, pi, codex, opencode, gemini, a comma list of them, or all")
 	claudeCredentials := flags.String("claude-credentials", "", "host path of a Claude Code credentials file to mount into the Worker")
+	sandboxImage := flags.String("sandbox-image", "", "run agents in the per-job Docker sandbox with this pinned agent image; omit to turn the sandbox off")
+	dockerGID := flags.Int("docker-gid", -1, "group ID that owns the Docker socket, for the sandboxed Worker")
+	gatewayUpstream := flags.String("gateway-upstream", "", "model API origin the sandbox's gateway calls instead of each provider's official API")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 {
 		return fmt.Errorf("%s", composeInitUsage)
 	}
@@ -37,6 +40,9 @@ func runCompose(args []string, out io.Writer) error {
 		PiDir:             *piDir,
 		Harness:           *harness,
 		ClaudeCredentials: *claudeCredentials,
+		SandboxImage:      *sandboxImage,
+		DockerGID:         *dockerGID,
+		GatewayUpstream:   *gatewayUpstream,
 		UID:               os.Getuid(),
 		GID:               os.Getgid(),
 	})
