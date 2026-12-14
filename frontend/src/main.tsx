@@ -25,6 +25,7 @@ import { NotebookReview, NotebookScreen, NotebooksPage, allowLeave, isNotebookRe
 import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { NotificationChoices, useDoneAlerts } from './alerts';
+import { InstallApp } from './install-app';
 import type { Thread, ThreadRequest } from './thread-board';
 
 // workStatus names one request's state in the words the board uses.
@@ -1115,6 +1116,7 @@ function App() {
             <p className="error" role="alert">
               {loginError}
             </p>
+            <InstallApp place="sign-in" />
           </section>
         </main>
       </>
@@ -1192,21 +1194,24 @@ function App() {
               ))}
             </nav>
           )}
-          {session.sign_in_off ? (
-            <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">
-              Sign-in is off on this computer
-            </span>
-          ) : (
-            <button
-              className="quiet"
-              type="button"
-              onClick={() => {
-                if (allowLeave()) void logout();
-              }}
-            >
-              Sign out
-            </button>
-          )}
+          <div className="topbar-account">
+            <InstallApp place="header" />
+            {session.sign_in_off ? (
+              <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">
+                Sign-in is off on this computer
+              </span>
+            ) : (
+              <button
+                className="quiet"
+                type="button"
+                onClick={() => {
+                  if (allowLeave()) void logout();
+                }}
+              >
+                Sign out
+              </button>
+            )}
+          </div>
         </header>
         <main>
           {setupNotice && (
