@@ -36,17 +36,38 @@ PI_SOURCE := $(if $(PI_DIR),$(shell cd "$(patsubst ~%,$(HOME)%,$(PI_DIR))" 2>/de
 HARNESS ?= claude
 CLAUDE_CREDENTIALS ?= $(HOME)/.claude/.credentials.json
 CLAUDE_LOGIN := $(if $(filter claude,$(HARNESS)),$(wildcard $(patsubst ~%,$(HOME)%,$(CLAUDE_CREDENTIALS))))
+# Public mode: FACTORY_PUBLIC=1 adds docker-compose.public.yaml (trusted
+# certificate, ports 80 and 443). A non-empty value in the environment wins;
+# otherwise the last FACTORY_PUBLIC line in .env counts. PUBLIC_CHECK refuses
+# any value other than empty, 0 or 1, so PUBLIC_MODE below only sees those.
+PUBLIC_MODE := $(or $(strip $(FACTORY_PUBLIC)),$(shell sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1))
+UP_COMPOSE := $(COMPOSE)$(if $(filter 1,$(PUBLIC_MODE)), -f docker-compose.yaml -f docker-compose.public.yaml)
+# docker-compose.public.yaml uses the !override tag, added in Compose 2.24.4.
+PUBLIC_CHECK = public="$${FACTORY_PUBLIC:-$$(sed -n 's/^FACTORY_PUBLIC=//p' .env 2>/dev/null | tail -n 1)}"; \
+	case "$$public" in \
+	""|0) ;; \
+	1) version="$$($(COMPOSE) version --short 2>/dev/null)"; version="$${version\#v}"; \
+	   if ! printf '2.24.4\n%s\n' "$$version" | sort -V -C; then echo "Public mode needs Docker Compose 2.24.4 or later; this is $${version:-an unknown version}." >&2; exit 2; fi; \
+	   bind="$${FACTORY_UI_BIND:-$$(sed -n 's/^FACTORY_UI_BIND=//p' .env 2>/dev/null | tail -n 1)}"; bind="$${bind:-127.0.0.1}"; \
+	   case "$$bind" in 127.*|localhost|::1) echo "Public mode with FACTORY_UI_BIND=$$bind is reachable only from this computer; set FACTORY_UI_BIND=0.0.0.0." >&2 ;; esac ;; \
+	*) echo 'FACTORY_PUBLIC must be 0 or 1 (no quotes).' >&2; exit 2 ;; \
+	esac
 
 up:
 	@if [ -n "$(PI_DIR)" ] && [ -z "$(PI_SOURCE)" ]; then echo "PI_DIR $(PI_DIR) is not a directory" >&2; exit 2; fi
+	@$(PUBLIC_CHECK)
 	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
 	docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" \
 		$(if $(PI_SOURCE),--volume "$(PI_SOURCE):/pi-source:ro") \
 		--entrypoint /factory factory-agent-worker:local compose init --harness $(HARNESS) \
 		$(if $(PI_SOURCE),--pi-dir /pi-source) $(if $(CLAUDE_LOGIN),--claude-credentials "$(abspath $(CLAUDE_LOGIN))")
-	env -u POSTGRES_PASSWORD $(COMPOSE) up --build --detach --wait
+	env -u POSTGRES_PASSWORD $(UP_COMPOSE) up --build --detach --wait
+ifeq ($(PUBLIC_MODE),1)
+	@name="$${FACTORY_UI_HOSTNAME:-$$(sed -n 's/^FACTORY_UI_HOSTNAME=//p' .env)}"; printf '\nFactory is running at https://%s/ui\n' "$$name"
+else
 	@port="$${FACTORY_UI_PORT:-$$(sed -n 's/^FACTORY_UI_PORT=//p' .env)}"; printf '\nFactory is running at https://localhost:%s/ui\n' "$${port:-8443}"
+endif
 	@if [ ! -e .local/factory-runtime/setup/web-passwords.json ]; then printf 'Open it to start.\n'; fi
 
 watch:
@@ -70,6 +91,9 @@ compose-check:
 	@POSTGRES_PASSWORD=check $(COMPOSE) --env-file /dev/null -f docker-compose.yaml config --format json \
 		| jq -e '[.services | to_entries[] | select(.value.ports) | .key] == ["ui"]' >/dev/null || { echo 'A service other than ui publishes a port' >&2; exit 1; }
 	@POSTGRES_PASSWORD=check $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.dev.yaml config --quiet
+	@# Public mode publishes only the UI, on ports 80 and 443 with the public Caddyfile, and tells the Controller.
+	@POSTGRES_PASSWORD=check FACTORY_UI_HOSTNAME=factory.example.com $(COMPOSE) --env-file /dev/null -f docker-compose.yaml -f docker-compose.public.yaml config --format json \
+		| jq -e '([.services | to_entries[] | select(.value.ports) | .key] == ["ui"]) and ([.services.ui.ports[] | .published] == ["80", "443"]) and (.services.ui.command | index("/etc/caddy/public.Caddyfile")) != null and .services.controller.environment.FACTORY_PUBLIC == "1"' >/dev/null || { echo 'docker-compose.public.yaml must publish only the ui ports 80 and 443 with the public Caddyfile and set FACTORY_PUBLIC for the Controller' >&2; exit 1; }
 	@# The desktop launcher's Compose file must match docker-compose.yaml except for
 	@# image references, which it pulls instead of building.
 	@normalize='{services: (.services | with_entries(.value |= del(.image, .build))), networks, volumes}'; \

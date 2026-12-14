@@ -175,6 +175,29 @@ func TestRunBootIDEntropyFailureStopsBeforeStoreOrListener(t *testing.T) {
 	}
 }
 
+func TestRunPublicModeWithoutAdminAccountStopsBeforeStoreOrListener(t *testing.T) {
+	config, _ := runtimeFixture(t)
+	t.Setenv("FACTORY_PUBLIC", "1")
+	t.Setenv("FACTORY_UI_HOSTNAME", "factory.example.com")
+	t.Setenv("FACTORY_ADMIN_USERNAME", "")
+	t.Setenv("FACTORY_ADMIN_PASSWORD_FILE", "")
+	storeOpened, listenerOpened := false, false
+	err := run(context.Background(), config, runtimeOptions{
+		OpenStore: func(restserver.Config) (restjobs.Store, error) {
+			storeOpened = true
+			return nil, errors.New("store must not open")
+		},
+		Listen: func(string, string) (net.Listener, error) {
+			listenerOpened = true
+			return nil, errors.New("listener must not open")
+		},
+	})
+	const want = "Factory will not start publicly without an admin account. Set FACTORY_ADMIN_USERNAME and FACTORY_ADMIN_PASSWORD_FILE."
+	if err == nil || err.Error() != want || storeOpened || listenerOpened {
+		t.Fatalf("run() error=%v store opened=%v listener opened=%v; want %q before runtime resources", err, storeOpened, listenerOpened, want)
+	}
+}
+
 func TestRunWorkersDisabledDoesNotRequireBootIDEntropy(t *testing.T) {
 	config, _ := runtimeFixture(t)
 	disabled := false
