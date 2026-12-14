@@ -11,12 +11,15 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 var (
@@ -136,6 +139,10 @@ type Request struct {
 	// Combine marks a notebook job that combines clashing changes. Only the
 	// Controller's combine route sets it; public admission refuses the field.
 	Combine *Combine `json:"combine,omitempty"`
+	// Sources names files in a notebook's sources folder that the agent is given to read and cite.
+	// The Controller checks each name when a notebook hand-off is admitted, and the Worker checks
+	// each file again before the agent starts.
+	Sources []string `json:"sources,omitempty"`
 }
 
 // Combine describes a combine job. Result is the job whose changes the job combines,
@@ -1984,6 +1991,13 @@ func normalizeAdmission(key string, request Request, maxTaskBytes int) (string, 
 		}
 		request.Combine = &combine
 	}
+	if request.Sources != nil {
+		sources, ok := normalizeSources(request.Sources)
+		if !ok {
+			return "", Request{}, ErrInvalidInput
+		}
+		request.Sources = sources
+	}
 	return key, request, nil
 }
 
@@ -2032,8 +2046,24 @@ func validText(value string, min, max int, allowWhitespaceControls bool) bool {
 	return true
 }
 
+// normalizeSources accepts 1 to projectsfolder.MaxHandOffSources distinct names that pass the source name rule,
+// the same rule the Controller and the Worker apply, and returns a copy.
+func normalizeSources(sources []string) ([]string, bool) {
+	if len(sources) == 0 || len(sources) > projectsfolder.MaxHandOffSources {
+		return nil, false
+	}
+	seen := make(map[string]bool, len(sources))
+	for _, source := range sources {
+		if !projectsfolder.ValidSourceName(source) || seen[source] {
+			return nil, false
+		}
+		seen[source] = true
+	}
+	return slices.Clone(sources), true
+}
+
 func sameRequest(a, b Request) bool {
-	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) {
+	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !slices.Equal(a.Sources, b.Sources) {
 		return false
 	}
 	if a.Issue == nil || b.Issue == nil {

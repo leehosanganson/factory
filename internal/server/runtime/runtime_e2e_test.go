@@ -365,7 +365,7 @@ func TestRESTServerBackupRestoreProcessE2E(t *testing.T) {
 	}
 	restoredTerminal := getProcessJob(t, client, restoredURL, terminal.ID, apiKey)
 	restoredHistory := getProcessHistory(t, client, restoredURL, terminal.ID, apiKey)
-	if restoredTerminal.Status != terminalBefore.Status || restoredTerminal.Request != terminalBefore.Request || restoredTerminal.Verification == nil || !reflect.DeepEqual(restoredTerminal.Verification, terminalBefore.Verification) || !reflect.DeepEqual(restoredHistory, terminalHistory) {
+	if restoredTerminal.Status != terminalBefore.Status || !reflect.DeepEqual(restoredTerminal.Request, terminalBefore.Request) || restoredTerminal.Verification == nil || !reflect.DeepEqual(restoredTerminal.Verification, terminalBefore.Verification) || !reflect.DeepEqual(restoredHistory, terminalHistory) {
 		t.Fatalf("restored terminal snapshot/evidence/history differs: before=%+v after=%+v beforeHistory=%+v afterHistory=%+v", terminalBefore, restoredTerminal, terminalHistory, restoredHistory)
 	}
 	replay, err := submitProcessJob(client, restoredURL, apiKey, "trusted", "backup-terminal", "backup-terminal-key")

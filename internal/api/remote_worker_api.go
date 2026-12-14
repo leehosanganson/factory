@@ -52,6 +52,9 @@ type remoteClaimRequest struct {
 	FolderProjects bool `json:"folder_projects,omitempty"`
 	// ChecksPresets is set by a Worker that understands checks_preset. Only then does the claim carry one, so older Workers never see the field they reject.
 	ChecksPresets bool `json:"checks_presets,omitempty"`
+	// NotebookSources is set by a Worker that copies a hand-off's sources for the agent. A hand-off with
+	// sources is never handed to a Worker without it, which would run the agent without them.
+	NotebookSources bool `json:"notebook_sources,omitempty"`
 	// ReadyAgents lists the named agents this Worker can run now. Only a
 	// Worker that sends it may claim with an agent selection.
 	ReadyAgents []string `json:"ready_agents,omitempty"`
@@ -161,6 +164,7 @@ type remoteRequestDTO struct {
 	Task            string                    `json:"task"`
 	Issue           *int                      `json:"issue,omitempty"`
 	IssueProvenance *remoteIssueProvenanceDTO `json:"issue_provenance,omitempty"`
+	Sources         []string                  `json:"sources,omitempty"`
 }
 
 type remoteIssueProvenanceDTO struct {
@@ -461,7 +465,17 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
-	jobRequest := remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: claim.Job.Request.Task, Issue: claim.Job.Request.Issue}
+	if len(claim.Job.Request.Sources) > 0 && !request.NotebookSources {
+		// An older Worker would run the hand-off without its sources, so the job fails here instead.
+		evidence := restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}
+		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, evidence); err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	jobRequest := remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: claim.Job.Request.Task, Issue: claim.Job.Request.Issue, Sources: claim.Job.Request.Sources}
 	if provenance := claim.Job.Request.IssueProvenance; provenance != nil {
 		jobRequest.IssueProvenance = &remoteIssueProvenanceDTO{Tracker: provenance.Tracker, SourceRepository: provenance.SourceRepository, IssueNumber: provenance.IssueNumber, Version: provenance.Version, URL: provenance.URL, Title: provenance.Title}
 	}

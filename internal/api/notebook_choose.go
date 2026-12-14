@@ -74,6 +74,9 @@ func (h *Handler) reviewResult(w http.ResponseWriter, r *http.Request, name stri
 	if combine := job.Request.Combine; combine != nil {
 		data = withReviewField(data, "combined", map[string]string{"request": combine.Request})
 	}
+	if len(job.Request.Sources) > 0 {
+		data = withReviewField(data, "sources", job.Request.Sources)
+	}
 	pending, err := h.pendingCombine(r.Context(), name, job)
 	if err != nil {
 		h.writeManagerError(w, err)
