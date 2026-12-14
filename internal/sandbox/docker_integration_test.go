@@ -70,7 +70,7 @@ func TestDockerIntegrationRoundTripInLockedDownContainer(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	bundle, err := sandbox.Run(ctx, d, job, project, t.TempDir())
+	bundle, err := sandbox.Run(ctx, d, job, treeFiles(t, project), t.TempDir())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}

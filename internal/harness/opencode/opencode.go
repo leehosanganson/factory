@@ -17,7 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
@@ -97,6 +96,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.WaitDelay = 2 * time.Second
 	events := &eventReader{}
 	cmd.Stdout = events
+	cmd.Stderr = task.Log
 	runErr := cmd.Run()
 	events.flush()
 
@@ -210,7 +210,7 @@ func (r Runner) checkChoice() error {
 	if !isProvider(r.Provider) {
 		return errors.New("invalid OpenCode provider")
 	}
-	if r.Model == "" || !restapi.ValidHarnessChoice(r.Model) {
+	if r.Model == "" || !harness.ValidChoice(r.Model) {
 		return errors.New("invalid OpenCode model")
 	}
 	return nil

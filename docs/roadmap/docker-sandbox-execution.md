@@ -2,7 +2,7 @@
 
 ## Status
 
-This is direction, not shipped behavior. The user decided it on 2026-12-14. The first three steps exist: the `internal/sandbox` package, which defines the sandbox interface, the frame format, and the checks on returned results, with an in-process fake for tests; a Docker backend with an in-image helper that runs a test-only harness; and the `internal/gateway` model gateway. Part of the fourth step exists too: `factory gateway`, which runs the gateway as a service with an admin API for per-attempt grants; a network of its own for each attempt, where the gateway is the only other container; gVisor selection; a host preflight; a sweep for leftovers; and the worker's `sandbox` settings. No job runs in a sandbox yet, and no worker uses these parts. The [REST server](../features/rest-server.md) guide and the [optional host-isolation reference](oci-sandbox-host-contract.md) still describe what ships today: Factory runs jobs as local processes and provides no sandbox.
+This is direction, not shipped behavior. The user decided it on 2026-12-14. The first three steps exist: the `internal/sandbox` package, which defines the sandbox interface, the frame format, and the checks on returned results, with an in-process fake for tests; a Docker backend with an in-image helper that runs a test-only harness; and the `internal/gateway` model gateway. Part of the fourth step exists too: `factory gateway`, which runs the gateway as a service with an admin API for per-attempt grants; a network of its own for each attempt, where the gateway is the only other container; gVisor selection; a host preflight; a sweep for leftovers; the worker's `sandbox` settings; and an agent sandbox image in which the helper runs Claude Code, Codex, OpenCode, or Pi through the gateway, with the snapshot that carries the job in and the checks and apply rules for the result that comes back (see [the agent sandbox](#the-agent-sandbox)). No job runs in a sandbox yet, and no worker uses these parts. The [REST server](../features/rest-server.md) guide and the [optional host-isolation reference](oci-sandbox-host-contract.md) still describe what ships today: Factory runs jobs as local processes and provides no sandbox.
 
 ## Decided direction
 
@@ -15,7 +15,7 @@ The artifact rules follow the worker-to-pod protocol in the [Kubernetes executio
 
 ## Interface
 
-A `Sandbox` starts runs. Each `Start(ctx, job, snapshot)` creates a new sandbox for one job attempt and returns a `Handle`. The job context is the job ID, the attempt generation, the prompt, and, for a run with model access, the attempt's own network, the gateway's URL on it, and an attempt-scoped gateway token. It never carries a provider key. `Start` reads the whole snapshot frame before it returns, and `ctx` bounds only the start.
+A `Sandbox` starts runs. Each `Start(ctx, job, snapshot)` creates a new sandbox for one job attempt and returns a `Handle`. The job context is the job ID, the attempt generation, and, for a run with model access, the attempt's own network, the gateway's URL on it, and an attempt-scoped gateway token. It never carries a provider key. The prompt and the rest of the job travel inside the snapshot; see [the agent sandbox](#the-agent-sandbox). `Start` reads the whole snapshot frame before it returns, and `ctx` bounds only the start.
 
 A `Handle` has three operations:
 
@@ -60,28 +60,29 @@ The reader treats every frame as untrusted. The writer applies the same rules, s
 | Notebook output | `notebook/` |
 | Logs | `logs/` |
 | Evidence | `evidence/` |
+| Agent state for the next job on the thread | `state/` |
 
 | Limit | Snapshot | Result |
 | --- | --- | --- |
-| Entries, files and directories | 100,000 | 1,000 |
-| One file | 100 MiB | 8 MiB |
-| All files | 2 GiB | 32 MiB |
+| Entries, files and directories | 100,000 | 10,000 |
+| One file | 100 MiB | 16 MiB |
+| All files | 1 GiB | 64 MiB |
 | Path length | 4,096 bytes | 1,024 bytes |
 
-The tar stream itself is also capped: the total file limit plus a fixed allowance per entry for headers, padding, and long names. Oversized archive metadata is therefore rejected as a limit. The per-file result cap matches the 8 MiB job download cap, and the snapshot entry count and total match the recovery bundle caps; the other values are new. Both are starting values to tune with real projects.
+The tar stream itself is also capped: the total file limit plus a fixed allowance per entry for headers, padding, and long names. Oversized archive metadata is therefore rejected as a limit. The snapshot entry count matches the recovery bundle cap. The snapshot total is 1 GiB so that it fits, extracted, in the default 2 GiB scratch space beside the agent's own files. The result limits were raised for the agent sandbox: a result now carries whole changed files and the agent's session state, which for Codex and OpenCode is a few small databases. All are starting values to tune with real projects.
 
 The reader extracts into a new private directory under a parent the caller chooses. It creates each file with exclusive-create and no-follow flags. Files are extracted before the trailing digest is checked, so on any error, including a digest mismatch, it removes that directory and the caller never sees it; a rejected or truncated frame leaves nothing behind. The caller owns the directory and applies or moves its contents.
 
 ## What is wired
 
-Nothing in the job path uses `internal/sandbox` yet. Jobs still run through the local and remote worker paths described in [execution modes](execution-modes.md). The fake backend runs a Go function in a goroutine with its own directory, using the same frames a real backend would. It isolates nothing and exists for tests. The Docker backend, its helper image, the model gateway and `factory gateway`, attempt networks, the preflight, the sweep, and the worker's `sandbox` settings are built and tested, but no worker uses them and no Compose service starts the gateway.
+Nothing in the job path uses `internal/sandbox` yet. Jobs still run through the local and remote worker paths described in [execution modes](execution-modes.md). The fake backend runs a Go function in a goroutine with its own directory, using the same frames a real backend would. It isolates nothing and exists for tests. The Docker backend, the helper and agent sandbox images, the snapshot builder, the result checks and apply rules, the model gateway and `factory gateway`, attempt networks, the preflight, the sweep, and the worker's `sandbox` settings are built and tested, but no worker uses them and no Compose service starts the gateway.
 
 ## Steps
 
 1. **Interface and rules (built).** The `Sandbox` interface, the frame format, bundle validation, and the fake backend, with tests for a round trip, each rejection, limits before extraction, cancel and cleanup, and malformed frames.
 2. **Docker backend (built).** One fresh container per job from a digest-pinned image. A fixed helper in the image reads the snapshot frame on standard input with the same reader and writes the result frame on standard output with the same writer. The container runs as a non-root user with a read-only root filesystem, all capabilities dropped, no new privileges, CPU, memory, process, and scratch-space limits, and no network. Factory labels each container with its job and attempt, and cleanup removes only containers that carry the expected labels. Tests use a helper-only harness, since there is no model access yet. [The Docker backend](#the-docker-backend) describes what was built.
 3. **Model gateway (built, not wired).** A trusted reverse proxy outside the sandbox holds the model API keys and accepts bounded model requests tied to one job attempt through a token. The Docker backend can attach a container to an internal network where the gateway is the only other endpoint and pass it the gateway URL and token. Nothing starts the gateway or issues tokens in the job path yet. [The model gateway](#the-model-gateway) describes what was built.
-4. **Wire the job path.** The sandbox is the worker's normal way to run native-harness jobs. If the sandbox cannot start, the job fails rather than falling back to a local process. The worker applies the validated patch or notebook output to its own workspace, runs checks, and publishes as it does today. The gateway service, attempt networks, the preflight, the sweep, and the worker settings are built ([the gateway service](#the-gateway-service), [attempt networks](#attempt-networks), [preflight and sweep](#preflight-and-sweep)); the agent image and the wiring into the worker are not.
+4. **Wire the job path (parts built).** The sandbox is the worker's normal way to run native-harness jobs. If the sandbox cannot start, the job fails rather than falling back to a local process. The worker applies the validated patch or notebook output to its own workspace, runs checks, and publishes as it does today. Jobs on the same project run one after another. The gateway service, attempt networks, the preflight, the sweep, and the worker settings are built ([the gateway service](#the-gateway-service), [attempt networks](#attempt-networks), [preflight and sweep](#preflight-and-sweep)), and so are the agent sandbox image, the helper's agent mode, the snapshot builder, and the result apply rules ([the agent sandbox](#the-agent-sandbox)); the wiring into the worker is not.
 5. **Automatic gVisor (built, not wired).** The preflight uses the gVisor runtime (`runsc`) when the daemon has it, and an operator who requires it can make the worker refuse to start without it. See [preflight and sweep](#preflight-and-sweep).
 
 ## The Docker backend
@@ -102,14 +103,14 @@ Each `Start` runs `docker run --interactive --rm` with these flags, in this orde
 | `--label=factory.sandbox.run=<run>` | This one run. |
 | `--user=65532:65532` | Non-root. |
 | `--read-only` | Read-only root filesystem. |
-| `--tmpfs=/work:rw,noexec,nosuid,nodev,size=<bytes>,mode=0700,uid=65532,gid=65532` | The only writable path. Default 1 GiB. |
+| `--tmpfs=/work:rw,noexec,nosuid,nodev,size=<bytes>,mode=0700,uid=65532,gid=65532` | The only writable path. Default 2 GiB, and it must be smaller than the memory cap. |
 | `--cap-drop=ALL` | No capabilities. |
 | `--security-opt=no-new-privileges` | No privilege gain through exec. |
 | `--network=none` | Loopback only. A run with gateway access gets `--network=<its attempt network>` instead; see [attempt networks](#attempt-networks). |
 | `--env=<name>` | Only with gateway access: exactly `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_BASE_URL`, and `OPENAI_API_KEY`, in that order, by name only. |
 | `--ipc=private` | Its own shared-memory namespace, even if the daemon defaults to shareable. |
 | `--pids-limit=<n>` | Default 256. |
-| `--memory=<bytes>` and `--memory-swap=<same bytes>` | Default 2 GiB, no swap. The tmpfs counts against it. |
+| `--memory=<bytes>` and `--memory-swap=<same bytes>` | Default 4 GiB, no swap. The tmpfs counts against it, so `NewDocker` refuses a scratch size that is not smaller. |
 | `--cpus=<n>` | Default 1. |
 | `--log-driver=none` | The result frame is not copied into daemon logs on the host. |
 
@@ -128,13 +129,13 @@ The image follows, then `--job-id=<job ID> --generation=<n>` for the helper. The
 
 `Cleanup` stops the run, waits for the CLI, and lists containers with `docker ps --all` filtered on all of its labels: the fixed label, the worker when set, the job, the attempt, and the run. It removes each listed container with `docker rm --force`. A container that is already gone, or that `--rm` is already removing, is listed again after a short wait. Cleanup succeeds once the listing is empty, so it can be called any number of times, and it fails if the container is still listed after about 5 seconds. It never removes a container that lacks any of these labels, including one from another run of the same job and attempt.
 
-The helper is `cmd/factory-sandbox-helper`, a separate command rather than a `factory` subcommand, so the image holds only this program and its frame code, not the CLI and its server, provider, and credential code. It reads the snapshot frame with `ReadBundle` and snapshot limits into `/work`, runs the harness on it, and writes the result frame with `WriteBundle` and result limits. It writes nothing else to standard output and exits non-zero on any error. The harness is a `sandbox.HarnessFunc` variable in the helper. The harness calls no model: it writes `patch/snapshot.sha256`, a checksum line per snapshot file, and `logs/run.txt`, which reports the job and attempt, the file count, the user ID, whether the root filesystem is read-only, whether an outside address is unreachable, whether a public DNS name resolves, the network interfaces, and each environment variable's name with a SHA-256 of its value. When the gateway variables are set, it also sends one small request to each gateway route with the token and records the status and reply in `logs/gateway-anthropic.txt` and `logs/gateway-openai.txt`. The prompt is not passed into the sandbox yet.
+The helper is `cmd/factory-sandbox-helper`, a separate command rather than a `factory` subcommand, so the image holds only this program, its frame code, and Factory's agent runners, not the CLI and its server, provider, store, and credential code. It reads the snapshot frame with `ReadBundle` and snapshot limits into `/work`, runs a harness on it, and writes the result frame with result limits. It writes nothing else to standard output and exits non-zero on any error. `--harness` selects the harness: `probe`, the default, or `agent`, described in [the agent sandbox](#the-agent-sandbox). The probe harness calls no model: it writes `patch/snapshot.sha256`, a checksum line per snapshot file, and `logs/run.txt`, which reports the job and attempt, the file count, the user ID, whether the root filesystem is read-only, whether an outside address is unreachable, whether a public DNS name resolves, the network interfaces, and each environment variable's name with a SHA-256 of its value. When the gateway variables are set, it also sends one small request to each gateway route with the token and records the status and reply in `logs/gateway-anthropic.txt` and `logs/gateway-openai.txt`.
 
-The `sandbox-helper` Dockerfile target builds the helper from only `go.mod`, the helper, and `internal/sandbox`, and copies it into `gcr.io/distroless/static-debian13:nonroot`, the base the controller image already uses, running as `65532:65532`. The existing images are unchanged. `make sandbox-helper-image` builds it as `factory-sandbox-helper:local`.
+The `sandbox-helper` Dockerfile target builds the helper from `go.mod`, the helper, and `internal`, and copies it into `gcr.io/distroless/static-debian13:nonroot`, the base the controller image already uses, running as `65532:65532`. The existing images are unchanged. `make sandbox-helper-image` builds it as `factory-sandbox-helper:local`.
 
-Unit tests use the test binary as a fake docker CLI, so `make test` needs no Docker. They check the exact run arguments and labels, including the runtime and worker label, the digest-only image rule, the job ID rule, failure on a non-zero exit with a valid frame, a truncated frame, an oversized stream, cancel, the end of `Wait`'s context, the run and idle timeouts, a snapshot that is never read, idempotent cleanup, a container that is already gone, and that cleanup leaves containers with other labels alone. `make test-sandbox-docker` builds the helper image, pins it by its image digest, and runs integration tests against real containers. They check a round trip through `sandbox.Run` with its result files, that the container ran as user 65532 with a read-only root filesystem, an unreachable network, and only the loopback interface, a non-zero helper exit, cancel, and that no container with the job's label remains. Pinning a locally built image by its image ID works with Docker's containerd image store; with the classic image store a local build has no digest reference, so the test needs an image pushed to a registry and pinned by that digest.
+Unit tests use the test binary as a fake docker CLI, so `make test` needs no Docker. They check the exact run arguments and labels, including the runtime and worker label, the digest-only image rule, the job ID rule, failure on a non-zero exit with a valid frame, a truncated frame, an oversized stream, cancel, the end of `Wait`'s context, the run and idle timeouts, a snapshot that is never read, idempotent cleanup, a container that is already gone, and that cleanup leaves containers with other labels alone. `make test-sandbox-docker` builds the helper and agent sandbox images, pins each by its image ID, and runs integration tests against real containers. They check a round trip through `sandbox.Run` with its result files, that the container ran as user 65532 with a read-only root filesystem, an unreachable network, and only the loopback interface, a non-zero helper exit, cancel, and that no container with the job's label remains. Pinning a locally built image by its image ID works with Docker's containerd image store; with the classic image store a local build has no digest reference, so the test needs an image pushed to a registry and pinned by that digest.
 
-Not built yet: a model-backed harness, a way into the sandbox for the prompt, image distribution beyond the preflight's pull, and any wiring into the job path.
+Not built yet: image distribution beyond the preflight's pull, and any wiring into the job path. The model-backed harness and the prompt are in [the agent sandbox](#the-agent-sandbox).
 
 ## The model gateway
 
@@ -244,7 +245,7 @@ The first version supports Claude Code, Codex, OpenCode, and Pi. Gemini CLI is n
 | OpenCode | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` | the provider's `baseURL`: `<gateway>/anthropic/v1` or `<gateway>/openai/v1` | `/v1/messages`, or `/v1/responses` and `/v1/chat/completions` |
 | Pi | a key in its `models.json` provider | `baseUrl` in `models.json`: `<gateway>/openai/v1` with `api` `openai-completions`, or `<gateway>/anthropic` with `anthropic-messages` | `/v1/chat/completions`, or `/v1/messages` |
 
-These paths come from Factory's end-to-end fake model and its Pi `models.json` and are all in the gateway's allowlist, so the allowlist needs no change. They have not been checked against each real CLI through the gateway yet. The agent image's harness must set each agent's variables or config from the four gateway variables.
+These paths come from Factory's end-to-end fake model and its Pi `models.json` and are all in the gateway's allowlist, so the allowlist needs no change. The agent sandbox's helper sets each agent's key and base URL from the four gateway variables; see [agent mode](#agent-mode). For Codex it sets the runner's `HTTPOnly`, which defines a `factory` provider for the base URL with `wire_api="responses"` and `supports_websockets=false`: Codex's built-in OpenAI provider opens a websocket first and does not fall back, and the gateway refuses upgrades. Each real CLI in the agent image reaches the gateway fixture with the token; no turn has been run against a real model. A Gemini job fails closed: its job file is refused before the sandbox starts.
 
 Claude subscription login (`CLAUDE_CODE_OAUTH_TOKEN` or a credentials file) is not part of the gateway and stays a self-host option outside the sandbox.
 
@@ -256,25 +257,79 @@ Unit tests use `httptest` for the client and the upstream. They cover the real k
 
 A second real-Docker test runs `factory gateway` as a container from the helper image, with the factory binary built by the test and mounted read-only, and a fake provider (`internal/sandbox/testdata/netprobe`) on the gateway's loopback. The gateway's admin API listens on its fixed address on a control network, as in Compose. The test issues each of two attempts a grant with its own fake key through the admin API, gives each an attempt network, and shows that each sandbox reaches both gateway routes and the fake provider gets that attempt's key. A listener on one attempt network cannot be reached from the other by name or by address, while a container on its own network can reach it. A sandbox cannot reach the admin API by the gateway's name, its attempt-network address, or the admin address, while a wildcard listener in the gateway's network namespace, the control, answers. Sandboxes have IPv6 off and cannot reach the host, as described under [attempt networks](#attempt-networks). The sweep removes only this worker's containers and networks, leaving another worker's, and the preflight passes against the real daemon and gateway. The gateway's log holds no key, token, or admin secret.
 
+## The agent sandbox
+
+This is part of step 4. It runs a real agent in the Docker backend's container, through the gateway, and brings its work back. Nothing in the job path uses it yet.
+
+### The snapshot
+
+`sandbox.BuildSnapshot(ctx, project, spec, stateDir, scratch)` builds the list of files to send. It sends the project as a plain tree with no `.git`: exactly the files `git ls-files -z --cached --others --exclude-standard` lists, so ignored files such as `.env` stay behind. It skips and lists symlinks, submodules and nested repositories, files that are not regular, unsafe names, and any path with a `.git` component in any letter case. A project that already has a `.factory-job` path is refused. The job folder `.factory-job/` then carries `job.json` and, under `state/`, the thread's agent state from earlier jobs.
+
+`job.json` is a `JobSpec`, decoded strictly: version 1, the mode (`agent`, or `validate` to check that the agent can reach its model), the adapter and provider, the model, the prompt (up to 1 MiB), whether to resume the thread's conversation, the reply limit, and the checks. Each check has a name, an argument list, an advisory flag, and a timeout of up to an hour; a job has up to 32 checks, all advisory or all configured. The adapter and provider must be one of Claude Code with Anthropic, Codex with OpenAI, or OpenCode or Pi with either; Gemini is refused. The prompt is no longer a field of `sandbox.Job`.
+
+### Agent mode
+
+The `sandbox-agent` image runs the helper with `--harness=agent`. The helper moves the job folder out of the snapshot, so the agent never sees it, and moves the project to `/work/project`, a fixed path because agents key their sessions by directory. It makes `/work/home` and `/work/tmp`, writes a Git identity in HOME, and turns the project into a Git work tree whose repository lives outside it (`git init --separate-git-dir`) with one baseline commit, without hooks or the file-system monitor. It then records each file's SHA-256 and executable bit and runs the agent through Factory's own runner for the adapter, with the token in place of a key:
+
+| Adapter | What the helper sets |
+| --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR` in the job's state, and the token as the runner's API key. The base URL comes from `ANTHROPIC_BASE_URL`. |
+| Codex | The token as `CODEX_API_KEY`, `OPENAI_BASE_URL` as the base URL, and `HTTPOnly`. The runner keeps `CODEX_HOME` in the job's state. |
+| OpenCode | The provider, the token as the provider's key, and the base URL in `OPENCODE_CONFIG_CONTENT`. The runner keeps OpenCode's HOME in the job's state. |
+| Pi | `models.json` and `settings.json` in `/work/home/.pi/agent`, mode 0600, and `PI_CODING_AGENT_DIR` pointing there. Pi's sessions go to the job's state. |
+
+When the job resumes and the agent reports that the saved conversation is gone, the helper starts a new one, as the worker does today. When the agent finishes, the helper compares the project with the recorded state, whatever the agent did with Git, using the same `git ls-files` rule as the snapshot. Checks then run in the project, each in its own process group with only `PATH`, `HOME`, `TMPDIR`, and `PWD` in its environment, so the token is not passed to them. That does not keep it from them: a check runs as the same user as the helper and could read the helper's environment through `/proc`, so the token's limits (one attempt, a budget, the gateway only) are what bound a check that finds it. Configured checks run before the changes are taken, so their changes come back, and the first failure stops the rest; advisory checks run after the changed files are read, so theirs do not. A check whose program is not in the image ends `not_completed` with `missing_tool`, one that cannot start `cannot_run`, one that runs too long `timeout`, and one after a failed configured check `not_run`.
+
+The helper makes itself the parent of whatever the agent and the checks leave running (`PR_SET_CHILD_SUBREAPER`), and after the agent and after each group of checks it kills every such process and waits for it. It holds the result in memory and writes the result folder only at the end, after removing whatever is already there, so nothing the agent started can add to the result or change a file after it was read. It reads each returned file through `os.Root` with `O_NOFOLLOW` and checks the open file, so a file or folder swapped for a link is refused, never followed; a refused patch file fails the helper.
+
+### The result
+
+An agent that fails is not a helper failure: the helper still exits 0 and returns its status, logs, and state, with no patch and no reply. A result holds:
+
+| Path | Content |
+| --- | --- |
+| `patch/files/<path>` | Each changed or added project file, whole, with its executable bit. |
+| `patch/deleted.txt` | Deleted project paths, one per line. |
+| `evidence/status.json` | `succeeded`, or `failed` with a fixed reason (`agent_failed`, `result_too_large`, `token_in_changes`, or the validation reasons), what was skipped (up to 1,000 paths and 256 KiB of them), whether the reply was cut, whether the state was dropped, and how many state files were withheld for holding the token. |
+| `evidence/reply.txt` | The agent's reply, on success only, within the reply limit. |
+| `evidence/checks.json` | Each check's name and outcome, using the job evidence values `passed`, `failed`, and `not_completed`. |
+| `logs/agent.txt`, `logs/checks.txt` | The agent's standard error and the checks' output, up to 1 MiB each. |
+| `state/...` | The agent's state for the next job on the thread: regular files only, since agents remake their links on each run. |
+
+The helper removes the token from the reply and logs, and scans every returned file and name for it. When a changed file, its name, or a skipped path holds the token, the run fails with `token_in_changes` and returns no patch, no reply, and no skipped paths, but keeps its logs, checks, and state. A state file that holds the token is withheld and counted in `state_withheld`; the rest of the state comes back. When the changes, including the deleted list, do not fit the result limits, the run fails with `result_too_large` and returns no patch. State that does not fit or cannot be read is dropped as a whole and reported with `state_dropped`.
+
+What the real agents keep in state was measured by running each one in the image against the gateway fixture, with no real model: the fixture's fake provider does not answer in a model protocol, so every turn ended `agent_failed`, and a completed turn may write more. Claude Code wrote `.claude.json`, a backup of it, a plugin store entry, and its session transcript under `claude-config/`, plus `claude-session-id`. Codex wrote about 80 files under `codex-home/`: SQLite databases with their write-ahead logs (state, logs, goals, memories, queue, thread history), its session rollout, its bundled system skills, lock files, and an installation ID. OpenCode, with either provider, wrote its database, its log, a snapshot Git folder per project, and lock files under `opencode-home/`. Pi wrote its thread file. No returned file, in state or elsewhere, held the token, its last 20 characters, or the real key, before or after the scan was added, so `state_withheld` was 0 for every agent.
+
+The result frame is at most 108,074,095 bytes (about 103 MiB) with tar headers, long-name records, and padding. The Docker backend streams it into an unlinked temporary file in the worker's temporary folder, not memory, and `ReadBundle` extracts it as a stream, so the worker's memory does not grow with the result. The helper holds the patch and the state in memory, up to the 64 MiB total, before it writes them. `sandbox.ReadResult` validates the evidence: every value is bounded and from a fixed set, and a reply is allowed only on success. `sandbox.ApplyPatch` applies the patch to a project. It checks every path first and refuses any path in `.git` or `.factory-job`, in any letter case, and any path both written and deleted. That first check covers path syntax only: what is on disk is checked file by file as the patch is applied, so a link, a file where a folder should be, or a nested repository stops it part way, and the caller then discards the target. It never writes or deletes through a link, into a nested repository, or over anything that is not a regular file, and it writes each file through a temporary file and a rename, as 0644 or 0755. Nothing else may write to the target meanwhile, so the wiring applies into a fresh worktree. `sandbox.ReplaceState` swaps the thread's state folder for the returned one and keeps the old one if that fails. The returned state was written inside the sandbox, so it must only ever feed sandboxed runs.
+
+### The image
+
+The `sandbox-agent` Dockerfile target is `node:24-alpine` with Git, ripgrep, fd, and tini, the agents at the agent worker's versions (Claude Code 2.1.337, Codex 0.175.0, OpenCode 1.19.6, Pi 1.3.0; not Gemini CLI), and the helper. It runs as 65532:65532 with HOME at `/work/home`, and `/tmp` is a link to `/work/tmp`, because the root file system is read-only and Codex and OpenCode get no `TMPDIR`. tini is the first process; the helper itself stops the processes agents leave behind. The agent versions are Dockerfile build arguments shared with the agent worker image. It is 2.87 GB, against 3.01 GB for the agent worker image. `make sandbox-agent-image` builds it as `factory-sandbox-agent:local`. The image has no compilers or language toolchains beyond Node, so most project checks end `missing_tool` in it.
+
+All four agents start, reach the gateway with the token, and keep their state under the backend's flags, including the `noexec` scratch space: they run from the read-only image, and Codex's helper links in `CODEX_HOME` point back into it. `noexec` does stop a project's own programs. In the image, `./run.sh` and `node_modules/.bin/<tool>` fail with `Permission denied`, and so would a test binary that `go test` builds in scratch space, while `sh run.sh` and `node` scripts run. Because the agent can already run any code through an interpreter, `noexec` does not contain it; it only breaks builds and checks. The proposal is to drop `noexec` from the scratch tmpfs and keep `nosuid` and `nodev`, decided with the wiring step.
+
+### Tests
+
+Unit tests need no Docker. They cover the snapshot's file rule and what it skips, the job file's validation, the result evidence's validation, every apply rule, the state swap, and, in the helper, each adapter's environment and arguments with a fake agent per adapter (including Pi's `models.json`, with no real key written), changes against the baseline after the agent commits, a new conversation when the saved one is gone, an agent failure, a result too large, state too large to return, a `.factory-job` folder the agent made, checks of each outcome, the token absent from what checks are given and from the result, a run failed with `token_in_changes`, a state file withheld for the token, processes the agent left running being stopped, and a changed file or a folder on its path swapped for a link not being followed. The state swap's restore of the old state when the swap fails is tested by failing the rename. `make test-sandbox-docker` builds both images and runs real containers: for each of the four agents, with a fake agent in their place that calls the gateway fixture, two jobs on one thread through `sandbox.Run`, with the reply coming back from the fake provider through the gateway, a changed, an added, and a deleted file applied, the agent's link skipped and listed, a check that passes and one whose tool is missing, and the state returned by the first job resumed by the second. Another test cancels a run while the agent is working and checks that the container is gone. A CI job runs `make test-sandbox-docker` on Linux after switching Docker to its containerd image store, which the tests need to pin each image by its ID.
+
 ## What later steps need from the Docker backend
 
-- A model-backed harness behind the helper's `harness` seam in an agent image, with the prompt passed in, for example inside the snapshot, and each agent's key and base URL set from the four gateway variables.
-- Wiring into the remote worker: load the `sandbox` settings and the admin secret; run the preflight and the sweep at start and refuse to start when the preflight fails; per attempt, create the attempt network, issue a grant with an expiry no later than the run timeout and the configured budget, run `sandbox.Run`, then revoke the grant and remove the network whatever the outcome; fail the job when the sandbox cannot start; and apply the validated result to the worker's workspace.
+- Steps 3 and 4 so far delivered the gateway and its service, attempt networks, the preflight and sweep, the worker settings, and, in the agent sandbox image, the model-backed harness with the prompt inside the snapshot.
+- Wiring into the remote worker: load the `sandbox` settings and the admin secret; run the preflight and the sweep at start and refuse to start when the preflight fails; per attempt, build the snapshot from the job's worktree and the thread's state, and the job file from the job's harness choice and checks, create the attempt network, issue a grant with an expiry no later than the run timeout and the configured budget, run `sandbox.Run`, then revoke the grant and remove the network whatever the outcome; fail the job when the sandbox cannot start; apply the validated result to a fresh worktree, since a patch may replace an ignored file the worker keeps there; and keep the sandbox's returned state apart from any state a native harness reads.
 - Where the per-grant keys come from: the Controller's saved AI model keys, sent per attempt, or static key files on the gateway.
 - A Compose service or deployment guide that runs `factory gateway` on a network with a route to the providers, not inside the worker that controls Docker.
-- The tmpfs is `noexec`, which an agent that builds and runs programs in its scratch space will need lifted.
+- Deciding the `noexec` proposal in [the image](#the-image): the tmpfs is `noexec`, which an agent that builds and runs programs in its scratch space will need lifted. The memory cap must stay larger than the scratch size, because tmpfs pages count against it.
 
 ## Open decisions
 
 - Model-token budgets. Counting input and output tokens means parsing each provider's usage, including streamed events, and a request can overrun a budget before its usage is known.
 - Gemini through the gateway; see [which harnesses can use it](#which-harnesses-can-use-it).
+- Dropping `noexec` from the scratch space; see [the image](#the-image).
+- Which toolchains the agent sandbox image carries, or how a project chooses an image, so that its checks can run there.
+- The website check is not part of `job.json` yet.
 - Whether the gateway should accept an outbound proxy for operators who need one. It ignores proxy environment variables today.
 - The preflight checks the daemon's seccomp setting, not each container's profile; a daemon with a custom default profile is trusted as configured.
-- `--init` and a `--ulimit nofile` cap, once a real agent starts child processes inside the sandbox.
-- The default scratch space (1 GiB) is smaller than the snapshot limit (2 GiB); a larger snapshot fails closed. The wiring step should size them together.
-- The real-Docker cancel test races a fast helper; a helper mode that waits would prove a long-running container is killed.
+- A `--ulimit nofile` cap. The agent image runs tini as its first process, and the helper stops the processes agents and checks leave behind.
 - A `Cancel` after a run already finished successfully does not change the result `Wait` returns.
-- How the agent's reply text and the logs of a failed run come back. Today `Wait` returns a result only when the run succeeds.
-- Whether the snapshot is a plain tree or includes Git history, and whether the patch is made inside the sandbox or by the worker from the returned tree.
 - Whether to reject names that differ only by letter case, which matters for macOS workers.
 - Whether staging files are synced to disk before the result is applied.

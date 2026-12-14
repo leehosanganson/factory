@@ -3,6 +3,8 @@ package harness
 import (
 	"context"
 	"errors"
+	"io"
+	"regexp"
 	"sync"
 )
 
@@ -21,7 +23,16 @@ type Task struct {
 	Prompt     string
 	ReplyLimit int
 	Resume     bool
+	// Log receives the agent's diagnostic output (its standard error). Nil
+	// discards it.
+	Log io.Writer
 }
+
+var choicePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
+
+// ValidChoice reports whether id is a bounded provider or model ID, not a URL
+// or command. Adapters check it before passing a choice as an argument.
+func ValidChoice(id string) bool { return choicePattern.MatchString(id) }
 
 type Reply struct {
 	Text      string

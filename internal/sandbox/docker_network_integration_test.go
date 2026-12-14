@@ -145,7 +145,7 @@ func TestDockerIntegrationAttemptNetworks(t *testing.T) {
 			}
 			secrets = append(secrets, key, issued.Token)
 			job.Gateway = sandbox.GatewayAccess{Network: network.Name, URL: "http://" + s.name + ":8080", Token: issued.Token}
-			bundle, err := sandbox.Run(ctx, d, job, t.TempDir(), t.TempDir())
+			bundle, err := sandbox.Run(ctx, d, job, nil, t.TempDir())
 			if err != nil {
 				t.Fatalf("Run on network %s: %v", network.Name, err)
 			}

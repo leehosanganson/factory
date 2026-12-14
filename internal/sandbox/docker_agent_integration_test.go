@@ -1,0 +1,231 @@
+package sandbox_test
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/sandbox"
+)
+
+// agentTestImage is the agent sandbox image with testdata/fake-agent installed
+// as each agent ahead of the real ones on PATH, so no test calls a real model. make
+// test-sandbox-docker sets FACTORY_TEST_SANDBOX_AGENT_IMAGE to the agent image,
+// pinned by digest.
+func agentTestImage(t *testing.T) string {
+	t.Helper()
+	base := os.Getenv("FACTORY_TEST_SANDBOX_AGENT_IMAGE")
+	if base == "" {
+		t.Skip("FACTORY_TEST_SANDBOX_AGENT_IMAGE is not set; run make test-sandbox-docker")
+	}
+	source, err := os.ReadFile("testdata/fake-agent/agent.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakes := filepath.Join(t.TempDir(), "fake-agents")
+	if err := os.Mkdir(fakes, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"claude", "codex", "opencode", "pi"} {
+		if err := os.WriteFile(filepath.Join(fakes, name), source, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := exec.Command("docker", "image", "inspect", "--format={{range .Config.Env}}{{println .}}{{end}}", base).Output()
+	if err != nil {
+		t.Fatalf("inspect the agent image: %v", err)
+	}
+	path := ""
+	for _, entry := range strings.Split(string(out), "\n") {
+		if value, ok := strings.CutPrefix(entry, "PATH="); ok {
+			path = value
+		}
+	}
+	suffix := randomHex(t)
+	builder := "factory-sandbox-agent-build-" + suffix
+	tag := "factory-sandbox-agent-test:" + suffix
+	dockerOK(t, nil, "create", "--pull=never", "--name="+builder, "--label=factory.sandbox.test="+suffix, base)
+	defer dockerCleanup(t, "rm", "--force", builder)
+	dockerOK(t, nil, "cp", fakes, builder+":/opt/fake-agents")
+	dockerOK(t, nil, "commit", "--change=ENV PATH=/opt/fake-agents:"+path, builder, tag)
+	t.Cleanup(func() { dockerCleanup(t, "image", "rm", tag) })
+	id, err := exec.Command("docker", "image", "inspect", "--format={{.Id}}", tag).Output()
+	if err != nil {
+		t.Fatalf("inspect the test image: %v", err)
+	}
+	return "factory-sandbox-agent-test@" + strings.TrimSpace(string(id))
+}
+
+func agentProject(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "--quiet")
+	mustWrite(t, filepath.Join(dir, "README.md"), "# demo\n", 0o644)
+	mustWrite(t, filepath.Join(dir, "old.txt"), "remove me\n", 0o644)
+	gitRun(t, dir, "add", "--all")
+	gitRun(t, dir, "commit", "--quiet", "-m", "start")
+	return dir
+}
+
+// turns counts the "turn" lines in the agent's session files under state.
+func turns(t *testing.T, state string) int {
+	t.Helper()
+	count := 0
+	err := filepath.WalkDir(state, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		count += strings.Count(string(data), "turn\n")
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
+// TestDockerIntegrationAgentRoundTrip runs each agent, through the Factory
+// runner the helper uses, in the agent sandbox with the gateway as its only
+// network peer. The fake agent answers with what the gateway's fake provider
+// saw, changes the project, and keeps session state; a second job on the same
+// thread resumes from the state the first returned.
+func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
+	image := agentTestImage(t)
+	for _, agent := range []struct{ adapter, provider string }{
+		{"claude", "anthropic"}, {"codex", "openai"}, {"opencode", "openai"}, {"pi", "anthropic"},
+	} {
+		t.Run(agent.adapter, func(t *testing.T) {
+			job := sandbox.Job{ID: "agent-" + agent.adapter + "-" + randomHex(t), Generation: 1}
+			gw := startGateway(t, job.ID)
+			job.Gateway = sandbox.GatewayAccess{Network: gw.network, URL: "http://model-gateway:8080", Token: gw.token}
+			d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { assertNoJobContainers(t, job) })
+			project, state := agentProject(t), t.TempDir()
+			spec := sandbox.JobSpec{
+				Version: 1, Mode: sandbox.ModeAgent, Adapter: agent.adapter, Provider: agent.provider, Model: "test-model",
+				Prompt: "tidy the readme", ReplyLimit: 8 << 10,
+				Checks: []sandbox.CheckSpec{
+					{Name: "build", Argv: []string{"sh", "-c", "test -f new.txt && echo built > build.txt"}, TimeoutSeconds: 60},
+					{Name: "go-test", Argv: []string{"go", "test", "./..."}, TimeoutSeconds: 60},
+				},
+			}
+
+			for turn := 1; turn <= 2; turn++ {
+				spec.Resume = turn == 2
+				snapshot, err := sandbox.BuildSnapshot(context.Background(), project, spec, state, t.TempDir())
+				if err != nil {
+					t.Fatalf("BuildSnapshot: %v", err)
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+				bundle, err := sandbox.Run(ctx, d, job, snapshot.Files, t.TempDir())
+				cancel()
+				if err != nil {
+					t.Fatalf("Run %d: %v", turn, err)
+				}
+				result, err := sandbox.ReadResult(bundle)
+				if err != nil {
+					t.Fatalf("ReadResult %d: %v", turn, err)
+				}
+				t.Logf("turn %d: status %+v, reply %q, checks %+v", turn, result.Status, result.Reply, result.Checks)
+				if result.Status.Outcome != sandbox.OutcomeSucceeded {
+					log, _ := os.ReadFile(filepath.Join(bundle.Dir, "logs", "agent.txt"))
+					t.Fatalf("turn %d failed: %+v\n%s", turn, result.Status, log)
+				}
+				if !strings.HasPrefix(result.Reply, agent.adapter+" replied: ") || !strings.Contains(result.Reply, `"saw_real_key":true`) || !strings.Contains(result.Reply, `"saw_token":false`) {
+					t.Errorf("reply = %q, want the fake provider's answer through the gateway", result.Reply)
+				}
+				if strings.Contains(result.Reply, gw.token) || strings.Contains(result.Reply, gw.realKey) {
+					t.Error("the reply holds the token or the real key")
+				}
+				want := []sandbox.CheckResult{{Name: "build", Outcome: sandbox.CheckPassed}, {Name: "go-test", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckMissingTool}}
+				if !slices.Equal(result.Checks, want) {
+					t.Errorf("checks = %+v, want %+v", result.Checks, want)
+				}
+				if !slices.Contains(result.Status.Skipped, sandbox.Skipped{Path: "passwd-link", Reason: sandbox.SkipSymlink}) {
+					t.Errorf("skipped = %+v, want the link the agent made", result.Status.Skipped)
+				}
+				if err := sandbox.ApplyPatch(bundle, project); err != nil {
+					t.Fatalf("ApplyPatch: %v", err)
+				}
+				if err := sandbox.ReplaceState(bundle, state); err != nil {
+					t.Fatalf("ReplaceState: %v", err)
+				}
+				for name, want := range map[string]string{"README.md": "changed\n", "new.txt": "new\n", "build.txt": "built\n"} {
+					if got, err := os.ReadFile(filepath.Join(project, name)); err != nil || string(got) != want {
+						t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+					}
+				}
+				for _, name := range []string{"old.txt", "passwd-link"} {
+					if _, err := os.Lstat(filepath.Join(project, name)); !errors.Is(err, fs.ErrNotExist) {
+						t.Errorf("%s exists after applying: %v", name, err)
+					}
+				}
+				if got := turns(t, state); got != turn {
+					t.Errorf("state holds %d turns after turn %d", got, turn)
+				}
+				// The project starts the next turn as the agent left it, with the
+				// deleted file back so the next turn deletes it again.
+				mustWrite(t, filepath.Join(project, "old.txt"), "remove me\n", 0o644)
+			}
+		})
+	}
+}
+
+// TestDockerIntegrationAgentCancelRemovesContainer cancels a run while the
+// agent is still working.
+func TestDockerIntegrationAgentCancelRemovesContainer(t *testing.T) {
+	image := agentTestImage(t)
+	job := sandbox.Job{ID: "agent-cancel-" + randomHex(t), Generation: 1}
+	gw := startGateway(t, job.ID)
+	job.Gateway = sandbox.GatewayAccess{Network: gw.network, URL: "http://model-gateway:8080", Token: gw.token}
+	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { assertNoJobContainers(t, job) })
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: "claude", Provider: "anthropic", Model: "test-model", Prompt: "wait for me", ReplyLimit: 8 << 10}
+	snapshot, err := sandbox.BuildSnapshot(context.Background(), agentProject(t), spec, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := sandbox.Run(ctx, d, job, snapshot.Files, t.TempDir())
+		done <- err
+	}()
+	// Wait until the fake agent is running in the container.
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("the agent did not start")
+		}
+		out, _ := exec.Command("docker", "ps", "--quiet", "--filter=label=factory.sandbox.job="+job.ID).Output()
+		if id := strings.TrimSpace(string(out)); id != "" {
+			if top, err := exec.Command("docker", "top", id).Output(); err == nil && strings.Contains(string(top), "sleep 600") {
+				break
+			}
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) && !errors.Is(err, sandbox.ErrCanceled) {
+			t.Fatalf("Run error = %v, want a cancellation", err)
+		}
+		t.Logf("Run error: %v", err)
+	case <-time.After(time.Minute):
+		t.Fatal("Run did not return after cancel")
+	}
+}
