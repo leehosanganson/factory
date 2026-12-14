@@ -876,7 +876,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		defer evidenceMu.Unlock()
 		evidence = cloneRemoteEvidence(value)
 		return nil
-	}})
+	}, ProjectChecks: projectChecks(config.AutoChecksEnabled(), func(string) (string, error) { return claim.ChecksPreset, nil }, filepath.Join(resultsBase, "check-cache"))})
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
