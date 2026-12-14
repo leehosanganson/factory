@@ -200,12 +200,21 @@ func addressPools(info dockerInfo) int {
 }
 
 // checkImage makes sure the pinned image is present, pulling it if it is
-// not, and that it is the image the digest names.
+// not, and that it is the image the digest names. An image pinned by its ID
+// was built on this Docker host and cannot be pulled: `docker pull` would read
+// the ID as a tag of a repository named sha256.
 func (d *Docker) checkImage(ctx context.Context) error {
 	inspect := func() ([]byte, error) {
 		return d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", "--format={{.Id}}{{range .RepoDigests}} {{.}}{{end}}", d.cfg.Image)
 	}
+	name, digest, byDigest := strings.Cut(d.cfg.Image, "@")
+	if !byDigest {
+		digest = name
+	}
 	out, err := inspect()
+	if err != nil && !byDigest {
+		return fmt.Errorf("the image %s is not on the Docker host, and an image ID cannot be pulled; run make up again to rebuild and pin it: %w", d.cfg.Image, err)
+	}
 	if err != nil {
 		if _, pullErr := d.commandContext(ctx, imagePullTimeout, "pull", "--quiet", d.cfg.Image); pullErr != nil {
 			return fmt.Errorf("the image %s is not present and could not be pulled: %w", d.cfg.Image, pullErr)
@@ -214,7 +223,6 @@ func (d *Docker) checkImage(ctx context.Context) error {
 			return fmt.Errorf("inspect the image %s: %w", d.cfg.Image, err)
 		}
 	}
-	_, digest, _ := strings.Cut(d.cfg.Image, "@")
 	fields := strings.Fields(string(out))
 	if !slices.ContainsFunc(fields, func(field string) bool { return field == digest || strings.HasSuffix(field, "@"+digest) }) {
 		return fmt.Errorf("the image present as %s is not the pinned digest", d.cfg.Image)

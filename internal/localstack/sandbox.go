@@ -35,7 +35,7 @@ const (
 	defaultWorkerID   = "local-worker"
 )
 
-var pinnedImagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$`)
+var pinnedImagePattern = regexp.MustCompile(`^([a-z0-9][a-z0-9._/:-]*@)?sha256:[0-9a-f]{64}$`)
 
 // configureSandbox turns the Worker's Docker sandbox on or off. It manages
 // only a sandbox block it wrote, recognized by the gateway container named in
@@ -82,7 +82,7 @@ func configureSandbox(options Options, agents []string, report *Report) error {
 		return fmt.Errorf("%s has a sandbox block this command did not create; edit it by hand or remove it", workerPath)
 	}
 	if !pinnedImagePattern.MatchString(options.SandboxImage) {
-		return fmt.Errorf("sandbox image %q must be pinned as name@sha256:<digest>", options.SandboxImage)
+		return fmt.Errorf("sandbox image %q must be pinned as name@sha256:<digest> or by its image ID, sha256:<id>", options.SandboxImage)
 	}
 	if options.DockerGID < 0 {
 		return errors.New("the sandbox needs the group ID that owns the Docker socket")
