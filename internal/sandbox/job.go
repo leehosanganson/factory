@@ -135,8 +135,9 @@ var loginNamePattern = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 // variables, in the worker's own environment, that hold the agent's native
 // login. The sandbox gets them by name, and reaches the providers only
 // through the gateway's tunnel. A name that would steer the sandbox, the
-// worker, or Docker is refused, and Codex must list CODEX_API_KEY, the only
-// variable it authenticates with.
+// worker, or Docker is refused. Codex must list CODEX_API_KEY, the only
+// variable it authenticates with, and Gemini must list only GEMINI_API_KEY, so
+// no Google sign-in or Vertex AI setting reaches its CLI.
 func ValidateLogin(adapter string, names []string) error {
 	if _, ok := gatewayProviders[adapter]; !ok {
 		return fmt.Errorf("agent %q cannot use an operator login in a sandbox", adapter)
@@ -155,8 +156,8 @@ func ValidateLogin(adapter string, names []string) error {
 	if adapter == "codex" && !slices.Contains(names, "CODEX_API_KEY") {
 		return errors.New("a Codex operator login must list CODEX_API_KEY, the only variable Codex authenticates with")
 	}
-	if adapter == "gemini" && !slices.Contains(names, "GEMINI_API_KEY") {
-		return errors.New("a Gemini operator login must list GEMINI_API_KEY: in a sandbox Gemini CLI signs in only with a Gemini API key, not with Google sign-in or Vertex AI")
+	if adapter == "gemini" && !slices.Equal(names, []string{"GEMINI_API_KEY"}) {
+		return errors.New("a Gemini operator login must list only GEMINI_API_KEY: in a sandbox Gemini CLI signs in only with a Gemini API key, not with Google sign-in or Vertex AI")
 	}
 	return nil
 }
