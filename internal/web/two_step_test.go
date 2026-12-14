@@ -59,7 +59,7 @@ type twoStepSetup struct {
 
 // turnOnTwoStep turns on two-step sign-in for the signed-in session's account.
 // It returns the secret, the step whose code turned it on, and the recovery codes.
-func turnOnTwoStep(t *testing.T, h http.Handler, s webSession) twoStepSetup {
+func turnOnTwoStep(t *testing.T, h http.Handler, s webSession, password string) twoStepSetup {
 	t.Helper()
 	start := s.send(t, h, http.MethodPost, twoStepStartPath, `{}`)
 	var started struct{ Secret, URI string }
@@ -67,7 +67,7 @@ func turnOnTwoStep(t *testing.T, h http.Handler, s webSession) twoStepSetup {
 		t.Fatalf("start: %d %s", start.Code, start.Body)
 	}
 	step := uint64(time.Now().Unix()) / 30
-	enable := s.send(t, h, http.MethodPost, twoStepEnablePath, `{"code":"`+authenticatorCode(t, started.Secret, step)+`"}`)
+	enable := s.send(t, h, http.MethodPost, twoStepEnablePath, `{"password":"`+password+`","code":"`+authenticatorCode(t, started.Secret, step)+`"}`)
 	var enabled struct {
 		RecoveryCodes []string `json:"recovery_codes"`
 	}
@@ -137,7 +137,7 @@ func TestTwoStepSignInNeedsTheCodeAfterThePassword(t *testing.T) {
 		t.Fatalf("the password alone did not sign in while two-step sign-in is off: %d %s", signedIn.Code, signedIn.Body)
 	}
 	elsewhere, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
-	setup := turnOnTwoStep(t, h, owner)
+	setup := turnOnTwoStep(t, h, owner, teammateOperatorPassword)
 	if state := owner.send(t, h, http.MethodGet, twoStepPath, ""); !strings.Contains(state.Body.String(), `"enabled":true`) {
 		t.Fatalf("the session that turned it on was signed out or sees it off: %d %s", state.Code, state.Body)
 	}
@@ -211,7 +211,7 @@ func TestTwoStepSignInNeedsTheCodeAfterThePassword(t *testing.T) {
 func TestSecondStepTicketExpiresAfterFiveMinutes(t *testing.T) {
 	h := twoStepHandler(t)
 	owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
-	setup := turnOnTwoStep(t, h, owner)
+	setup := turnOnTwoStep(t, h, owner, teammateOperatorPassword)
 	now := time.Now()
 	h.now = func() time.Time { return now }
 	b := newBrowser("192.0.2.2")
@@ -229,7 +229,7 @@ func TestSecondStepTicketExpiresAfterFiveMinutes(t *testing.T) {
 func TestWrongCodesCountTowardTheSignInLimits(t *testing.T) {
 	h := twoStepHandler(t)
 	owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
-	setup := turnOnTwoStep(t, h, owner)
+	setup := turnOnTwoStep(t, h, owner, teammateOperatorPassword)
 	b := newBrowser("192.0.2.2")
 	b.password(h, "owner", teammateOperatorPassword)
 	wrong := wrongCode(t, setup.secret, setup.step)
@@ -250,10 +250,54 @@ func TestWrongCodesCountTowardTheSignInLimits(t *testing.T) {
 	}
 }
 
+func TestARightPasswordDoesNotClearWrongCodes(t *testing.T) {
+	t.Run("client", func(t *testing.T) {
+		h := twoStepHandler(t)
+		owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+		setup := turnOnTwoStep(t, h, owner, teammateOperatorPassword)
+		wrong := wrongCode(t, setup.secret, setup.step)
+		b := newBrowser("192.0.2.2")
+		b.password(h, "owner", teammateOperatorPassword)
+		for i := 1; i < clientFailureLimit; i++ {
+			b.code(h, wrong)
+		}
+		if w := b.password(h, "owner", teammateOperatorPassword); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"second_step":true`) {
+			t.Fatalf("the right password after wrong codes: %d %s", w.Code, w.Body)
+		}
+		b.code(h, wrong)
+		if w := b.password(h, "owner", teammateOperatorPassword); w.Code != http.StatusTooManyRequests {
+			t.Fatalf("the right password cleared the client's wrong codes: %d %s", w.Code, w.Body)
+		}
+	})
+	t.Run("username", func(t *testing.T) {
+		h := twoStepHandler(t)
+		owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+		setup := turnOnTwoStep(t, h, owner, teammateOperatorPassword)
+		wrong := wrongCode(t, setup.secret, setup.step)
+		failures := 0
+		for peer := 10; failures < usernameFailureLimit-1; peer++ {
+			b := newBrowser(fmt.Sprintf("198.51.100.%d", peer))
+			b.password(h, "owner", teammateOperatorPassword)
+			for i := 1; i < clientFailureLimit && failures < usernameFailureLimit-1; i++ {
+				b.code(h, wrong)
+				failures++
+			}
+		}
+		last := newBrowser("203.0.113.1")
+		if w := last.password(h, "owner", teammateOperatorPassword); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"second_step":true`) {
+			t.Fatalf("the right password after %d wrong codes: %d %s", failures, w.Code, w.Body)
+		}
+		last.code(h, wrong)
+		if w := newBrowser("203.0.113.2").password(h, "owner", teammateOperatorPassword); w.Code != http.StatusTooManyRequests {
+			t.Fatalf("the right password cleared the username's wrong codes: %d %s", w.Code, w.Body)
+		}
+	})
+}
+
 func TestLockedClientKeepsItsTicketButCannotUseIt(t *testing.T) {
 	h := twoStepHandler(t)
 	owner, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
-	setup := turnOnTwoStep(t, h, owner)
+	setup := turnOnTwoStep(t, h, owner, teammateOperatorPassword)
 	b := newBrowser("192.0.2.2")
 	b.password(h, "owner", teammateOperatorPassword)
 	for i := 0; i < clientFailureLimit; i++ {
@@ -271,7 +315,7 @@ func TestKnownDeviceDoesNotSkipTheCode(t *testing.T) {
 	if !ok || b.cookies[knownDeviceCookieName] == nil {
 		t.Fatal("no known-device cookie after a password sign-in")
 	}
-	setup := turnOnTwoStep(t, h, owner)
+	setup := turnOnTwoStep(t, h, owner, teammateOperatorPassword)
 	delete(b.cookies, cookieName)
 	w := b.password(h, "owner", teammateOperatorPassword)
 	if _, ok := b.session(w); ok || !strings.Contains(w.Body.String(), `"second_step":true`) {
@@ -295,7 +339,14 @@ func TestTurningTwoStepOnNeedsACodeFromTheNewSecret(t *testing.T) {
 		t.Fatalf("start: %d %s", start.Code, start.Body)
 	}
 	step := uint64(time.Now().Unix()) / 30
-	if w := owner.send(t, h, http.MethodPost, twoStepEnablePath, `{"code":"`+wrongCode(t, started.Secret, step)+`"}`); w.Code != http.StatusForbidden || errorCode(t, w) != "wrong_code" {
+	right := authenticatorCode(t, started.Secret, step)
+	// A stolen session knows the new secret but not the password, so it cannot add its own authenticator.
+	for _, body := range []string{`{"code":"` + right + `"}`, `{"password":"not the owner's password","code":"` + right + `"}`} {
+		if w := owner.send(t, h, http.MethodPost, twoStepEnablePath, body); w.Code != http.StatusForbidden || errorCode(t, w) != "wrong_password" {
+			t.Fatalf("enable without the right password: %d %s", w.Code, w.Body)
+		}
+	}
+	if w := owner.send(t, h, http.MethodPost, twoStepEnablePath, `{"password":"`+teammateOperatorPassword+`","code":"`+wrongCode(t, started.Secret, step)+`"}`); w.Code != http.StatusForbidden || errorCode(t, w) != "wrong_code" {
 		t.Fatalf("enable with a wrong code: %d %s", w.Code, w.Body)
 	}
 	if w := owner.send(t, h, http.MethodGet, twoStepPath, ""); !strings.Contains(w.Body.String(), `"enabled":false`) || !strings.Contains(w.Body.String(), `"available":true`) {
@@ -310,7 +361,7 @@ func TestTurningTwoStepOffNeedsThePasswordAndACode(t *testing.T) {
 	h := twoStepHandler(t)
 	b := newBrowser("192.0.2.2")
 	owner, _ := b.session(b.password(h, "owner", teammateOperatorPassword))
-	setup := turnOnTwoStep(t, h, owner)
+	setup := turnOnTwoStep(t, h, owner, teammateOperatorPassword)
 	code := authenticatorCode(t, setup.secret, setup.step+1)
 	if w := owner.send(t, h, http.MethodPost, twoStepDisablePath, `{"password":"not the password","code":"`+code+`"}`); w.Code != http.StatusForbidden || errorCode(t, w) != "wrong_password" {
 		t.Fatalf("turn off with a wrong password: %d %s", w.Code, w.Body)
@@ -340,7 +391,7 @@ func TestOnlyTheAdminResetsATeammatesTwoStep(t *testing.T) {
 	if w := dana.send(t, h, http.MethodPost, changePasswordPath, `{"current_password":"`+starting+`","new_password":"`+teammateNewPassword+`"}`); w.Code != http.StatusOK {
 		t.Fatalf("change password: %d %s", w.Code, w.Body)
 	}
-	turnOnTwoStep(t, h, dana)
+	turnOnTwoStep(t, h, dana, teammateNewPassword)
 	if w := operator.send(t, h, http.MethodGet, teammatesPath, ""); !strings.Contains(w.Body.String(), `"two_step":true`) {
 		t.Fatalf("the teammate list does not show two-step sign-in: %s", w.Body)
 	}

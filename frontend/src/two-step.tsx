@@ -4,7 +4,7 @@ import { QrCode } from './qr-code';
 
 const base = '/ui/api/v1/account/two-step';
 const unreachable = 'Could not reach Factory. Check your connection, then try again.';
-const wrongCode = "That code didn't work. Check the code and try again.";
+const wrongCode = "That code didn't work. Try again.";
 const unavailable = "Two-step sign-in isn't available on this server. It needs the server's secret key file, which the person who set up Factory controls.";
 // Server codes the page turns into sentences; any other code keeps the server's own plain message.
 const friendly: Record<string, string> = {
@@ -32,9 +32,9 @@ async function send(csrf: string, path: string, body: unknown): Promise<Reply> {
   }
 }
 
-// grouped splits a secret or code into groups of four, the way people read them out.
-function grouped(text: string) {
-  return text.match(/.{1,4}/g)?.join(' ') ?? text;
+// groups splits a secret into groups of four, the way people read them out.
+function groups(text: string) {
+  return text.match(/.{1,4}/g) ?? [text];
 }
 
 function CodeField({ id, label, value, onChange, error, recovery = false, readOnly, inputRef, hint }: { id: string; label: string; value: string; onChange: (value: string) => void; error: string; recovery?: boolean; readOnly?: boolean; inputRef?: Ref<HTMLInputElement>; hint?: string }) {
@@ -44,7 +44,7 @@ function CodeField({ id, label, value, onChange, error, recovery = false, readOn
     {hint && <p className="muted two-step-hint" id={`${id}-hint`}>{hint}</p>}
     <input
       id={id}
-      className="two-step-code"
+      className={recovery ? 'two-step-code is-recovery' : 'two-step-code'}
       ref={inputRef}
       value={value}
       onChange={(event) => onChange(recovery ? event.target.value : event.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -69,16 +69,19 @@ export function SignInCode<S>({ onSignedIn, onStartOver }: { onSignedIn: (sessio
   const [recovery, setRecovery] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // inFlight blocks a second submit before the re-render, so a double click cannot use up the one-time ticket.
+  const inFlight = useRef(false);
   const field = useRef<HTMLInputElement>(null);
 
   useEffect(() => { field.current?.focus(); }, [recovery]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (inFlight.current) return;
     const typed = code.trim();
     if (!recovery && !/^\d{6}$/.test(typed)) { setError('Enter the 6-digit code from your authenticator app.'); field.current?.focus(); return; }
     if (recovery && typed.replace(/[\s-]/g, '').length < 10) { setError('Enter one of your recovery codes, for example abcd-efgh-jkmn.'); field.current?.focus(); return; }
+    inFlight.current = true;
     setBusy(true);
     setError('');
     try {
@@ -93,6 +96,7 @@ export function SignInCode<S>({ onSignedIn, onStartOver }: { onSignedIn: (sessio
     } catch {
       setError(unreachable);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -131,6 +135,7 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<{ field: 'code' | 'password' | 'form'; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
   const [copied, setCopied] = useState('');
   const [notice, setNotice] = useState('');
   const codeField = useRef<HTMLInputElement>(null);
@@ -171,21 +176,33 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
     setCopied('');
   }
 
-  // fail shows a refusal under the field it belongs to and moves focus there.
-  function fail(reply: Reply, field: 'code' | 'password' = 'code') {
-    const where = reply.code === 'wrong_password' ? 'password' : reply.code === 'wrong_code' || reply.code === 'enrollment_expired' || reply.code === 'too_many' ? 'code' : field === 'password' ? 'password' : 'form';
+  // fail shows a refusal under the field it belongs to and moves focus there; other problems appear above the buttons.
+  function fail(reply: Reply) {
+    const where = reply.code === 'wrong_password' ? 'password' : reply.code === 'wrong_code' || reply.code === 'enrollment_expired' || reply.code === 'too_many' ? 'code' : 'form';
     if (reply.code === 'wrong_code') setCode('');
     setError({ field: where, message: reply.message });
     if (where !== 'form') setFocusNext(where);
   }
 
-  async function start() {
-    if (busy) return;
+  // post sends one change at a time; a second submit while one is in flight is ignored.
+  async function post(path: string, body: unknown): Promise<Reply | null> {
+    if (inFlight.current) return null;
+    inFlight.current = true;
     setBusy(true);
+    try {
+      return await send(csrf, path, body);
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function start() {
+    if (inFlight.current) return;
     reset();
     setNotice('');
-    const reply = await send(csrf, '/start', {});
-    setBusy(false);
+    const reply = await post('/start', {});
+    if (!reply) return;
     if (!reply.ok) { setError({ field: 'form', message: reply.message }); return; }
     setState({ step: 'setup', secret: String(reply.value.secret), uri: String(reply.value.uri) });
     setFocusNext('heading');
@@ -193,12 +210,12 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
 
   async function enable(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (inFlight.current) return;
+    if (!password) { setError({ field: 'password', message: 'Enter your password.' }); setFocusNext('password'); return; }
     if (!/^\d{6}$/.test(code)) { setError({ field: 'code', message: 'Enter the 6-digit code your authenticator app shows for Factory.' }); setFocusNext('code'); return; }
-    setBusy(true);
     setError(null);
-    const reply = await send(csrf, '/enable', { code });
-    setBusy(false);
+    const reply = await post('/enable', { password, code });
+    if (!reply) return;
     if (!reply.ok) { fail(reply); return; }
     reset();
     setState({ step: 'codes', codes: reply.value.recovery_codes as string[], fresh: true });
@@ -207,12 +224,11 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
 
   async function replaceCodes(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (inFlight.current) return;
     if (!/^\d{6}$/.test(code)) { setError({ field: 'code', message: 'Enter the 6-digit code your authenticator app shows for Factory.' }); setFocusNext('code'); return; }
-    setBusy(true);
     setError(null);
-    const reply = await send(csrf, '/recovery-codes', { code });
-    setBusy(false);
+    const reply = await post('/recovery-codes', { code });
+    if (!reply) return;
     if (!reply.ok) { fail(reply); return; }
     reset();
     setOpen('');
@@ -222,14 +238,13 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
 
   async function disable(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (inFlight.current) return;
     if (!password) { setError({ field: 'password', message: 'Enter your password.' }); setFocusNext('password'); return; }
     if (code.replace(/[\s-]/g, '').length < 6) { setError({ field: 'code', message: 'Enter the 6-digit code from your app, or a recovery code.' }); setFocusNext('code'); return; }
-    setBusy(true);
     setError(null);
-    const reply = await send(csrf, '/disable', { password, code: code.trim() });
-    setBusy(false);
-    if (!reply.ok) { fail(reply, 'password'); return; }
+    const reply = await post('/disable', { password, code: code.trim() });
+    if (!reply) return;
+    if (!reply.ok) { fail(reply); return; }
     reset();
     setOpen('');
     setState({ step: 'off' });
@@ -245,6 +260,11 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
 
   const formError = error?.field === 'form' ? <p className="github-field-error" role="alert">{error.message}</p> : null;
   const codeError = error?.field === 'code' ? error.message : '';
+  const passwordInput = (id: string) => <>
+    <label htmlFor={id}>Password</label>
+    <input id={id} type="password" autoComplete="current-password" ref={passwordField} value={password} maxLength={1024} readOnly={busy} onChange={(event) => { setPassword(event.target.value); if (error?.field === 'password') setError(null); }} aria-invalid={error?.field === 'password' ? true : undefined} aria-describedby={error?.field === 'password' ? `${id}-error` : undefined}/>
+    {error?.field === 'password' && <p className="two-step-field-error" id={`${id}-error`} role="alert">{error.message}</p>}
+  </>;
 
   let body;
   switch (state.step) {
@@ -279,10 +299,12 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
           </li>
           <li>
             <p>Can't scan it? Choose to enter a setup key, and type this key:</p>
-            <div className="teammates-password two-step-key"><code aria-label={`Setup key ${state.secret.split('').join(' ')}`}>{grouped(state.secret)}</code><button type="button" className="secondary" onClick={() => copy(state.secret, 'key')}>{copied === 'key' ? 'Copied' : 'Copy key'}</button></div>
+            <div className="teammates-password two-step-key"><code aria-label={`Setup key ${state.secret.split('').join(' ')}`}>{groups(state.secret).map((group, index) => <span key={index}>{group}</span>)}</code><button type="button" className="secondary" onClick={() => copy(state.secret, 'key')}>{copied === 'key' ? 'Copied' : 'Copy key'}</button></div>
           </li>
           <li>
             <form className="github-form two-step-form" onSubmit={enable} noValidate>
+              <p>Confirm with your password and the code the app shows.</p>
+              {passwordInput('two-step-enable-password')}
               <CodeField id="two-step-enable-code" label="Enter the 6-digit code the app shows" value={code} onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
               {formError}
               <div className="actions">
@@ -298,9 +320,9 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
       body = <section className="teammates-issued two-step-recovery" aria-labelledby="two-step-codes-title">
         <h2 id="two-step-codes-title" tabIndex={-1} ref={codesHeading}>{state.fresh ? 'Two-step sign-in is on. Save your recovery codes' : 'Your new recovery codes'}</h2>
         <p>If you lose your phone, sign in with one of these instead of a code. Each works once.{state.fresh ? '' : ' Your old recovery codes no longer work.'}</p>
+        <p className="two-step-save-now">Save them now, in a password manager or on paper. They won't be shown again.</p>
         <ol className="two-step-codes">{state.codes.map((value) => <li key={value}><code>{value}</code></li>)}</ol>
         <div className="actions"><button type="button" className="secondary" onClick={() => copy(state.codes.join('\n'), 'codes')}>{copied === 'codes' ? 'Copied' : 'Copy codes'}</button></div>
-        <p className="teammates-copy-now"><strong>Save them now, in a password manager or on paper. They won't be shown again.</strong></p>
         {formError}
         <div className="actions"><button type="button" onClick={() => { reset(); setState({ step: 'on', left: state.codes.length }); setFocusNext('heading'); }}>Done, I have saved them</button></div>
       </section>;
@@ -327,13 +349,11 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
         {open === 'off' && <form className="github-form two-step-form two-step-off" onSubmit={disable} noValidate aria-labelledby="two-step-off-title">
           <h2 className="github-subheading" id="two-step-off-title">Turn off two-step sign-in</h2>
           <p className="muted">Your password alone will sign you in again, and your other signed-in browsers are signed out.</p>
-          <label htmlFor="two-step-off-password">Password</label>
-          <input id="two-step-off-password" type="password" autoComplete="current-password" ref={passwordField} value={password} maxLength={1024} readOnly={busy} onChange={(event) => { setPassword(event.target.value); if (error?.field === 'password') setError(null); }} aria-invalid={error?.field === 'password' ? true : undefined} aria-describedby={error?.field === 'password' ? 'two-step-off-password-error' : undefined}/>
-          {error?.field === 'password' && <p className="two-step-field-error" id="two-step-off-password-error" role="alert">{error.message}</p>}
+          {passwordInput('two-step-off-password')}
           <CodeField id="two-step-off-code" label="6-digit code or recovery code" value={code} recovery onChange={(value) => { setCode(value); if (codeError) setError(null); }} error={codeError} readOnly={busy} inputRef={codeField}/>
           {formError}
           <div className="actions">
-            <button type="submit" className="github-danger" aria-disabled={busy}>{busy ? 'Turning off…' : 'Turn off two-step sign-in'}</button>
+            <button type="submit" className="danger" aria-disabled={busy}>{busy ? 'Turning off…' : 'Turn off two-step sign-in'}</button>
             <button type="button" className="secondary" onClick={() => { reset(); setOpen(''); }}>Keep it on</button>
           </div>
         </form>}

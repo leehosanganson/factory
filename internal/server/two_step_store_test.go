@@ -40,13 +40,13 @@ func codeAt(secret []byte, now time.Time) string {
 }
 
 // enableTwoStep turns on two-step sign-in for username and returns the secret and recovery codes.
-func enableTwoStep(t *testing.T, store *AccountStore, username string, now time.Time) ([]byte, []string) {
+func enableTwoStep(t *testing.T, store *AccountStore, username, password string, now time.Time) ([]byte, []string) {
 	t.Helper()
 	enrollment, err := store.StartTwoStep(username)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, codes, err := store.EnableTwoStep(username, enrollment.Secret, codeAt(enrollment.Secret, now))
+	_, codes, err := store.EnableTwoStep(username, password, enrollment.Secret, codeAt(enrollment.Secret, now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,13 +75,16 @@ func TestEnablingTwoStepNeedsACodeFromTheNewSecret(t *testing.T) {
 		t.Fatal("starting enrollment turned two-step sign-in on")
 	}
 	other := make([]byte, totpSecretBytes)
-	if _, _, err := store.EnableTwoStep("owner", enrollment.Secret, codeAt(other, *now)); accountCode(err) != "wrong_code" {
+	if _, _, err := store.EnableTwoStep("owner", "not the password at all", enrollment.Secret, codeAt(enrollment.Secret, *now)); accountCode(err) != "wrong_password" {
+		t.Fatalf("a right code with a wrong password: %v", err)
+	}
+	if _, _, err := store.EnableTwoStep("owner", operatorPassword, enrollment.Secret, codeAt(other, *now)); accountCode(err) != "wrong_code" {
 		t.Fatalf("a code from another secret: %v", err)
 	}
 	if authenticate(t, store, "owner", operatorPassword).NeedsSecondStep() {
 		t.Fatal("a refused code turned two-step sign-in on")
 	}
-	_, codes, err := store.EnableTwoStep("owner", enrollment.Secret, codeAt(enrollment.Secret, *now))
+	_, codes, err := store.EnableTwoStep("owner", operatorPassword, enrollment.Secret, codeAt(enrollment.Secret, *now))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +109,7 @@ func TestEnablingTwoStepNeedsACodeFromTheNewSecret(t *testing.T) {
 
 func TestSignInCodeWorksOnceAndRecoveryCodesAreSingleUse(t *testing.T) {
 	store, _, now := twoStepStore(t)
-	secret, recovery := enableTwoStep(t, store, "dana", *now)
+	secret, recovery := enableTwoStep(t, store, "dana", danaPassword, *now)
 	*now = now.Add(30 * time.Second)
 	account := authenticate(t, store, "dana", danaPassword)
 	code := codeAt(secret, *now)
@@ -140,7 +143,7 @@ func TestSignInCodeWorksOnceAndRecoveryCodesAreSingleUse(t *testing.T) {
 
 func TestSignInIsRefusedWhenTheAccountChangedAfterThePassword(t *testing.T) {
 	store, _, now := twoStepStore(t)
-	secret, _ := enableTwoStep(t, store, "dana", *now)
+	secret, _ := enableTwoStep(t, store, "dana", danaPassword, *now)
 	account := authenticate(t, store, "dana", danaPassword)
 	if _, _, err := store.ResetTeammate("dana"); err != nil {
 		t.Fatal(err)
@@ -153,7 +156,7 @@ func TestSignInIsRefusedWhenTheAccountChangedAfterThePassword(t *testing.T) {
 
 func TestTwoStepSurvivesAReloadWithoutAPlainSecretOnDisk(t *testing.T) {
 	store, path, now := twoStepStore(t)
-	secret, recovery := enableTwoStep(t, store, "owner", *now)
+	secret, recovery := enableTwoStep(t, store, "owner", operatorPassword, *now)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +206,7 @@ func TestTwoStepSurvivesAReloadWithoutAPlainSecretOnDisk(t *testing.T) {
 
 func TestASealedSecretOnlyWorksForItsOwnAccount(t *testing.T) {
 	store, path, now := twoStepStore(t)
-	secret, _ := enableTwoStep(t, store, "owner", *now)
+	secret, _ := enableTwoStep(t, store, "owner", operatorPassword, *now)
 	var doc map[string]any
 	data, _ := os.ReadFile(path)
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -224,7 +227,7 @@ func TestASealedSecretOnlyWorksForItsOwnAccount(t *testing.T) {
 
 func TestTurningTwoStepOffNeedsThePasswordAndACode(t *testing.T) {
 	store, _, now := twoStepStore(t)
-	secret, recovery := enableTwoStep(t, store, "owner", *now)
+	secret, recovery := enableTwoStep(t, store, "owner", operatorPassword, *now)
 	*now = now.Add(30 * time.Second)
 	if _, err := store.DisableTwoStep("owner", "not the password at all", codeAt(secret, *now)); accountCode(err) != "wrong_password" {
 		t.Fatalf("wrong password: %v", err)
@@ -245,7 +248,7 @@ func TestTurningTwoStepOffNeedsThePasswordAndACode(t *testing.T) {
 	}
 	// A recovery code also works to turn it off.
 	*now = now.Add(time.Minute)
-	_, recovery = enableTwoStep(t, store, "owner", *now)
+	_, recovery = enableTwoStep(t, store, "owner", operatorPassword, *now)
 	if _, err := store.DisableTwoStep("owner", operatorPassword, recovery[0]); err != nil {
 		t.Fatalf("turning off with a recovery code: %v", err)
 	}
@@ -253,7 +256,7 @@ func TestTurningTwoStepOffNeedsThePasswordAndACode(t *testing.T) {
 
 func TestNewRecoveryCodesNeedACurrentCodeAndReplaceTheOldOnes(t *testing.T) {
 	store, _, now := twoStepStore(t)
-	secret, old := enableTwoStep(t, store, "dana", *now)
+	secret, old := enableTwoStep(t, store, "dana", danaPassword, *now)
 	if _, err := store.ReplaceRecoveryCodes("dana", old[0]); accountCode(err) != "wrong_code" {
 		t.Fatalf("a recovery code made new recovery codes: %v", err)
 	}
@@ -273,7 +276,7 @@ func TestNewRecoveryCodesNeedACurrentCodeAndReplaceTheOldOnes(t *testing.T) {
 
 func TestResettingATeammatesTwoStepLetsThePasswordSignIn(t *testing.T) {
 	store, _, now := twoStepStore(t)
-	enableTwoStep(t, store, "dana", *now)
+	enableTwoStep(t, store, "dana", danaPassword, *now)
 	if !store.Teammates()[0].TwoStep {
 		t.Fatal("the teammate list does not show two-step sign-in")
 	}
@@ -291,7 +294,7 @@ func TestResettingATeammatesTwoStepLetsThePasswordSignIn(t *testing.T) {
 
 func TestStrictAndVersionOneFilesRefuseTwoStep(t *testing.T) {
 	store, path, now := twoStepStore(t)
-	enableTwoStep(t, store, "owner", *now)
+	enableTwoStep(t, store, "owner", operatorPassword, *now)
 	var doc map[string]any
 	data, _ := os.ReadFile(path)
 	if err := json.Unmarshal(data, &doc); err != nil {

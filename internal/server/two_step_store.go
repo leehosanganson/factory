@@ -38,6 +38,7 @@ var (
 	errWrongCode          = &AccountError{Code: "wrong_code", Message: "That code didn't work. Enter the current 6-digit code from your authenticator app."}
 	errTwoStepOn          = &AccountError{Code: "two_step_on", Message: "Two-step sign-in is already on."}
 	errTwoStepOff         = &AccountError{Code: "two_step_off", Message: "Two-step sign-in is off."}
+	errWrongPassword      = &AccountError{Code: "wrong_password", Message: "The password is not right."}
 	errSecondStepExpired  = &AccountError{Code: "sign_in_expired", Message: "Your sign-in has expired. Enter your password again."}
 )
 
@@ -136,11 +137,12 @@ func (s *AccountStore) StartTwoStep(username string) (TwoStepEnrollment, error) 
 	return TwoStepEnrollment{Secret: secret, Text: totpSecretText(secret), URI: totpURI(twoStepIssuer, username, secret)}, nil
 }
 
-// EnableTwoStep turns on two-step sign-in for username once code matches
-// secret. It returns the account's new credential, which the caller's own
-// session adopts, and the recovery codes, which are shown once and stored only
-// as hashes.
-func (s *AccountStore) EnableTwoStep(username string, secret []byte, code string) (string, []string, error) {
+// EnableTwoStep turns on two-step sign-in for username when password is the
+// account's password and code matches secret. Asking for the password stops a
+// stolen session from adding its own authenticator and locking the owner out.
+// It returns the account's new credential, which the caller's own session
+// adopts, and the recovery codes, which are shown once and stored only as hashes.
+func (s *AccountStore) EnableTwoStep(username, password string, secret []byte, code string) (string, []string, error) {
 	if len(secret) != totpSecretBytes {
 		return "", nil, errAccountsUnavailable
 	}
@@ -148,18 +150,19 @@ func (s *AccountStore) EnableTwoStep(username string, secret []byte, code string
 	if err != nil {
 		return "", nil, errAccountsUnavailable
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	index, err := s.enabledAccountLocked(username)
+	index, unlock, err := s.lockAfterPassword(username, password, func(record storedAccount) error {
+		if s.sealer == nil {
+			return errTwoStepUnavailable
+		}
+		if record.TwoStep != nil {
+			return errTwoStepOn
+		}
+		return nil
+	})
 	if err != nil {
 		return "", nil, err
 	}
-	if s.sealer == nil {
-		return "", nil, errTwoStepUnavailable
-	}
-	if s.accounts[index].TwoStep != nil {
-		return "", nil, errTwoStepOn
-	}
+	defer unlock()
 	step, ok := matchTOTP(secret, strings.TrimSpace(code), s.clock(), 0)
 	if !ok {
 		return "", nil, errWrongCode
@@ -181,35 +184,16 @@ func (s *AccountStore) EnableTwoStep(username string, secret []byte, code string
 // password and code is a current authenticator code or an unused recovery
 // code. It returns the account's new credential.
 func (s *AccountStore) DisableTwoStep(username, password, code string) (string, error) {
-	s.mu.Lock()
-	index, err := s.enabledAccountLocked(username)
-	var record storedAccount
-	if err == nil {
-		record = s.accounts[index]
+	index, unlock, err := s.lockAfterPassword(username, password, func(record storedAccount) error {
 		if record.TwoStep == nil {
-			err = errTwoStepOff
+			return errTwoStepOff
 		}
-	}
-	s.mu.Unlock()
+		return nil
+	})
 	if err != nil {
 		return "", err
 	}
-	if len(password) > maxPasswordBytes {
-		return "", &AccountError{Code: "wrong_password", Message: "The password is not right."}
-	}
-	got, err := pbkdf2.Key(sha256.New, password, record.Salt, PasswordIterations, 32)
-	if err != nil || subtle.ConstantTimeCompare(got, record.Hash) != 1 {
-		return "", &AccountError{Code: "wrong_password", Message: "The password is not right."}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	index, err = s.enabledAccountLocked(username)
-	if err != nil {
-		return "", err
-	}
-	if s.accounts[index].credential() != record.credential() {
-		return "", &AccountError{Code: "changed_elsewhere", Message: "Your account was changed elsewhere. Sign in again."}
-	}
+	defer unlock()
 	if _, _, ok := s.checkCodeLocked(s.accounts[index], code, true); !ok {
 		return "", errWrongCode
 	}
@@ -248,6 +232,43 @@ func (s *AccountStore) ReplaceRecoveryCodes(username, code string) ([]string, er
 		return nil, err
 	}
 	return codes, nil
+}
+
+// lockAfterPassword checks password against username's account, which must
+// pass ready, and returns with mu held and the account unchanged since the
+// check. The slow password hash runs without the lock, as in Authenticate.
+func (s *AccountStore) lockAfterPassword(username, password string, ready func(storedAccount) error) (int, func(), error) {
+	s.mu.Lock()
+	index, err := s.enabledAccountLocked(username)
+	var record storedAccount
+	if err == nil {
+		record = s.accounts[index]
+		err = ready(record)
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return -1, nil, err
+	}
+	if len(password) > maxPasswordBytes {
+		return -1, nil, errWrongPassword
+	}
+	got, err := pbkdf2.Key(sha256.New, password, record.Salt, PasswordIterations, 32)
+	if err != nil || subtle.ConstantTimeCompare(got, record.Hash) != 1 {
+		return -1, nil, errWrongPassword
+	}
+	s.mu.Lock()
+	index, err = s.enabledAccountLocked(username)
+	if err == nil && s.accounts[index].credential() != record.credential() {
+		err = &AccountError{Code: "changed_elsewhere", Message: "Your account was changed elsewhere. Sign in again."}
+	}
+	if err == nil {
+		err = ready(s.accounts[index])
+	}
+	if err != nil {
+		s.mu.Unlock()
+		return -1, nil, err
+	}
+	return index, s.mu.Unlock, nil
 }
 
 // ResetTeammateTwoStep turns off a teammate's two-step sign-in, so they can

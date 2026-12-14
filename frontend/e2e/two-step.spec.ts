@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
@@ -39,6 +39,13 @@ function wrongCode(secret: string, step: number) {
 
 const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammate accounts', exact: true });
 const twoStepCard = (page: Page) => page.getByRole('region', { name: 'Two-step sign-in', exact: true });
+async function expectFieldError(page: Page, field: Locator, errorId: string, message: string) {
+  await expect(page.locator(`#${errorId}`)).toHaveText(message);
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(field).toHaveAttribute('aria-describedby', new RegExp(errorId));
+  await expect(field).toBeFocused();
+}
+
 const signOut = (page: Page) => page.getByRole('button', { name: 'Sign out', exact: true });
 
 async function signInWithPassword(page: Page, url: string, username: string, password: string) {
@@ -70,7 +77,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
   await expect(signOut(page)).toBeVisible();
 
-  // Turning it on needs a code from the new secret; the recovery codes are shown once.
+  // Turning it on needs the password and a code from the new secret; the recovery codes are shown once.
   await page.getByRole('link', { name: 'Account', exact: true }).click();
   await expect(twoStepCard(page).getByText('Two-step sign-in is off.', { exact: false })).toBeVisible();
   await twoStepCard(page).getByRole('button', { name: 'Turn on two-step sign-in', exact: true }).click();
@@ -82,7 +89,12 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   const enableField = twoStepCard(page).getByLabel('Enter the 6-digit code the app shows', { exact: true });
   await expect(enableField).toHaveAttribute('inputmode', 'numeric');
   await expect(enableField).toHaveAttribute('autocomplete', 'one-time-code');
+  const enablePassword = twoStepCard(page).getByLabel('Password', { exact: true });
+  await enablePassword.fill('not the password');
   await enableField.fill(authenticatorCode(secret, enrolled));
+  await twoStepCard(page).getByRole('button', { name: 'Turn on', exact: true }).click();
+  await expectFieldError(page, enablePassword, 'two-step-enable-password-error', 'That password is not right.');
+  await enablePassword.fill(password);
   await twoStepCard(page).getByRole('button', { name: 'Turn on', exact: true }).click();
   const recovery = page.getByRole('region', { name: /Save your recovery codes/ });
   await expect(recovery.getByRole('heading')).toBeFocused();
@@ -92,6 +104,21 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(codes.join('\n'));
   await recovery.getByRole('button', { name: 'Done, I have saved them', exact: true }).click();
   await expect(twoStepCard(page).getByText('10 recovery codes left.')).toBeVisible();
+
+  // Mistakes on the other forms are explained under their own field.
+  await twoStepCard(page).getByRole('button', { name: 'New recovery codes', exact: true }).click();
+  const newCodesField = twoStepCard(page).getByLabel('6-digit code from your app', { exact: true });
+  await newCodesField.fill(wrongCode(secret, enrolled));
+  await twoStepCard(page).getByRole('button', { name: 'Make new codes', exact: true }).click();
+  await expectFieldError(page, newCodesField, 'two-step-codes-code-error', "That code didn't work. Try again.");
+  await twoStepCard(page).getByRole('button', { name: 'Cancel', exact: true }).click();
+  await twoStepCard(page).getByRole('button', { name: 'Turn off', exact: true }).click();
+  const offPassword = twoStepCard(page).getByLabel('Password', { exact: true });
+  await offPassword.fill('not the password');
+  await twoStepCard(page).getByLabel('6-digit code or recovery code', { exact: true }).fill(codes[9]);
+  await twoStepCard(page).getByRole('button', { name: 'Turn off two-step sign-in', exact: true }).click();
+  await expectFieldError(page, offPassword, 'two-step-off-password-error', 'That password is not right.');
+  await twoStepCard(page).getByRole('button', { name: 'Keep it on', exact: true }).click();
   await page.reload();
   await expect(twoStepCard(page).getByText('Two-step sign-in is on.', { exact: false })).toBeVisible();
   for (const code of codes) await expect(page.getByText(code)).toHaveCount(0);
@@ -108,16 +135,18 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await codeField.fill(wrongCode(secret, enrolled));
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   const fieldError = page.locator('#sign-in-code-error');
-  await expect(fieldError).toHaveText("That code didn't work. Check the code and try again.");
+  await expect(fieldError).toHaveText("That code didn't work. Try again.");
   await expect(codeField).toHaveAttribute('aria-invalid', 'true');
   await expect(codeField).toHaveAttribute('aria-describedby', /sign-in-code-error/);
   await expect(codeField).toBeFocused();
   const fieldBox = await codeField.boundingBox();
   const errorBox = await fieldError.boundingBox();
   expect(errorBox!.y - (fieldBox!.y + fieldBox!.height)).toBeLessThan(24);
+  // A double click sends the code once, so it cannot use up the one-time ticket and return to the password step.
   await codeField.fill(authenticatorCode(secret, enrolled + 1));
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByRole('button', { name: 'Sign in', exact: true }).dblclick();
   await expect(signOut(page)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Enter your code', exact: true })).toHaveCount(0);
   await signOut(page).click();
 
   // A recovery code works once.

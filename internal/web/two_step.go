@@ -216,7 +216,8 @@ func (h *Handler) startTwoStep(w http.ResponseWriter, r *http.Request, current s
 
 func (h *Handler) enableTwoStep(w http.ResponseWriter, r *http.Request, current session) {
 	var input struct {
-		Code string `json:"code"`
+		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if !decodeAccountBody(w, r, &input) {
 		return
@@ -226,8 +227,21 @@ func (h *Handler) enableTwoStep(w http.ResponseWriter, r *http.Request, current 
 		writeAccountError(w, http.StatusConflict, "enrollment_expired", "This setup has expired. Start again to get a new code.")
 		return
 	}
-	credential, codes, err := h.accounts.EnableTwoStep(current.username, pending.secret, input.Code)
+	client, user, allowed := h.signInLock(w, r, current.username)
+	if !allowed {
+		return
+	}
+	release, allowed := h.passwordCheckSlot(w)
+	if !allowed {
+		return
+	}
+	defer release()
+	credential, codes, err := h.accounts.EnableTwoStep(current.username, input.Password, pending.secret, input.Code)
 	if err != nil {
+		// A mistyped code from the new secret guesses nothing, so only a wrong password counts.
+		if isAccountError(err, "wrong_password") {
+			h.signInFailed(client, user)
+		}
 		writeAccountFailure(w, err)
 		return
 	}
@@ -313,10 +327,14 @@ func (h *Handler) resetTeammateTwoStep(w http.ResponseWriter, r *http.Request, c
 // countWrongSecret counts a wrong password or code in the account settings
 // like a failed sign-in, so a signed-in browser cannot guess codes faster.
 func (h *Handler) countWrongSecret(client, user string, err error) {
-	var accountErr *restserver.AccountError
-	if errors.As(err, &accountErr) && (accountErr.Code == "wrong_code" || accountErr.Code == "wrong_password") {
+	if isAccountError(err, "wrong_code") || isAccountError(err, "wrong_password") {
 		h.signInFailed(client, user)
 	}
+}
+
+func isAccountError(err error, code string) bool {
+	var accountErr *restserver.AccountError
+	return errors.As(err, &accountErr) && accountErr.Code == code
 }
 
 // accountDigest names an account in the log by the same keyed digest the sign-in limits use.
