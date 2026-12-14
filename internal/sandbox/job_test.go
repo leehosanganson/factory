@@ -36,6 +36,7 @@ func TestJobSpecAcceptsEachSandboxAdapterWithAGatewayProvider(t *testing.T) {
 		{"claude", "anthropic"}, {"codex", "openai"},
 		{"opencode", "anthropic"}, {"opencode", "openai"},
 		{"pi", "anthropic"}, {"pi", "openai"},
+		{"gemini", "google"},
 	} {
 		spec := agentSpec()
 		spec.Adapter, spec.Provider = choice.adapter, choice.provider
@@ -49,7 +50,7 @@ func TestJobSpecRefusesInvalidJobs(t *testing.T) {
 	for name, change := range map[string]func(*sandbox.JobSpec){
 		"future version":            func(s *sandbox.JobSpec) { s.Version = 2 },
 		"unknown mode":              func(s *sandbox.JobSpec) { s.Mode = "shell" },
-		"gemini has no gateway":     func(s *sandbox.JobSpec) { s.Adapter, s.Provider = "gemini", "google" },
+		"gemini through anthropic":  func(s *sandbox.JobSpec) { s.Adapter = "gemini" },
 		"unknown adapter":           func(s *sandbox.JobSpec) { s.Adapter = "aider" },
 		"claude through openai":     func(s *sandbox.JobSpec) { s.Provider = "openai" },
 		"codex through anthropic":   func(s *sandbox.JobSpec) { s.Adapter = "codex" },
@@ -114,6 +115,7 @@ func TestValidateLoginAcceptsEnvironmentNamesForEachSandboxAgent(t *testing.T) {
 		"codex":    {"CODEX_API_KEY"},
 		"opencode": {"ANTHROPIC_API_KEY", "OPENAI_API_KEY"},
 		"pi":       {"ANTHROPIC_API_KEY"},
+		"gemini":   {"GEMINI_API_KEY"},
 	} {
 		if err := sandbox.ValidateLogin(adapter, names); err != nil {
 			t.Errorf("%s with %v refused: %v", adapter, names, err)
@@ -126,7 +128,6 @@ func TestValidateLoginRefusesUnsafeNamesAndAgents(t *testing.T) {
 		adapter string
 		names   []string
 	}{
-		"Gemini":                {"gemini", []string{"GEMINI_API_KEY"}},
 		"unknown agent":         {"aider", []string{"ANTHROPIC_API_KEY"}},
 		"no names":              {"claude", nil},
 		"lower case":            {"claude", []string{"anthropic_api_key"}},
@@ -143,6 +144,7 @@ func TestValidateLoginRefusesUnsafeNamesAndAgents(t *testing.T) {
 		"duplicate":             {"claude", []string{"ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"}},
 		"base URL":              {"claude", []string{"ANTHROPIC_BASE_URL"}},
 		"Codex without its key": {"codex", []string{"OPENAI_API_KEY"}},
+		"Gemini with Vertex AI": {"gemini", []string{"GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI"}},
 	} {
 		if err := sandbox.ValidateLogin(login.adapter, login.names); err == nil {
 			t.Errorf("%s: ValidateLogin accepted %s with %v", name, login.adapter, login.names)

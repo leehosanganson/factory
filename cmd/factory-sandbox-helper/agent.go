@@ -22,6 +22,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/harness/claude"
 	"github.com/leehosanganson/factory/internal/harness/codex"
+	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/harness/opencode"
 	"github.com/leehosanganson/factory/internal/harness/pi"
 	"github.com/leehosanganson/factory/internal/sandbox"
@@ -265,6 +266,10 @@ func (r *agentRun) agent() (agentChoice, error) {
 		}
 		runner := pi.Runner{Executable: "pi", Provider: spec.Provider, Model: spec.Model}
 		return agentChoice{runner, runner.Validate}, nil
+	case "gemini":
+		// Gemini keeps its session history in a home folder inside the state.
+		runner := gemini.Runner{Executable: "gemini", Model: spec.Model, APIKey: gw.token, BaseURL: gw.baseURL, SystemSettings: geminiSystemSettings}
+		return agentChoice{runner, func(ctx context.Context) error { return runner.Validate(ctx, spec.Provider) }}, nil
 	}
 	return agentChoice{}, fmt.Errorf("agent %q cannot run in a sandbox", spec.Adapter)
 }
@@ -304,6 +309,11 @@ func (r *agentRun) loginAgent() (agentChoice, error) {
 		}
 		runner := pi.Runner{Executable: "pi", Provider: spec.Provider, Model: spec.Model, ExtraEnv: extra}
 		return agentChoice{runner, runner.Validate}, nil
+	case "gemini":
+		// Gemini reads its key from GEMINI_API_KEY, the login, and calls
+		// Google's own API.
+		runner := gemini.Runner{Executable: "gemini", Model: spec.Model, ExtraEnv: extra, SystemSettings: geminiSystemSettings}
+		return agentChoice{runner, func(ctx context.Context) error { return runner.Validate(ctx, spec.Provider) }}, nil
 	}
 	return agentChoice{}, fmt.Errorf("agent %q cannot run in a sandbox", spec.Adapter)
 }
@@ -318,13 +328,22 @@ type gatewayAccess struct {
 	token    string
 }
 
+// geminiSystemSettings is the root-owned Gemini CLI system settings file the
+// sandbox image ships, as the worker image does.
+var geminiSystemSettings = gemini.SystemSettingsPath
+
 // gatewayRoutes are the base URL and key variables the backend sets for each
 // provider without an operator login.
-var gatewayRoutes = map[string][2]string{"anthropic": {"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"}, "openai": {"OPENAI_BASE_URL", "OPENAI_API_KEY"}}
+var gatewayRoutes = map[string][2]string{
+	"anthropic": {"ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY"},
+	"openai":    {"OPENAI_BASE_URL", "OPENAI_API_KEY"},
+	"google":    {"GOOGLE_GEMINI_BASE_URL", "GEMINI_API_KEY"},
+}
 
 // gatewayFromEnvironment reads the gateway route for provider. The backend
-// sets ANTHROPIC_BASE_URL to <gateway>/anthropic and OPENAI_BASE_URL to
-// <gateway>/openai/v1, each with the token as the matching API key. With an
+// sets ANTHROPIC_BASE_URL to <gateway>/anthropic, OPENAI_BASE_URL to
+// <gateway>/openai/v1 and GOOGLE_GEMINI_BASE_URL to <gateway>/google, each
+// with the token as the matching API key. With an
 // operator login it sets only HTTPS_PROXY, http://factory:<token>@<gateway>.
 func gatewayFromEnvironment(provider string, login bool) (gatewayAccess, error) {
 	pair, ok := gatewayRoutes[provider]

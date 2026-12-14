@@ -48,11 +48,11 @@ const (
 )
 
 // gatewayProviders lists, per agent, the providers the model gateway serves
-// to it. Gemini is absent: its CLI speaks only to Google, which the gateway
-// does not route, so a sandboxed Gemini job fails closed here.
+// to it.
 var gatewayProviders = map[string][]string{
 	"claude":   {"anthropic"},
 	"codex":    {"openai"},
+	"gemini":   {"google"},
 	"opencode": {"anthropic", "openai"},
 	"pi":       {"anthropic", "openai"},
 }
@@ -154,6 +154,9 @@ func ValidateLogin(adapter string, names []string) error {
 	}
 	if adapter == "codex" && !slices.Contains(names, "CODEX_API_KEY") {
 		return errors.New("a Codex operator login must list CODEX_API_KEY, the only variable Codex authenticates with")
+	}
+	if adapter == "gemini" && !slices.Contains(names, "GEMINI_API_KEY") {
+		return errors.New("a Gemini operator login must list GEMINI_API_KEY: in a sandbox Gemini CLI signs in only with a Gemini API key, not with Google sign-in or Vertex AI")
 	}
 	return nil
 }

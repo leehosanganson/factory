@@ -333,9 +333,9 @@ func (c RemoteWorkerConfig) validateSandbox(jobTimeout time.Duration) error {
 	s := c.Sandbox
 	for name, profile := range c.HarnessProfiles {
 		switch profile.Adapter {
-		case "claude", "codex", "opencode", "pi":
+		case "claude", "codex", "opencode", "pi", "gemini":
 		default:
-			return fmt.Errorf("harness profile %q: sandboxed jobs support the claude, codex, opencode, and pi adapters", name)
+			return fmt.Errorf("harness profile %q: sandboxed jobs support the claude, codex, opencode, pi, and gemini adapters", name)
 		}
 	}
 	for adapter, login := range s.Logins {

@@ -1,7 +1,8 @@
 #!/bin/sh
 # A fake coding agent for the agent sandbox's Docker integration test. It is
 # a test fixture, not a product script, and calls no real provider. The test
-# installs it as claude, codex, opencode and pi in a copy of the agent image.
+# installs it as claude, codex, opencode, pi and gemini in a copy of the agent
+# image.
 #
 # It finds the gateway address and token the way each agent does, makes one
 # request through the gateway, and replies with the answer. With an operator
@@ -30,17 +31,24 @@ opencode)
 pi)
   base=$(sed -n 's/.*"baseUrl":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
   key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json") ;;
+gemini)
+  # With a login, Gemini's runner names Google's own API as the base URL.
+  base=$GOOGLE_GEMINI_BASE_URL key=$GEMINI_API_KEY
+  [ "$base" = "https://generativelanguage.googleapis.com" ] && base= ;;
 esac
 provider=
+model=
 prev=
 for arg in "$@"; do
   [ "$prev" = "--provider" ] && provider=$arg
-  [ "$prev" = "--model" ] && case "$arg" in */*) provider=${arg%%/*} ;; esac
+  [ "$prev" = "--model" ] && model=$arg && case "$arg" in */*) provider=${arg%%/*} ;; esac
   prev=$arg
 done
-case "$name" in claude) provider=anthropic ;; codex) provider=openai ;; esac
+host=
+case "$name" in claude) provider=anthropic ;; codex) provider=openai ;; gemini) host=generativelanguage.googleapis.com ;; esac
 case "$base" in
-"") answer=$(node "$(dirname "$0")/tunnel.js" "api.$provider.com" "$key") ;;
+"") answer=$(node "$(dirname "$0")/tunnel.js" "${host:-api.$provider.com}" "$key") ;;
+*/google) answer=$(wget -q -O - --header "X-Goog-Api-Key: $key" --post-data '{}' "$base/v1beta/models/$model:streamGenerateContent?alt=sse") ;;
 */anthropic) answer=$(wget -q -O - --header "X-Api-Key: $key" --post-data '{}' "$base/v1/messages") ;;
 */anthropic/v1) answer=$(wget -q -O - --header "X-Api-Key: $key" --post-data '{}' "$base/messages") ;;
 *) answer=$(wget -q -O - --header "Authorization: Bearer $key" --post-data '{}' "$base/chat/completions") ;;
@@ -75,4 +83,10 @@ pi)
   for arg in "$@"; do [ "$prev" = "--session-dir" ] && dir=$arg; prev=$arg; done
   echo turn >> "$dir/1_thread.jsonl"
   printf '%s\n' "$reply" ;;
+gemini)
+  sid=; prev=
+  for arg in "$@"; do case "$prev" in --session-id|--resume) sid=$arg ;; esac; prev=$arg; done
+  mkdir -p "$HOME/.gemini/tmp/chats" && echo turn >> "$HOME/.gemini/tmp/chats/s.json"
+  text=$(printf '%s' "$reply" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  printf '{"session_id":"%s","response":"%s"}\n' "$sid" "$text" ;;
 esac
