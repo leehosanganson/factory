@@ -2,7 +2,9 @@
 // sandbox, that holds the model providers' API keys. A sandboxed run gets an
 // attempt-scoped token in place of a key. The gateway checks the token,
 // replaces it with the real key, and forwards only allowlisted model API calls
-// within the attempt's budget.
+// within the attempt's budget. For a tunnel grant it instead opens CONNECT
+// tunnels to the providers' fixed API hosts, so a sandbox can use its own
+// login over TLS the gateway never reads; see tunnel.go.
 //
 // No job path uses it yet. See docs/roadmap/docker-sandbox-execution.md.
 package gateway
@@ -110,6 +112,12 @@ type Grant struct {
 	// keeps them in memory and drops them when the grant is revoked or
 	// expires.
 	Keys map[Provider]string
+	// Tunnel makes this a tunnel grant: it may only open CONNECT tunnels to
+	// its providers' fixed API hosts, and never use a route. MaxRequests
+	// then caps tunnel connections and MaxRequestBytes the bytes spliced in
+	// both directions. A tunnel grant must not carry Keys, and the gateway
+	// never sends an upstream key for it: the sandbox brings its own login.
+	Tunnel bool
 }
 
 // Gateway is an http.Handler that forwards model API calls for tokens it has
@@ -119,6 +127,7 @@ type Gateway struct {
 	maxBody        int64
 	requestTimeout time.Duration
 	transport      *http.Transport
+	tunnel         tunnelNet
 	log            *log.Logger
 
 	mu     sync.Mutex
@@ -135,6 +144,7 @@ type grant struct {
 	jobID      string
 	generation int64
 	providers  map[Provider]bool
+	tunnel     bool
 	expiresAt  time.Time
 	secretHash [sha256.Size]byte
 	// ctx ends when the grant is revoked or expires, which stops its
@@ -163,7 +173,7 @@ func New(cfg Config) (*Gateway, error) {
 	if cfg.MaxBodyBytes < 0 || cfg.RequestTimeout < 0 || cfg.ResponseHeaderTimeout < 0 {
 		return nil, errors.New("gateway limits and timeouts must not be negative")
 	}
-	g := &Gateway{upstreams: map[Provider]upstream{}, maxBody: cfg.MaxBodyBytes, requestTimeout: cfg.RequestTimeout, log: cfg.Logger, grants: map[string]*grant{}}
+	g := &Gateway{upstreams: map[Provider]upstream{}, maxBody: cfg.MaxBodyBytes, requestTimeout: cfg.RequestTimeout, log: cfg.Logger, grants: map[string]*grant{}, tunnel: defaultTunnelNet()}
 	for provider, up := range cfg.Upstreams {
 		spec, ok := providers[provider]
 		if !ok {
@@ -247,9 +257,20 @@ func (gw *Gateway) Issue(g Grant) (string, error) {
 	if len(g.Providers) == 0 {
 		return "", errors.New("gateway grant needs at least one provider")
 	}
+	// A key is never put in an error message.
+	if g.Tunnel && len(g.Keys) > 0 {
+		return "", errors.New("gateway tunnel grant must not carry provider keys: the sandbox brings its own login")
+	}
 	allowed := map[Provider]bool{}
 	keys := map[Provider]string{}
 	for _, provider := range g.Providers {
+		if g.Tunnel {
+			if len(gw.tunnel.hosts[provider]) == 0 {
+				return "", fmt.Errorf("gateway has no tunnel hosts for provider %q", provider)
+			}
+			allowed[provider] = true
+			continue
+		}
 		up, ok := gw.upstreams[provider]
 		if !ok {
 			return "", fmt.Errorf("gateway has no upstream for provider %q", provider)
@@ -276,7 +297,7 @@ func (gw *Gateway) Issue(g Grant) (string, error) {
 	_, _ = rand.Read(secret[:])
 	ctx, cancel := context.WithDeadline(context.Background(), g.ExpiresAt)
 	entry := &grant{
-		jobID: g.JobID, generation: g.Generation, providers: allowed, expiresAt: g.ExpiresAt,
+		jobID: g.JobID, generation: g.Generation, providers: allowed, tunnel: g.Tunnel, expiresAt: g.ExpiresAt,
 		secretHash: sha256.Sum256(secret[:]), ctx: ctx, cancel: cancel,
 		requestsLeft: g.MaxRequests, bytesLeft: g.MaxRequestBytes, keys: keys,
 	}
@@ -359,7 +380,8 @@ func (gw *Gateway) admit(token string, provider Provider, contentLength int64) (
 		gw.dropLocked(id, entry)
 		return nil, http.StatusUnauthorized, msgInvalidToken
 	}
-	if !entry.providers[provider] {
+	// A tunnel grant has no key to send, so it never opens a route.
+	if entry.tunnel || !entry.providers[provider] {
 		return &admission{grant: entry}, http.StatusUnauthorized, msgInvalidToken
 	}
 	if contentLength > gw.maxBody {
@@ -423,6 +445,12 @@ func clientToken(h http.Header) string {
 }
 
 func (gw *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// A tunnel request names host:port; a CONNECT to a path is a route
+	// request with a method routes refuse.
+	if r.Method == http.MethodConnect && !strings.HasPrefix(r.RequestURI, "/") {
+		gw.serveTunnel(w, r)
+		return
+	}
 	start := time.Now()
 	entry := logEntry{method: r.Method}
 	defer func() { gw.log.Print(entry.String(time.Since(start))) }()
