@@ -757,9 +757,11 @@ func TestPostgresStoreIntegration(t *testing.T) {
 		if _, err := db1.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, claim.Job.ID); err != nil {
 			t.Fatal(err)
 		}
+		// The canceled follow-up is the latest Job, so the Thread follows it; the
+		// interrupted earlier Job still waits for the operator.
 		interrupted, err := second.GetThread(created.Thread.ID)
-		if err != nil || interrupted.Thread.Status != ThreadStatusNeedAttention {
-			t.Fatalf("expired shared-worker Thread=(%+v,%v), want need_attention", interrupted, err)
+		if err != nil || interrupted.Thread.Status != ThreadStatusDone || !second.RecoveryNeeded(claim.Job.ID) {
+			t.Fatalf("expired shared-worker Thread=(%+v,%v), want done with the earlier Job needing recovery", interrupted, err)
 		}
 		if _, err := db1.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()+interval '1 hour' WHERE job_id=$1`, claim.Job.ID); err != nil {
 			t.Fatal(err)
