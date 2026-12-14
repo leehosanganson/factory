@@ -51,3 +51,18 @@ test("the dashboard serves the notification worker, Home Screen and offline file
     expect(response.headers()["content-type"], path).toContain(type);
   }
 });
+
+// The app registers /ui/sw.js on every page load. In this stack the browser
+// does not trust the certificate for the worker's script, so each registration
+// fails and its worker target is torn down again. CI runs with that churn
+// failed mid-test with Playwright losing track of a page or a page load, so
+// these specs run without a service worker; frontend/e2e tests the worker.
+test("pages load without starting a service worker", async ({ page, context }) => {
+  const started: string[] = [];
+  context.on("serviceworker", (worker) => started.push(worker.url()));
+  await page.goto("/ui");
+  // Once this registration settles, the browser has tried to start the worker.
+  // Rejection is expected: workers are blocked here.
+  await page.evaluate(() => navigator.serviceWorker.register("/ui/sw.js", { scope: "/ui/" }).then(() => {}, () => {}));
+  expect(started).toEqual([]);
+});
