@@ -154,8 +154,9 @@ func NewDocker(cfg DockerConfig) (*Docker, error) {
 // runArgs is the full docker command line for one run. The container gets no
 // environment, mounts, devices, or network beyond what is listed here.
 // Environment flags carry names only: the docker CLI copies their values from
-// its own environment, so the token is not on the command line.
-func (d *Docker) runArgs(job Job, name string, labels []string, envNames []string) []string {
+// its own environment, or reads them from envFile, so the token is not on the
+// command line.
+func (d *Docker) runArgs(job Job, name string, labels []string, envFile string, envNames []string) []string {
 	args := []string{"run", "--interactive", "--rm", "--pull=never"}
 	if d.cfg.Runtime != "" {
 		args = append(args, "--runtime="+d.cfg.Runtime)
@@ -172,6 +173,9 @@ func (d *Docker) runArgs(job Job, name string, labels []string, envNames []strin
 		"--security-opt=no-new-privileges",
 		"--network="+cmp.Or(job.Gateway.Network, NoNetwork),
 	)
+	if envFile != "" {
+		args = append(args, "--env-file="+envFile)
+	}
 	for _, env := range envNames {
 		args = append(args, "--env="+env)
 	}
@@ -226,15 +230,32 @@ func (d *Docker) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle
 		done:        make(chan struct{}),
 		idleTimeout: d.cfg.IdleTimeout,
 	}
-	var envNames []string
+	// A proxy variable in the docker CLI's own environment would also proxy
+	// the CLI's calls to the daemon, so it reaches the container from a
+	// private file instead, and the CLI keeps the worker's proxy settings.
+	var named, proxies, envNames []string
 	for _, entry := range env {
 		name, _, _ := strings.Cut(entry, "=")
+		if strings.HasSuffix(strings.ToUpper(name), "_PROXY") {
+			proxies = append(proxies, entry)
+			continue
+		}
+		named = append(named, entry)
 		envNames = append(envNames, name)
 	}
 	envNames = append(envNames, job.LoginEnv...)
-	h.cmd = exec.Command(d.cfg.Binary, d.runArgs(job, h.name, h.labels, envNames)...)
-	if len(env) > 0 {
-		h.cmd.Env = dockerCLIEnv(env)
+	if len(proxies) > 0 {
+		if h.envFile, err = writeEnvFile(proxies); err != nil {
+			stdinRead.Close()
+			stdinWrite.Close()
+			stdoutRead.Close()
+			stdoutWrite.Close()
+			return nil, err
+		}
+	}
+	h.cmd = exec.Command(d.cfg.Binary, d.runArgs(job, h.name, h.labels, h.envFile, envNames)...)
+	if len(named) > 0 {
+		h.cmd.Env = dockerCLIEnv(named)
 	}
 	h.cmd.Stdin = stdinRead
 	h.cmd.Stdout = stdoutWrite
@@ -245,6 +266,7 @@ func (d *Docker) Start(ctx context.Context, job Job, snapshot io.Reader) (Handle
 	if startErr != nil {
 		stdinWrite.Close()
 		stdoutRead.Close()
+		h.removeEnvFile()
 		return nil, fmt.Errorf("start sandbox container: %w", startErr)
 	}
 	go h.collect(stdoutRead)
@@ -310,6 +332,30 @@ func (d *Docker) gatewayEnv(access GatewayAccess, login []string) ([]string, err
 	}, nil
 }
 
+// writeEnvFile writes env, NAME=value lines, to a new file only this user can
+// read, for docker run's --env-file. The docker CLI reads it at some point
+// after it starts, so the run removes it once the CLI has exited. Until then
+// it holds no more than the CLI's own environment would, for the same user.
+func writeEnvFile(env []string) (string, error) {
+	f, err := os.CreateTemp("", "factory-sandbox-env-")
+	if err != nil {
+		return "", fmt.Errorf("sandbox environment file: %w", err)
+	}
+	_, writeErr := io.WriteString(f, strings.Join(env, "\n")+"\n")
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		os.Remove(f.Name())
+		return "", fmt.Errorf("sandbox environment file: %w", err)
+	}
+	return f.Name(), nil
+}
+
+// removeEnvFile removes the run's env file, if it has one.
+func (h *dockerHandle) removeEnvFile() {
+	if h.envFile != "" {
+		os.Remove(h.envFile)
+	}
+}
+
 // dockerCLIEnv is the docker CLI's environment for a run with env: the
 // worker's own environment with env's names replaced, so a key the worker
 // holds under the same name can never be copied into the container.
@@ -336,6 +382,9 @@ type dockerHandle struct {
 	maxResult   int64
 	idleTimeout time.Duration
 	stderr      *tailBuffer
+	// envFile holds the variables the docker CLI must not use itself, until
+	// the CLI exits; see writeEnvFile.
+	envFile string
 
 	mu     sync.Mutex
 	reason error // why the run was stopped, or errFinished once it ended
@@ -405,6 +454,7 @@ func (h *dockerHandle) collect(stdout *os.File) {
 	}
 	stdout.Close()
 	waitErr := h.cmd.Wait()
+	h.removeEnvFile()
 	h.mu.Lock()
 	reason := h.reason
 	h.reason = errFinished

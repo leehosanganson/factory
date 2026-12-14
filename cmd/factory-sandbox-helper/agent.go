@@ -46,12 +46,16 @@ const (
 //
 // An agent that fails still produces a result with its status and logs; only
 // a fault in the sandbox itself returns an error.
+//
+// Its error goes to the helper's standard error, which the worker logs, so it
+// carries no secret: errors from before the secrets are known name no value,
+// and later ones have every secret removed.
 func agentHarness(ctx context.Context, _ sandbox.Job, workDir, resultDir string) error {
 	run, err := prepareRun(filepath.Dir(workDir), workDir)
 	if err != nil {
 		return err
 	}
-	return run.execute(ctx, resultDir)
+	return run.secrets.redactError(run.execute(ctx, resultDir))
 }
 
 type agentRun struct {
@@ -67,7 +71,7 @@ type agentRun struct {
 
 // prepareRun moves the snapshot into place, reads the job, and records the
 // baseline commit the agent's changes are measured against.
-func prepareRun(scratch, snapshot string) (*agentRun, error) {
+func prepareRun(scratch, snapshot string) (_ *agentRun, err error) {
 	jobDir := filepath.Join(scratch, "job")
 	if err := os.Rename(filepath.Join(snapshot, sandbox.JobDir), jobDir); err != nil {
 		return nil, errors.New("the snapshot carries no job")
@@ -89,6 +93,8 @@ func prepareRun(scratch, snapshot string) (*agentRun, error) {
 		return nil, err
 	}
 	run := &agentRun{spec: spec, gateway: gateway, login: login, secrets: newSecrets(gateway.token, login), project: filepath.Join(scratch, "project"), state: filepath.Join(jobDir, "state"), home: filepath.Join(scratch, "home")}
+	// From here an error can quote a path or Git's output.
+	defer func() { err = run.secrets.redactError(err) }()
 	if err := os.Rename(snapshot, run.project); err != nil {
 		return nil, err
 	}
@@ -350,8 +356,8 @@ func loginFromEnvironment(names []string) ([]string, error) {
 	var login []string
 	for _, name := range names {
 		value := os.Getenv(name)
-		if value == "" {
-			return nil, fmt.Errorf("the sandbox has no value for operator login variable %s", name)
+		if err := sandbox.CheckLoginValue(name, value); err != nil {
+			return nil, fmt.Errorf("%w in the sandbox", err)
 		}
 		login = append(login, name+"="+value)
 	}
@@ -618,6 +624,15 @@ func (s secrets) redact(text string) string {
 		text = strings.ReplaceAll(text, secret.value, secret.label)
 	}
 	return text
+}
+
+// redactError returns err with every secret removed from its message. An
+// error that holds none is returned as it is.
+func (s secrets) redactError(err error) error {
+	if err == nil || !s.in([]byte(err.Error())) {
+		return err
+	}
+	return errors.New(s.redact(err.Error()))
 }
 
 // in reports whether data holds any secret.

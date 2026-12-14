@@ -123,7 +123,8 @@ type harnessAgentsReport struct {
 }
 
 // readyAgents lists the native agents this Worker can run now. Without
-// required credentials every configured agent is offered.
+// required credentials every configured agent is offered, except a sandboxed
+// one with an operator login, which is offered only while that login is usable.
 func (c *remoteWorkerClient) readyAgents() []string {
 	c.harnessMu.Lock()
 	defer c.harnessMu.Unlock()
@@ -133,7 +134,7 @@ func (c *remoteWorkerClient) readyAgents() []string {
 		if name == "" {
 			continue
 		}
-		if !c.requireCredentials || c.runCredentialsReadyLocked(run) {
+		if !c.requireCredentials && !run.native.hasOperatorLogin() || c.runCredentialsReadyLocked(run) {
 			ready = append(ready, name)
 		}
 	}
@@ -223,7 +224,7 @@ func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	c.refreshRunModels(ctx, name)
 	result, reason := "failed", harness.ReasonUnknown
 	var cause error
-	if c.requireCredentials && !ready {
+	if (c.requireCredentials || native.hasOperatorLogin()) && !ready {
 		reason = harness.ReasonCredentialsUnavailable
 	} else if err := native.validate(ctx, settings, key); err == nil {
 		result, reason = "passed", ""

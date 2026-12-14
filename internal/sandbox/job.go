@@ -158,6 +158,25 @@ func ValidateLogin(adapter string, names []string) error {
 	return nil
 }
 
+// MinLoginValueBytes is the shortest operator login value accepted. The
+// sandbox's helper removes every login value it finds, by exact match, from
+// what the sandbox returns, so a short value would also match ordinary text,
+// garbling logs and failing changes that merely contain it. Real provider
+// keys and sign-in tokens are tens of characters long.
+const MinLoginValueBytes = 8
+
+// CheckLoginValue checks the value of operator login variable name. Its
+// error names the variable, never the value.
+func CheckLoginValue(name, value string) error {
+	if value == "" {
+		return fmt.Errorf("operator login variable %s has no value", name)
+	}
+	if len(value) < MinLoginValueBytes {
+		return fmt.Errorf("operator login variable %s is shorter than %d characters", name, MinLoginValueBytes)
+	}
+	return nil
+}
+
 // checkLoginName refuses a login variable name that is not an upper-case
 // environment name, or that names the sandbox's own PATH, HOME, or proxy, a
 // provider endpoint, or a Factory or Docker setting.

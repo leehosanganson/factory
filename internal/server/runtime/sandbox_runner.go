@@ -105,15 +105,15 @@ func (e *sandboxExecutor) login(adapter string) []string {
 	return e.logins[adapter]
 }
 
-// missingLogin returns the first of names that has no value in the Worker's
-// environment, or "". Only presence is checked; values are never read here.
-func missingLogin(names []string) string {
+// loginProblem reports the first of names whose value in the Worker's
+// environment is missing or too short to use, naming only the variable.
+func loginProblem(names []string) error {
 	for _, name := range names {
-		if os.Getenv(name) == "" {
-			return name
+		if err := sandbox.CheckLoginValue(name, os.Getenv(name)); err != nil {
+			return fmt.Errorf("%w in the Worker's environment", err)
 		}
 	}
-	return ""
+	return nil
 }
 
 // healthy reports whether the sandbox's Docker host and gateway answered
@@ -274,7 +274,7 @@ func (e *sandboxExecutor) validate(ctx context.Context, adapter string, settings
 	if !slices.Contains(sandbox.GatewayProviders(adapter), settings.Provider) {
 		return harness.ValidationError{Reason: harness.ReasonUnknownProvider}
 	}
-	if missingLogin(spec.LoginEnv) != "" {
+	if loginProblem(spec.LoginEnv) != nil {
 		return harness.ValidationError{Reason: harness.ReasonCredentialsUnavailable}
 	}
 	data, err := spec.Encode()
@@ -342,8 +342,8 @@ func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation i
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, nil, err
 	}
-	if name := missingLogin(spec.LoginEnv); name != "" {
-		return harness.Reply{}, nil, fmt.Errorf("operator login variable %s has no value in the Worker's environment", name)
+	if err := loginProblem(spec.LoginEnv); err != nil {
+		return harness.Reply{}, nil, err
 	}
 	scratch, err := os.MkdirTemp(outputDir, ".sandbox-")
 	if err != nil {

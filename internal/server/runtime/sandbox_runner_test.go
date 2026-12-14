@@ -998,23 +998,45 @@ func TestSandboxAttemptWithAnOperatorLoginGetsATunnelGrantAndPassesNamesOnly(t *
 	grants.allRevoked(t)
 }
 
-func TestSandboxWithAnOperatorLoginRunsNothingWhileItsValueIsMissing(t *testing.T) {
-	worktree, stateDir, outputDir := sandboxWorkspace(t)
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
-	executor, _, grants := newTestSandboxExecutor(t, func(context.Context, sandbox.Job, string, string) error {
-		t.Error("a sandbox ran without the operator's login")
-		return nil
-	})
+// A login value too short to redact safely counts as missing.
+func TestSandboxWithAnOperatorLoginRunsNothingWhileItsValueIsMissingOrShort(t *testing.T) {
+	for _, value := range []string{"", "short77"} {
+		t.Run(fmt.Sprintf("%d characters", len(value)), func(t *testing.T) {
+			worktree, stateDir, outputDir := sandboxWorkspace(t)
+			t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", value)
+			executor, _, grants := newTestSandboxExecutor(t, func(context.Context, sandbox.Job, string, string) error {
+				t.Error("a sandbox ran without a usable operator login")
+				return nil
+			})
+			executor.logins = map[string][]string{"claude": {"CLAUDE_CODE_OAUTH_TOKEN"}}
+			_, _, err := testAgent(executor).runAttempt(context.Background(), sandboxTestJob, 1, harness.Task{WorkDir: worktree, StateDir: stateDir, Prompt: "p", ReplyLimit: 10}, nil, outputDir)
+			if err == nil || !strings.Contains(err.Error(), "CLAUDE_CODE_OAUTH_TOKEN") || value != "" && strings.Contains(err.Error(), value) {
+				t.Fatalf("runAttempt = %v, want an error naming the variable and not its value", err)
+			}
+			if err := executor.validate(context.Background(), "claude", restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}, ""); err != (harness.ValidationError{Reason: harness.ReasonCredentialsUnavailable}) {
+				t.Fatalf("validate = %v", err)
+			}
+			if len(grants.issued) != 0 {
+				t.Fatal("a grant was issued without a usable operator login")
+			}
+		})
+	}
+}
+
+// Without require_harness_credentials every agent is offered as before,
+// except one with an operator login, which is offered only while its login
+// is usable.
+func TestSandboxedAgentWithAnOperatorLoginIsReadyOnlyWithItEvenWithoutRequiredCredentials(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	client := &remoteWorkerClient{harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude"}, "pi": {adapter: "pi"}})}
+	executor, _, _ := newTestSandboxExecutor(t, nil)
 	executor.logins = map[string][]string{"claude": {"CLAUDE_CODE_OAUTH_TOKEN"}}
-	_, _, err := testAgent(executor).runAttempt(context.Background(), sandboxTestJob, 1, harness.Task{WorkDir: worktree, StateDir: stateDir, Prompt: "p", ReplyLimit: 10}, nil, outputDir)
-	if err == nil || !strings.Contains(err.Error(), "CLAUDE_CODE_OAUTH_TOKEN") {
-		t.Fatalf("runAttempt = %v, want an error naming the missing variable", err)
-	}
-	if err := executor.validate(context.Background(), "claude", restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}, ""); err != (harness.ValidationError{Reason: harness.ReasonCredentialsUnavailable}) {
-		t.Fatalf("validate = %v", err)
-	}
-	if len(grants.issued) != 0 {
-		t.Fatal("a grant was issued without the operator's login")
+	client.useSandbox(executor)
+	for value, want := range map[string][]string{"": {"pi"}, "short77": {"pi"}, sandboxTestLogin: {"claude", "pi"}} {
+		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", value)
+		if ready := client.readyAgents(); !slices.Equal(ready, want) {
+			t.Errorf("with a %d-character login, ready = %v, want %v", len(value), ready, want)
+		}
 	}
 }
 

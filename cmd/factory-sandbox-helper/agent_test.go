@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -830,10 +831,14 @@ func TestLoginModeChecksNeverSeeTheLoginOrTheProxy(t *testing.T) {
 }
 
 func TestLoginModeFailsWithoutTheProxyOrALoginValue(t *testing.T) {
-	for name, unset := range map[string]string{"no proxy": "HTTPS_PROXY", "no login value": "CLAUDE_CODE_OAUTH_TOKEN"} {
+	for name, change := range map[string][2]string{
+		"no proxy":          {"HTTPS_PROXY", ""},
+		"no login value":    {"CLAUDE_CODE_OAUTH_TOKEN", ""},
+		"short login value": {"CLAUDE_CODE_OAUTH_TOKEN", "short77"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			loginEnv(t, "CLAUDE_CODE_OAUTH_TOKEN")
-			t.Setenv(unset, "")
+			t.Setenv(change[0], change[1])
 			job, err := loginJob("claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN").Encode()
 			if err != nil {
 				t.Fatal(err)
@@ -852,9 +857,26 @@ func TestLoginModeFailsWithoutTheProxyOrALoginValue(t *testing.T) {
 			if runErr == nil || stdout.Len() != 0 {
 				t.Fatalf("run = %v with %d bytes of output, want an infrastructure failure", runErr, stdout.Len())
 			}
-			if strings.Contains(runErr.Error(), operatorLogin) || strings.Contains(runErr.Error(), gatewayToken) {
+			if strings.Contains(runErr.Error(), operatorLogin) || strings.Contains(runErr.Error(), gatewayToken) || change[1] != "" && strings.Contains(runErr.Error(), change[1]) {
 				t.Fatalf("the error carries a secret: %v", runErr)
 			}
 		})
+	}
+}
+
+// The helper's errors reach the worker's log, so an error that quotes a
+// secret has it removed, and one without keeps its chain.
+func TestHelperErrorsCarryNoSecret(t *testing.T) {
+	s := newSecrets(gatewayToken, []string{"CLAUDE_CODE_OAUTH_TOKEN=" + operatorLogin})
+	err := s.redactError(fmt.Errorf("git add: %w: %s", os.ErrPermission, "bad path "+operatorLogin+" for "+gatewayToken))
+	if strings.Contains(err.Error(), operatorLogin) || strings.Contains(err.Error(), gatewayToken) || !strings.Contains(err.Error(), "[operator login]") {
+		t.Fatalf("error = %v", err)
+	}
+	plain := fmt.Errorf("git add: %w", os.ErrPermission)
+	if got := s.redactError(plain); got != plain || !errors.Is(got, os.ErrPermission) {
+		t.Fatalf("an error without a secret changed: %v", got)
+	}
+	if s.redactError(nil) != nil {
+		t.Fatal("nil became an error")
 	}
 }

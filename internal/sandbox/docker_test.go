@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -249,6 +250,7 @@ func mustWriteFake(path, content string) {
 
 func fakeRun(dir, mode string, args []string) int {
 	appendLine(filepath.Join(dir, "run-args"), strings.Join(args, "\n"))
+	appendLine(filepath.Join(dir, "cli-proxy"), os.Getenv("HTTPS_PROXY"))
 	var name, jobID string
 	var labels []string
 	var generation int64
@@ -266,6 +268,21 @@ func fakeRun(dir, mode string, args []string) int {
 			// The docker CLI copies a name-only --env from its own environment.
 			name := strings.TrimPrefix(arg, "--env=")
 			appendLine(filepath.Join(dir, "container-env"), name+"="+os.Getenv(name))
+		case strings.HasPrefix(arg, "--env-file="):
+			// The docker CLI reads an env file's NAME=value lines itself.
+			path := strings.TrimPrefix(arg, "--env-file=")
+			info, err := os.Stat(path)
+			if err != nil {
+				return 125
+			}
+			appendLine(filepath.Join(dir, "env-files"), path+" "+info.Mode().Perm().String())
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return 125
+			}
+			for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+				appendLine(filepath.Join(dir, "container-env"), line)
+			}
 		}
 	}
 	container := filepath.Join(dir, "containers", fakeContainerID(name))
@@ -904,8 +921,21 @@ func TestDockerPassesAnOperatorLoginByNameWithTheGatewayAsAProxy(t *testing.T) {
 			t.Errorf("a secret is on the docker command line: %q", arg)
 		}
 	}
-	if want := []string{"--env=HTTPS_PROXY", "--env=CLAUDE_CODE_OAUTH_TOKEN"}; !slices.Equal(envFlags, want) {
-		t.Errorf("environment flags = %q, want exactly %q", envFlags, want)
+	if len(envFlags) != 2 || !strings.HasPrefix(envFlags[0], "--env-file=") || envFlags[1] != "--env=CLAUDE_CODE_OAUTH_TOKEN" {
+		t.Errorf("environment flags = %q, want an env file and the login's name", envFlags)
+	}
+	// The proxy reaches the container from a private file the docker CLI
+	// reads, so the CLI's own proxy stays the worker's.
+	if proxy, _ := os.ReadFile(filepath.Join(dir, "cli-proxy")); string(proxy) != "http://corporate-proxy:3128\n" {
+		t.Errorf("the docker CLI's own HTTPS_PROXY = %q, want the worker's", proxy)
+	}
+	files, _ := os.ReadFile(filepath.Join(dir, "env-files"))
+	path, mode, _ := strings.Cut(strings.TrimSpace(string(files)), " ")
+	if mode != "-rw-------" {
+		t.Errorf("env file %q has mode %q, want private", path, mode)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("env file %q left after the run: %v", path, err)
 	}
 	env, _ := os.ReadFile(filepath.Join(dir, "container-env"))
 	want := "HTTPS_PROXY=http://factory:" + testGateway.Token + "@factory-model-gateway:8080\n" +

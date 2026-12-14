@@ -166,3 +166,17 @@ func TestJobSpecCarriesOnlyValidLoginNames(t *testing.T) {
 		t.Fatal("Validate accepted a proxy variable as a login")
 	}
 }
+
+// A login value must be long enough that removing it from what the sandbox
+// returns cannot match ordinary text; an error names only the variable.
+func TestCheckLoginValueRefusesAnEmptyOrShortValueByNameOnly(t *testing.T) {
+	for _, value := range []string{"", "short77"} {
+		err := sandbox.CheckLoginValue("CODEX_API_KEY", value)
+		if err == nil || !strings.Contains(err.Error(), "CODEX_API_KEY") || value != "" && strings.Contains(err.Error(), value) {
+			t.Errorf("CheckLoginValue(%q) = %v, want an error naming only the variable", value, err)
+		}
+	}
+	if err := sandbox.CheckLoginValue("CODEX_API_KEY", "eight888"); err != nil {
+		t.Errorf("CheckLoginValue of 8 characters = %v", err)
+	}
+}
