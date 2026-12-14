@@ -63,7 +63,8 @@ test('turning notifications on also reaches this browser when Factory is closed'
   await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
   await expect(page.getByText('Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.')).toBeVisible();
   expect(posted[0]).toEqual({ action: 'subscribe', origin: new URL(page.url()).origin, subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/test-browser', keys: { p256dh: 'p256dh-key', auth: 'auth-key' } } });
-  expect(await page.evaluate(() => (window as unknown as { pushCalls: string[] }).pushCalls)).toEqual(['register /ui/sw.js /ui/', 'subscribe']);
+  // The first registration is the one every visit makes for the offline page.
+  expect(await page.evaluate(() => (window as unknown as { pushCalls: string[] }).pushCalls)).toEqual(['register /ui/sw.js /ui/', 'register /ui/sw.js /ui/', 'subscribe']);
 
   await page.getByRole('button', { name: 'Send a test' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'A test notification was sent to this browser.' })).toBeVisible();
@@ -117,5 +118,5 @@ test('turning off stops this browser even when the server cannot be told', async
   await expect(page.getByText('Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.')).toBeVisible();
   await page.getByRole('button', { name: 'Turn off' }).first().click();
   await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { pushCalls: string[] }).pushCalls)).toEqual(['register /ui/sw.js /ui/', 'subscribe', 'unsubscribe']);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { pushCalls: string[] }).pushCalls)).toEqual(['register /ui/sw.js /ui/', 'register /ui/sw.js /ui/', 'subscribe', 'unsubscribe']);
 });
