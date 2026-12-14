@@ -2,6 +2,7 @@ package restweb
 
 import (
 	"crypto"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -12,10 +13,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 const (
@@ -65,6 +70,15 @@ type fakeProviders struct {
 	claims func(map[string]any)
 	// signWith, when set, signs the ID token with that key instead of the published one.
 	signWith *rsa.PrivateKey
+	// publish, when set, is the key Google publishes and signs with, in place of the usual ones.
+	publish *rsa.PrivateKey
+	// header changes the ID token's header, and forge, when set, makes its
+	// signature from the signed part instead of RS256.
+	header func(map[string]string)
+	forge  func(signed string) []byte
+	// encoding encodes the ID token's parts; Google uses unpadded base64url.
+	encoding      *base64.Encoding
+	tokenRequests int
 	// googleUser and githubUser are who signs in at the next authorization.
 	googleUser string
 	githubUser int64
@@ -92,6 +106,9 @@ func (f *fakeProviders) providers() []*SignInProvider {
 }
 
 func (f *fakeProviders) publishedKey() *rsa.PrivateKey {
+	if f.publish != nil {
+		return f.publish
+	}
 	if f.kid == "key-2" {
 		return f.keys[1]
 	}
@@ -107,6 +124,7 @@ func (f *fakeProviders) serve(w http.ResponseWriter, r *http.Request) {
 		key := f.publishedKey()
 		writeJSON(w, http.StatusOK, map[string]any{"keys": []map[string]string{{"kty": "RSA", "kid": f.kid, "alg": "RS256", "use": "sig", "n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())}}})
 	case "/google/token", "/github/token":
+		f.tokenRequests++
 		provider, clientID, secret := "google", googleClientID, googleClientSecret
 		if r.URL.Path == "/github/token" {
 			provider, clientID, secret = "github", githubClientID, githubClientSecret
@@ -147,9 +165,20 @@ func (f *fakeProviders) idToken(grant fakeGrant) string {
 	if f.claims != nil {
 		f.claims(claims)
 	}
-	header, _ := json.Marshal(map[string]string{"alg": "RS256", "kid": f.kid, "typ": "JWT"})
+	fields := map[string]string{"alg": "RS256", "kid": f.kid, "typ": "JWT"}
+	if f.header != nil {
+		f.header(fields)
+	}
+	encoding := base64.RawURLEncoding
+	if f.encoding != nil {
+		encoding = f.encoding
+	}
+	header, _ := json.Marshal(fields)
 	payload, _ := json.Marshal(claims)
-	signed := base64.RawURLEncoding.EncodeToString(header) + "." + base64.RawURLEncoding.EncodeToString(payload)
+	signed := encoding.EncodeToString(header) + "." + encoding.EncodeToString(payload)
+	if f.forge != nil {
+		return signed + "." + encoding.EncodeToString(f.forge(signed))
+	}
 	key := f.publishedKey()
 	if f.signWith != nil {
 		key = f.signWith
@@ -159,7 +188,7 @@ func (f *fakeProviders) idToken(grant fakeGrant) string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	return signed + "." + base64.RawURLEncoding.EncodeToString(signature)
+	return signed + "." + encoding.EncodeToString(signature)
 }
 
 // authorize plays the person signing in at the provider: it checks the
@@ -402,26 +431,55 @@ func TestAnUnlinkedIdentityGetsTheSameAnswerAsNoAccount(t *testing.T) {
 }
 
 func TestGoogleIDTokenIsChecked(t *testing.T) {
-	claims := func(change func(map[string]any)) func(*fakeProviders) {
-		return func(f *fakeProviders) { f.claims = change }
+	claims := func(change func(map[string]any)) func(*Handler, *fakeProviders) {
+		return func(_ *Handler, f *fakeProviders) { f.claims = change }
 	}
-	for name, spoil := range map[string]func(*fakeProviders){
-		"wrong audience":       claims(func(c map[string]any) { c["aud"] = "someone-else.apps.googleusercontent.com" }),
-		"wrong azp":            claims(func(c map[string]any) { c["azp"] = "someone-else" }),
-		"wrong issuer":         claims(func(c map[string]any) { c["iss"] = "https://accounts.example.com" }),
-		"wrong nonce":          claims(func(c map[string]any) { c["nonce"] = "another-sign-in" }),
-		"no nonce":             claims(func(c map[string]any) { delete(c, "nonce") }),
-		"expired":              claims(func(c map[string]any) { c["exp"] = time.Now().Add(-2 * time.Minute).Unix() }),
-		"issued in the future": claims(func(c map[string]any) { c["iat"] = time.Now().Add(5 * time.Minute).Unix() }),
-		"email not verified":   claims(func(c map[string]any) { c["email_verified"] = false }),
-		"bad signature":        func(f *fakeProviders) { f.signWith = f.keys[2] },
+	for _, check := range []struct {
+		name, reason string
+		spoil        func(*Handler, *fakeProviders)
+	}{
+		{"wrong audience", "audience is wrong", claims(func(c map[string]any) { c["aud"] = "someone-else.apps.googleusercontent.com" })},
+		{"wrong azp", "audience is wrong", claims(func(c map[string]any) { c["azp"] = "someone-else" })},
+		{"wrong issuer", "issuer is wrong", claims(func(c map[string]any) { c["iss"] = "https://accounts.example.com" })},
+		{"wrong nonce", "nonce is wrong", claims(func(c map[string]any) { c["nonce"] = "another-sign-in" })},
+		{"no nonce", "nonce is wrong", claims(func(c map[string]any) { delete(c, "nonce") })},
+		{"expired", "expired or not yet valid", claims(func(c map[string]any) { c["exp"] = time.Now().Add(-2 * time.Minute).Unix() })},
+		{"issued in the future", "expired or not yet valid", claims(func(c map[string]any) { c["iat"] = time.Now().Add(5 * time.Minute).Unix() })},
+		{"email not verified", "email is not verified", claims(func(c map[string]any) { c["email_verified"] = false })},
+		{"bad signature", "signature is not valid", func(_ *Handler, f *fakeProviders) { f.signWith = f.keys[2] }},
+		// alg none and HS256 are the classic forgeries: no signature, or an HMAC keyed with the public key.
+		{"alg none", "not signed with RS256", func(_ *Handler, f *fakeProviders) {
+			f.header = func(h map[string]string) { h["alg"] = "none" }
+			f.forge = func(string) []byte { return nil }
+		}},
+		{"HS256 keyed with the public key", "not signed with RS256", func(_ *Handler, f *fakeProviders) {
+			f.header = func(h map[string]string) { h["alg"] = "HS256" }
+			f.forge = func(signed string) []byte {
+				mac := hmac.New(sha256.New, f.publishedKey().N.Bytes())
+				mac.Write([]byte(signed))
+				return mac.Sum(nil)
+			}
+		}},
+		{"no key ID", "under a named key", func(_ *Handler, f *fakeProviders) { f.header = func(h map[string]string) { delete(h, "kid") } }},
+		{"empty key ID", "under a named key", func(_ *Handler, f *fakeProviders) { f.header = func(h map[string]string) { h["kid"] = "" } }},
+		{"padded base64", "header is malformed", func(_ *Handler, f *fakeProviders) { f.encoding = base64.URLEncoding }},
+		// Google publishes a key too small to trust, and the server fetches it but will not use it.
+		{"a published key under 2048 bits", "signed with an unknown key", func(h *Handler, f *fakeProviders) {
+			small, err := rsa.GenerateKey(rand.Reader, 1024)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.publish, f.kid = small, "small-key"
+			h.now = func() time.Time { return time.Now().Add(signingKeysRetry + time.Second) }
+		}},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(check.name, func(t *testing.T) {
 			h, fake, logged := ssoHandler(t)
 			owner := newBrowser("192.0.2.1")
 			csrf := owner.passwordSession(t, h, "owner", teammateOperatorPassword)
 			owner.linkProvider(t, h, fake, csrf, "google", teammateOperatorPassword)
-			spoil(fake)
+			fetches := fake.keyFetches
+			check.spoil(h, fake)
 			b := newBrowser("192.0.2.2")
 			if landed := b.providerSignIn(t, h, fake, "google"); landed != "/ui/#sign-in=failed" {
 				t.Fatalf("landed on %q", landed)
@@ -429,8 +487,11 @@ func TestGoogleIDTokenIsChecked(t *testing.T) {
 			if b.cookies[cookieName] != nil {
 				t.Fatal("a bad ID token signed in")
 			}
-			if log := strings.Join(*logged, "\n"); !strings.Contains(log, "google sign-in failed: ID token") {
-				t.Fatalf("the failure was not logged: %s", log)
+			if log := strings.Join(*logged, "\n"); !strings.Contains(log, "google sign-in failed: ID token") || !strings.Contains(log, check.reason) {
+				t.Fatalf("the failure was not logged as %q: %s", check.reason, log)
+			}
+			if fake.publish != nil && fake.keyFetches != fetches+1 {
+				t.Fatalf("keys fetched %d more times for a new key ID, want 1", fake.keyFetches-fetches)
 			}
 			assertLogFree(t, *logged)
 		})
@@ -449,7 +510,12 @@ func TestAnUnknownSigningKeyFetchesGooglesKeysAgain(t *testing.T) {
 	fake.mu.Lock()
 	fake.kid = "key-2"
 	fake.mu.Unlock()
-	b := newBrowser("192.0.2.3")
+	// Right after a fetch, a token naming an unknown key does not fetch the keys again.
+	if landed := newBrowser("192.0.2.3").providerSignIn(t, h, fake, "google"); landed != "/ui/#sign-in=failed" || fake.keyFetches != 1 {
+		t.Fatalf("an unknown key within %s landed on %q after %d fetches", signingKeysRetry, landed, fake.keyFetches)
+	}
+	h.now = func() time.Time { return time.Now().Add(signingKeysRetry + time.Second) }
+	b := newBrowser("192.0.2.4")
 	if landed := b.providerSignIn(t, h, fake, "google"); landed != "/ui/" {
 		t.Fatalf("a sign-in with Google's new key landed on %q", landed)
 	}
@@ -511,24 +577,196 @@ func TestTheFlowWorksOnceForItsBrowserWithinTenMinutes(t *testing.T) {
 }
 
 func TestProviderFailuresCountTowardTheSignInLimit(t *testing.T) {
-	h, _, _ := ssoHandler(t)
+	h, fake, _ := ssoHandler(t)
+	// Google says who the person is, but no Factory account is linked to them: each such round trip is a failure.
 	b := newBrowser("192.0.2.1")
 	for range clientFailureLimit {
-		b.returnFrom(t, h, "https://factory.example/ui/sign-in/google/callback?state=x&code=y")
+		if landed := b.providerSignIn(t, h, fake, "google"); landed != "/ui/#sign-in=unlinked" {
+			t.Fatalf("an unlinked identity landed on %q", landed)
+		}
 	}
 	if w := b.postJSON(h, "/ui/sign-in/google/start", "", map[string]string{"purpose": "sign-in"}); w.Code != http.StatusTooManyRequests {
-		t.Fatalf("a start after five failed callbacks: %d %s", w.Code, w.Body)
+		t.Fatalf("a start after five failed round trips: %d %s", w.Code, w.Body)
 	}
 	if w := b.password(h, "owner", teammateOperatorPassword); w.Code != http.StatusTooManyRequests {
-		t.Fatalf("a password sign-in after five failed callbacks: %d", w.Code)
+		t.Fatalf("a password sign-in after five failed round trips: %d", w.Code)
 	}
-	// Starts alone are limited too, so a client cannot fill the flow table.
+	// Starts alone are limited too.
 	other := newBrowser("192.0.2.2")
 	for range signInStartLimit {
 		providerURL(t, other.postJSON(h, "/ui/sign-in/github/start", "", map[string]string{"purpose": "sign-in"}))
 	}
 	if w := other.postJSON(h, "/ui/sign-in/github/start", "", map[string]string{"purpose": "sign-in"}); w.Code != http.StatusTooManyRequests {
 		t.Fatalf("start past the limit: %d", w.Code)
+	}
+}
+
+// Any site can make a browser load the callback address, for example as an
+// image, so callbacks that do not carry this browser's flow and its state must
+// not count toward the client's limit, or they would lock its password sign-in.
+func TestCallbacksWithoutThisBrowsersFlowDoNotLockItOut(t *testing.T) {
+	h, fake, _ := ssoHandler(t)
+	b := newBrowser("192.0.2.1")
+	for range 2 * clientFailureLimit {
+		if landed := b.returnFrom(t, h, "https://factory.example/ui/sign-in/google/callback?state=x&code=y"); landed != "/ui/#sign-in=failed" {
+			t.Fatalf("a callback without a flow landed on %q", landed)
+		}
+	}
+	b.cookies[signInFlowCookieName] = &http.Cookie{Name: signInFlowCookieName, Value: "not-a-flow", Path: signInFlowPrefix}
+	b.returnFrom(t, h, "https://factory.example/ui/sign-in/google/callback?state=x&code=y")
+	// This browser's own flows, returned on the wrong provider's address, with a wrong state, or too late.
+	for range clientFailureLimit {
+		callback := fake.authorize(t, providerURL(t, b.postJSON(h, "/ui/sign-in/github/start", "", map[string]string{"purpose": "sign-in"})))
+		b.returnFrom(t, h, strings.Replace(callback, "/github/callback", "/google/callback", 1))
+	}
+	for range clientFailureLimit {
+		callback := fake.authorize(t, providerURL(t, b.postJSON(h, "/ui/sign-in/github/start", "", map[string]string{"purpose": "sign-in"})))
+		b.returnFrom(t, h, strings.Replace(callback, "state=", "state=x", 1))
+	}
+	callback := fake.authorize(t, providerURL(t, b.postJSON(h, "/ui/sign-in/github/start", "", map[string]string{"purpose": "sign-in"})))
+	h.now = func() time.Time { return time.Now().Add(signInFlowTTL + time.Minute) }
+	b.returnFrom(t, h, callback)
+	h.now = time.Now
+	if w := b.password(h, "owner", teammateOperatorPassword); w.Code != http.StatusOK {
+		t.Fatalf("password sign-in after callbacks without a flow: %d %s", w.Code, w.Body)
+	}
+}
+
+// Anyone can start plain sign-ins, so a flood of them must not stop others
+// from starting one, nor push out a link or an invite accept in progress.
+func TestAFloodOfSignInStartsCannotCrowdOutOtherSignIns(t *testing.T) {
+	h, fake, _ := ssoHandler(t)
+	owner := newBrowser("192.0.2.1")
+	csrf := owner.passwordSession(t, h, "owner", teammateOperatorPassword)
+	link := fake.authorize(t, providerURL(t, owner.postJSON(h, accountLinkPath, csrf, map[string]string{"provider": "google", "password": teammateOperatorPassword})))
+	clients := maxSignInFlows/signInStartLimit + 10
+	for i := range clients {
+		for range signInStartLimit {
+			// Each start drops the flow cookie, as a flood would, so it does not replace the client's previous flow.
+			flood := newBrowser(fmt.Sprintf("198.51.%d.%d", 100+i/250, 1+i%250))
+			if w := flood.postJSON(h, "/ui/sign-in/github/start", "", map[string]string{"purpose": "sign-in"}); w.Code != http.StatusOK {
+				t.Fatalf("a start was refused while the table was full: %d %s", w.Code, w.Body)
+			}
+		}
+	}
+	h.mu.Lock()
+	waiting := len(h.flows)
+	h.mu.Unlock()
+	if waiting > maxSignInFlows {
+		t.Fatalf("%d flows are waiting, more than %d", waiting, maxSignInFlows)
+	}
+	if landed := owner.returnFrom(t, h, link); landed != "/ui/#account=linked" {
+		t.Fatalf("a link started before the flood landed on %q", landed)
+	}
+	if landed := newBrowser("192.0.2.2").providerSignIn(t, h, fake, "google"); landed != "/ui/" {
+		t.Fatalf("a sign-in started after the flood landed on %q", landed)
+	}
+}
+
+func TestAStartFromAnotherSiteIsRefused(t *testing.T) {
+	h, _, _ := ssoHandler(t)
+	b := newBrowser("192.0.2.1")
+	for _, request := range []struct{ target, origin string }{
+		{"https://evil.example/ui/sign-in/google/start", "https://factory.example"},
+		{"https://factory.example/ui/sign-in/google/start", "https://evil.example"},
+		{"https://factory.example/ui/sign-in/google/start", ""},
+	} {
+		w := b.request(h, http.MethodPost, request.target, `{"purpose":"sign-in"}`, map[string]string{"Origin": request.origin, "Content-Type": "application/json"}, false)
+		if w.Code != http.StatusForbidden || b.cookies[signInFlowCookieName] != nil {
+			t.Fatalf("start at %s from %q: %d %s", request.target, request.origin, w.Code, w.Body)
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.flows) != 0 {
+		t.Fatalf("%d flows were recorded for refused starts", len(h.flows))
+	}
+}
+
+// An account turned off in the account file, which the server reads when it starts, cannot sign in through its linked provider.
+func TestADisabledAccountCannotSignInThroughAProvider(t *testing.T) {
+	h, dir := teammateHandler(t)
+	fake := newFakeProviders(t)
+	h.providers = fake.providers()
+	operator, _, _ := signInAs(t, h, "owner", teammateOperatorPassword)
+	token, _ := createInviteAs(t, h, operator, `{}`)
+	invitee := newBrowser("192.0.2.9")
+	start := invitee.postJSON(h, "/ui/sign-in/github/start", "", map[string]string{"purpose": "invite", "token": token, "username": "dana"})
+	if landed := invitee.returnFrom(t, h, fake.authorize(t, providerURL(t, start))); landed != "/ui/" {
+		t.Fatalf("invite accept landed on %q", landed)
+	}
+	path := filepath.Join(dir, "web-passwords.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]any
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range file["accounts"].([]any) {
+		if record := account.(map[string]any); record["username"] == "dana" {
+			record["enabled"] = false
+		}
+	}
+	if data, err = json.Marshal(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.accounts = restserver.OpenAccountStore(path, "admin", nil)
+	if landed := newBrowser("192.0.2.10").providerSignIn(t, h, fake, "github"); landed != "/ui/#sign-in=unlinked" {
+		t.Fatalf("a disabled account landed on %q", landed)
+	}
+}
+
+// Two callbacks racing with the same flow cookie: the flow is taken out once,
+// so only one reaches the provider and only one browser is signed in.
+func TestConcurrentCallbacksForOneFlowSignInOnce(t *testing.T) {
+	h, fake, _ := ssoHandler(t)
+	owner := newBrowser("192.0.2.1")
+	csrf := owner.passwordSession(t, h, "owner", teammateOperatorPassword)
+	owner.linkProvider(t, h, fake, csrf, "google", teammateOperatorPassword)
+	b := newBrowser("192.0.2.2")
+	callback := fake.authorize(t, providerURL(t, b.postJSON(h, "/ui/sign-in/google/start", "", map[string]string{"purpose": "sign-in"})))
+	flow := b.cookies[signInFlowCookieName]
+	fake.mu.Lock()
+	before := fake.tokenRequests
+	fake.mu.Unlock()
+	replies := make([]*httptest.ResponseRecorder, 8)
+	ready := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range replies {
+		r := httptest.NewRequest(http.MethodGet, callback, nil)
+		r.RemoteAddr = "192.0.2.2:40000"
+		r.AddCookie(flow)
+		replies[i] = httptest.NewRecorder()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-ready
+			h.ServeHTTP(replies[i], r)
+		}()
+	}
+	close(ready)
+	wg.Wait()
+	signedIn := 0
+	for _, w := range replies {
+		for _, cookie := range w.Result().Cookies() {
+			if cookie.Name == cookieName && cookie.MaxAge >= 0 {
+				signedIn++
+			}
+		}
+		if location := w.Header().Get("Location"); location != "/ui/" && location != "/ui/#sign-in=failed" {
+			t.Fatalf("a racing callback landed on %q", location)
+		}
+	}
+	fake.mu.Lock()
+	exchanges := fake.tokenRequests - before
+	fake.mu.Unlock()
+	if signedIn != 1 || exchanges != 1 {
+		t.Fatalf("%d sessions and %d code exchanges from one flow, want 1 and 1", signedIn, exchanges)
 	}
 }
 

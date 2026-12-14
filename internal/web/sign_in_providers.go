@@ -31,9 +31,12 @@ const (
 	idTokenSkew = time.Minute
 	// signingKeysTTL is how long Google's signing keys are kept before they are fetched again.
 	signingKeysTTL = time.Hour
-	minRSAKeyBits  = 2048
-	googleProvider = "google"
-	githubProvider = "github"
+	// signingKeysRetry is how soon after one fetch of the keys another may start,
+	// so tokens naming unknown keys cannot make the server fetch them over and over.
+	signingKeysRetry = 10 * time.Second
+	minRSAKeyBits    = 2048
+	googleProvider   = "google"
+	githubProvider   = "github"
 )
 
 // SignInProvider is an OAuth app at Google or GitHub that an account can sign
@@ -56,6 +59,8 @@ type SignInProvider struct {
 	mu      sync.Mutex
 	keys    map[string]*rsa.PublicKey
 	fetched time.Time
+	// attempted is when the last fetch of the keys started, whether or not it worked.
+	attempted time.Time
 }
 
 // GoogleSignIn is sign-in with Google for the OAuth client clientID.
@@ -202,8 +207,11 @@ func (p *SignInProvider) verifyIDToken(ctx context.Context, token, nonce string,
 		Algorithm string `json:"alg"`
 		KeyID     string `json:"kid"`
 	}
-	if decodeSegment(parts[0], &header) != nil || header.Algorithm != "RS256" || header.KeyID == "" {
-		return restserver.Identity{}, providerError("ID token is not signed with RS256")
+	if decodeSegment(parts[0], &header) != nil {
+		return restserver.Identity{}, providerError("ID token header is malformed")
+	}
+	if header.Algorithm != "RS256" || header.KeyID == "" {
+		return restserver.Identity{}, providerError("ID token is not signed with RS256 under a named key")
 	}
 	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
@@ -272,13 +280,25 @@ func (p *SignInProvider) audienceMatches(raw json.RawMessage, authorizedBy strin
 }
 
 // signingKey returns Google's key kid. Keys are kept for signingKeysTTL; an
-// unknown kid fetches them again at once, since Google rotates its keys.
+// unknown kid fetches them again, since Google rotates its keys, but at most
+// once per signingKeysRetry. The lock is not held during the fetch, so a slow
+// key server holds up only the sign-ins that need the new keys.
 func (p *SignInProvider) signingKey(ctx context.Context, kid string, now time.Time) (*rsa.PublicKey, error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if key, ok := p.keys[kid]; ok && now.Sub(p.fetched) < signingKeysTTL {
+	key, known := p.keys[kid]
+	if known && now.Sub(p.fetched) < signingKeysTTL {
+		p.mu.Unlock()
 		return key, nil
 	}
+	if !p.attempted.IsZero() && now.Sub(p.attempted) < signingKeysRetry {
+		p.mu.Unlock()
+		if known {
+			return key, nil
+		}
+		return nil, providerError("ID token is signed with an unknown key")
+	}
+	p.attempted = now
+	p.mu.Unlock()
 	var set struct {
 		Keys []struct {
 			Type      string `json:"kty"`
@@ -307,7 +327,9 @@ func (p *SignInProvider) signingKey(ctx context.Context, kid string, now time.Ti
 		}
 		keys[item.ID] = key
 	}
+	p.mu.Lock()
 	p.keys, p.fetched = keys, now
+	p.mu.Unlock()
 	if key, ok := keys[kid]; ok {
 		return key, nil
 	}

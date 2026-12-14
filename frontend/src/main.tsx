@@ -483,6 +483,9 @@ function App() {
   const [loginPending, setLoginPending] = useState(false);
   // A Google or GitHub sign-in comes back to the page with its outcome, which can be the second step still to do.
   const [loginError, setLoginError] = useState(() => signInOutcome().message);
+  // The notice is filled in after the first render, into a live region already on the page, so screen readers announce it.
+  const [signInNotice, setSignInNotice] = useState('');
+  useEffect(() => setSignInNotice(signInOutcome().notice), []);
   // secondStep is set when the password was right and the account also needs a code from its authenticator app.
   const [secondStep, setSecondStep] = useState(() => signInOutcome().secondStep);
   const [providerPending, setProviderPending] = useState('');
@@ -801,7 +804,7 @@ function App() {
   }, []);
 
   async function login(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (loginPending) return; const generation = ++loginGeneration.current; mounted.current = true; setLoginPending(true); setLoginError(''); const value = token; setToken('');
+    event.preventDefault(); if (loginPending) return; const generation = ++loginGeneration.current; mounted.current = true; setLoginPending(true); setLoginError(''); setSignInNotice(''); const value = token; setToken('');
     try {
       const response = await fetch('/ui/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(session.password_login ? { username, password: value } : { token: value }), cache: 'no-store' });
       if (response.status === 429) { const text = (await response.text()).trim(); throw new Error(text.startsWith('Too many sign-in attempts.') ? text : 'Too many sign-in attempts. Try again in a minute.'); }
@@ -816,7 +819,7 @@ function App() {
     finally { if (mounted.current && loginGeneration.current === generation) setLoginPending(false); }
   }
   async function providerSignIn(provider: string) {
-    setProviderPending(provider); setLoginError(''); setLoginHint('');
+    setProviderPending(provider); setLoginError(''); setLoginHint(''); setSignInNotice('');
     const refused = await startProviderSignIn(provider, { purpose: 'sign-in' });
     if (!refused || !mounted.current) return;
     setProviderPending(''); setLoginError(refused.message);
@@ -1098,6 +1101,7 @@ function App() {
           <section className="panel narrow" aria-labelledby="login-title">
             <p className="eyebrow">FACTORY ACCESS</p>
             <h1 id="login-title">Sign in</h1>
+            <p className="sign-in-notice" role="status">{signInNotice}</p>
             {loginHint && (
               <p className="notice success" role="status">
                 {loginHint}

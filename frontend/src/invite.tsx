@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
-import { ProviderButtons, inviteLanding, inviteOutcomeMessages, startProviderSignIn } from './sign-in-providers';
+import { ProviderButtons, inviteLanding, inviteOutcomeMessages, providerNames, startProviderSignIn } from './sign-in-providers';
 
 // The token travels in the address's fragment (#...), which browsers never send to a server or in a Referer header.
 // The page posts it in a request body, so it stays out of every request line and access log.
@@ -205,8 +205,8 @@ export function InvitePage() {
         <button type="submit" className="invite-submit" aria-disabled={busy || providerPending !== ''}>{busy ? 'Creating your account…' : 'Create account and sign in'}</button>
       </form>
       {state.providers.length > 0 && <>
-        <ProviderButtons providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending} label="or use the username above with" />
-        <p className="muted invite-hint">Factory creates your account with the username above, and you sign in with that account from then on.</p>
+        <ProviderButtons providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending} />
+        <p className="muted invite-hint">Continuing with {state.providers.filter((name) => providerNames[name]).map((name) => providerNames[name]).join(' or ')} creates your account as the username above, without a Factory password. You then sign in with that account.</p>
       </>}
     </section>
   </Frame>;

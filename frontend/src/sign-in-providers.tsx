@@ -27,14 +27,14 @@ const signInLanding = window.location.pathname.startsWith('/ui/invite') ? '' : t
 let accountLanding = window.location.pathname.startsWith('/ui/invite') ? '' : takeOutcome('#account=', ['linked', 'taken', 'exists', 'failed', 'locked'], '/ui/#account');
 
 // signInOutcome is how the last provider sign-in ended: 'code' when it still needs
-// the two-step code, and otherwise a message for the sign-in page, or ''.
-export function signInOutcome(): { secondStep: boolean; message: string } {
+// the two-step code; a notice when the provider's account is not linked, which
+// is advice rather than an error; and otherwise an error message, or ''.
+export function signInOutcome(): { secondStep: boolean; notice: string; message: string } {
   const messages: Record<string, string> = {
-    unlinked: unlinkedMessage,
     failed: "That sign-in didn't finish, so you're not signed in. Try again, or use your password.",
     locked: tooMany,
   };
-  return { secondStep: signInLanding === 'code', message: messages[signInLanding] || '' };
+  return { secondStep: signInLanding === 'code', notice: signInLanding === 'unlinked' ? unlinkedMessage : '', message: messages[signInLanding] || '' };
 }
 
 // inviteLanding splits an invite address's fragment into the invite token and
@@ -88,7 +88,7 @@ export async function startProviderSignIn(provider: string, body: { purpose: 'si
 // ProviderButtons offers a "Continue with" button for each provider the server
 // has set up. onBack runs when Back returns from the provider to this page as it
 // was left, so the button stops saying it is opening the provider.
-export function ProviderButtons({ providers, pending, onChoose, onBack, label = 'or' }: { providers: string[]; pending: string; onChoose: (provider: string) => void; onBack: () => void; label?: string }) {
+export function ProviderButtons({ providers, pending, onChoose, onBack }: { providers: string[]; pending: string; onChoose: (provider: string) => void; onBack: () => void }) {
   useEffect(() => {
     const shown = (event: PageTransitionEvent) => { if (event.persisted) onBack(); };
     window.addEventListener('pageshow', shown);
@@ -97,7 +97,7 @@ export function ProviderButtons({ providers, pending, onChoose, onBack, label = 
   const known = providers.filter((name) => providerNames[name]);
   if (known.length === 0) return null;
   return <div className="sign-in-providers">
-    <p className="sign-in-providers-divider"><span>{label}</span></p>
+    <p className="sign-in-providers-divider"><span>or</span></p>
     {known.map((name) => <button key={name} type="button" className="secondary sign-in-provider" data-provider={name} aria-disabled={pending !== ''} onClick={() => { if (pending === '') onChoose(name); }}>
       {pending === name ? `Opening ${providerNames[name]}…` : `Continue with ${providerNames[name]}`}
     </button>)}

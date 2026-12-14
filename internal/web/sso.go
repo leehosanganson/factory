@@ -16,7 +16,11 @@ const (
 	// signInFlowCookieName keys the server-side record of a provider round trip.
 	signInFlowCookieName = "factory_sign_in_flow"
 	signInFlowTTL        = 10 * time.Minute
-	maxSignInFlows       = 1000
+	// maxSignInFlows bounds the waiting flows. Plain sign-ins, which anyone can
+	// start, may fill only maxPlainSignInFlows of it, so links and invite
+	// accepts always have room.
+	maxSignInFlows      = 1000
+	maxPlainSignInFlows = 900
 	// signInStartLimit is how many provider sign-ins one client may start before it must wait.
 	signInStartLimit  = 20
 	accountSignInPath = "/ui/api/v1/account/sign-in"
@@ -193,11 +197,7 @@ func (h *Handler) replyWithFlow(w http.ResponseWriter, r *http.Request, flow *si
 	if previous, err := r.Cookie(signInFlowCookieName); err == nil {
 		delete(h.flows, previous.Value)
 	}
-	if len(h.flows) >= maxSignInFlows {
-		h.mu.Unlock()
-		writeAccountError(w, http.StatusTooManyRequests, "busy", "Too many sign-ins are waiting. Try again in a few minutes.")
-		return
-	}
+	h.makeRoomForFlowLocked(flow.purpose)
 	h.flows[id] = flow
 	h.mu.Unlock()
 	// SameSite=Lax, not Strict: the provider sends the browser back with a
@@ -206,11 +206,43 @@ func (h *Handler) replyWithFlow(w http.ResponseWriter, r *http.Request, flow *si
 	writeJSON(w, http.StatusOK, map[string]string{"url": flow.provider.authorizeURL(flow)})
 }
 
+// makeRoomForFlowLocked keeps the flow table bounded without ever refusing a
+// new flow: when it is full it drops the oldest waiting plain sign-in, whose
+// person can start again, and drops a link or invite flow only when no plain
+// sign-in is waiting. A flood of plain sign-ins therefore cannot hold the table
+// full, and cannot push out links or invite accepts at all. The caller holds mu.
+func (h *Handler) makeRoomForFlowLocked(purpose flowPurpose) {
+	plain := 0
+	for _, flow := range h.flows {
+		if flow.purpose == purposeSignIn {
+			plain++
+		}
+	}
+	if (purpose != purposeSignIn || plain < maxPlainSignInFlows) && len(h.flows) < maxSignInFlows {
+		return
+	}
+	oldest, oldestPlain := "", ""
+	for id, flow := range h.flows {
+		if oldest == "" || flow.expires.Before(h.flows[oldest].expires) {
+			oldest = id
+		}
+		if flow.purpose == purposeSignIn && (oldestPlain == "" || flow.expires.Before(h.flows[oldestPlain].expires)) {
+			oldestPlain = id
+		}
+	}
+	if oldestPlain != "" {
+		oldest = oldestPlain
+	}
+	delete(h.flows, oldest)
+}
+
 // providerCallback finishes a round trip: it takes the flow out, checks the
 // state, exchanges the code, and then signs in, links or accepts the invite.
 // It always answers with a redirect to a fixed page of this server; the
-// fragment tells the page what happened. Failures count toward the client's
-// sign-in limit.
+// fragment tells the page what happened. Only failures after the state
+// matches count toward the client's sign-in limit: the callback is a GET that
+// any site can make a browser send, so a callback without this browser's own
+// flow and state must not be able to lock the client out.
 func (h *Handler) providerCallback(w http.ResponseWriter, r *http.Request, provider *SignInProvider) {
 	http.SetCookie(w, &http.Cookie{Name: signInFlowCookieName, Value: "", Path: signInFlowPrefix, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 	client := h.clientAddress(r)
@@ -223,7 +255,7 @@ func (h *Handler) providerCallback(w http.ResponseWriter, r *http.Request, provi
 	}
 	now := h.now()
 	if flow == nil || !now.Before(flow.expires) || flow.provider != provider {
-		h.providerFailed(client, provider, "no current sign-in for this browser")
+		h.logf("%s sign-in failed: no current sign-in for this browser: client %s", provider.Name, client)
 		finishFlow(w, r, nil, "failed")
 		return
 	}
@@ -237,7 +269,7 @@ func (h *Handler) providerCallback(w http.ResponseWriter, r *http.Request, provi
 	}
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil || len(query["state"]) != 1 || subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(flow.state)) != 1 {
-		h.providerFailed(client, provider, "state does not match")
+		h.logf("%s sign-in failed: state does not match: client %s", provider.Name, client)
 		finishFlow(w, r, flow, "failed")
 		return
 	}
@@ -340,12 +372,14 @@ func (h *Handler) finishInvite(w http.ResponseWriter, r *http.Request, flow *sig
 	delete(h.limits.entries, "invite:"+client)
 	h.mu.Unlock()
 	h.forgetProviderStarts(client)
+	// The invite is used up now, so the browser goes to the dashboard rather
+	// than back to the invite page.
 	if _, err := h.startSession(w, account.Principal, account.Username, account.Credential(), nil); err != nil {
-		finishFlow(w, r, &signInFlow{purpose: purposeSignIn}, "failed")
+		finishFlow(w, r, nil, "failed")
 		return
 	}
 	h.rememberDevice(w, account.Username)
-	finishFlow(w, r, &signInFlow{purpose: purposeSignIn}, "")
+	finishFlow(w, r, nil, "")
 }
 
 // providerFailed counts a failed provider round trip against the client, as a wrong password is.

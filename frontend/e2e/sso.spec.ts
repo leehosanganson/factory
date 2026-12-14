@@ -62,7 +62,9 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(page.getByRole('button', { name: 'Continue with Google', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click();
   await chooseAtProvider(page, 'GitHub', 'octo-operator');
-  await expect(page.getByRole('alert')).toHaveText(unlinked);
+  // It is advice, not an error: a status note, announced to screen readers.
+  await expect(page.locator('.sign-in-notice')).toHaveText(unlinked);
+  await expect(page.locator('.sign-in-notice')).toHaveAttribute('role', 'status');
   await expect(page).toHaveURL(`${url}/ui/`);
   await expect(signOut(page)).toHaveCount(0);
 
