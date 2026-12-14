@@ -15,8 +15,10 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -68,8 +70,10 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 
 // probeHarness stands in for an agent. It returns patch/snapshot.sha256, a
 // checksum line per snapshot file, and logs/run.txt, which reports what the
-// sandbox looks like from inside so tests can check the lockdown.
-func probeHarness(_ context.Context, job sandbox.Job, workDir, resultDir string) error {
+// sandbox looks like from inside so tests can check the lockdown. When the
+// run has gateway access, it also calls each gateway route once with the
+// token and records the reply in logs/gateway-<provider>.txt.
+func probeHarness(ctx context.Context, job sandbox.Job, workDir, resultDir string) error {
 	var sums strings.Builder
 	files := 0
 	err := filepath.WalkDir(workDir, func(current string, entry fs.DirEntry, err error) error {
@@ -98,9 +102,16 @@ func probeHarness(_ context.Context, job sandbox.Job, workDir, resultDir string)
 			names = append(names, iface.Name)
 		}
 	}
-	report := fmt.Sprintf("job=%s generation=%d\nfiles=%d\nuid=%d\nrootfs=%s\nnetwork=%s\ninterfaces=%s\n",
-		job.ID, job.Generation, files, os.Getuid(), probeRootFS(), probeNetwork(), strings.Join(names, ","))
-	for name, content := range map[string]string{"patch/snapshot.sha256": sums.String(), "logs/run.txt": report} {
+	report := fmt.Sprintf("job=%s generation=%d\nfiles=%d\nuid=%d\nrootfs=%s\nnetwork=%s\ndns=%s\ninterfaces=%s\n%s",
+		job.ID, job.Generation, files, os.Getuid(), probeRootFS(), probeNetwork(), probeDNS(), strings.Join(names, ","), environmentReport())
+	results := map[string]string{"patch/snapshot.sha256": sums.String(), "logs/run.txt": report}
+	if base, token := os.Getenv("ANTHROPIC_BASE_URL"), os.Getenv("ANTHROPIC_API_KEY"); base != "" && token != "" {
+		results["logs/gateway-anthropic.txt"] = probeGateway(ctx, base+"/v1/messages", "X-Api-Key", token)
+	}
+	if base, token := os.Getenv("OPENAI_BASE_URL"), os.Getenv("OPENAI_API_KEY"); base != "" && token != "" {
+		results["logs/gateway-openai.txt"] = probeGateway(ctx, base+"/chat/completions", "Authorization", "Bearer "+token)
+	}
+	for name, content := range results {
 		target := filepath.Join(resultDir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 			return err
@@ -139,4 +150,50 @@ func probeNetwork() string {
 	default:
 		return "no-answer"
 	}
+}
+
+// environmentReport lists each environment variable with a SHA-256 of its
+// value, so a test can check which names and values the container got
+// without the result carrying the gateway token itself.
+func environmentReport() string {
+	env := os.Environ()
+	slices.Sort(env)
+	var report strings.Builder
+	for _, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		sum := sha256.Sum256([]byte(value))
+		fmt.Fprintf(&report, "env.%s=%s\n", name, hex.EncodeToString(sum[:]))
+	}
+	return report.String()
+}
+
+// probeDNS looks up a reserved name (RFC 2606). Resolving it means the
+// container can send queries to a resolver outside its network.
+func probeDNS() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, err := net.DefaultResolver.LookupHost(ctx, "example.com"); err != nil {
+		return "unresolvable"
+	}
+	return "resolved"
+}
+
+// probeGateway sends one small model request and returns the status line and
+// up to 4 KiB of the reply.
+func probeGateway(ctx context.Context, url, header, value string) string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"probe":true}`))
+	if err != nil {
+		return "error=" + err.Error() + "\n"
+	}
+	req.Header.Set(header, value)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "error=" + err.Error() + "\n"
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	return fmt.Sprintf("status=%d\n%s", resp.StatusCode, body)
 }
