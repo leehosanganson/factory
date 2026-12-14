@@ -224,7 +224,11 @@ func (c *remoteWorkerClient) validateRun(ctx context.Context, name string) {
 	c.refreshRunModels(ctx, name)
 	result, reason := "failed", harness.ReasonUnknown
 	var cause error
-	if (c.requireCredentials || native.hasOperatorLogin()) && !ready {
+	// An unknown provider is named first: a key is never kept for one, so a
+	// misspelled service would otherwise read as a missing key.
+	if native.unknownProvider(settings.Provider) {
+		reason = harness.ReasonUnknownProvider
+	} else if (c.requireCredentials || native.hasOperatorLogin()) && !ready {
 		reason = harness.ReasonCredentialsUnavailable
 	} else if err := native.validate(ctx, settings, key); err == nil {
 		result, reason = "passed", ""

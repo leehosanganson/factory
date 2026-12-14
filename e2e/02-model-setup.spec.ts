@@ -58,9 +58,7 @@ test("a model the Worker cannot use fails with a specific reason and is not used
   await page.getByLabel("Model name").fill("gpt-4o");
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
-  // A sandboxed helper has no key of its own, so it reports the missing key first.
-  const reason = sandboxed ? `has no login or key for ${typo}.` : `does not know an AI service named ${typo}.`;
-  await expect(page.getByText(reason, { exact: false })).toBeVisible();
+  await expect(page.getByText(`does not know an AI service named ${typo}.`, { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Use this model for new work" })).toHaveCount(0);
   await shot(page, "05b-model-check-failed");
 });
