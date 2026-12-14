@@ -38,6 +38,23 @@ COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=remote-worker
 USER 65532:65532
 
+# The per-job sandbox image holds only the sandbox helper, built from the
+# helper and internal/sandbox alone. No job path uses it yet; see
+# docs/roadmap/docker-sandbox-execution.md.
+FROM --platform=$BUILDPLATFORM golang:1.26.3-alpine AS sandbox-helper-build
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+COPY cmd/factory-sandbox-helper ./cmd/factory-sandbox-helper
+COPY internal/sandbox ./internal/sandbox
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/factory-sandbox-helper ./cmd/factory-sandbox-helper
+
+FROM gcr.io/distroless/static-debian13:nonroot AS sandbox-helper
+COPY --from=sandbox-helper-build /out/factory-sandbox-helper /factory-sandbox-helper
+USER 65532:65532
+ENTRYPOINT ["/factory-sandbox-helper"]
+
 FROM node:24-alpine AS frontend-build
 WORKDIR /app
 COPY frontend/package*.json ./
