@@ -65,6 +65,7 @@ type Config struct {
 	Repositories       map[string]string       `json:"repositories"`
 	Harness            HarnessConfig           `json:"harness"`
 	VerificationChecks [][]string              `json:"verification_checks,omitempty"`
+	AutoChecks         *bool                   `json:"auto_checks,omitempty"`
 	ParallelSubtasks   *ParallelSubtasksConfig `json:"parallel_subtasks,omitempty"`
 	APIKeyFile         string                  `json:"api_key_file"`
 	Principals         []PrincipalConfig       `json:"principals,omitempty"`
@@ -646,6 +647,11 @@ func boolPointer(value bool) *bool { return &value }
 
 func (c Config) WorkersEnabledValue() bool { return c.WorkersEnabled == nil || *c.WorkersEnabled }
 
+// AutoChecksEnabled reports whether local workers may run the project's own
+// checks, found from project files, when no verification_checks are configured.
+// A missing auto_checks means enabled.
+func (c Config) AutoChecksEnabled() bool { return c.AutoChecks == nil || *c.AutoChecks }
+
 func (c Config) ValidateServerAuth() error {
 	if !filepath.IsAbs(c.APIKeyFile) || strings.TrimSpace(c.APIKeyFile) == "" || strings.ContainsRune(c.APIKeyFile, 0) || !enabledNamedOperator(c.Principals) {
 		return errors.New("REST server config requires api_key_file and at least one enabled named operator")
@@ -806,7 +812,7 @@ func configFieldAllowed(parent, key string) bool {
 	var fields map[string]struct{}
 	switch parent {
 	case "":
-		fields = map[string]struct{}{"mode": {}, "execution": {}, "listen_address": {}, "repositories": {}, "harness": {}, "verification_checks": {}, "parallel_subtasks": {}, "api_key_file": {}, "principals": {}, "persistence": {}, "provider": {}, "web_ui": {}, "worker_listener": {}, "worker_controller": {}, "remote_worker_api": {}, "github_webhook": {}, "workers_enabled": {}, "worker_id": {}, "limits": {}}
+		fields = map[string]struct{}{"mode": {}, "execution": {}, "listen_address": {}, "repositories": {}, "harness": {}, "verification_checks": {}, "auto_checks": {}, "parallel_subtasks": {}, "api_key_file": {}, "principals": {}, "persistence": {}, "provider": {}, "web_ui": {}, "worker_listener": {}, "worker_controller": {}, "remote_worker_api": {}, "github_webhook": {}, "workers_enabled": {}, "worker_id": {}, "limits": {}}
 	case "execution":
 		fields = map[string]struct{}{"mode": {}}
 	case "harness":

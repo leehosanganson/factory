@@ -703,3 +703,16 @@ func TestPrincipalDisplayNameIsOptionalAndValidated(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadConfigReadsAutoChecks(t *testing.T) {
+	base := `"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"api_key_file":"/run/key","principals":[{"id":"admin","role":"operator","token_file":"/run/admin-verifier.json","enabled":true}]`
+	for document, want := range map[string]bool{`{` + base + `}`: true, `{` + base + `,"auto_checks":true}`: true, `{` + base + `,"auto_checks":false}`: false} {
+		config, err := LoadConfig(writeConfig(t, document))
+		if err != nil || config.AutoChecksEnabled() != want {
+			t.Errorf("LoadConfig(%s) auto checks=%v err=%v, want %v", document, config.AutoChecksEnabled(), err, want)
+		}
+	}
+	if _, err := LoadConfig(writeConfig(t, `{`+base+`,"auto_checks":"no"}`)); err == nil {
+		t.Error("LoadConfig accepted a non-boolean auto_checks")
+	}
+}

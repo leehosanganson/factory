@@ -51,9 +51,23 @@ type FactoryExecutorConfig struct {
 	// reports no files.
 	ChangedFiles func(context.Context, string) ([]restjobs.ChangedFile, bool)
 
+	// ProjectChecks runs the project's own checks in the job worktree after the
+	// workflow succeeds. It is used only when no operator verification checks
+	// are configured. Nil keeps the no-checks-configured evidence.
+	ProjectChecks func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error)
+
 	// ValidateRepositoryRoot replaces Git-backed repository validation when set.
 	// It must honor ctx; this seam is intended for tests and controlled callers.
 	ValidateRepositoryRoot func(context.Context, string) error
+}
+
+// ProjectCheckResult is what ProjectChecks ran. Names gives each check's name
+// in the pull request, in Evidence.Checks order; NoChecksReason is the plain
+// sentence the pull request gives when no check ran. An error fails the job.
+type ProjectCheckResult struct {
+	Evidence       restjobs.VerificationEvidence
+	Names          []string
+	NoChecksReason string
 }
 
 // FactoryExecutor adapts one REST job to Factory's requirements, implement,
@@ -73,6 +87,7 @@ type FactoryExecutor struct {
 	changedFiles                 func(context.Context, string) ([]restjobs.ChangedFile, bool)
 	recordProviderAttempt        func(restjobs.AttemptHandle, restjobs.ProviderAttempt) error
 	markProviderAttemptUncertain func(restjobs.AttemptHandle) error
+	projectChecks                func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error)
 }
 
 // NewFactoryExecutor validates the trusted configuration and builds the
@@ -128,7 +143,7 @@ func newFactoryExecutor(ctx context.Context, config FactoryExecutorConfig, valid
 	}
 	return &FactoryExecutor{
 		server: cloneServerConfig(config.Server), workflow: cloneWorkflowConfig(config.Workflow), workspaces: workspaces,
-		timeout: timeout, env: allowlistedEnvironment(os.Environ()), validateRepositoryRoot: validateRoot, observer: config.WorkflowObserver, progress: config.RecordProgress, recordVerificationEvidence: config.RecordVerificationEvidence, provider: config.Provider, changedFiles: config.ChangedFiles, recordProviderAttempt: config.RecordProviderAttempt, markProviderAttemptUncertain: config.MarkProviderAttemptUncertain,
+		timeout: timeout, env: allowlistedEnvironment(os.Environ()), validateRepositoryRoot: validateRoot, observer: config.WorkflowObserver, progress: config.RecordProgress, recordVerificationEvidence: config.RecordVerificationEvidence, provider: config.Provider, changedFiles: config.ChangedFiles, recordProviderAttempt: config.RecordProviderAttempt, markProviderAttemptUncertain: config.MarkProviderAttemptUncertain, projectChecks: config.ProjectChecks,
 		agent: func(config workflow.Config, env []string, output io.Writer) workflow.Agent {
 			return workflow.Runner{Config: config, Env: env, OutputWriter: output, DisableTranscript: true}
 		},
@@ -362,8 +377,26 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		}
 		return result
 	}
+	var checkNames []string
+	noChecksReason := ""
+	if e.projectChecks != nil && len(e.workflow.PipelineChecks) == 0 {
+		checked, checkErr := e.projectChecks(jobCtx, job, workspace.WorktreePath)
+		evidence.Checks, evidence.Limitations = checked.Evidence.Checks, checked.Evidence.Limitations
+		checkNames, noChecksReason = checked.Names, checked.NoChecksReason
+		if e.recordVerificationEvidence != nil && e.recordVerificationEvidence(attempt, evidence) != nil {
+			result.Err = errExecutionFailed
+			return result
+		}
+		if checkErr != nil || jobCtx.Err() != nil {
+			result.Err = errExecutionFailed
+			if errors.Is(checkErr, context.Canceled) && jobCtx.Err() == context.Canceled {
+				result.Err = fmt.Errorf("%w: %w", errExecutionFailed, context.Canceled)
+			}
+			return result
+		}
+	}
 	if e.provider != nil {
-		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task}
+		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, NoChecksReason: noChecksReason}
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
 		}
@@ -371,11 +404,13 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 			change.Files, change.FilesTruncated = e.changedFiles(jobCtx, workspace.WorktreePath)
 		}
 		// Name checks by their configured command in the pull request only;
-		// recorded evidence keeps the anonymous check-NN names.
+		// recorded evidence keeps the anonymous check-NN or detected names.
 		for i, check := range evidence.Checks {
 			name := check.Name
 			if i < len(e.workflow.PipelineChecks) {
 				name = strings.Join(e.workflow.PipelineChecks[i], " ")
+			} else if i < len(checkNames) {
+				name = checkNames[i]
 			}
 			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
 		}

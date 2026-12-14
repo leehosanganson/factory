@@ -16,6 +16,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkflow "github.com/leehosanganson/factory/internal/workflow"
 )
 
@@ -86,6 +87,37 @@ func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree, preset str
 		return website
 	}
 	return plan
+}
+
+// projectChecks plans and runs a FactoryExecutor job's checks the way a Worker
+// with a native agent does: the project's saved choice, then checks detected in
+// the job worktree unless autoChecks is off. The executor runs operator
+// verification_checks itself and calls this only when there are none.
+func projectChecks(autoChecks bool, preset func(alias string) (string, error), cacheRoot string) func(context.Context, restjobs.Snapshot, string) (restworker.ProjectCheckResult, error) {
+	return func(ctx context.Context, job restjobs.Snapshot, worktree string) (restworker.ProjectCheckResult, error) {
+		chosen, err := preset(job.Request.Repository)
+		if err != nil {
+			return restworker.ProjectCheckResult{Evidence: configuredCheckPlan(nil).evidence()}, err
+		}
+		plan := planRemoteChecks(restserver.RemoteWorkerConfig{AutoChecks: &autoChecks}, worktree, chosen)
+		evidence, err := runRemoteCheckPlan(ctx, worktree, plan, cacheRoot)
+		names := make([]string, len(plan.checks))
+		for i, check := range plan.checks {
+			names[i] = pullRequestCheckName(check)
+		}
+		return restworker.ProjectCheckResult{Evidence: evidence, Names: names, NoChecksReason: noChecksReason(plan.limitation)}, err
+	}
+}
+
+// savedProjectChecks reads a project's saved check choice from store. A store
+// that keeps no choices gives automatic, the default.
+func savedProjectChecks(store any) func(string) (string, error) {
+	return func(alias string) (string, error) {
+		if presets, ok := store.(restjobs.ProjectCheckPresetStore); ok {
+			return presets.ProjectCheckPreset(alias)
+		}
+		return restjobs.ProjectChecksAutomatic, nil
+	}
 }
 
 // websiteCheckPlan plans the built-in website check when the worktree has HTML pages.

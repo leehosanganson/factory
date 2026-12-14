@@ -111,6 +111,7 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 		RecordVerificationEvidence:   store.RecordVerificationEvidenceForAttempt,
 		RecordProgress:               store.RecordProgressForAttempt,
 		ChangedFiles:                 remoteChangesEvidence,
+		ProjectChecks:                projectChecks(config.AutoChecksEnabled(), savedProjectChecks(store), filepath.Join(resultsBase, "check-cache")),
 	})
 	if err != nil {
 		return fmt.Errorf("initialize REST workflow executor: %w", err)

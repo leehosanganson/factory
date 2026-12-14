@@ -259,6 +259,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			RecordVerificationEvidence:   manager.RecordVerificationEvidenceForAttempt,
 			RecordProgress:               manager.RecordProgressForAttempt,
 			ChangedFiles:                 remoteChangesEvidence,
+			ProjectChecks:                projectChecks(config.AutoChecksEnabled(), savedProjectChecks(store), filepath.Join(resultsBase, "check-cache")),
 		})
 		if err != nil {
 			closeStore()
