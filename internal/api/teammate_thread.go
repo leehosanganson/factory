@@ -82,7 +82,7 @@ func teammateStatus(status restjobs.ThreadStatus) restjobs.ThreadStatus {
 
 func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) teammateThreadRow {
 	mine := thread.Submitter == callerID
-	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle, threadOwnerFields: h.threadOwner(thread.Owner, callerID)}
+	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle, Check: thread.Check, threadOwnerFields: h.threadOwner(thread.Owner, callerID)}
 	if mine {
 		row.Title = thread.Title
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
@@ -100,7 +100,7 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 	row := teammateThreadRow{
 		dashboardThreadResponse: dashboardThreadResponse{
 			ID: snapshot.Thread.ID, Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-			Completed: snapshot.Thread.CompletedAt, Title: restjobs.ThreadPublicTitle(snapshot.Jobs),
+			Completed: snapshot.Thread.CompletedAt, Title: restjobs.ThreadPublicTitle(snapshot.Jobs), Check: restjobs.ThreadCheck(snapshot.Jobs, snapshot.Thread.Status),
 			threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, callerID),
 		},
 	}
