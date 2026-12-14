@@ -149,7 +149,11 @@ Teammates use Factory as the web app their team's Factory server serves; the AI 
 
 When the browser offers to install Factory, the sign-in screen shows **Install Factory**, and after sign-in the same control sits in the top bar beside **Sign out**. It opens the browser's own install prompt. It disappears once the person answers the prompt or Factory is installed, and it is not shown when Factory is already open as the installed app. Browsers offer this only on a secure page, and a browser that has no install prompt shows no control.
 
-iPhone and iPad have no install prompt, so the sign-in screen there says "To install, tap Share, then Add to Home Screen." After sign-in, **Install Factory** in the top bar shows the same line. Neither appears when Factory was opened from the Home Screen. The installed app has no offline mode; it needs the server to be reachable.
+iPhone and iPad have no install prompt, so the sign-in screen there says "To install, tap Share, then Add to Home Screen." After sign-in, **Install Factory** in the top bar shows the same line. Neither appears when Factory was opened from the Home Screen.
+
+The manifest offers the Factory icon in two forms: the plain 192 and 512 pixel icons, and maskable versions of both, whose glyph sits inside the central circle so a launcher can crop the icon to a circle or rounded square without cutting it off.
+
+Factory has no offline mode: requests, results and settings always come from the server. On a secure page, Factory registers its service worker at `/ui/sw.js` (scope `/ui/`) on every visit, not only when notifications are turned on. When opening a page under `/ui/` fails because the server cannot be reached, the worker shows a "Can't reach Factory" page instead of the browser's own error page. It says that Factory's server can't be reached, that the person's work is safe on the server, and to check their connection; **Try again** reloads, and the page reloads by itself when the browser comes back online. The worker stores only that page and its stylesheet and script, in a versioned cache, and deletes older versions of that cache when a new worker takes over; it never stores app pages, sign-in pages or API replies. A server that answers with an error, such as a proxy's error page, is shown as it answers. Opening the server's bare address while it cannot be reached still shows the browser's error page, because that address is outside the worker's scope.
 
 ## Submitter ticket board
 
