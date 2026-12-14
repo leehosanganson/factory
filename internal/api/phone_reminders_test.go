@@ -3,6 +3,7 @@ package restapi
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -250,7 +251,7 @@ func TestNotebookReminderIsRetriedAfterARefusalAndNotSentTwice(t *testing.T) {
 }
 
 func TestNotebookReminderKeepsOnlyAKnownBrowserTimeZone(t *testing.T) {
-	for zone, want := range map[string]string{"Europe/London": "Europe/London", "": "", "Local": "", "Mars/Base": "", "../etc/passwd": ""} {
+	for zone, want := range map[string]string{"Europe/London": "Europe/London", "": "", "Local": "", "Mars/Base": "", "../etc/passwd": "", strings.Repeat("Europe/", 10) + "London": ""} {
 		if got := reminderZoneName(zone); got != want {
 			t.Errorf("reminderZoneName(%q) = %q, want %q", zone, got, want)
 		}
@@ -301,5 +302,86 @@ func TestNotebookReminderCheckOfASilentNotebookDoesNotRewriteTheAlertFile(t *tes
 	}
 	if written, _ := os.ReadFile(setup.path); bytes.Equal(before, written) {
 		t.Fatal("a sent reminder was not saved")
+	}
+}
+
+func TestNotebookRemindersStopAtTwentyADay(t *testing.T) {
+	setup := newReminderSetup(t, privateLink, "UTC", time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))
+	var lines []map[string]any
+	for i := 1; i <= 25; i++ {
+		lines = append(lines, reminderLine("bills.md", i, fmt.Sprintf("Bill %d", i), "2026-12-18"))
+	}
+	setup.setLines(lines...)
+	if got := setup.check(t); len(got) != maxRemindersPerDay {
+		t.Fatalf("sent %d reminders, want %d", len(got), maxRemindersPerDay)
+	}
+	*setup.clock = setup.clock.Add(time.Hour)
+	if got := setup.check(t); len(got) != maxRemindersPerDay {
+		t.Fatalf("a later check went past the cap: sent %d", len(got))
+	}
+}
+
+func TestNotebookReminderThatFailsThreeTimesIsSkipped(t *testing.T) {
+	setup := newReminderSetup(t, privateLink, "UTC", time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))
+	setup.setLines(reminderLine("bills.md", 3, "Pay rent", "2026-12-18"))
+	setup.service.mu.Lock()
+	setup.service.status = http.StatusInternalServerError
+	setup.service.mu.Unlock()
+	for attempt := 1; attempt <= alertAttemptsPerEntry; attempt++ {
+		_ = setup.handler.SendNotebookReminders(context.Background())
+		if got := len(setup.service.messages()); got != attempt {
+			t.Fatalf("attempt %d: the service got %d requests", attempt, got)
+		}
+		*setup.clock = setup.clock.Add(2 * time.Minute)
+	}
+	if status := setup.handler.alerts.status(); status.LastFailure == "" {
+		t.Fatal("the failure was not reported on the saved panel")
+	}
+	setup.service.mu.Lock()
+	setup.service.status = 0
+	setup.service.mu.Unlock()
+	*setup.clock = setup.clock.Add(time.Hour)
+	if got := setup.check(t); len(got) != alertAttemptsPerEntry {
+		t.Fatalf("a skipped reminder was tried again: %d requests", len(got))
+	}
+}
+
+// TestNotebookReminderLinkSavedWithAnUnknownZoneUsesUTC saves through the HTTP route with a zone the server
+// does not know. The link is saved, and the day and 08:00 are read in UTC.
+func TestNotebookReminderLinkSavedWithAnUnknownZoneUsesUTC(t *testing.T) {
+	setup := newReminderSetup(t, privateLink, "Mars/Olympus_Mons", time.Date(2026, 12, 18, 7, 59, 0, 0, time.UTC))
+	if zone := setup.handler.alerts.target.TimeZone; zone != "" {
+		t.Fatalf("saved zone = %q, want empty for UTC", zone)
+	}
+	setup.setLines(reminderLine("bills.md", 3, "Pay rent", "2026-12-18"))
+	if got := setup.check(t); len(got) != 0 {
+		t.Fatalf("sent before 08:00 UTC: %+v", got)
+	}
+	*setup.clock = time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	if got := setup.check(t); len(got) != 1 {
+		t.Fatalf("want the reminder at 08:00 UTC, got %+v", got)
+	}
+}
+
+// TestNotebookReminderLegacyAlertFileLoadsAndSends reads an alert file written before reminders, with no
+// time zone and no sent markers, and sends the day's reminder in UTC.
+func TestNotebookReminderLegacyAlertFileLoadsAndSends(t *testing.T) {
+	setup := newReminderSetup(t, privateLink, "Europe/Paris", time.Date(2026, 12, 18, 8, 30, 0, 0, time.UTC))
+	legacy := `{"url":"` + privateLink + `","owner":"admin","origin":"https://factory.example","after":0,"saved_at":"2026-12-01T10:00:00Z"}`
+	if err := writeSealedFile(setup.path, setup.handler.alerts.aead, alertAdditionalData, []byte(legacy)); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := newPhoneAlerts(setup.path, [32]byte{9})
+	if err != nil {
+		t.Fatalf("legacy file did not load: %v", err)
+	}
+	if reloaded.target == nil || reloaded.target.TimeZone != "" || reloaded.target.Reminded != nil {
+		t.Fatalf("legacy target = %+v", reloaded.target)
+	}
+	reloaded.client = setup.handler.alerts.client
+	setup.handler.alerts = reloaded
+	setup.setLines(reminderLine("bills.md", 3, "Pay rent", "2026-12-18"))
+	if got := setup.check(t); len(got) != 1 || !strings.Contains(got[0].body, "Pay rent") {
+		t.Fatalf("want the reminder from the legacy link, got %+v", got)
 	}
 }

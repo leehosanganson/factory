@@ -324,7 +324,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
     : '';
   return <div className="phone-alerts phone-alerts-saved" ref={savedPanel} tabIndex={-1}>
     <p>Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.</p>
-    <p>Factory also reminds your phone at 8:00 in the morning on the day of a notebook line dated like @2026-12-18.</p>
+    <p>Factory also reminds your phone at 8:00 in the morning on the day a notebook line is dated. To date a line, type @ and the date (year-month-day), like @2026-12-18.</p>
     <div className="phone-alerts-links">
       <button type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
       <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>
