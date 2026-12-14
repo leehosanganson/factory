@@ -460,9 +460,14 @@ function App() {
   const [session, setSession] = useState<Session>({ authenticated: false });
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
-  // Opening Factory's bare address picks the first page once signed in: an operator whose only projects are notebooks
-  // opens on Notebooks. An address that names a page, such as #workbench from the page links, is always kept.
-  const landing = useRef(window.location.hash === '');
+  // Once signed in, each page load reads the notebook list once to tell whether an operator's only projects are notebooks.
+  // Such an operator opening the bare address is moved to Notebooks; an address that names a page, such as #workbench
+  // from the page links, is always kept.
+  const landing = useRef(true);
+  const bareAddress = useRef(window.location.hash === '');
+  // notebookFirst puts Notebooks and This week first in the page links. It is set only by that quick first read, before
+  // any click or key press, so the links never reorder under a person who has started using the page.
+  const [notebookFirst, setNotebookFirst] = useState(false);
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
   const loginGeneration = useRef(0);
@@ -688,11 +693,11 @@ function App() {
   }, []);
   useEffect(() => {
     if (!landing.current || !session.authenticated || session.must_change_password) return;
-    // The first page is picked once; the Requests page shows meanwhile, exactly as before.
+    // The list is read once per page load; the opened page shows meanwhile, exactly as before.
     landing.current = false;
     const repositories = session.repositories ?? [];
     if (session.role !== 'operator' || hasLinkedProject(repositories, session.folder_projects ?? [])) return;
-    // Only a quick answer moves the page: a click or key press, or a list slower than the short wait, keeps Requests.
+    // Only a quick answer counts: a click or key press, or a list slower than the short wait, keeps the page and the usual links.
     const controller = new AbortController();
     const stop = () => controller.abort();
     const timer = window.setTimeout(stop, landingWaitMs);
@@ -700,8 +705,10 @@ function App() {
     window.addEventListener('keydown', stop, true);
     readNotebooksOnce(controller.signal)
       .then((notebooks) => {
-        if (controller.signal.aborted || !mounted.current || window.location.hash !== '') return;
+        if (controller.signal.aborted || !mounted.current) return;
         if (notebooks.length === 0 || hasCodeProject(repositories, notebooks)) return;
+        setNotebookFirst(true);
+        if (!bareAddress.current || window.location.hash !== '') return;
         window.history.replaceState(null, '', '#notebooks');
         lastHash.current = '#notebooks';
         setGoalHash('#notebooks');
@@ -804,7 +811,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login }); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice('');
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login }); setNotebookFirst(false); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice('');
       threadSelection.current = null;
       appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -1099,7 +1106,9 @@ function App() {
   const current: Route = session.role === 'submitter' && route !== 'digest' && route !== 'goals' && route !== 'goal' ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks' : current;
-  const pages: [Route, string][] = [['workbench', 'Workbench'], ['goals', 'Goals'], ['notebooks', 'Notebooks'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
+  const pages: [Route, string][] = notebookFirst
+    ? [['notebooks', 'Notebooks'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']]
+    : [['workbench', 'Requests'], ['goals', 'Goals'], ['notebooks', 'Notebooks'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const folderNames = session.folder_projects ?? [];
   const frame = (content: ReactNode) => (
