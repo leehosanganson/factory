@@ -26,6 +26,28 @@ export function dueWords(due: string | undefined, done: boolean, now: Date = new
   return { text: `Due ${dueDayWords(due)}`, overdue: false };
 }
 
+// DueFilter is the board's due date filter: any request, overdue ones, ones due from today through the next 7 days, or ones with no due date.
+export type DueFilter = 'any' | 'overdue' | 'week' | 'none';
+
+// matchesDueFilter keeps a request for the board's due filter. Overdue uses the same rule as the card wording, so a finished request is never overdue.
+export function matchesDueFilter(due: string | undefined, done: boolean, filter: DueFilter, now: Date = new Date()) {
+  if (filter === 'any') return true;
+  if (filter === 'none') return !due;
+  if (filter === 'overdue') return dueWords(due, done, now)?.overdue === true;
+  if (!due) return false;
+  const weekOut = new Date(now);
+  weekOut.setDate(weekOut.getDate() + 7);
+  return due >= localDay(now) && due <= localDay(weekOut);
+}
+
+// compareDue orders requests by due date, soonest first, with undated requests last. Equal dates compare as 0, so a stable sort keeps their order.
+export function compareDue(a: string | undefined, b: string | undefined) {
+  if (a === b) return 0;
+  if (!a) return 1;
+  if (!b) return -1;
+  return a < b ? -1 : 1;
+}
+
 // DueLine shows a request's due date on its board card. It renders nothing when no date is set.
 export function DueLine({ due, done }: { due?: string; done: boolean }) {
   const words = dueWords(due, done);
