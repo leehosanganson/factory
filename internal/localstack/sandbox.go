@@ -1,0 +1,298 @@
+package localstack
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+)
+
+// The sandbox overlay (docker-compose.sandbox.yaml) reads these from the
+// Compose env file. FACTORY_SANDBOX_SUBNET may be edited; the gateway's
+// address follows it on the next init.
+const (
+	envSandbox          = "FACTORY_SANDBOX"
+	envGatewayContainer = "FACTORY_GATEWAY_CONTAINER"
+	envSandboxSubnet    = "FACTORY_SANDBOX_SUBNET"
+	envGatewayIP        = "FACTORY_GATEWAY_IP"
+	envDockerGID        = "FACTORY_DOCKER_GID"
+	envSandboxImage     = "FACTORY_SANDBOX_IMAGE"
+)
+
+const (
+	gatewaySecretFile = "/run/factory-secrets/gateway-admin-secret"
+	gatewayPort       = "8080"
+	gatewayAdminPort  = "9090"
+	defaultWorkerID   = "local-worker"
+)
+
+var pinnedImagePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}$`)
+
+// configureSandbox turns the Worker's Docker sandbox on or off. It manages
+// only a sandbox block it wrote, recognized by the gateway container named in
+// the env file, and refuses to replace one an operator wrote.
+func configureSandbox(options Options, agents []string, report *Report) error {
+	root := options.RuntimeDir
+	workerPath := filepath.Join(root, "worker", "remote-worker.json")
+	if options.SandboxImage == "" && options.GatewayUpstream != "" {
+		return errors.New("a gateway upstream needs the sandbox; pass --sandbox-image too")
+	}
+	env, err := readEnvFile(options.EnvFile)
+	if err != nil {
+		return err
+	}
+	config, err := readConfigObject(workerPath)
+	if err != nil {
+		return err
+	}
+	var existing struct {
+		Gateway struct {
+			Container string `json:"container"`
+		} `json:"gateway"`
+	}
+	_ = json.Unmarshal(config["sandbox"], &existing)
+	ours := config["sandbox"] == nil || env[envGatewayContainer] != "" && existing.Gateway.Container == env[envGatewayContainer]
+
+	if options.SandboxImage == "" {
+		if config["sandbox"] != nil && ours {
+			delete(config, "sandbox")
+			setPiAdapter(config, "a2a-pi")
+			if err := writeConfigObject(workerPath, config, report); err != nil {
+				return err
+			}
+		}
+		for _, key := range []string{envSandbox, envSandboxImage} {
+			if err := setEnvValue(options.EnvFile, key, "", report); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	if !ours {
+		return fmt.Errorf("%s has a sandbox block this command did not create; edit it by hand or remove it", workerPath)
+	}
+	if !pinnedImagePattern.MatchString(options.SandboxImage) {
+		return fmt.Errorf("sandbox image %q must be pinned as name@sha256:<digest>", options.SandboxImage)
+	}
+	if options.DockerGID < 0 {
+		return errors.New("the sandbox needs the group ID that owns the Docker socket")
+	}
+	if slices.Contains(agents, "gemini") {
+		return errors.New("Gemini CLI cannot run in the sandbox: the model gateway has no Gemini provider; choose another harness or turn the sandbox off")
+	}
+	if options.GatewayUpstream != "" {
+		if u, err := url.Parse(options.GatewayUpstream); err != nil || !u.IsAbs() || u.Host == "" {
+			return fmt.Errorf("gateway upstream %q must be an absolute URL", options.GatewayUpstream)
+		}
+	}
+
+	container := env[envGatewayContainer]
+	if container == "" {
+		if container, err = randomName("factory-gateway-"); err != nil {
+			return err
+		}
+	}
+	subnet := env[envSandboxSubnet]
+	if subnet == "" {
+		if subnet, err = randomSandboxSubnet(); err != nil {
+			return err
+		}
+	}
+	gatewayIP, err := gatewayAddress(subnet)
+	if err != nil {
+		return err
+	}
+	for _, value := range [][2]string{
+		{envGatewayContainer, container},
+		{envSandboxSubnet, subnet},
+		{envGatewayIP, gatewayIP},
+		{envDockerGID, strconv.Itoa(options.DockerGID)},
+		{envSandboxImage, options.SandboxImage},
+		{envSandbox, "1"},
+	} {
+		if err := setEnvValue(options.EnvFile, value[0], value[1], report); err != nil {
+			return err
+		}
+	}
+
+	if err := os.MkdirAll(filepath.Join(root, "gateway"), 0o700); err != nil {
+		return fmt.Errorf("create runtime directory: %w", err)
+	}
+	if err := os.Chmod(filepath.Join(root, "gateway"), 0o700); err != nil {
+		return fmt.Errorf("make runtime directory private: %w", err)
+	}
+	secret := filepath.Join(root, "shared", "gateway-admin-secret")
+	if exists(secret) {
+		report.Kept = append(report.Kept, secret)
+	} else if contents, err := newHexSecret(); err != nil {
+		return err
+	} else if err := writeNew(secret, contents, report); err != nil {
+		return err
+	}
+	if err := updateGatewayConfig(filepath.Join(root, "gateway", "gateway.json"), gatewayIP, options.GatewayUpstream, report); err != nil {
+		return err
+	}
+
+	block := map[string]json.RawMessage{}
+	if config["sandbox"] != nil {
+		if err := json.Unmarshal(config["sandbox"], &block); err != nil {
+			return fmt.Errorf("%s has an invalid sandbox block: %w", workerPath, err)
+		}
+	}
+	gateway := map[string]json.RawMessage{}
+	_ = json.Unmarshal(block["gateway"], &gateway)
+	for key, value := range map[string]any{
+		"admin_url":         "http://" + gatewayIP + ":" + gatewayAdminPort,
+		"admin_secret_file": gatewaySecretFile,
+		"url":               "http://" + container + ":" + gatewayPort,
+		"container":         container,
+	} {
+		gateway[key] = mustJSON(value)
+	}
+	block["enabled"] = mustJSON(true)
+	block["image"] = mustJSON(options.SandboxImage)
+	block["gateway"] = mustJSON(gateway)
+	config["sandbox"] = mustJSON(block)
+	// Each Worker sweeps the sandboxes labelled with its ID, so stacks that
+	// share a Docker host need their own.
+	var workerID string
+	_ = json.Unmarshal(config["worker_id"], &workerID)
+	if workerID == defaultWorkerID {
+		if workerID, err = randomName(defaultWorkerID + "-"); err != nil {
+			return err
+		}
+		config["worker_id"] = mustJSON(workerID)
+	}
+	setPiAdapter(config, "pi")
+	return writeConfigObject(workerPath, config, report)
+}
+
+// updateGatewayConfig sets the generated gateway config's admin address and,
+// when given, both providers' upstream, keeping anything else an operator
+// added, such as a static key file.
+func updateGatewayConfig(path, gatewayIP, upstream string, report *Report) error {
+	config := map[string]json.RawMessage{}
+	if exists(path) {
+		var err error
+		if config, err = readConfigObject(path); err != nil {
+			return err
+		}
+	}
+	upstreams := map[string]map[string]json.RawMessage{}
+	_ = json.Unmarshal(config["upstreams"], &upstreams)
+	for _, provider := range []string{"anthropic", "openai"} {
+		if upstreams[provider] == nil {
+			upstreams[provider] = map[string]json.RawMessage{}
+		}
+		if upstream != "" {
+			upstreams[provider]["base_url"] = mustJSON(upstream)
+		}
+	}
+	config["listen"] = mustJSON(":" + gatewayPort)
+	config["admin_listen"] = mustJSON(gatewayIP + ":" + gatewayAdminPort)
+	config["admin_secret_file"] = mustJSON(gatewaySecretFile)
+	config["upstreams"] = mustJSON(upstreams)
+	return writeConfigObject(path, config, report)
+}
+
+// setPiAdapter picks the Pi adapter for the generated "pi" profile: the
+// sandbox runs Pi with the pi adapter and refuses a2a-pi.
+func setPiAdapter(config map[string]json.RawMessage, adapter string) {
+	var profiles map[string]map[string]json.RawMessage
+	if json.Unmarshal(config["harness_profiles"], &profiles) != nil || profiles["pi"] == nil {
+		return
+	}
+	var current string
+	_ = json.Unmarshal(profiles["pi"]["adapter"], &current)
+	if harnessAdapterFamily(current) != "pi" {
+		return
+	}
+	profiles["pi"]["adapter"] = mustJSON(adapter)
+	config["harness_profiles"] = mustJSON(profiles)
+}
+
+// gatewayAddress is the gateway's fixed address on the control network: the
+// second host address, since Docker gives the first to the bridge.
+func gatewayAddress(subnet string) (string, error) {
+	prefix, err := netip.ParsePrefix(subnet)
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() > 29 || prefix.Masked() != prefix {
+		return "", fmt.Errorf("%s=%q must be an IPv4 network such as 10.213.0.16/28", envSandboxSubnet, subnet)
+	}
+	return prefix.Addr().Next().Next().String(), nil
+}
+
+// randomSandboxSubnet picks one of 4,096 /28 networks in 10.213.0.0/16,
+// outside Docker's default address pools.
+func randomSandboxSubnet() (string, error) {
+	buffer := make([]byte, 2)
+	if _, err := rand.Read(buffer); err != nil {
+		return "", fmt.Errorf("choose sandbox subnet: %w", err)
+	}
+	index := binary.BigEndian.Uint16(buffer) % 4096
+	return fmt.Sprintf("10.213.%d.%d/28", index/16, index%16*16), nil
+}
+
+func randomName(prefix string) (string, error) {
+	buffer := make([]byte, 4)
+	if _, err := rand.Read(buffer); err != nil {
+		return "", fmt.Errorf("generate name: %w", err)
+	}
+	return prefix + hex.EncodeToString(buffer), nil
+}
+
+// newHexSecret is the gateway admin secret: 64 hex characters, no newline.
+func newHexSecret() ([]byte, error) {
+	buffer := make([]byte, 32)
+	if _, err := rand.Read(buffer); err != nil {
+		return nil, fmt.Errorf("generate secret: %w", err)
+	}
+	return []byte(hex.EncodeToString(buffer)), nil
+}
+
+func readConfigObject(path string) (map[string]json.RawMessage, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	var config map[string]json.RawMessage
+	if err := json.Unmarshal(data, &config); err != nil || config == nil {
+		return nil, fmt.Errorf("%s is not a JSON object", path)
+	}
+	return config, nil
+}
+
+// writeConfigObject replaces path only when its contents change, so a repeated
+// init reports nothing updated.
+func writeConfigObject(path string, config map[string]json.RawMessage, report *Report) error {
+	updated, err := json.MarshalIndent(config, "", "  ")
+	if err != nil {
+		return err
+	}
+	updated = append(updated, '\n')
+	if current, err := os.ReadFile(path); err == nil && string(current) == string(updated) {
+		return nil
+	}
+	if err := replaceFile(path, updated); err != nil {
+		return err
+	}
+	report.Updated = append(report.Updated, path)
+	return nil
+}
+
+func mustJSON(value any) json.RawMessage {
+	data, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+	return data
+}

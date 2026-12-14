@@ -45,8 +45,18 @@ type Options struct {
 	// Empty (or the pi harness) removes a recorded path, so a login is never
 	// mounted into Pi and a removed login file does not break Compose.
 	ClaudeCredentials string
-	UID               int
-	GID               int
+	// SandboxImage runs the Worker's agents in the per-job Docker sandbox,
+	// through a model gateway service, with this agent image pinned as
+	// name@sha256:<digest>. Empty turns off a sandbox this command turned on.
+	SandboxImage string
+	// DockerGID is the group that owns the Docker socket mounted into the
+	// sandboxed Worker.
+	DockerGID int
+	// GatewayUpstream optionally replaces both providers' API origin on the
+	// gateway, such as a compatible proxy or the end-to-end fake model.
+	GatewayUpstream string
+	UID             int
+	GID             int
 }
 
 // Report lists what Init created, what it left untouched, and problems the
@@ -171,6 +181,9 @@ func Init(options Options) (Report, error) {
 		return Report{}, err
 	}
 	if err := addProjectsFolder(filepath.Join(root, "worker", "remote-worker.json"), &report); err != nil {
+		return Report{}, err
+	}
+	if err := configureSandbox(options, agents, &report); err != nil {
 		return Report{}, err
 	}
 	login := options.ClaudeCredentials

@@ -1,0 +1,12 @@
+# Adds the sandbox to the end-to-end stack. Used by `make e2e SANDBOX=on`.
+services:
+  # The e2efake build lets the gateway call the fake model over plain HTTP
+  # (see internal/gateway/fake_model_e2efake.go); the production build never does.
+  gateway:
+    image: factory-controller-e2e:local
+    build:
+      args:
+        GO_TAGS: e2efake
+    depends_on:
+      model:
+        condition: service_healthy

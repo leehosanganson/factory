@@ -1,0 +1,66 @@
+# Sandbox mode: `make up SANDBOX=on` adds this file. The Worker starts each
+# job's agent in its own locked-down container through the host's Docker
+# socket, and the agent reaches models only through the gateway, which holds
+# the keys saved in the Controller. `factory compose init --sandbox-image`
+# writes the gateway config and the FACTORY_* values below. See "Run agents in
+# a sandbox" in docs/features/compose-local-control-plane.md.
+services:
+  gateway:
+    image: factory-controller:local
+    build:
+      context: .
+      target: controller
+    entrypoint: ["/factory", "gateway", "--config", "/etc/factory/gateway.json"]
+    # Each attempt network is joined by this name, so two stacks on one
+    # Docker host need different names.
+    container_name: ${FACTORY_GATEWAY_CONTAINER:?Run factory compose init --sandbox-image first}
+    user: "${FACTORY_UID:-65532}:${FACTORY_GID:-65532}"
+    # default reaches the model providers; the admin API listens only on
+    # sandbox-control, which agents never join.
+    networks:
+      default: {}
+      sandbox-control:
+        ipv4_address: ${FACTORY_GATEWAY_IP:?Run factory compose init --sandbox-image first}
+    volumes:
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/gateway
+        target: /etc/factory
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${FACTORY_RUNTIME_DIR:-./.local/factory-runtime}/shared/gateway-admin-secret
+        target: /run/factory-secrets/gateway-admin-secret
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+
+  worker:
+    depends_on:
+      gateway:
+        condition: service_started
+    networks:
+      default: {}
+      sandbox-control: {}
+    # The Docker socket gives the Worker control of the host's Docker. Run
+    # untrusted work against a separate Docker host; see the guide.
+    group_add: ["${FACTORY_DOCKER_GID:?Run factory compose init --sandbox-image first}"]
+    # A new sandbox image changes this label, so Compose recreates the Worker
+    # and it reads the new image from remote-worker.json.
+    labels:
+      factory.sandbox.image: ${FACTORY_SANDBOX_IMAGE:?Run factory compose init --sandbox-image first}
+    volumes:
+      - type: bind
+        source: /var/run/docker.sock
+        target: /var/run/docker.sock
+        read_only: false
+        bind:
+          create_host_path: false
+
+networks:
+  sandbox-control:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${FACTORY_SANDBOX_SUBNET:?Run factory compose init --sandbox-image first}

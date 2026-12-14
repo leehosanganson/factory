@@ -24,6 +24,9 @@ async function pickWorkerModel(page: Page) {
   await select.selectOption({ label: (await option.textContent()) ?? workerModel });
 }
 
+// A sandboxed agent reaches the model only through the gateway, with a key saved in the browser.
+const sandboxed = process.env.E2E_SANDBOX === "1";
+
 const readiness = (page: Page) => page.getByRole("region", { name: "AI model settings", exact: true }).getByRole("status");
 
 test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
@@ -55,7 +58,9 @@ test("a model the Worker cannot use fails with a specific reason and is not used
   await page.getByLabel("Model name").fill("gpt-4o");
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
   await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
-  await expect(page.getByText(`does not know an AI service named ${typo}.`, { exact: false })).toBeVisible();
+  // A sandboxed helper has no key of its own, so it reports the missing key first.
+  const reason = sandboxed ? `has no login or key for ${typo}.` : `does not know an AI service named ${typo}.`;
+  await expect(page.getByText(reason, { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Use this model for new work" })).toHaveCount(0);
   await shot(page, "05b-model-check-failed");
 });
@@ -81,6 +86,7 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
 test("the operator picks an installed model and one press saves, tests and uses it for new work", async ({ page }) => {
   await openAiModelSettings(page);
   await pickWorkerModel(page);
+  if (sandboxed) await page.getByLabel(`API key for ${keyProvider}`).fill("fake-key");
   await page.getByRole("button", { name: "Save, test and use this model" }).click();
   await expect(readiness(page)).toHaveText(/^Ready\. New tasks use .+ \/ .+\.$/, { timeout: 30_000 });
   await shot(page, "06-model-confirmed");

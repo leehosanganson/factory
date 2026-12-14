@@ -309,6 +309,10 @@ func validateImageRoleArgs(role string, args []string) error {
 		if len(args) == 1 && (args[0] == "version" || args[0] == "setup-token") || len(args) > 0 && args[0] == "probe" {
 			return nil
 		}
+		// The sandboxed Compose stack runs the model gateway from this image.
+		if slices.Equal(args, []string{"gateway", "--config", "/etc/factory/gateway.json"}) {
+			return nil
+		}
 		if len(args) != 3 || args[0] != "server" || args[1] != "--config" {
 			return errors.New("controller image only supports the REST control plane")
 		}
@@ -443,7 +447,7 @@ func printCommandHelp(out io.Writer, args []string) {
 		paragraphs = []string{"State lives in FACTORY_HOME, or the user configuration directory's Factory folder. FACTORY_IMAGE_TAG selects the image tag (a development build needs it set), FACTORY_REGISTRY the registry, FACTORY_UI_PORT the port (otherwise 8443 or the next free port), FACTORY_SKIP_PULL=1 skips pulling, and FACTORY_NO_BROWSER=1 leaves the browser closed."}
 	case "compose":
 		title = "Local Compose stack"
-		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials <file>] [--pi-dir <dir>]", "Create the private files the local Compose stack needs."}}
+		commands = []helpCommand{{"factory compose init [--runtime-dir <dir>] [--env-file <file>] [--harness claude|pi|codex|opencode|gemini|LIST|all] [--claude-credentials <file>] [--pi-dir <dir>] [--sandbox-image <name@sha256:digest> --docker-gid <gid> [--gateway-upstream <url>]]", "Create the private files the local Compose stack needs; --sandbox-image runs agents in the per-job Docker sandbox."}}
 		paragraphs = []string{"Writes .env (PostgreSQL password, runtime directory, user and group IDs) and .local/factory-runtime with Controller and Worker configuration, random secrets, and an initial Git checkout. Existing files are kept, never overwritten. --pi-dir copies only auth.json and models.json. make up runs this for you."}
 	case "doctor":
 		title = "Setup diagnostics"
