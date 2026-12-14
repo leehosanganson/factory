@@ -129,7 +129,7 @@ test('the projects folder card shows the path, each state, and the picker label'
   await expect(page.getByText('~/.factory/projects', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
   await expect(page.getByText('Ready', { exact: true }).first()).toBeVisible();
-  await expect(page.getByText('Needs version control', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Not tracking changes yet', { exact: true }).first()).toBeVisible();
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectNoHorizontalScroll(page);
@@ -167,7 +167,7 @@ test('the projects folder card shows every state Factory reports', async ({ page
   ];
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock });
   await page.locator('a[href="#harness"]').first().click();
-  for (const label of ['Ready', 'Needs version control', 'Too large', 'Rename this folder', 'Secrets to remove', 'Git settings to remove']) {
+  for (const label of ['Ready', 'Not tracking changes yet', 'Too large', 'Rename this folder', 'Secrets to remove', 'Unsafe settings to remove']) {
     await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
   }
   await expect(page.getByText("This project's Git settings ask Factory to run other programs", { exact: false }).first()).toBeVisible();
@@ -182,7 +182,7 @@ test('the request page applies and undoes a folder result for an operator', asyn
   const mock = freshMock();
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true });
   await page.locator('[data-thread-id="thread-1"]').click();
-  await expect(page.getByText(`Your changes are saved in site on branch ${branch}.`)).toBeVisible();
+  await expect(page.getByText(`Your changes are saved in site as a separate saved copy named ${branch} (a branch).`)).toBeVisible();
   const apply = page.getByRole('button', { name: 'Apply to project', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   // At phone width the two buttons stack full width, are at least 44px tall, and keep an 8 to 12px gap.
