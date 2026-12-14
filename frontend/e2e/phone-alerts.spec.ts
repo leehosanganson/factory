@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
+import { checkScreen, cropScreen } from './notebook-screens.js';
 
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
@@ -27,6 +28,12 @@ async function openWorkbench(page: Page, initial: Status, onPost: (body: Record<
   return posted;
 }
 
+// Screenshots of the saved panel are taken only when this is set.
+const shots = process.env.DATED_REMINDERS_SHOT_DIR;
+const reminderLine = 'Factory also reminds your phone at 8:00 in the morning on the day of a notebook line dated like @2026-12-18.';
+
+test.use({ timezoneId: 'Australia/Sydney' });
+
 const on: Status = { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-08T10:00:00Z' };
 
 test('an operator saves a phone alert link, gets a test, and can turn it off', async ({ page }, testInfo) => {
@@ -45,9 +52,14 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
   await form.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
   await expect(page.getByText('Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.')).toBeVisible();
-  expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin });
+  await expect(page.getByText(reminderLine, { exact: true })).toBeVisible();
+  expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin, time_zone: 'Australia/Sydney' });
   expect(posted[1]).toEqual({ action: 'test' });
   await page.screenshot({ path: testInfo.outputPath('phone-alerts-on.png'), fullPage: false });
+  if (shots) {
+    await checkScreen(page, 'reminder-line', { tap: false, scope: '.threads-panel .section-heading', dir: shots, dark: true });
+    await cropScreen(page, page.locator('.phone-alerts-saved'), 'reminder-line', { dir: shots, dark: true });
+  }
 
   await page.getByRole('button', { name: 'Turn off', exact: true }).last().click();
   await expect(page.getByRole('status').filter({ hasText: 'Phone alerts are off.' })).toBeVisible();

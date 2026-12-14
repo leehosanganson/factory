@@ -47,6 +47,11 @@ type alertTarget struct {
 	Origin  string    `json:"origin,omitempty"`
 	After   int64     `json:"after"`
 	SavedAt time.Time `json:"saved_at"`
+	// TimeZone is the IANA zone of the browser that saved the link. Notebook reminders use it; empty means UTC.
+	TimeZone string `json:"time_zone,omitempty"`
+	// ReminderDay is the local date of the last notebook reminder check, and Reminded the lines already sent that day.
+	ReminderDay string   `json:"reminder_day,omitempty"`
+	Reminded    []string `json:"reminded,omitempty"`
 }
 
 type sealedAlertFile struct {
@@ -121,6 +126,9 @@ type phoneAlerts struct {
 	lastFailure   string
 	lastFailureAt time.Time
 	client        *http.Client
+	// reminderAttempts counts failed sends of the next notebook reminder; reminderRetryAt holds back the next reminder check.
+	reminderAttempts int
+	reminderRetryAt  time.Time
 }
 
 // PhoneAlertStatus is all the browser learns about the saved alert link.
@@ -330,9 +338,10 @@ func (h *Handler) servePhoneAlerts(w http.ResponseWriter, r *http.Request, calle
 		return
 	}
 	var input struct {
-		Action string `json:"action"`
-		URL    string `json:"url,omitempty"`
-		Origin string `json:"origin,omitempty"`
+		Action   string `json:"action"`
+		URL      string `json:"url,omitempty"`
+		Origin   string `json:"origin,omitempty"`
+		TimeZone string `json:"time_zone,omitempty"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &input, 4096) {
 		return
@@ -352,16 +361,22 @@ func (h *Handler) servePhoneAlerts(w http.ResponseWriter, r *http.Request, calle
 			writeError(w, http.StatusServiceUnavailable, "phone_alerts_unavailable", "Phone alerts are not available on this server.")
 			return
 		}
+		next := alertTarget{URL: input.URL, Owner: caller, Origin: input.Origin, After: after, SavedAt: h.now().UTC(), TimeZone: reminderZoneName(input.TimeZone)}
 		alerts.mu.Lock()
-		err = alerts.saveLocked(&alertTarget{URL: input.URL, Owner: caller, Origin: input.Origin, After: after, SavedAt: h.now().UTC()})
+		// A changed link keeps the lines already reminded today, so they are not sent again.
+		if alerts.target != nil {
+			next.ReminderDay, next.Reminded = alerts.target.ReminderDay, alerts.target.Reminded
+		}
+		err = alerts.saveLocked(&next)
 		alerts.attempts, alerts.lastFailure = 0, ""
+		alerts.reminderAttempts, alerts.reminderRetryAt = 0, time.Time{}
 		alerts.mu.Unlock()
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "phone_alerts_unavailable", "Factory could not save the alert link.")
 			return
 		}
 	case "remove":
-		if input.URL != "" || input.Origin != "" {
+		if input.URL != "" || input.Origin != "" || input.TimeZone != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request body is invalid.")
 			return
 		}
@@ -374,7 +389,7 @@ func (h *Handler) servePhoneAlerts(w http.ResponseWriter, r *http.Request, calle
 			return
 		}
 	case "test":
-		if input.URL != "" || input.Origin != "" {
+		if input.URL != "" || input.Origin != "" || input.TimeZone != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request body is invalid.")
 			return
 		}
@@ -626,6 +641,9 @@ func (h *Handler) RunPhoneAlerts(ctx context.Context, done chan<- struct{}, inte
 		case <-timer.C:
 			if err := h.SendPhoneAlerts(ctx); err != nil && ctx.Err() == nil && logger != nil {
 				logger.Printf("phone alert not sent; it will be retried")
+			}
+			if err := h.SendNotebookReminders(ctx); err != nil && ctx.Err() == nil && logger != nil {
+				logger.Printf("notebook reminder not sent; it will be retried")
 			}
 			if err := h.SendBrowserPush(ctx); err != nil && ctx.Err() == nil && logger != nil {
 				logger.Printf("browser notification not sent; it will be retried")
