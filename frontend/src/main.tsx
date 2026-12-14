@@ -12,7 +12,7 @@ import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { FirstRunCard } from './first-run-card';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
-import { StartChoice } from './start-choice';
+import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
 import { ChoosePasswordPage } from './choose-password';
@@ -20,7 +20,7 @@ import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, n
 import { RequestTemplatesPanel, SaveAsTemplate, StartFromTemplate } from './request-templates';
 import { GoalPage, GoalsPage, ThreadGoalControl, goalIDFromHash, type GoalRef } from './goals';
 import { WeeklyDigest } from './weekly-digest';
-import { NotebookReview, NotebookScreen, NotebooksPage, allowLeave, isNotebookRepository, notebookChecksSkippedLimitation, notebookReviewWords, refreshNotebookRepositories } from './notebooks';
+import { NotebookReview, NotebookScreen, NotebooksPage, allowLeave, isNotebookRepository, readNotebooksOnce, notebookChecksSkippedLimitation, notebookReviewWords, refreshNotebookRepositories } from './notebooks';
 import { RepositoryField } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { NotificationChoices, useDoneAlerts } from './alerts';
@@ -404,6 +404,8 @@ function routeFromHash(hash: string): Route {
   return 'workbench';
 }
 
+const landingWaitMs = 1500;
+
 function App() {
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
   // goalHash keeps the #goal/<id> link so moving between two Goals re-renders the page.
@@ -458,6 +460,9 @@ function App() {
   const [session, setSession] = useState<Session>({ authenticated: false });
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
+  // Opening Factory's bare address picks the first page once signed in: an operator whose only projects are notebooks
+  // opens on Notebooks. An address that names a page, such as #workbench from the page links, is always kept.
+  const landing = useRef(window.location.hash === '');
   const [token, setToken] = useState('');
   const [username, setUsername] = useState('');
   const loginGeneration = useRef(0);
@@ -681,6 +686,34 @@ function App() {
       if (loginGeneration.current === 0) setSession(value);
     }).catch(() => undefined).finally(() => setSessionLoaded(true));
   }, []);
+  useEffect(() => {
+    if (!landing.current || !session.authenticated || session.must_change_password) return;
+    // The first page is picked once; the Requests page shows meanwhile, exactly as before.
+    landing.current = false;
+    const repositories = session.repositories ?? [];
+    if (session.role !== 'operator' || hasLinkedProject(repositories, session.folder_projects ?? [])) return;
+    // Only a quick answer moves the page: a click or key press, or a list slower than the short wait, keeps Requests.
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    const timer = window.setTimeout(stop, landingWaitMs);
+    window.addEventListener('pointerdown', stop, true);
+    window.addEventListener('keydown', stop, true);
+    readNotebooksOnce(controller.signal)
+      .then((notebooks) => {
+        if (controller.signal.aborted || !mounted.current || window.location.hash !== '') return;
+        if (notebooks.length === 0 || hasCodeProject(repositories, notebooks)) return;
+        window.history.replaceState(null, '', '#notebooks');
+        lastHash.current = '#notebooks';
+        setGoalHash('#notebooks');
+        setRoute('notebooks');
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        window.clearTimeout(timer);
+        window.removeEventListener('pointerdown', stop, true);
+        window.removeEventListener('keydown', stop, true);
+      });
+  }, [session.authenticated, session.must_change_password, session.role, session.repositories, session.folder_projects]);
   useEffect(() => {
     const requireChange = () => setSession((previous) => previous.authenticated && !previous.must_change_password ? { ...previous, must_change_password: true } : previous);
     window.addEventListener(passwordChangeRequiredEvent, requireChange);
