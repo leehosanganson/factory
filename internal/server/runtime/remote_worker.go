@@ -28,6 +28,7 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkflow "github.com/leehosanganson/factory/internal/workflow"
@@ -66,6 +67,18 @@ type remoteWorkerClient struct {
 	// folderMu guards folderPublished, results stored in projects for the next folder sync.
 	folderMu        sync.Mutex
 	folderPublished []folderPublished
+	// sandbox runs every agent when the Worker's sandbox is on.
+	sandbox *sandboxExecutor
+}
+
+// useSandbox makes every agent run and check its model in the sandbox.
+func (c *remoteWorkerClient) useSandbox(executor *sandboxExecutor) {
+	c.harnessMu.Lock()
+	defer c.harnessMu.Unlock()
+	c.sandbox = executor
+	for _, run := range c.harnessRuns {
+		run.native.sandbox = executor
+	}
 }
 
 type remoteWorkerJob struct {
@@ -561,11 +574,25 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	if err := config.Validate(); err != nil {
 		return fmt.Errorf("invalid remote Worker config: %w", err)
 	}
+	sandboxed := config.Sandbox != nil && config.Sandbox.Enabled
+	var executor *sandboxExecutor
+	var docker *sandbox.Docker
+	if sandboxed {
+		// The agents run in the sandbox image, so none is looked up here. The
+		// Docker host and the gateway must be ready before any claim.
+		var err error
+		if executor, docker, err = startRemoteSandbox(ctx, config); err != nil {
+			return fmt.Errorf("sandbox is not ready: %w", err)
+		}
+		warnIgnoredClaudeSignIn(config)
+	}
 	if natives := configuredNativeHarnesses(config); len(natives) > 0 {
-		for _, name := range sortedNativeNames(natives) {
-			native := natives[name]
-			if _, err := exec.LookPath(native.executable); err != nil {
-				return fmt.Errorf("configured %s executable is unavailable", native.name())
+		if !sandboxed {
+			for _, name := range sortedNativeNames(natives) {
+				native := natives[name]
+				if _, err := exec.LookPath(native.executable); err != nil {
+					return fmt.Errorf("configured %s executable is unavailable", native.name())
+				}
 			}
 		}
 		lock, err := lockNativeWorker()
@@ -573,6 +600,13 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 			return err
 		}
 		defer lock.Close()
+	}
+	if docker != nil {
+		// After the lock, so a second Worker process on this host cannot
+		// remove the containers of the one already running.
+		if err := docker.Sweep(ctx); err != nil {
+			return fmt.Errorf("sandbox is not ready: remove earlier sandboxes: %w", err)
+		}
 	}
 	secret, err := restserver.LoadRemoteWorkerSecret(config.SharedSecretFile)
 	if err != nil {
@@ -589,6 +623,9 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 		}
 	}()
 	client.requireCredentials = config.RequireHarnessCredentials()
+	if executor != nil {
+		client.useSandbox(executor)
+	}
 	client.publicationConfig = config.Provider
 	client.githubProjects = servesGitHubProjects(config)
 	client.gitProjects = servesGitHubProjects(config)
@@ -805,7 +842,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	gitProject := claim.GitProject
 	folder := claim.FolderProject != nil
 	profileName, profile, err := selectClaimedHarness(config, claim, project != nil || gitProject != nil || folder)
-	if err != nil || (project != nil || gitProject != nil || folder) && !isNativeAdapter(profile.Adapter) {
+	if err != nil || (project != nil || gitProject != nil || folder || client.sandbox != nil) && !isNativeAdapter(profile.Adapter) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim)
 	}
 	publisher := client.publisher
@@ -852,7 +889,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		if claim.Harness != nil {
 			settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
 		}
-		native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable}
+		native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable, sandbox: client.sandbox}
 		apiKey = keyForNative(native, settings.Provider, apiKey)
 		attemptConfig := config
 		if project != nil {

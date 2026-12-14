@@ -44,7 +44,7 @@ type RemoteWorkerConfig struct {
 	ProjectsFolder string             `json:"projects_folder,omitempty"`
 	Limits         RemoteWorkerLimits `json:"limits"`
 	// Sandbox runs each attempt in a locked-down container that reaches models
-	// only through the model gateway. The Worker does not use it yet.
+	// only through the model gateway. It is off when nil or not enabled.
 	Sandbox *RemoteSandboxConfig `json:"sandbox,omitempty"`
 }
 

@@ -1,0 +1,310 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	restapi "github.com/leehosanganson/factory/internal/api"
+	"github.com/leehosanganson/factory/internal/gateway"
+	"github.com/leehosanganson/factory/internal/harness"
+	"github.com/leehosanganson/factory/internal/harness/claude"
+	"github.com/leehosanganson/factory/internal/sandbox"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+const (
+	// sandboxStateDir is the folder in an agent's state directory that holds
+	// the state a sandboxed agent returned. Only sandboxed runs read it.
+	sandboxStateDir = "sandbox"
+	// sandboxGrantSlack keeps a grant valid a little past the container's own
+	// run timeout; the grant is revoked as soon as the run ends anyway.
+	sandboxGrantSlack      = time.Minute
+	sandboxRevokeTimeout   = 10 * time.Second
+	sandboxValidateTimeout = 3 * time.Minute
+	sandboxValidateJob     = "validate-"
+)
+
+// sandboxBackend starts sandboxed runs and gives each attempt a network of its
+// own that only the model gateway joins.
+type sandboxBackend interface {
+	sandbox.Sandbox
+	attemptNetwork(ctx context.Context, jobID string, generation int64) (name string, remove func() error, err error)
+}
+
+type dockerSandboxBackend struct{ *sandbox.Docker }
+
+func (d dockerSandboxBackend) attemptNetwork(ctx context.Context, jobID string, generation int64) (string, func() error, error) {
+	network, err := d.CreateNetwork(ctx, jobID, generation)
+	if err != nil {
+		return "", nil, err
+	}
+	return network.Name, network.Remove, nil
+}
+
+// gatewayGrants issues and revokes attempt grants on the model gateway.
+// *gateway.AdminClient is one.
+type gatewayGrants interface {
+	Issue(ctx context.Context, request gateway.GrantRequest) (gateway.IssuedGrant, error)
+	Revoke(ctx context.Context, token string) error
+}
+
+// sandboxExecutor runs a sandboxed Worker's agents. It is the only way such a
+// Worker runs one: there is no fallback to a process on the Worker's host.
+type sandboxExecutor struct {
+	backend     sandboxBackend
+	grants      gatewayGrants
+	gatewayURL  string
+	maxRequests int
+	maxBytes    int64
+	runTimeout  time.Duration
+}
+
+// startRemoteSandbox checks the Docker host and the model gateway before the
+// Worker takes any job, and fails closed if either is not ready.
+func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfig) (*sandboxExecutor, *sandbox.Docker, error) {
+	s := config.Sandbox
+	secret, err := restserver.LoadGatewayAdminSecret(s.Gateway.AdminSecretFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	admin, err := gateway.NewAdminClient(s.Gateway.AdminURL, secret)
+	if err != nil {
+		return nil, nil, err
+	}
+	dockerConfig, err := config.DockerConfig()
+	if err != nil {
+		return nil, nil, err
+	}
+	report, err := sandbox.Preflight(ctx, dockerConfig, sandbox.PreflightOptions{Runtime: s.Runtime, RequireGVisor: s.RequireGVisor, CheckGateway: func(ctx context.Context) error {
+		_, err := admin.Health(ctx)
+		return err
+	}})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, warning := range report.Warnings {
+		log.Printf("sandbox preflight warning: %s", warning)
+	}
+	dockerConfig.Runtime = report.Runtime
+	docker, err := sandbox.NewDocker(dockerConfig)
+	if err != nil {
+		return nil, nil, err
+	}
+	executor := &sandboxExecutor{backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: dockerConfig.RunTimeout}
+	return executor, docker, nil
+}
+
+// run sends files into a new sandbox on the attempt's own network, with a
+// gateway grant for this attempt only that carries apiKey, if any. The grant
+// is revoked and the network removed however the run ends, including a panic.
+// The returned bundle lies under staging.
+func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int64, spec sandbox.JobSpec, apiKey string, files []sandbox.SourceFile, staging string) (sandbox.Bundle, sandbox.Result, error) {
+	network, removeNetwork, err := e.backend.attemptNetwork(ctx, jobID, generation)
+	if err != nil {
+		return sandbox.Bundle{}, sandbox.Result{}, stoppedOr(ctx, fmt.Errorf("create sandbox network: %w", err))
+	}
+	defer func() {
+		if err := removeNetwork(); err != nil {
+			log.Printf("sandbox network for job %s not removed; the next Worker start removes it", jobID)
+		}
+	}()
+	provider := gateway.Provider(spec.Provider)
+	request := gateway.GrantRequest{JobID: jobID, Generation: generation, Providers: []gateway.Provider{provider}, TTLSeconds: int64((e.runTimeout + sandboxGrantSlack) / time.Second), MaxRequests: e.maxRequests, MaxRequestBytes: e.maxBytes}
+	if apiKey != "" {
+		request.Keys = map[gateway.Provider]string{provider: apiKey}
+	}
+	grant, err := e.grants.Issue(ctx, request)
+	if err != nil {
+		return sandbox.Bundle{}, sandbox.Result{}, stoppedOr(ctx, fmt.Errorf("issue gateway grant: %w", err))
+	}
+	defer func() {
+		revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sandboxRevokeTimeout)
+		defer cancel()
+		if err := e.grants.Revoke(revokeCtx, grant.Token); err != nil {
+			log.Printf("gateway grant for job %s not revoked; it expires on its own", jobID)
+		}
+	}()
+	job := sandbox.Job{ID: jobID, Generation: generation, Gateway: sandbox.GatewayAccess{Network: network, URL: e.gatewayURL, Token: grant.Token}}
+	bundle, err := sandbox.Run(ctx, e.backend, job, files, staging)
+	if err != nil {
+		return sandbox.Bundle{}, sandbox.Result{}, stoppedOr(ctx, fmt.Errorf("sandbox run: %w", err))
+	}
+	result, err := sandbox.ReadResult(bundle)
+	if err != nil {
+		_ = os.RemoveAll(bundle.Dir)
+		return sandbox.Bundle{}, sandbox.Result{}, err
+	}
+	return bundle, result, nil
+}
+
+// stoppedOr reports a canceled or timed-out attempt by its context's error,
+// so a cancel the Controller asked for finishes the job as canceled.
+func stoppedOr(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("sandbox attempt stopped: %w", errors.Join(ctxErr, err))
+	}
+	return err
+}
+
+// validate checks in a new sandbox that adapter reaches its model through the
+// gateway with apiKey. Only JobFile goes in.
+func (e *sandboxExecutor) validate(ctx context.Context, adapter string, settings restapi.HarnessSettings, apiKey string) error {
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeValidate, Adapter: adapter, Provider: settings.Provider, Model: settings.Model}
+	if !slices.Contains(sandbox.GatewayProviders(adapter), settings.Provider) {
+		return harness.ValidationError{Reason: harness.ReasonUnknownProvider}
+	}
+	data, err := spec.Encode()
+	if err != nil {
+		return harness.ValidationError{Reason: harness.ReasonModelUnavailable}
+	}
+	ctx, stop := context.WithTimeout(ctx, sandboxValidateTimeout)
+	defer stop()
+	scratch, err := os.MkdirTemp("", "factory-sandbox-check-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(scratch)
+	jobFile := filepath.Join(scratch, "job.json")
+	if err := os.WriteFile(jobFile, data, 0o600); err != nil {
+		return err
+	}
+	_, result, err := e.run(ctx, sandboxValidateJob+adapter, 0, spec, apiKey, []sandbox.SourceFile{{Name: sandbox.JobFile, Path: jobFile}}, scratch)
+	if err != nil {
+		if ctx.Err() != nil {
+			return harness.ValidationError{Reason: harness.ReasonTimeout}
+		}
+		return err
+	}
+	if result.Status.Outcome != sandbox.OutcomeSucceeded {
+		return harness.ValidationError{Reason: validationReason(result.Status.Reason)}
+	}
+	return nil
+}
+
+// validationReason keeps a sandbox's failure reason only when it is one the
+// Controller shows for a model check.
+func validationReason(reason sandbox.Reason) string {
+	switch reason := string(reason); reason {
+	case harness.ReasonUnknownProvider, harness.ReasonCredentialsUnavailable, harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable, harness.ReasonProviderUnreachable, harness.ReasonTimeout:
+		return reason
+	}
+	return harness.ReasonUnknown
+}
+
+// sandboxAgent is a sandboxed Worker's agent for one attempt. It stands where
+// a native harness.Runner does, but runRemoteHarnessAttempt sends it and the
+// checks into the sandbox together through runAttempt.
+type sandboxAgent struct {
+	executor                         *sandboxExecutor
+	adapter, provider, model, apiKey string
+}
+
+// Run refuses: a path that does not know the sandbox must not run the agent
+// some other way.
+func (sandboxAgent) Run(context.Context, harness.Task) (harness.Reply, error) {
+	return harness.Reply{}, errors.New("a sandboxed agent runs only in its sandbox")
+}
+
+// runAttempt runs the agent on task and then checks in a new sandbox. It keeps
+// the run's logs in a new folder under outputDir and the agent's returned
+// state for the next job on the thread. Only a succeeded run's changes are
+// applied to task.WorkDir, and only once its checks match the plan. If applying
+// fails, the worktree may be partly changed and the job fails.
+//
+// A resume that finds no session retries once without memory inside the
+// sandbox, as the native harness does on the host.
+func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation int64, task harness.Task, checks []sandbox.CheckSpec, outputDir string) (harness.Reply, []sandbox.CheckResult, error) {
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: task.Prompt, Resume: task.Resume, ReplyLimit: task.ReplyLimit, Checks: checks}
+	if err := spec.Validate(); err != nil {
+		return harness.Reply{}, nil, err
+	}
+	scratch, err := os.MkdirTemp(outputDir, ".sandbox-")
+	if err != nil {
+		return harness.Reply{}, nil, err
+	}
+	defer os.RemoveAll(scratch)
+	stateDir := filepath.Join(task.StateDir, sandboxStateDir)
+	snapshot, err := sandbox.BuildSnapshot(ctx, task.WorkDir, spec, stateDir, scratch)
+	if err != nil {
+		return harness.Reply{}, nil, stoppedOr(ctx, err)
+	}
+	bundle, result, err := a.executor.run(ctx, jobID, generation, spec, a.apiKey, snapshot.Files, scratch)
+	if err != nil {
+		return harness.Reply{}, nil, err
+	}
+	keepSandboxLogs(bundle, outputDir)
+	if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
+		return harness.Reply{}, nil, fmt.Errorf("keep sandboxed agent state: %w", err)
+	}
+	if result.Status.Outcome != sandbox.OutcomeSucceeded {
+		return harness.Reply{}, nil, fmt.Errorf("sandboxed agent run failed: %s", result.Status.Reason)
+	}
+	if len(result.Reply) > task.ReplyLimit {
+		return harness.Reply{}, nil, fmt.Errorf("%w: reply exceeds the job's limit", sandbox.ErrMalformed)
+	}
+	if !checksMatchPlan(checks, result.Checks) {
+		return harness.Reply{}, nil, fmt.Errorf("%w: check results do not match the plan", sandbox.ErrMalformed)
+	}
+	if err := sandbox.ApplyPatch(bundle, task.WorkDir); err != nil {
+		return harness.Reply{}, nil, fmt.Errorf("apply sandbox changes: %w", err)
+	}
+	return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, result.Checks, nil
+}
+
+func checksMatchPlan(plan []sandbox.CheckSpec, results []sandbox.CheckResult) bool {
+	if len(plan) != len(results) {
+		return false
+	}
+	for i := range plan {
+		if plan[i].Name != results[i].Name {
+			return false
+		}
+	}
+	return true
+}
+
+// keepSandboxLogs copies the run's logs into a new folder under outputDir,
+// which stays on the Worker. A failed copy loses only the logs.
+func keepSandboxLogs(bundle sandbox.Bundle, outputDir string) {
+	dir, err := os.MkdirTemp(outputDir, "sandbox-logs-")
+	if err != nil {
+		log.Print("sandbox logs not kept")
+		return
+	}
+	for _, file := range bundle.Files {
+		if file.Kind != sandbox.KindLogs {
+			continue
+		}
+		name := strings.TrimPrefix(file.Path, string(sandbox.KindLogs)+"/")
+		target := filepath.Join(dir, filepath.FromSlash(name))
+		data, err := os.ReadFile(filepath.Join(bundle.Dir, filepath.FromSlash(file.Path)))
+		if err == nil {
+			err = os.MkdirAll(filepath.Dir(target), 0o700)
+		}
+		if err == nil {
+			err = os.WriteFile(target, data, 0o600)
+		}
+		if err != nil {
+			log.Print("sandbox logs not kept")
+			return
+		}
+	}
+}
+
+// warnIgnoredClaudeSignIn says once at start that a sandboxed Claude Code does
+// not use the Worker's own Claude sign-in or key.
+func warnIgnoredClaudeSignIn(config restserver.RemoteWorkerConfig) {
+	for _, profile := range config.HarnessProfiles {
+		if profile.Adapter == "claude" && claude.CredentialsReady() {
+			log.Print("sandbox: the Worker's own Claude sign-in is ignored; save an Anthropic API key in Settings for sandboxed Claude Code")
+			return
+		}
+	}
+}
