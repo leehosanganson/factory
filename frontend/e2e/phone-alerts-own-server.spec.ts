@@ -43,8 +43,8 @@ const ownServerLink = /^https:\/\/ntfy\.example\.com\/factory-[A-Za-z0-9_-]{22,}
 test('one tap with the public ntfy.sh default keeps the public warning in the card and the saved panel', async ({ page }) => {
   const posted = await openRequests(page);
   const card = phoneCard(page);
-  await expect(card.getByText('Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with the link can read them, and they never name your request or notebook: they only say that work finished or needs your answer. For alerts that name the request, choose Use Slack or Discord.')).toBeVisible();
-  await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+  await expect(card.getByText('Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished or needs your answer.')).toBeVisible();
+  await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   expect(posted[0]?.url).toMatch(/^https:\/\/ntfy\.sh\/factory-[A-Za-z0-9_-]{22,}$/);
   await expect(card.getByText('Alerts reach your phone anywhere it has internet. They go through the free public ntfy.sh service, so only someone with this link can read them, and they never name your request or notebook: they only say that work finished or needs your answer. For alerts that name the request, choose Change link and paste a Slack or Discord link.')).toBeVisible();
@@ -54,7 +54,7 @@ test('one tap with the public ntfy.sh default keeps the public warning in the ca
 test('own server saves a random link on that host and says messages go through it', async ({ page }) => {
   const posted = await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   const form = card.getByRole('form', { name: 'Use my own ntfy server' });
   await expect(form.getByLabel('Server address')).toBeFocused();
   await expect(form).toContainText('Your own ntfy server is one you or your IT team run, instead of the public ntfy.sh service. Most people do not need one.');
@@ -66,14 +66,14 @@ test('own server saves a random link on that host and says messages go through i
   expect(posted[0]?.action).toBe('save');
   expect(posted[0]?.url).toMatch(ownServerLink);
   expect(posted[1]).toEqual({ action: 'test' });
-  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service. Keep the link private.')).toBeVisible();
+  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service, so they name your request. Keep the link private.')).toBeVisible();
   await expect(card.getByText('Alerts go through the public ntfy.sh service', { exact: false })).toHaveCount(0);
 });
 
 test('an address that is not a plain server address gets a plain error and nothing is saved', async ({ page }) => {
   const posted = await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   const form = card.getByRole('form', { name: 'Use my own ntfy server' });
   const needsServer = 'Enter the address of your ntfy server. It starts with https://, like https://ntfy.example.com.';
   const onlyServer = 'Enter only the server address, like https://ntfy.example.com. Leave out anything after the address.';
@@ -101,19 +101,21 @@ const publicWarning = 'Alerts reach your phone anywhere it has internet. They go
 const savedPrivacy: [string, { service: string; host: string }, string][] = [
   ['upper-case NTFY.SH', { service: 'ntfy', host: 'NTFY.SH' }, publicWarning],
   ['ntfy.sh with a trailing dot', { service: 'ntfy', host: 'ntfy.sh.' }, publicWarning],
-  ['ntfy.sh.evil.com', { service: 'ntfy', host: 'ntfy.sh.evil.com' }, 'Messages go through your own ntfy server (ntfy.sh.evil.com), not the public ntfy.sh service. Keep the link private.'],
-  ['a host with a port', { service: 'ntfy', host: 'ntfy.example.com:8443' }, 'Messages go through your own ntfy server (ntfy.example.com:8443), not the public ntfy.sh service. Keep the link private.'],
-  ['a bare public IP address', { service: 'ntfy', host: '203.0.113.7:8080' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service. Keep the link private.'],
-  ['a private IPv6 address', { service: 'ntfy', host: 'fd00::1' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service. Keep the link private. Your phone must be on the same network as this server, or reach it another way, to get alerts.'],
-  ['a Slack webhook', { service: 'slack', host: 'hooks.slack.com' }, 'Messages go through Slack. Keep the link private.'],
-  ['a Discord webhook', { service: 'discord', host: 'discord.com' }, 'Messages go through Discord. Keep the link private.'],
+  ['a name under ntfy.sh', { service: 'ntfy', host: 'Push.NTFY.sh' }, publicWarning],
+  ['a host outside ASCII that a browser turns into ntfy.sh', { service: 'ntfy', host: 'ｎｔｆｙ.sh' }, publicWarning],
+  ['ntfy.sh.evil.com', { service: 'ntfy', host: 'ntfy.sh.evil.com' }, 'Messages go through your own ntfy server (ntfy.sh.evil.com), not the public ntfy.sh service, so they name your request. Keep the link private.'],
+  ['a host with a port', { service: 'ntfy', host: 'ntfy.example.com:8443' }, 'Messages go through your own ntfy server (ntfy.example.com:8443), not the public ntfy.sh service, so they name your request. Keep the link private.'],
+  ['a bare public IP address', { service: 'ntfy', host: '203.0.113.7:8080' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your request. Keep the link private.'],
+  ['a private IPv6 address', { service: 'ntfy', host: 'fd00::1' }, 'Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your request. Keep the link private. Your phone must be on the same network as this server, or reach it another way, to get alerts.'],
+  ['a Slack webhook', { service: 'slack', host: 'hooks.slack.com' }, 'Messages go through Slack and name your request. Keep the link private.'],
+  ['a Discord webhook', { service: 'discord', host: 'discord.com' }, 'Messages go through Discord and name your request. Keep the link private.'],
 ];
 
 for (const [name, reported, expected] of savedPrivacy) {
   test(`the saved panel words the privacy line for ${name}`, async ({ page }) => {
     await openRequests(page, reported);
     const card = phoneCard(page);
-    await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+    await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
     await expect(card.getByText('Phone alerts are on:', { exact: false })).toBeVisible();
     await expect(card.locator('p.phone-alerts-privacy')).toHaveText(expected);
   });
@@ -122,17 +124,17 @@ for (const [name, reported, expected] of savedPrivacy) {
 test('an upper-case own-server address is accepted and saved in lower case', async ({ page }) => {
   const posted = await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('HTTPS://NTFY.Example.COM');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
-  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service. Keep the link private.')).toBeVisible();
+  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service, so they name your request. Keep the link private.')).toBeVisible();
   expect(posted[0]?.url).toMatch(ownServerLink);
 });
 
 test('a trailing dot on ntfy.sh is the public service, so the public warning applies', async ({ page }) => {
   const posted = await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://ntfy.sh./');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByText(publicWarning)).toBeVisible();
@@ -144,7 +146,7 @@ test('the own-server form open state, empty and with each error, at both widths 
   await mkdir(dir, { recursive: true });
   const posted = await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   const form = card.getByRole('form', { name: 'Use my own ntfy server' });
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -182,7 +184,7 @@ test('the one-tap card and the own-server saved panel, at both widths and both c
       await card.screenshot({ path: join(dir, `own-server-before-${scheme}-${width}.png`) });
     }
   }
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://ntfy.example.com');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
@@ -202,39 +204,39 @@ const privateNetworkLine = 'Your phone must be on the same network as this serve
 test('a private-address own server says the phone must be on the same network', async ({ page }) => {
   const posted = await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://172.25.0.2');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   expect(posted[0]?.url).toMatch(/^https:\/\/172\.25\.0\.2\/factory-[A-Za-z0-9_-]{22,}$/);
-  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server on your network, not the public ntfy.sh service. Keep the link private. ${privateNetworkLine}`);
+  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server on your network, not the public ntfy.sh service, so they name your request. Keep the link private. ${privateNetworkLine}`);
 });
 
 test('a private named own server keeps its name and says the phone must be on the same network', async ({ page }) => {
   await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://ntfy.home.internal');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
-  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server (ntfy.home.internal), not the public ntfy.sh service. Keep the link private. ${privateNetworkLine}`);
+  await expect(card.locator('p.phone-alerts-privacy')).toHaveText(`Messages go through your own ntfy server (ntfy.home.internal), not the public ntfy.sh service, so they name your request. Keep the link private. ${privateNetworkLine}`);
 });
 
 test('a public own-server hostname does not say the phone must be on the same network', async ({ page }) => {
   await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://ntfy.example.com');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
-  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service. Keep the link private.', { exact: true })).toBeVisible();
+  await expect(card.getByText('Messages go through your own ntfy server (ntfy.example.com), not the public ntfy.sh service, so they name your request. Keep the link private.', { exact: true })).toBeVisible();
   await expect(card.getByText('same network', { exact: false })).toHaveCount(0);
 });
 
 test('after setup, Send a test is the filled primary button and the others are secondary', async ({ page }) => {
   await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Get alerts on my phone' }).click();
+  await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   const primary = card.getByRole('button', { name: 'Send a test', exact: true });
   const change = card.getByRole('button', { name: 'Change link', exact: true });
@@ -256,7 +258,7 @@ test('the own-server saved state, blurred, at both widths and both colour scheme
   await mkdir(dir, { recursive: true });
   await openRequests(page);
   const card = phoneCard(page);
-  await card.getByRole('button', { name: 'Use my own ntfy server' }).click();
+  await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://172.25.0.2');
   await card.getByRole('button', { name: 'Save and send a test' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
