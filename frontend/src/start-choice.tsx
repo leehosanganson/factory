@@ -2,29 +2,37 @@ import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { loadNotebooks, notebookHref, type NotebookSummary } from './notebooks';
 
+// The server lists notebook folders in repositories too, so a name is a project only if it is not a notebook.
+// A repository that is not a folder project is a GitHub or link project, which is never a notebook: no list call is needed.
+export function hasLinkedProject(repositories: string[], folders: string[]): boolean {
+  return repositories.some((name) => name !== 'local' && !folders.includes(name));
+}
+
+// hasCodeProject says whether any project other than the empty practice project and the notebooks is set up.
+export function hasCodeProject(repositories: string[], notebooks: NotebookSummary[]): boolean {
+  const notebookNames = new Set(notebooks.map((notebook) => notebook.name));
+  return repositories.some((name) => name !== 'local' && !notebookNames.has(name));
+}
+
 // StartChoice shows on the Requests page to an operator with no projects. With no notebooks either, it offers
 // the two ways to begin as cards. With notebooks but no projects, it lists the notebooks. Teammates never see it.
 // When it offers neither, the fallback (the software setup block) is shown instead, so the two never appear together.
 export function StartChoice({ repositories, folders, fallback = null }: { repositories: string[]; folders: string[]; fallback?: ReactNode }) {
-  // The server lists notebook folders in repositories too, so a name is a project only if it is not a notebook.
-  // A repository that is not a folder project is a GitHub or link project, which is never a notebook: skip the list call.
-  const hasLinkedProject = repositories.some((name) => name !== 'local' && !folders.includes(name));
+  const linked = hasLinkedProject(repositories, folders);
   // undefined is still loading, so nothing is drawn yet; null means the notebook list could not be read.
   const [notebooks, setNotebooks] = useState<NotebookSummary[] | null>();
   useEffect(() => {
-    if (hasLinkedProject) return;
+    if (linked) return;
     let active = true;
     loadNotebooks()
       .then((value) => { if (active) setNotebooks(value); })
       .catch(() => { if (active) setNotebooks(null); });
     return () => { active = false; };
-  }, [hasLinkedProject]);
-  if (hasLinkedProject) return <>{fallback}</>;
+  }, [linked]);
+  if (linked) return <>{fallback}</>;
   if (notebooks === undefined) return null;
   if (notebooks === null) return <>{fallback}</>;
-  const notebookNames = new Set(notebooks.map((notebook) => notebook.name));
-  const hasProjects = repositories.some((name) => name !== 'local' && !notebookNames.has(name));
-  if (hasProjects) return <>{fallback}</>;
+  if (hasCodeProject(repositories, notebooks)) return <>{fallback}</>;
   if (notebooks.length > 0) {
     return <section className="panel start-choice" aria-labelledby="your-notebooks-title">
       <p className="eyebrow">Notebooks</p>
