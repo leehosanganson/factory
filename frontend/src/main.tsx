@@ -1787,7 +1787,7 @@ function App() {
     </div>
     {session.role === 'operator' && <TeammatesSettings key={`teammates-${session.csrf}`} csrf={session.csrf || ''} />}
     {session.role === 'operator' && <IssueIntakeSettings key={`intake-${session.csrf}`} csrf={session.csrf || ''} />}
-    {session.role === 'operator' && <ProjectChecksSettings key={`checks-${session.csrf}`} csrf={session.csrf || ''} projects={session.repositories ?? []}/>}
+    {session.role === 'operator' && <ProjectChecksSettings key={`checks-${session.csrf}`} csrf={session.csrf || ''} projects={session.repositories ?? []} folders={session.folder_projects ?? []}/>}
   </>);
   return frame(
     <>
