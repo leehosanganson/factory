@@ -60,6 +60,7 @@ const review = (page: Page) => page.getByRole('region', { name: 'Request review'
 test('the offer appears after the first passing model test, and the edited task is sent and opened', async ({ page }) => {
   const { token } = await fixture();
   await mockAISetup(page, { repositories: ['local'] });
+  await page.route('**/ui/api/v1/projects/*/checks', (route: Route) => route.fulfill({ json: { preset: 'automatic' } }));
   const posted = await mockRequests(page);
   await signIn(page, token);
   await expect(page.getByRole('heading', { name: 'Next step: choose an AI model' })).toBeVisible();
@@ -73,6 +74,11 @@ test('the offer appears after the first passing model test, and the edited task 
   await expect(offer(page).getByText(offerText, { exact: true })).toBeVisible();
   await expect(offer(page).getByText(projectLine, { exact: true })).toBeVisible();
   await expect(taskField(page)).toHaveValue(readyTask);
+  // The check settings name the practice project the way the offer does, and read its current choice.
+  const checks = page.locator('.project-checks-list li').first();
+  await expect(checks.locator('.project-checks-name')).toHaveText('Practice project (empty)');
+  await expect(checks.getByText('Currently: Automatic', { exact: true })).toBeVisible();
+  await expect(checks.getByRole('button', { name: 'Change how Factory checks Practice project (empty)', exact: true })).toBeVisible();
   if (shots) {
     await checkScreen(page, 'offer-settings', { tap: false, scope: '.first-request', dir: shots, dark: true });
     await cropScreen(page, offer(page), 'offer-settings', { dir: shots, dark: true });
