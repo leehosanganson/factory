@@ -62,7 +62,7 @@ Each gap below is future work. None is implemented.
 - **Tenant isolation of Workers.** A Worker that runs tenant code needs its own identity. Shared Workers across tenants need a clear assignment rule. The Controller, not the caller, must choose the Worker.
 - **Sign-up and sign-in.** This includes email verification, password reset, account recovery, session expiry, and rate limits. It also needs a decision on SSO (see the open questions). Today's account setup is operator-driven.
 - **Per-tenant secrets.** Each tenant's LLM keys, repository tokens, and Git identities must be stored separately, encrypted, and never shown back in full. Today the encryption key for saved AI model keys is a single key for the whole Controller.
-- **Sandboxing.** The current docs say that processes, containers, Nix shells, and Compose are not security sandboxes. See [REST server](../features/rest-server.md) and [REST job contract](rest-api-contract.md). For self-hosting, the operator accepts this risk. For managed hosting, untrusted users would run code and prompts that the service does not trust. A stronger isolation layer is required, such as a per-job virtual machine or a hardened sandbox. The technology is an open decision.
+- **Sandboxing.** The current docs say that processes, containers, Nix shells, and Compose are not security sandboxes. See [REST server](../features/rest-server.md) and [REST job contract](rest-api-contract.md). For self-hosting, the operator accepts this risk. For managed hosting, untrusted users would run code and prompts that the service does not trust. A stronger isolation layer is required, such as a per-job virtual machine or a hardened sandbox. The v1 choice is in [Docker sandbox execution](docker-sandbox-execution.md).
 - **Quotas and usage metering.** Limits are needed per tenant on jobs, concurrency, run time, output size, storage, and LLM tokens. Today there are per-job limits of five minutes and bounded output. See [REST server configuration](../features/rest-server-config.md). Tenant-level quotas are not implemented.
 - **Billing.** Billing is an integration seam only. Factory should emit usage events and expose plan limits. It should not contain payment logic at this stage. The choice of payment provider is an open decision.
 - **Backups.** Managed hosting needs tested, automated, point-in-time backups for the database and workspaces, plus restore drills. The current PostgreSQL ownership contract says backup and restore are outside its verified scope. See [PostgreSQL ownership deployment contract](postgresql-ownership-deployment-contract.md).
@@ -115,7 +115,7 @@ Each phase needs its own design review before it starts. A phase that fails its 
 
 1. **Same codebase or a fork?** Recommendation: the same codebase, with managed features behind configuration and tests. A fork would split security fixes and the export format.
 2. **Pricing of the managed LLM.** Is it usage pass-through at cost plus a margin, or bundled into a fixed plan with limits? Pass-through is simpler to explain. Bundled is simpler for non-developers.
-3. **Sandbox technology.** Options include a per-job virtual machine, a hardened container runtime with a user-space kernel, or a managed job-runner service. The choice depends on cost, start-up time, and how much of the host the agent needs.
+3. **Sandbox technology.** Decided on 2026-12-14: v1 runs each job in a fresh locked-down container, with gVisor used automatically when the server has it. Model API keys stay outside the sandbox behind a gateway. See [Docker sandbox execution](docker-sandbox-execution.md). Per-job virtual machines remain a later option.
 4. **Free tier.** Is there one? If so, what are its limits on jobs, LLM tokens, storage, and project count?
 5. **SSO.** Is SSO needed for the first managed version, or only for organizations later? The repository has no SSO design yet.
 6. **Who hosts the managed service?** This determines the compliance, data-residency, and backup obligations. It should be decided before Phase 2.
@@ -130,6 +130,7 @@ Each phase needs its own design review before it starts. A phase that fails its 
 - [Factory Worker MVP](factory-unit-mvp.md) — target product and architecture.
 - [Credential custody design](credential-custody-design.md) — a future GitHub App credential proposal.
 - [Execution modes](execution-modes.md) — the executor boundary and later container options.
+- [Docker sandbox execution](docker-sandbox-execution.md) — the planned per-job sandbox and the steps to build it.
 - [Fleet coordination](fleet-manager-design.md) — later fleet direction, not a current feature.
 - [Worker identity and credential contract](worker-identity-credential-contract.md) — proposed Worker identity.
 - [PostgreSQL ownership deployment contract](postgresql-ownership-deployment-contract.md) — the PostgreSQL deployment limits.
