@@ -7,9 +7,10 @@ import { StartFromTemplate } from './request-templates';
 import { GoalSelect } from './goals';
 import { setupBlockedReason } from './draft-setup';
 import { ownerWords, type Person } from './thread-owner';
+import { DueLine } from './thread-due-date';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
-export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; owner?: string; owner_name?: string; owner_mine?: boolean };
+export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string; error?: string };
@@ -241,6 +242,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
             {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {thread.project}</span>}</span>}
             {ownerWords(thread) && <span className="ticket-meta ticket-owner">Owner: {ownerWords(thread)}</span>}
+            <DueLine due={thread.due_date} done={thread.status === 'done'} />
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated <span className="ticket-when">{new Date(thread.updated_at).toLocaleString()}</span></time>
           </article>) : <p className="lane-empty">No requests here.</p>}
         </div>

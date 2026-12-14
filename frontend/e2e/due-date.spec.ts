@@ -1,0 +1,86 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { card, dayFrom, dayWords, doneLateRow, futureRow, mockDue, overdueRow, signIn, teammateDatedRow, todayRow, undatedRow } from './due-date-fixtures.js';
+
+const dueInput = (page: Page) => page.getByLabel('Due date', { exact: true });
+
+for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+  test.describe(`due dates on ${name}`, () => {
+    test.use({ viewport });
+
+    test('cards show the due day, "Due today", and an overdue warning only for open requests past their day', async ({ page }, testInfo) => {
+      await mockDue(page);
+      await signIn(page, testInfo);
+      await expect(card(page, overdueRow.id).getByText(`Overdue · ${dayWords(overdueRow.due_date!)}`, { exact: true })).toHaveClass(/is-overdue/);
+      await expect(card(page, todayRow.id).getByText('Due today', { exact: true })).toBeVisible();
+      await expect(card(page, todayRow.id).getByText(/Overdue/)).toHaveCount(0);
+      await expect(card(page, futureRow.id).getByText(`Due ${dayWords(futureRow.due_date!)}`, { exact: true })).not.toHaveClass(/is-overdue/);
+      // A finished request shows its day without the overdue warning, and an undated request shows no due line.
+      await expect(card(page, doneLateRow.id).getByText(`Due ${dayWords(doneLateRow.due_date!)}`, { exact: true })).toBeVisible();
+      await expect(card(page, doneLateRow.id).getByText(/Overdue/)).toHaveCount(0);
+      await expect(card(page, undatedRow.id).getByText(/Due /)).toHaveCount(0);
+    });
+
+    test('the request page sets a due date, shows it on the card, then clears it', async ({ page }, testInfo) => {
+      const saves = await mockDue(page);
+      await signIn(page, testInfo);
+      await card(page, undatedRow.id).locator('.thread-select').click();
+      const save = page.getByRole('button', { name: 'Save due date', exact: true });
+      await expect(dueInput(page)).toHaveValue('');
+      await expect(save).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Clear due date', exact: true })).toHaveCount(0);
+      const next = dayFrom(14);
+      await dueInput(page).fill(next);
+      await expect(save).toBeEnabled();
+      await save.click();
+      await expect(page.getByRole('status').filter({ hasText: 'Due date saved.' })).toBeVisible();
+      await expect(card(page, undatedRow.id).getByText(`Due ${dayWords(next)}`, { exact: true })).toBeVisible();
+      await expect(save).toBeDisabled();
+      expect(saves).toEqual([{ due_date: next, csrf: expect.any(String) }]);
+      expect(saves[0].csrf).not.toBe('');
+
+      await page.getByRole('button', { name: 'Clear due date', exact: true }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Due date cleared.' })).toBeVisible();
+      await expect(dueInput(page)).toHaveValue('');
+      await expect(card(page, undatedRow.id).getByText(/Due /)).toHaveCount(0);
+      expect(saves[1]).toEqual({ due_date: null, csrf: expect.any(String) });
+    });
+
+    test('an overdue request shows its warning on the request page and the warning goes once it is moved', async ({ page }, testInfo) => {
+      const saves = await mockDue(page);
+      await signIn(page, testInfo);
+      await card(page, overdueRow.id).locator('.thread-select').click();
+      await expect(dueInput(page)).toHaveValue(overdueRow.due_date!);
+      const summary = page.locator('form.thread-due > p').first();
+      await expect(summary).toHaveText(`Due date: ${dayWords(overdueRow.due_date!)} · Overdue`);
+      await dueInput(page).fill(dayFrom(5));
+      await page.getByRole('button', { name: 'Save due date', exact: true }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Due date saved.' })).toBeVisible();
+      await expect(card(page, overdueRow.id).getByText(/Overdue/)).toHaveCount(0);
+      await expect(summary).toHaveText(`Due date: ${dayWords(dayFrom(5))}`);
+      await expect(card(page, overdueRow.id).getByText(`Due ${dayWords(dayFrom(5))}`, { exact: true })).toBeVisible();
+      expect(saves[0].due_date).toBe(dayFrom(5));
+    });
+
+    test('a failed due date save says so plainly and keeps the card as it was', async ({ page }, testInfo) => {
+      await mockDue(page, { failSave: true });
+      await signIn(page, testInfo);
+      await card(page, futureRow.id).locator('.thread-select').click();
+      await dueInput(page).fill(dayFrom(30));
+      await page.getByRole('button', { name: 'Save due date', exact: true }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'The due date was not saved. Try again.' })).toBeVisible();
+      await expect(card(page, futureRow.id).getByText(`Due ${dayWords(futureRow.due_date!)}`, { exact: true })).toBeVisible();
+    });
+
+    test('a teammate sees the due date read-only on the card and the request, with no date input', async ({ page }, testInfo) => {
+      await mockDue(page);
+      await signIn(page, testInfo);
+      await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
+      await expect(card(page, teammateDatedRow.id).getByText(`Due ${dayWords(teammateDatedRow.due_date!)}`, { exact: true })).toBeVisible();
+      await card(page, teammateDatedRow.id).locator('.thread-select').click();
+      await expect(page.getByText(`Due date: ${dayWords(teammateDatedRow.due_date!)}`, { exact: true })).toBeVisible();
+      await expect(dueInput(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Save due date', exact: true })).toHaveCount(0);
+    });
+  });
+}

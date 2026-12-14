@@ -167,6 +167,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"DELETE /v1/goals/{id}":                   "deleteGoal",
 		"PUT /v1/threads/{id}/goal":               "setThreadGoal",
 		"PUT /v1/threads/{id}/owner":              "setThreadOwner",
+		"PUT /v1/threads/{id}/due-date":           "setThreadDueDate",
 		"GET /v1/people":                          "listPeople",
 		"GET /v1/templates":                       "listRequestTemplates",
 		"POST /v1/templates":                      "createRequestTemplate",

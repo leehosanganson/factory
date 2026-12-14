@@ -153,7 +153,7 @@ func (s *SQLiteStore) AdmitThreadJobAs(threadID, key, principalID string, reques
 }
 
 func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at FROM factory_threads WHERE id=?`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,'') FROM factory_threads WHERE id=?`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND submitter=?`
@@ -162,7 +162,7 @@ func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, prin
 	var thread Thread
 	var createdAt string
 	var completedAt, completedBy, ownerBy, ownerAt sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read SQLite Thread record")

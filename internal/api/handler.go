@@ -345,7 +345,7 @@ func dashboardSubmitterRoute(path, method string) bool {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return len(parts) == 1 && parts[0] != "" && method == http.MethodGet ||
 			len(parts) == 2 && parts[0] != "" && parts[1] == "jobs" && method == http.MethodPost ||
-			len(parts) == 2 && parts[0] != "" && parts[1] == "owner" && method == http.MethodPut
+			len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date") && method == http.MethodPut
 	}
 	if strings.HasPrefix(path, "/v1/jobs/") {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/jobs/"), "/")
@@ -412,7 +412,7 @@ func dashboardRoute(path, method string) bool {
 		parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
 		return (len(parts) == 1 && parts[0] != "" && method == http.MethodGet) ||
 			(len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") && method == http.MethodPost) ||
-			(len(parts) == 2 && parts[0] != "" && parts[1] == "owner" && method == http.MethodPut)
+			(len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date") && method == http.MethodPut)
 	}
 	if !strings.HasPrefix(path, "/v1/jobs/") {
 		return false
@@ -619,6 +619,14 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			h.assignThreadOwner(w, r, parts[0], caller)
 			return
 		}
+		if len(parts) == 2 && parts[0] != "" && parts[1] == "due-date" {
+			if r.Method != http.MethodPut {
+				methodNotAllowed(w, http.MethodPut)
+				return
+			}
+			h.setThreadDueDate(w, r, parts[0], caller)
+			return
+		}
 		if len(parts) == 2 && parts[0] != "" && parts[1] == "complete" {
 			if r.Method != http.MethodPost {
 				methodNotAllowed(w, http.MethodPost)
@@ -822,7 +830,7 @@ func submitterRoute(path, method string) bool {
 	if strings.HasPrefix(path, "/v1/threads/") {
 		tail := strings.TrimPrefix(path, "/v1/threads/")
 		parts := strings.Split(tail, "/")
-		return method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && parts[1] == "owner"
+		return method == http.MethodGet && len(parts) == 1 && parts[0] != "" || method == http.MethodPost && len(parts) == 2 && parts[0] != "" && (parts[1] == "jobs" || parts[1] == "complete") || method == http.MethodPut && len(parts) == 2 && parts[0] != "" && (parts[1] == "owner" || parts[1] == "due-date")
 	}
 	if path == "/v1/jobs" {
 		return method == http.MethodGet || method == http.MethodPost

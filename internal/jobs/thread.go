@@ -36,6 +36,8 @@ type Thread struct {
 	Owner          string     `json:"owner,omitempty"`
 	OwnerChangedBy string     `json:"owner_changed_by,omitempty"`
 	OwnerChangedAt *time.Time `json:"owner_changed_at,omitempty"`
+	// DueDate is the calendar day the request should be done by, as YYYY-MM-DD with no time zone. Empty when none is set.
+	DueDate string `json:"due_date,omitempty"`
 }
 
 // ThreadSnapshot is a defensive, ordered view of a Thread and its Jobs.
@@ -56,7 +58,9 @@ type ThreadSummary struct {
 	Submitter   string       `json:"-"`
 	// Owner is the assigned owner label; empty while the Thread is unassigned.
 	Owner string `json:"-"`
-	Title string `json:"-"`
+	// DueDate is the calendar due date, YYYY-MM-DD; empty when none is set.
+	DueDate string `json:"-"`
+	Title   string `json:"-"`
 	// Repository is the project alias the Thread's first Job names.
 	Repository string `json:"-"`
 	// PublicTitle is the Title a non-owner may see; see ThreadPublicTitle.
@@ -189,6 +193,7 @@ type ThreadStore interface {
 	ListThreadsForRepositories(ctx context.Context, repositories []string, beforeSequence, snapshotSequence uint64, limit int) (ThreadPage, error)
 	CompleteThreadAs(id, principalID string) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
+	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error)
 }
 
 // threadFilter narrows a Thread listing or lookup. A non-empty submitter keeps
@@ -227,6 +232,7 @@ type threadRecord struct {
 	owner        string
 	ownerBy      string
 	ownerAt      *time.Time
+	dueDate      string
 	doneCycle    int64
 }
 
@@ -322,7 +328,7 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, Title: ThreadTitle(snapshot.Jobs), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
+		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, Title: ThreadTitle(snapshot.Jobs), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 		PublicTitle: ThreadPublicTitle(snapshot.Jobs),
 	}
 	if len(snapshot.Jobs) > 0 {
@@ -403,6 +409,31 @@ func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 		thread.ownerBy = actorID
 		thread.ownerAt = &now
 	}
+	return m.threadSnapshotLocked(thread), nil
+}
+
+// AssignThreadDueDateAs sets or clears a Thread's due date. dueDate must already be a
+// valid YYYY-MM-DD day, or empty to clear it. The actor rules are the same as for the
+// owner label: the submitter, the current owner, or an operator; anyone else, or a
+// missing Thread, gets ErrNotFound.
+func (m *LocalManager) AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error) {
+	actorID, err := normalizePrincipalID(actorID)
+	if err != nil {
+		return ThreadSnapshot{}, err
+	}
+	if dueDate, err = normalizeThreadDueDate(dueDate); err != nil {
+		return ThreadSnapshot{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return ThreadSnapshot{}, ErrManagerClosed
+	}
+	thread := m.threads[id]
+	if thread == nil || !threadOwnerMayChange(actorID, operator, thread.submitter, thread.owner) {
+		return ThreadSnapshot{}, ErrNotFound
+	}
+	thread.dueDate = dueDate
 	return m.threadSnapshotLocked(thread), nil
 }
 
@@ -568,7 +599,7 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 		Thread: Thread{
 			ID: thread.id, Submitter: thread.submitter, CreatedAt: thread.createdAt,
 			UpdatedAt: thread.createdAt, JobIDs: append([]string(nil), thread.jobIDs...), CompletedBy: thread.completedBy,
-			Owner: thread.owner, OwnerChangedBy: thread.ownerBy,
+			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate,
 		},
 		Jobs: make([]Snapshot, 0, len(thread.jobIDs)),
 	}

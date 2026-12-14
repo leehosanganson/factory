@@ -236,7 +236,7 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		return
 	}
 	if isDashboardOperator(r) {
-		writeJSON(w, http.StatusOK, dashboardThreadResponse{ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, Completed: snapshot.Thread.CompletedAt, Check: restjobs.ThreadCheck(snapshot.Jobs, snapshot.Thread.Status), threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, caller.ID)})
+		writeJSON(w, http.StatusOK, dashboardThreadResponse{ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, Completed: snapshot.Thread.CompletedAt, Check: restjobs.ThreadCheck(snapshot.Jobs, snapshot.Thread.Status), threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, caller.ID), threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate}})
 		return
 	}
 	writeJSON(w, http.StatusOK, snapshot)

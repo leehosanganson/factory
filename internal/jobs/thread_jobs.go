@@ -367,15 +367,15 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID s
 		}
 		jobs = append(jobs, job)
 	}
-	threadQuery := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at FROM factory_threads WHERE id=?`
+	threadQuery := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,'') FROM factory_threads WHERE id=?`
 	if postgres {
-		threadQuery = `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at FROM factory_threads WHERE id=$1`
+		threadQuery = `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,'') FROM factory_threads WHERE id=$1`
 	}
 	var thread Thread
 	if postgres {
 		var ownerAt sql.NullTime
 		var ownerBy sql.NullString
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &thread.CompletedAt, &thread.CompletedBy, &thread.Owner, &ownerBy, &ownerAt); errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &thread.CompletedAt, &thread.CompletedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate); errors.Is(err, sql.ErrNoRows) {
 			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
 		} else if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, errors.New("read Thread record")
@@ -387,7 +387,7 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID s
 	} else {
 		var createdAt string
 		var completedAt, completedBy, ownerBy, ownerAt sql.NullString
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt); errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate); errors.Is(err, sql.ErrNoRows) {
 			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
 		} else if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, errors.New("read SQLite Thread record")
