@@ -628,12 +628,15 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 // DeriveThreadStatus projects the aggregate status from authoritative Job
 // snapshots. recoveryNeeded may classify durable running Jobs that require
 // operator recovery; nil is appropriate only for stores with no such state.
+// Such a Job needs attention only while it is the Thread's latest Job: once the
+// owner adds a newer Job, the status follows that Job, and the interrupted one
+// waits for the operator without holding the Thread.
 func DeriveThreadStatus(jobs []Snapshot, recoveryNeeded func(string) bool) ThreadStatus {
 	needsAttention := false
 	inProgress := false
-	for _, job := range jobs {
+	for i, job := range jobs {
 		if recoveryNeeded != nil && recoveryNeeded(job.ID) {
-			needsAttention = true
+			needsAttention = needsAttention || i == len(jobs)-1
 			continue
 		}
 		switch job.Status {
