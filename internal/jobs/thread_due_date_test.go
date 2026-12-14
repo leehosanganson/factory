@@ -1,0 +1,165 @@
+package restjobs
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestParseThreadDueDate(t *testing.T) {
+	for _, valid := range []string{"2026-12-15", "2028-02-29", "1999-01-01"} {
+		if got, err := ParseThreadDueDate(valid); err != nil || got != valid {
+			t.Errorf("ParseThreadDueDate(%q) = (%q,%v), want the same date", valid, got, err)
+		}
+	}
+	for _, invalid := range []string{"", "2026-02-29", "2026-13-01", "2026-00-10", "2026-12-00", "15/12/2026", "2026-1-5", "2026-12-15T00:00:00Z", "2026-12-15 ", "20261215"} {
+		if _, err := ParseThreadDueDate(invalid); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("ParseThreadDueDate(%q) error=%v, want ErrInvalidInput", invalid, err)
+		}
+	}
+}
+
+func runThreadDueDateStore(t *testing.T, store ThreadStore) {
+	t.Helper()
+	created, _, err := store.AdmitThreadAs("due-thread", "alice", Request{Repository: "widget", Task: "dated work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created.Thread.ID
+	if created.Thread.DueDate != "" {
+		t.Fatalf("new Thread due date=%q, want none", created.Thread.DueDate)
+	}
+
+	set, err := store.AssignThreadDueDateAs(id, "alice", false, "2026-12-15")
+	if err != nil || set.Thread.DueDate != "2026-12-15" || set.Thread.Owner != "" {
+		t.Fatalf("submitter sets due date=(%+v,%v), want 2026-12-15 and no owner change", set.Thread, err)
+	}
+	if _, err := store.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AssignThreadDueDateAs(id, "bob", false, "2027-01-04"); err != nil {
+		t.Fatalf("owner sets due date: %v", err)
+	}
+	if _, err := store.AssignThreadDueDateAs(id, "mallory", false, "2027-01-05"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stranger set error=%v, want ErrNotFound", err)
+	}
+	if _, err := store.AssignThreadDueDateAs(id, "bob", false, "2027-02-30"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("impossible date error=%v, want ErrInvalidInput", err)
+	}
+	if _, err := store.AssignThreadDueDateAs(id, "ops", true, "2027-01-06"); err != nil {
+		t.Fatalf("operator sets due date: %v", err)
+	}
+	fetched, err := store.GetThreadForPrincipal(id, "alice")
+	if err != nil || fetched.Thread.DueDate != "2027-01-06" || fetched.Thread.Owner != "bob" {
+		t.Fatalf("submitter view after edits=(%+v,%v), want due 2027-01-06 and owner bob", fetched.Thread, err)
+	}
+	summaries, err := store.ListThreadsForPrincipal(t.Context(), "alice", 0, 0, 10)
+	if err != nil || len(summaries.Threads) != 1 || summaries.Threads[0].DueDate != "2027-01-06" {
+		t.Fatalf("listing=(%+v,%v), want one row due 2027-01-06", summaries.Threads, err)
+	}
+	if _, err := store.AssignThreadDueDateAs(id, "ops", true, ""); err != nil {
+		t.Fatalf("operator clears due date: %v", err)
+	}
+	cleared, err := store.GetThread(id)
+	if err != nil || cleared.Thread.DueDate != "" || cleared.Thread.Owner != "bob" {
+		t.Fatalf("after clear=(%+v,%v), want no due date and owner bob kept", cleared.Thread, err)
+	}
+	if _, err := store.AssignThreadDueDateAs("missing-thread", "ops", true, "2027-01-06"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing Thread error=%v, want ErrNotFound", err)
+	}
+}
+
+func TestThreadDueDateMemory(t *testing.T) {
+	manager, err := NewManager(testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close()
+	runThreadDueDateStore(t, manager)
+}
+
+func TestThreadDueDateSQLiteReopen(t *testing.T) {
+	path := filepath.Join(privateSQLiteDir(t), "thread-due-date.db")
+	store, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runThreadDueDateStore(t, store)
+	created, _, err := store.AdmitThreadAs("due-reopen", "alice", Request{Repository: "widget", Task: "reopen work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.AssignThreadDueDateAs(created.Thread.ID, "alice", false, "2026-12-20"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CloseStore(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.CloseStore()
+	got, err := reopened.GetThread(created.Thread.ID)
+	if err != nil || got.Thread.DueDate != "2026-12-20" {
+		t.Fatalf("due date after reopen=(%+v,%v), want 2026-12-20", got.Thread, err)
+	}
+}
+
+// A Thread written before the due date column existed reads back with no due date and accepts one afterwards.
+func TestThreadDueDateSQLiteMigrationLeavesOldThreadsUndated(t *testing.T) {
+	path := filepath.Join(privateSQLiteDir(t), "thread-due-date-old.db")
+	store, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, _, err := store.AdmitThreadAs("old-dated", "alice", Request{Repository: "widget", Task: "older request"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`ALTER TABLE factory_threads DROP COLUMN due_date`,
+		`DELETE FROM factory_schema_migrations WHERE version=32`,
+	} {
+		if _, err := store.db.Exec(statement); err != nil {
+			t.Fatalf("rewind %q: %v", statement, err)
+		}
+	}
+	if err := store.CloseStore(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.CloseStore()
+	got, err := reopened.GetThread(created.Thread.ID)
+	if err != nil || got.Thread.DueDate != "" || got.Thread.Submitter != "alice" {
+		t.Fatalf("migrated Thread=(%+v,%v), want no due date and submitter alice", got.Thread, err)
+	}
+	if _, err := reopened.AssignThreadDueDateAs(created.Thread.ID, "alice", false, "2026-12-21"); err != nil {
+		t.Fatalf("set after migration: %v", err)
+	}
+}
+
+func TestPostgresThreadDueDate(t *testing.T) {
+	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
+	if dsn == "" {
+		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
+			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
+		}
+		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL Thread due date coverage")
+	}
+	admin, err := sqlOpenPGX(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	store, err := NewPostgresStore(scopedPostgresDB(t, admin, dsn), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.CloseStore()
+	runThreadDueDateStore(t, store)
+}

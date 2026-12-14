@@ -153,7 +153,7 @@ func (s *PostgresStore) AdmitThreadJobAs(threadID, key, principalID string, requ
 }
 
 func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at FROM factory_threads WHERE id=$1`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,'') FROM factory_threads WHERE id=$1`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND submitter=$2`
@@ -162,7 +162,7 @@ func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, pr
 	var thread Thread
 	var completedAt, ownerAt sql.NullTime
 	var completedBy, ownerBy sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread record")

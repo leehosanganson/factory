@@ -26,6 +26,8 @@ type dashboardThreadResponse struct {
 	Check string `json:"check,omitempty"`
 	// threadOwnerFields names the person responsible for the request. It is a label only.
 	threadOwnerFields
+	// threadDueDateFields is the calendar due date, omitted while none is set.
+	threadDueDateFields
 }
 
 type dashboardThreadPage struct {
@@ -134,7 +136,7 @@ type dashboardThreadAppendResponse struct {
 func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID string) []dashboardThreadResponse {
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Check: thread.Check, threadOwnerFields: h.threadOwner(thread.Owner, ownerID)}
+		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Check: thread.Check, threadOwnerFields: h.threadOwner(thread.Owner, ownerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
 		if ownerID != "" && thread.Submitter == ownerID {
 			row.Title = thread.Title
 			row.Stopping, row.Queued = thread.Stopping, thread.Queued
@@ -160,7 +162,8 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title
 	return dashboardThreadResponse{
 		ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
 		Completed: thread.CompletedAt, Title: title, Check: restjobs.ThreadCheck(snapshot.Jobs, thread.Status),
-		threadOwnerFields: h.threadOwner(thread.Owner, callerID),
+		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
+		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate},
 	}
 }
 

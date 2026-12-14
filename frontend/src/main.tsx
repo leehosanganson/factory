@@ -4,6 +4,7 @@ import { Fragment, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ThreadBoard, statusWords, threadLabel, threadWords } from './thread-board';
 import { ThreadOwnerControl, usePeople, type OwnerFields } from './thread-owner';
+import { ThreadDueDateControl, type DueFields } from './thread-due-date';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings } from './github-settings';
@@ -844,6 +845,12 @@ function App() {
     setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: { ...row.thread, ...fields } } : row));
     setProjectThreads((rows) => rows.map((row) => row.id === id ? { ...row, ...fields } : row));
   }
+  // applyDueDate shows a saved due date on the open request and on its board cards.
+  function applyDueDate(id: string, fields: DueFields) {
+    setThread((current) => current && current.id === id ? { ...current, ...fields } : current);
+    setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: { ...row.thread, ...fields } } : row));
+    setProjectThreads((rows) => rows.map((row) => row.id === id ? { ...row, ...fields } : row));
+  }
 
   function selectThread(id: string) {
     const selection = { id };
@@ -1254,6 +1261,17 @@ function App() {
                       canChange={!threadReadOnly || session.role === 'operator' || thread.owner_mine === true}
                       csrf={session.csrf || ''}
                       changed={(fields: OwnerFields) => applyOwner(thread.id, fields)}
+                    />
+                  )}
+                  {thread && (
+                    <ThreadDueDateControl
+                      key={thread.id}
+                      threadID={thread.id}
+                      due={thread.due_date}
+                      done={thread.status === 'done'}
+                      canChange={!threadReadOnly || session.role === 'operator' || thread.owner_mine === true}
+                      csrf={session.csrf || ''}
+                      changed={(fields: DueFields) => applyDueDate(thread.id, fields)}
                     />
                   )}
                   {threadReadOnly ? (
