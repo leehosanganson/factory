@@ -11,6 +11,7 @@ import { GitHubSettings } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { FirstRunCard } from './first-run-card';
+import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
@@ -517,6 +518,8 @@ function App() {
   const [threadReads, setThreadReads] = useState<ThreadRead[]>([]);
   const threads = threadReads.map((row) => row.thread);
   const [threadPagination, setThreadPagination] = useState<ThreadPagination>({ page: {} });
+  // The request sent from the first-request offer; set, it hides the offer and confirms the send on that request.
+  const [firstRequestID, setFirstRequestID] = useState('');
   const threadPaginationRef = useRef(threadPagination);
   const threadListRead = useRef<{ mode: ThreadReadMode; controller: AbortController } | null>(null);
   const threadReadOrder = useRef(0);
@@ -811,7 +814,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login }); setNotebookFirst(false); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice('');
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login }); setNotebookFirst(false); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -851,6 +854,7 @@ function App() {
     if (!attached && mounted.current) setNotice('Your request was sent, but it could not be added to the goal. Try again from the request page.', 'error');
     selectThread(result.thread.id);
     void refreshThreads('quiet');
+    return result.thread.id;
   }
   // loadProjectThreads reads the teammate-visible listing of every request in the projects this submitter may read.
   async function loadProjectThreads(older = false) {
@@ -931,7 +935,8 @@ function App() {
     threadSelection.current = null;
     heading.focus({ preventScroll: true });
     heading.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
-  }, [threadFocus, renderedThreadID]);
+    // route is listed so a request sent from Settings is focused once the Requests page draws it.
+  }, [threadFocus, renderedThreadID, route]);
   async function appendThread(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget; const form = new FormData(formElement);
@@ -1035,6 +1040,14 @@ function App() {
   const followupThread = thread?.id ?? '';
   // The callback is stable per Thread, so React does not re-run it on every render and overwrite what the owner is typing.
   const restoreFollowup = useCallback((field: HTMLTextAreaElement | null) => { if (field && followupThread) field.value = loadFollowup(followupThread); }, [followupThread]);
+  // A new operator with a ready AI model and no requests is offered one ready-made request to the practice project.
+  // threadPagination gains extended after the first list read, so the offer never shows before the list is known.
+  const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && 'extended' in threadPagination
+    && threads.length === 0 && (session.repositories ?? []).includes(practiceProject)
+    ? <FirstRequestOffer onSend={async (task, key) => {
+      setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key) ?? '');
+      window.location.hash = '#workbench';
+    }}/> : null;
   const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Next step: choose an AI model</h2><p>Tasks can start once an AI model is set up. <a href="#harness">Open AI model settings</a> to choose, check, and confirm it.</p><p className="muted">Never paste passwords or API keys (secret keys for online services) into a task.</p></section> : null;
 
   if (sessionLoaded && session.authenticated && session.must_change_password)
@@ -1209,11 +1222,13 @@ function App() {
   if (current === 'workbench') return frame(
     <>
       {session.role === 'operator' && readiness}
+      {firstRequest}
       {session.role === 'operator' && (
         <StartChoice
           repositories={session.repositories ?? []}
           folders={session.folder_projects ?? []}
-          fallback={!(session.repositories ?? []).some((name) => name !== 'local') ? <FirstRunCard /> : null}
+          quiet={Boolean(firstRequest)}
+          fallback={!(session.repositories ?? []).some((name) => name !== 'local') ? <FirstRunCard quiet={Boolean(firstRequest)} /> : null}
         />
       )}
       <div className="welcome requests-welcome">
@@ -1252,7 +1267,7 @@ function App() {
               agents={session.agents}
               selectedID={thread?.id}
               onSelect={selectThread}
-              onQueue={queueDraft}
+              onQueue={async (request, key, goalID) => { await queueDraft(request, key, goalID); }}
               onAskCheck={askCheckFromBoard}
               queueBlocked={session.execution_ready === false}
               queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
@@ -1332,6 +1347,7 @@ function App() {
                     {'Request status: '}
                     {threadWords({ status: thread.status, stopping: threadStopping, queued: threadWaiting, check: jobCheckWarning(latestJob) })}
                   </p>
+                  {thread.id === firstRequestID && thread.status === 'in_progress' && <p className="notice success" role="status">Sent. Factory will start shortly; progress shows here.</p>}
                   {threadWaiting && latestJob && progressLine(latestJob) && (
                     <p className="muted" role="status">
                       {progressLine(latestJob)}
@@ -1707,16 +1723,18 @@ function App() {
     </>,
   );
 
+  // Each card's key is its own, so React removes every card when the page changes; shared keys left cards behind.
   if (route === 'harness') return frame(<>
-    <HarnessSettings key={session.csrf} csrf={session.csrf || ''} />
+    <HarnessSettings key={`harness-${session.csrf}`} csrf={session.csrf || ''} onReady={refreshReadiness} />
+    {firstRequest && <div className="narrow">{firstRequest}</div>}
     <div id="add-project">
-    {session.role === 'operator' && <GitLinkSettings key={session.csrf} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
-    {session.role === 'operator' && <FolderSettings key={session.csrf} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
-    {session.role === 'operator' && <GitHubSettings key={session.csrf} csrf={session.csrf || ''} onRepositoriesChanged={() => void refreshReadiness()} />}
+    {session.role === 'operator' && <GitLinkSettings key={`link-${session.csrf}`} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
+    {session.role === 'operator' && <FolderSettings key={`folder-${session.csrf}`} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
+    {session.role === 'operator' && <GitHubSettings key={`github-${session.csrf}`} csrf={session.csrf || ''} onRepositoriesChanged={() => void refreshReadiness()} />}
     </div>
-    {session.role === 'operator' && <TeammatesSettings key={session.csrf} csrf={session.csrf || ''} />}
-    {session.role === 'operator' && <IssueIntakeSettings key={session.csrf} csrf={session.csrf || ''} />}
-    {session.role === 'operator' && <ProjectChecksSettings key={session.csrf} csrf={session.csrf || ''} projects={session.repositories ?? []}/>}
+    {session.role === 'operator' && <TeammatesSettings key={`teammates-${session.csrf}`} csrf={session.csrf || ''} />}
+    {session.role === 'operator' && <IssueIntakeSettings key={`intake-${session.csrf}`} csrf={session.csrf || ''} />}
+    {session.role === 'operator' && <ProjectChecksSettings key={`checks-${session.csrf}`} csrf={session.csrf || ''} projects={session.repositories ?? []}/>}
   </>);
   return frame(
     <>
