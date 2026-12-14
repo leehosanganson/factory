@@ -7,7 +7,7 @@ import { StartFromTemplate } from './request-templates';
 import { GoalSelect } from './goals';
 import { setupBlockedReason } from './draft-setup';
 import { ownerWords, type Person } from './thread-owner';
-import { DueLine } from './thread-due-date';
+import { DueLine, compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
@@ -79,6 +79,9 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   useEffect(() => saveDrafts(drafts), [drafts]);
   const [query, setQuery] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('any');
+  // sortOrder 'newest' keeps the server's order, newest first; 'due' puts the soonest due date first.
+  const [sortOrder, setSortOrder] = useState<'newest' | 'due'>('newest');
+  const [dueFilter, setDueFilter] = useState<DueFilter>('any');
   const editReturn = useRef<string | null>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const editField = useRef<HTMLTextAreaElement | null>(null);
@@ -162,8 +165,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   const awaitingAnswer = threads.filter(answerPending);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</select></span><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>
-      {ownerFilter !== 'any' && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}<div className="ticket-board">
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</select></span><span className="board-owner"><label htmlFor="board-due-filter">Due</label><select id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">Overdue</option><option value="week">Due in the next 7 days</option><option value="none">No due date</option></select></span><span className="board-owner"><label htmlFor="board-sort">Sort</label><select id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></select></span><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div>
+      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}<div className="ticket-board">
     {scope !== 'project' && <section className="ticket-lane" data-lane="drafts" aria-labelledby="lane-drafts">
       <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
       <p className="lane-caption">Kept in this tab until you send or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you send a draft.</p>
@@ -214,8 +217,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
       </div>
     </section>}
     {submittedLanes.map(({ id, title, status, description }) => {
-      // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner.
-      const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(answerPending(b)) - Number(answerPending(a)));
+      // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner. The chosen sort orders the rest, and ties keep the server's order.
+      const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, thread.status === 'done', dueFilter) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(answerPending(b)) - Number(answerPending(a)) || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0));
       if (status === null && !rows.length) return null;
       return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
         <div className="lane-heading">
