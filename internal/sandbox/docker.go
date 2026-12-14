@@ -66,9 +66,10 @@ type DockerConfig struct {
 	// Binary is the docker CLI. Default "docker", found on PATH.
 	Binary string
 	// Image is the helper image, pinned as name@sha256:<digest> or by its
-	// image ID, sha256:<id>. Docker refuses a tag that looks like an ID, so an
-	// ID always names the image whose content hashes to it. The image must
-	// already be present: containers start with --pull=never.
+	// image ID, sha256:<id>. Docker resolves sha256:<id> only as an image ID,
+	// never as a tag of a repository named sha256, so it always names the
+	// image whose content hashes to it. The image must already be present:
+	// containers start with --pull=never.
 	Image string
 	// MemoryBytes caps the container's memory, including its scratch tmpfs.
 	// Swap is disabled. Default 4 GiB.

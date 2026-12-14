@@ -67,8 +67,9 @@ PIN_IMAGE = pin() { id="$$(docker image inspect --format '{{.Id}}' "$$1")" && re
 	  docker tag "$$id" "$$repo:pin-$$(printf %.12s "$${id\#sha256:}")" && echo "$$id"; }
 # unpin REF removes the pin tags of a stack's previous sandbox image unless a
 # container, such as another stack's Worker, is labelled with it.
-unpin = $(if $(1),ref='$(1)'; [ -n "$$(docker ps --all --quiet --filter "label=factory.sandbox.image=$$ref")" ] || \
-	  docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$$ref" 2>/dev/null | grep ':pin-' | xargs -r docker image rm >/dev/null || true)
+unpin = $(if $(1),ref='$(1)'; id="$${ref#*@}"; [ -n "$$(docker ps --all --quiet --filter "label=factory.sandbox.image=$$ref")" ] || \
+	  docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$$ref" 2>/dev/null | \
+	  grep -x "[^@]*:pin-$$(printf %.12s "$${id#sha256:}")" | xargs -r docker image rm >/dev/null || true)
 SANDBOX_PINNED := $(shell sed -n 's/^FACTORY_SANDBOX_IMAGE=//p' .env 2>/dev/null | tail -n 1)
 # The sandboxed Worker joins the group that owns the Docker socket as Docker
 # itself sees it, which differs from the host's on Docker Desktop.
