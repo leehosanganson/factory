@@ -137,18 +137,21 @@ test('a failed request says it was not finished or checked and gives one next st
   await expect(job).not.toContainText('The agent says it finished');
   const next = job.locator('.check-next');
   await expect(next).toHaveCount(1);
-  await expect(next).toHaveText("What to do next: Read the agent's reply above to see how far it got. To try again, use Continue this request below. You can repeat the request or say what to do differently.");
+  await expect(next).toHaveText("What to do next: Read the agent's reply above to see how far it got. Select Start again to send the same request again, or use Continue this request below to say what to do differently.");
+  await expect(job.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();
 });
 
 test('a failed request without recorded evidence still gives the next step, and a stopped one says it was stopped', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('failed-bare', { status: 'failed' })], 'need_attention');
-  await expect(page.locator('.thread-job .check-next')).toHaveText('What to do next: To try again, use Continue this request below. You can repeat the request or say what to do differently.');
+  await expect(page.locator('.thread-job .check-next')).toHaveText('What to do next: Select Start again to send the same request again, or use Continue this request below to say what to do differently.');
+  await expect(page.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
   const stopped = await page.context().newPage();
   await openThread(stopped, fixture, [attempt('canceled-evidence', { status: 'canceled', verification: { checks: [{ name: 'tests', outcome: 'canceled' }], limitations: ['Agent-reported completion is not an independent correctness verdict.'] } })], 'need_attention');
   await expect(stopped.locator('.thread-job .check-headline')).toHaveText('This request was stopped before it finished, so its work was not checked.');
-  await expect(stopped.locator('.thread-job .check-next')).toHaveText('What to do next: To carry on, use Continue this request below.');
+  await expect(stopped.locator('.thread-job .check-next')).toHaveText('What to do next: Select Start again to send the same request again, or use Continue this request below to carry on or say what to do differently.');
+  await expect(stopped.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
 });
 
 test('only the latest failed attempt gets a next step, and a closed request points to a new request', async ({ page }) => {
@@ -159,9 +162,64 @@ test('only the latest failed attempt gets a next step, and a closed request poin
   ], 'need_attention');
   await expect(page.locator('.thread-job').nth(0).locator('.check-next')).toHaveCount(0);
   await expect(page.locator('.thread-job').nth(1).locator('.check-next')).toHaveCount(1);
+  await expect(page.locator('.thread-job').nth(0).getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
+  await expect(page.locator('.thread-job').nth(1).getByRole('button', { name: 'Start again', exact: true })).toHaveCount(1);
   const closed = await page.context().newPage();
   await openThread(closed, fixture, [attempt('failed-closed', { status: 'failed', verification: failedEvidence })], 'need_attention', 'submitter', { completed_at: created });
   await expect(closed.locator('.thread-job .check-next')).toHaveText('What to do next: This request is closed, so start a new request to try again.');
+  await expect(closed.getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
+});
+
+// Start again sends the stopped attempt's own task through the same follow-up call as Continue this request.
+for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as const) {
+  test(`Start again on a ${label} request sends the same task again as a follow-up`, async ({ page }) => {
+    const fixture = await runtime();
+    await openThread(page, fixture, [attempt(`start-again-${status}`, { status, reply: 'Partway through.', verification: failedEvidence })], 'need_attention');
+    const bodies: unknown[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(`**/ui/api/v1/threads/${threadID}/jobs`, async (route) => {
+      bodies.push(route.request().postDataJSON());
+      await gate;
+      await route.fulfill({ json: { job: { id: `start-again-${status}-next` }, replayed: false } });
+    });
+    const followUp = page.getByLabel('Follow-up task', { exact: true });
+    await followUp.fill('My own draft stays put');
+    const button = page.getByRole('button', { name: 'Start again', exact: true });
+    await button.click();
+    await expect(button).toBeDisabled();
+    release();
+    await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+    expect(bodies).toEqual([{ repository: 'site', task: 'Fix the footer' }]);
+    await expect(followUp).toHaveValue('My own draft stays put');
+    await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();
+  });
+}
+
+test('Start again on a failed follow-up repeats that follow-up, not the first request', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [
+    attempt('repeat-first', { status: 'succeeded', verification: passedCheck }),
+    attempt('repeat-second', { status: 'failed', specification: { repository: 'site', task: 'Also fix the header' } }),
+  ], 'need_attention');
+  let body: unknown;
+  await page.route(`**/ui/api/v1/threads/${threadID}/jobs`, (route) => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ json: { job: { id: 'repeat-third' }, replayed: false } });
+  });
+  await page.getByRole('button', { name: 'Start again', exact: true }).click();
+  await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  expect(body).toEqual({ repository: 'site', task: 'Also fix the header' });
+});
+
+test('Start again says plainly when the request could not be sent, and can be tried again', async ({ page }) => {
+  const fixture = await runtime();
+  await openThread(page, fixture, [attempt('start-again-error', { status: 'failed' })], 'need_attention');
+  await page.route(`**/ui/api/v1/threads/${threadID}/jobs`, (route) => route.fulfill({ status: 503, json: { error: { code: 'queue_full', message: 'Factory is busy right now.' } } }));
+  const button = page.getByRole('button', { name: 'Start again', exact: true });
+  await button.click();
+  await expect(page.locator('.start-again [role="alert"]')).toHaveText('Factory could not send the request again. Try again, or use Continue this request below.');
+  await expect(button).toBeEnabled();
 });
 
 test('a multi-attempt request still shows each attempt status', async ({ page }) => {
