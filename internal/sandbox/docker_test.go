@@ -1,0 +1,571 @@
+package sandbox_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/sandbox"
+)
+
+// The test binary doubles as a fake docker CLI: when FACTORY_FAKE_DOCKER_DIR
+// is set, it records its arguments there and plays one container whose
+// behavior FACTORY_FAKE_DOCKER_MODE selects. Containers are files under
+// containers/, named by ID and holding one label per line.
+func TestMain(m *testing.M) {
+	if dir := os.Getenv("FACTORY_FAKE_DOCKER_DIR"); dir != "" {
+		os.Exit(fakeDocker(dir, os.Getenv("FACTORY_FAKE_DOCKER_MODE"), os.Args[1:]))
+	}
+	os.Exit(m.Run())
+}
+
+const testImage = "registry.example:5000/factory/sandbox-helper@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+func fakeDocker(dir, mode string, args []string) int {
+	appendLine(filepath.Join(dir, "calls"), strings.Join(args, " "))
+	containers := filepath.Join(dir, "containers")
+	switch args[0] {
+	case "run":
+		return fakeRun(dir, mode, args[1:])
+	case "kill":
+		id := fakeContainerID(args[len(args)-1])
+		if _, err := os.Stat(filepath.Join(containers, id)); err != nil {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: No such container")
+			return 1
+		}
+		appendLine(filepath.Join(containers, id+".killed"), "killed")
+		return 0
+	case "ps":
+		var want []string
+		for _, arg := range args[1:] {
+			if label, ok := strings.CutPrefix(arg, "--filter=label="); ok {
+				want = append(want, label)
+			}
+		}
+		entries, _ := os.ReadDir(containers)
+		for _, entry := range entries {
+			if strings.HasSuffix(entry.Name(), ".killed") {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(containers, entry.Name()))
+			if err != nil {
+				continue
+			}
+			labels := strings.Split(strings.TrimSpace(string(data)), "\n")
+			if len(want) > 0 && !slices.ContainsFunc(want, func(w string) bool { return !slices.Contains(labels, w) }) {
+				fmt.Println(entry.Name())
+			}
+		}
+		return 0
+	case "rm":
+		for _, id := range args[2:] {
+			_ = os.Remove(filepath.Join(containers, id))
+			_ = os.Remove(filepath.Join(containers, id+".killed"))
+		}
+		if mode == "rm-reports-gone" {
+			fmt.Fprintln(os.Stderr, "Error response from daemon: No such container")
+			return 1
+		}
+		return 0
+	}
+	fmt.Fprintln(os.Stderr, "fake docker: unknown command", args[0])
+	return 2
+}
+
+func fakeRun(dir, mode string, args []string) int {
+	appendLine(filepath.Join(dir, "run-args"), strings.Join(args, "\n"))
+	var name, jobID string
+	var labels []string
+	var generation int64
+	for _, arg := range args {
+		switch {
+		case strings.HasPrefix(arg, "--name="):
+			name = strings.TrimPrefix(arg, "--name=")
+		case strings.HasPrefix(arg, "--label="):
+			labels = append(labels, strings.TrimPrefix(arg, "--label="))
+		case strings.HasPrefix(arg, "--job-id="):
+			jobID = strings.TrimPrefix(arg, "--job-id=")
+		case strings.HasPrefix(arg, "--generation="):
+			generation, _ = strconv.ParseInt(strings.TrimPrefix(arg, "--generation="), 10, 64)
+		}
+	}
+	container := filepath.Join(dir, "containers", fakeContainerID(name))
+	if err := os.WriteFile(container, []byte(strings.Join(labels, "\n")+"\n"), 0o600); err != nil {
+		return 125
+	}
+	if mode != "leftover" && mode != "oversize" {
+		// --rm: the daemon removes the container once it exits.
+		defer os.Remove(container)
+		defer os.Remove(container + ".killed")
+	}
+	if mode == "stall-stdin" {
+		return waitKilled(container)
+	}
+	work, err := os.MkdirTemp(dir, "work-")
+	if err != nil {
+		return 125
+	}
+	input, err := sandbox.ReadBundle(os.Stdin, sandbox.Header{Kind: sandbox.FrameSnapshot, JobID: jobID, Generation: generation}, sandbox.SnapshotLimits(), work)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "helper: bad snapshot:", err)
+		return 1
+	}
+	result := filepath.Join(work, "result")
+	listing := ""
+	for _, f := range input.Files {
+		listing += f.Path + "\n"
+	}
+	if err := os.MkdirAll(filepath.Join(result, "logs"), 0o700); err != nil {
+		return 1
+	}
+	if err := os.WriteFile(filepath.Join(result, "logs", "run.txt"), []byte(listing), 0o600); err != nil {
+		return 1
+	}
+	var frame bytes.Buffer
+	if err := sandbox.WriteBundle(&frame, sandbox.Header{Kind: sandbox.FrameResult, JobID: jobID, Generation: generation}, result, sandbox.ResultLimits()); err != nil {
+		return 1
+	}
+	switch mode {
+	case "ok", "rm-reports-gone":
+		os.Stdout.Write(frame.Bytes())
+		return 0
+	case "fail", "leftover":
+		os.Stdout.Write(frame.Bytes())
+		fmt.Fprintln(os.Stderr, "helper: harness failed\x1b[31m")
+		return 3
+	case "truncate":
+		os.Stdout.Write(frame.Bytes()[:frame.Len()/2])
+		return 0
+	case "trickle":
+		os.Stdout.Write(frame.Bytes()[:10])
+		return waitKilled(container)
+	case "oversize":
+		os.Stdout.Write(make([]byte, 40<<20))
+		return 0
+	default:
+		return waitKilled(container)
+	}
+}
+
+// waitKilled blocks until docker kill marks the container, as a container
+// that never exits on its own would.
+func waitKilled(container string) int {
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(container + ".killed"); err == nil {
+			return 137
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return 1
+}
+
+func fakeContainerID(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(sum[:])
+}
+
+func appendLine(path, line string) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintln(f, line)
+}
+
+// fakeDockerSetup points a config at the fake docker in mode and returns the
+// fake's state directory.
+func fakeDockerSetup(t *testing.T, mode string) (sandbox.DockerConfig, string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "containers"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FACTORY_FAKE_DOCKER_DIR", dir)
+	t.Setenv("FACTORY_FAKE_DOCKER_MODE", mode)
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sandbox.DockerConfig{Binary: binary, Image: testImage}, dir
+}
+
+func newDocker(t *testing.T, cfg sandbox.DockerConfig) *sandbox.Docker {
+	t.Helper()
+	d, err := sandbox.NewDocker(cfg)
+	if err != nil {
+		t.Fatalf("NewDocker: %v", err)
+	}
+	return d
+}
+
+func fakeContainers(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(dir, "containers"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".killed") {
+			names = append(names, entry.Name())
+		}
+	}
+	return names
+}
+
+func fakeCalls(t *testing.T, dir, command string) int {
+	t.Helper()
+	data, _ := os.ReadFile(filepath.Join(dir, "calls"))
+	count := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, command+" ") {
+			count++
+		}
+	}
+	return count
+}
+
+func TestNewDockerRequiresImagePinnedByDigest(t *testing.T) {
+	digest := "@sha256:" + strings.Repeat("a", 64)
+	for _, image := range []string{
+		"",
+		"factory-sandbox-helper",
+		"factory-sandbox-helper:local",
+		"factory-sandbox-helper@sha256:abc",
+		"factory-sandbox-helper@sha256:" + strings.Repeat("A", 64),
+		"factory-sandbox-helper@sha512:" + strings.Repeat("a", 128),
+		"-factory" + digest,
+		"--privileged" + digest,
+		"factory sandbox" + digest,
+		"sha256:" + strings.Repeat("a", 64),
+	} {
+		if _, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image}); err == nil {
+			t.Errorf("NewDocker accepted image %q", image)
+		}
+	}
+	for _, image := range []string{
+		"factory-sandbox-helper" + digest,
+		"factory-sandbox-helper:local" + digest,
+		testImage,
+	} {
+		if _, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image}); err != nil {
+			t.Errorf("NewDocker refused image %q: %v", image, err)
+		}
+	}
+}
+
+func TestNewDockerRefusesNegativeLimits(t *testing.T) {
+	for _, cfg := range []sandbox.DockerConfig{
+		{Image: testImage, MemoryBytes: -1},
+		{Image: testImage, ScratchBytes: -1},
+		{Image: testImage, CPUs: -0.5},
+		{Image: testImage, PIDs: -1},
+		{Image: testImage, RunTimeout: -time.Second},
+		{Image: testImage, IdleTimeout: -time.Second},
+	} {
+		if _, err := sandbox.NewDocker(cfg); err == nil {
+			t.Errorf("NewDocker accepted %+v", cfg)
+		}
+	}
+}
+
+func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "ok")
+	project := t.TempDir()
+	mustWrite(t, filepath.Join(project, "src", "main.go"), "package main\n", 0o644)
+	bundle, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, project, t.TempDir())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(bundle.Dir, "logs", "run.txt")); err != nil || string(got) != "src/main.go\n" {
+		t.Fatalf("result log = %q, %v", got, err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, "run-args"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Split(strings.TrimSpace(string(data)), "\n")
+	run := ""
+	for _, arg := range args {
+		if name, ok := strings.CutPrefix(arg, "--name=factory-sandbox-"); ok {
+			run = name
+		}
+	}
+	if len(run) != 16 {
+		t.Fatalf("container name has no 16-character run ID: %q", args)
+	}
+	want := []string{
+		"--interactive", "--rm", "--pull=never",
+		"--name=factory-sandbox-" + run,
+		"--label=factory.sandbox=true",
+		"--label=factory.sandbox.job=" + testJob.ID,
+		"--label=factory.sandbox.generation=3",
+		"--label=factory.sandbox.run=" + run,
+		"--user=65532:65532",
+		"--read-only",
+		"--tmpfs=/work:rw,noexec,nosuid,nodev,size=1073741824,mode=0700,uid=65532,gid=65532",
+		"--cap-drop=ALL",
+		"--security-opt=no-new-privileges",
+		"--network=none",
+		"--pids-limit=256",
+		"--memory=2147483648",
+		"--memory-swap=2147483648",
+		"--cpus=1",
+		"--log-driver=none",
+		testImage,
+		"--job-id=" + testJob.ID,
+		"--generation=3",
+	}
+	if !slices.Equal(args, want) {
+		t.Fatalf("docker run arguments:\n got %q\nwant %q", args, want)
+	}
+	if remaining := fakeContainers(t, dir); len(remaining) != 0 {
+		t.Fatalf("containers left behind: %v", remaining)
+	}
+}
+
+func TestDockerAppliesConfiguredLimits(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "ok")
+	cfg.MemoryBytes, cfg.ScratchBytes, cfg.CPUs, cfg.PIDs = 512<<20, 64<<20, 0.5, 32
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), t.TempDir()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "run-args"))
+	args := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for _, want := range []string{"--memory=536870912", "--memory-swap=536870912", "--cpus=0.5", "--pids-limit=32"} {
+		if !slices.Contains(args, want) {
+			t.Errorf("docker run arguments lack %q: %q", want, args)
+		}
+	}
+	if !slices.ContainsFunc(args, func(arg string) bool { return strings.Contains(arg, ",size=67108864,") }) {
+		t.Errorf("docker run arguments lack the scratch size: %q", args)
+	}
+}
+
+func TestDockerRefusesJobIDUnsafeForLabels(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "ok")
+	d := newDocker(t, cfg)
+	for _, id := range []string{"", "a=b", "a b", "-job", "a,b", strings.Repeat("a", 65)} {
+		if handle, err := d.Start(context.Background(), sandbox.Job{ID: id}, bytes.NewReader(nil)); err == nil {
+			handle.Cleanup()
+			t.Errorf("Start accepted job ID %q", id)
+		}
+	}
+	if _, err := d.Start(context.Background(), sandbox.Job{ID: "job", Generation: -1}, bytes.NewReader(nil)); err == nil {
+		t.Error("Start accepted a negative generation")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "calls")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("docker ran for a refused job: %v", err)
+	}
+}
+
+func TestDockerFailsRunOnNonZeroExitEvenWithValidResult(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "fail")
+	staging := t.TempDir()
+	_, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging)
+	if err == nil || !strings.Contains(err.Error(), "exit status 3") {
+		t.Fatalf("Run error = %v, want the exit status", err)
+	}
+	if strings.Contains(err.Error(), "\x1b") {
+		t.Fatalf("error carries control characters from the sandbox: %q", err)
+	}
+	assertEmptyDir(t, staging)
+	if remaining := fakeContainers(t, dir); len(remaining) != 0 {
+		t.Fatalf("containers left behind: %v", remaining)
+	}
+}
+
+func TestDockerFailsRunOnTruncatedResult(t *testing.T) {
+	cfg, _ := fakeDockerSetup(t, "truncate")
+	staging := t.TempDir()
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrMalformed) {
+		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrMalformed)
+	}
+	assertEmptyDir(t, staging)
+}
+
+func TestDockerFailsRunOnOversizedResult(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "oversize")
+	staging := t.TempDir()
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrLimit) {
+		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrLimit)
+	}
+	assertEmptyDir(t, staging)
+	if remaining := fakeContainers(t, dir); len(remaining) != 0 {
+		t.Fatalf("containers left behind: %v", remaining)
+	}
+}
+
+func TestDockerCancelKillsContainerAndCleanupIsIdempotent(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "hang")
+	handle, err := newDocker(t, cfg).Start(context.Background(), testJob, snapshotFrame(t))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	handle.Cancel()
+	handle.Cancel()
+	if stream, err := handle.Wait(context.Background()); !errors.Is(err, sandbox.ErrCanceled) || stream != nil {
+		t.Fatalf("Wait after Cancel = %v, %v; want %v", stream, err, sandbox.ErrCanceled)
+	}
+	if fakeCalls(t, dir, "kill") == 0 {
+		t.Fatal("Cancel did not run docker kill")
+	}
+	for range 2 {
+		if err := handle.Cleanup(); err != nil {
+			t.Fatalf("Cleanup: %v", err)
+		}
+	}
+	if remaining := fakeContainers(t, dir); len(remaining) != 0 {
+		t.Fatalf("containers left behind: %v", remaining)
+	}
+}
+
+func TestDockerWaitStopsContainerWhenContextEnds(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "hang")
+	handle, err := newDocker(t, cfg).Start(context.Background(), testJob, snapshotFrame(t))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if _, err := handle.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Wait error = %v, want %v", err, context.DeadlineExceeded)
+	}
+	if err := handle.Cleanup(); err != nil {
+		t.Fatalf("Cleanup: %v", err)
+	}
+	if fakeCalls(t, dir, "kill") == 0 || len(fakeContainers(t, dir)) != 0 {
+		t.Fatalf("container was not killed and removed: %d kills, %v", fakeCalls(t, dir, "kill"), fakeContainers(t, dir))
+	}
+}
+
+func TestDockerStopsRunAfterRunTimeout(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "hang")
+	cfg.RunTimeout = 200 * time.Millisecond
+	staging := t.TempDir()
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), staging); !errors.Is(err, sandbox.ErrTimeout) {
+		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrTimeout)
+	}
+	assertEmptyDir(t, staging)
+	if remaining := fakeContainers(t, dir); len(remaining) != 0 {
+		t.Fatalf("containers left behind: %v", remaining)
+	}
+}
+
+func TestDockerStopsRunWhenResultStreamStalls(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "trickle")
+	cfg.IdleTimeout = 200 * time.Millisecond
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), t.TempDir()); !errors.Is(err, sandbox.ErrTimeout) {
+		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrTimeout)
+	}
+	if remaining := fakeContainers(t, dir); len(remaining) != 0 {
+		t.Fatalf("containers left behind: %v", remaining)
+	}
+}
+
+func TestDockerStartFailsAndCleansUpWhenSnapshotIsNotRead(t *testing.T) {
+	big := bytes.Repeat([]byte("x"), 4<<20)
+	t.Run("context ends", func(t *testing.T) {
+		cfg, dir := fakeDockerSetup(t, "stall-stdin")
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		defer cancel()
+		if handle, err := newDocker(t, cfg).Start(ctx, testJob, bytes.NewReader(big)); !errors.Is(err, context.DeadlineExceeded) || handle != nil {
+			t.Fatalf("Start = %v, %v; want %v", handle, err, context.DeadlineExceeded)
+		}
+		if remaining := fakeContainers(t, dir); len(remaining) != 0 {
+			t.Fatalf("containers left behind: %v", remaining)
+		}
+	})
+	t.Run("stream idle", func(t *testing.T) {
+		cfg, dir := fakeDockerSetup(t, "stall-stdin")
+		cfg.IdleTimeout = 200 * time.Millisecond
+		if handle, err := newDocker(t, cfg).Start(context.Background(), testJob, bytes.NewReader(big)); !errors.Is(err, sandbox.ErrTimeout) || handle != nil {
+			t.Fatalf("Start = %v, %v; want %v", handle, err, sandbox.ErrTimeout)
+		}
+		if remaining := fakeContainers(t, dir); len(remaining) != 0 {
+			t.Fatalf("containers left behind: %v", remaining)
+		}
+	})
+}
+
+func TestDockerStartFailsWhenDockerIsMissing(t *testing.T) {
+	cfg := sandbox.DockerConfig{Binary: filepath.Join(t.TempDir(), "docker"), Image: testImage}
+	if handle, err := newDocker(t, cfg).Start(context.Background(), testJob, snapshotFrame(t)); err == nil || handle != nil {
+		t.Fatalf("Start = %v, %v; want an error", handle, err)
+	}
+}
+
+func TestDockerCleanupRemovesOnlyThisRunsContainer(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "leftover")
+	decoys := map[string]string{
+		// Same job and attempt, another run.
+		strings.Repeat("1", 64): "factory.sandbox=true\nfactory.sandbox.job=" + testJob.ID + "\nfactory.sandbox.generation=3\nfactory.sandbox.run=0000000000000000\n",
+		// Same job, another attempt, no run label.
+		strings.Repeat("2", 64): "factory.sandbox=true\nfactory.sandbox.job=" + testJob.ID + "\nfactory.sandbox.generation=2\n",
+		// Not a sandbox container at all.
+		strings.Repeat("3", 64): "com.example.app=web\n",
+	}
+	for id, labels := range decoys {
+		mustWrite(t, filepath.Join(dir, "containers", id), labels, 0o600)
+	}
+	if _, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, t.TempDir(), t.TempDir()); err == nil {
+		t.Fatal("Run succeeded although the container exited non-zero")
+	}
+	remaining := fakeContainers(t, dir)
+	slices.Sort(remaining)
+	want := []string{strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)}
+	if !slices.Equal(remaining, want) {
+		t.Fatalf("containers after cleanup = %v, want only the decoys %v", remaining, want)
+	}
+	if fakeCalls(t, dir, "rm") != 1 {
+		t.Fatalf("docker rm ran %d times, want once", fakeCalls(t, dir, "rm"))
+	}
+}
+
+func TestDockerCleanupToleratesContainerAlreadyGone(t *testing.T) {
+	cfg, dir := fakeDockerSetup(t, "rm-reports-gone")
+	handle, err := newDocker(t, cfg).Start(context.Background(), testJob, snapshotFrame(t))
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if _, err := handle.Wait(context.Background()); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	// The run removed itself; a leftover that vanishes while rm reports it
+	// missing must still count as removed.
+	id := strings.Repeat("4", 64)
+	mustWrite(t, filepath.Join(dir, "containers", id), strings.Join([]string{"factory.sandbox=true", "factory.sandbox.job=" + testJob.ID, "factory.sandbox.generation=3", "factory.sandbox.run=" + runID(t, dir)}, "\n")+"\n", 0o600)
+	for range 2 {
+		if err := handle.Cleanup(); err != nil {
+			t.Fatalf("Cleanup: %v", err)
+		}
+	}
+	if remaining := fakeContainers(t, dir); len(remaining) != 0 {
+		t.Fatalf("containers left behind: %v", remaining)
+	}
+}
+
+func runID(t *testing.T, dir string) string {
+	t.Helper()
+	data, _ := os.ReadFile(filepath.Join(dir, "run-args"))
+	for _, arg := range strings.Split(string(data), "\n") {
+		if label, ok := strings.CutPrefix(arg, "--label=factory.sandbox.run="); ok {
+			return label
+		}
+	}
+	t.Fatal("no run label recorded")
+	return ""
+}
