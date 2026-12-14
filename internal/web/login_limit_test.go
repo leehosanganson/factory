@@ -1,11 +1,15 @@
 package restweb
 
 import (
+	"context"
 	"crypto/pbkdf2"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -43,7 +47,7 @@ func limitTestHandler(t *testing.T) (*Handler, *time.Time, *[]string) {
 	return h, &now, &logged
 }
 
-func signIn(h *Handler, peer, forwardedFor, username, password string) *httptest.ResponseRecorder {
+func signIn(h *Handler, peer, forwardedFor, username, password string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 	form := url.Values{"username": {username}, "password": {password}}
 	req := httptest.NewRequest("POST", "https://factory.example/ui/login", strings.NewReader(form.Encode()))
 	req.RemoteAddr = peer + ":40000"
@@ -51,6 +55,9 @@ func signIn(h *Handler, peer, forwardedFor, username, password string) *httptest
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if forwardedFor != "" {
 		req.Header.Set("X-Forwarded-For", forwardedFor)
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
 	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -222,5 +229,114 @@ func TestSignInFailureTrackingIsBounded(t *testing.T) {
 	limits.fail("ip:new", clientFailureLimit, later)
 	if len(limits.entries) != 2 {
 		t.Fatalf("expired entries kept: %d", len(limits.entries))
+	}
+}
+
+func knownDeviceCookie(t *testing.T, w *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == knownDeviceCookieName {
+			return cookie
+		}
+	}
+	t.Fatalf("no known-device cookie in %d reply", w.Code)
+	return nil
+}
+
+func TestSignInSustainedAttackCannotLockOutAKnownDevice(t *testing.T) {
+	h, now, _ := limitTestHandler(t)
+	device := knownDeviceCookie(t, signIn(h, "203.0.113.9", "", "alice", limitTestPassword))
+	if !device.HttpOnly || !device.Secure || device.SameSite != http.SameSiteStrictMode || device.Path != "/ui/login" || device.MaxAge != int(knownDeviceTTL.Seconds()) {
+		t.Fatalf("unsafe known-device cookie: %+v", device)
+	}
+	// Several addresses lock the username, then a wrong password every 14
+	// minutes keeps it locked for over five hours. Each sign-in from the known device
+	// clears the username count, so the attacker locks it again each time.
+	for i := 1; i <= 4; i++ {
+		failUntilLocked(t, h, fmt.Sprintf("198.51.100.%d", i), "", "alice")
+	}
+	for i := 0; i < 24; i++ {
+		*now = now.Add(failureWindow - time.Minute)
+		if got := signIn(h, fmt.Sprintf("192.0.2.%d", i+1), "", "alice", "wrong").Code; got != 401 {
+			t.Fatalf("cycle %d: attacker refused: %d", i, got)
+		}
+		if got := signIn(h, "192.0.2.200", "", "alice", limitTestPassword).Code; got != 429 {
+			t.Fatalf("cycle %d: username lock not held against an unknown device: %d", i, got)
+		}
+		if got := signIn(h, "192.0.2.201", "", "alice", limitTestPassword, device).Code; got != 200 {
+			t.Fatalf("cycle %d: known device locked out: %d", i, got)
+		}
+		// Many addresses lock the username again; counted directly to keep the test fast.
+		h.mu.Lock()
+		for j := 0; j < usernameFailureLimit; j++ {
+			h.limits.fail(h.limits.usernameKey("alice"), usernameFailureLimit, *now)
+		}
+		h.mu.Unlock()
+	}
+}
+
+func TestSignInKnownDeviceStillHasTheClientLimitAndIsBound(t *testing.T) {
+	h, now, _ := limitTestHandler(t)
+	device := knownDeviceCookie(t, signIn(h, "203.0.113.9", "", "alice", limitTestPassword))
+	for i := 1; i <= 4; i++ {
+		failUntilLocked(t, h, fmt.Sprintf("198.51.100.%d", i), "", "alice")
+	}
+	// The cookie names one username and cannot be edited.
+	tampered := *device
+	tampered.Value = strings.Replace(device.Value, ".", "x.", 1)
+	other := *device
+	other.Value = base64.RawURLEncoding.EncodeToString([]byte("bob")) + device.Value[strings.Index(device.Value, "."):]
+	for name, cookie := range map[string]*http.Cookie{"tampered": &tampered, "other username": &other} {
+		if got := signIn(h, "192.0.2.10", "", "alice", limitTestPassword, cookie).Code; got != 429 {
+			t.Fatalf("%s cookie skipped the username lock: %d", name, got)
+		}
+	}
+	// A known device still gets the per-client limit.
+	failUntilLocked(t, h, "203.0.113.9", "", "nobody")
+	if got := signIn(h, "203.0.113.9", "", "alice", limitTestPassword, device).Code; got != 429 {
+		t.Fatalf("known device skipped the client lock: %d", got)
+	}
+	// The cookie expires.
+	*now = now.Add(knownDeviceTTL)
+	for i := 1; i <= 4; i++ {
+		failUntilLocked(t, h, fmt.Sprintf("198.51.102.%d", i), "", "alice")
+	}
+	if got := signIn(h, "192.0.2.11", "", "alice", limitTestPassword, device).Code; got != 429 {
+		t.Fatalf("expired cookie skipped the username lock: %d", got)
+	}
+}
+
+func TestSignInUsesTheLastOfSeveralForwardedForHeaders(t *testing.T) {
+	h, _, _ := limitTestHandler(t)
+	h.front = composeFront(false)
+	for i := 0; i < clientFailureLimit; i++ {
+		form := url.Values{"username": {"alice"}, "password": {"wrong"}}
+		req := httptest.NewRequest("POST", "https://factory.example/ui/login", strings.NewReader(form.Encode()))
+		req.RemoteAddr = proxyAddress + ":40000"
+		req.Header.Set("Origin", "https://factory.example")
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Add("X-Forwarded-For", fmt.Sprintf("192.0.2.%d", i))
+		req.Header.Add("X-Forwarded-For", fmt.Sprintf("192.0.2.%d, 198.51.100.7", 100+i))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+	}
+	if got := signIn(h, proxyAddress, "198.51.100.7", "alice", limitTestPassword).Code; got != 429 {
+		t.Fatalf("last header's last entry was not the client: %d", got)
+	}
+	if got := signIn(h, proxyAddress, "192.0.2.0", "alice", limitTestPassword).Code; got != 200 {
+		t.Fatalf("an earlier entry was taken as the client: %d", got)
+	}
+}
+
+func TestSignInFallsBackToTheConnectionWhenTheProxyLookupFails(t *testing.T) {
+	h, _, _ := limitTestHandler(t)
+	h.front = &LocalFront{Host: "ui", lookup: func(context.Context, string) ([]string, error) { return nil, errors.New("lookup failed") }}
+	for i := 0; i < clientFailureLimit; i++ {
+		signIn(h, proxyAddress, fmt.Sprintf("192.0.2.%d", i), "alice", "wrong")
+	}
+	// Without a confirmed proxy, X-Forwarded-For is ignored and every client
+	// behind the proxy shares the proxy's address.
+	if got := signIn(h, proxyAddress, "203.0.113.9", "alice", limitTestPassword).Code; got != 429 {
+		t.Fatalf("X-Forwarded-For trusted after a failed lookup: %d", got)
 	}
 }

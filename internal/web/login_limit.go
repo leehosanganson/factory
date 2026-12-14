@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"net"
@@ -14,8 +15,10 @@ import (
 )
 
 // Sign-in failure limits. A client is one IPv4 address or one IPv6 /64. One
-// client reaches its limit long before a username's, so a single client
-// cannot lock a teammate out, and every lockout ends after at most maxLockout.
+// client reaches its limit long before a username's, and every lockout ends
+// after at most maxLockout. A browser that has signed in to a username before
+// carries a known-device cookie and skips that username's lockout, so failures
+// from elsewhere cannot keep a teammate out.
 const (
 	clientFailureLimit   = 5
 	usernameFailureLimit = 20
@@ -25,6 +28,9 @@ const (
 	maxLockout    = 15 * time.Minute
 	// maxTrackedSignInKeys bounds memory; expired entries go first, then the oldest.
 	maxTrackedSignInKeys = 10000
+	knownDeviceTTL       = 90 * 24 * time.Hour
+	// knownDeviceCookieName is sent only to the sign-in endpoint.
+	knownDeviceCookieName = "factory_known_device"
 )
 
 type failureRecord struct {
@@ -37,15 +43,16 @@ type failureRecord struct {
 // Handler's mutex guards it.
 type signInLimits struct {
 	entries map[string]*failureRecord
-	// logKey keys the username digests in the log, so the log cannot be
-	// matched against a list of likely usernames.
-	logKey []byte
+	// key signs known-device cookies and keys the username digests in the log,
+	// so the log cannot be matched against a list of likely usernames. It is
+	// new at each start, so a restart forgets known devices.
+	key []byte
 }
 
 func newSignInLimits() *signInLimits {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	return &signInLimits{entries: make(map[string]*failureRecord), logKey: key}
+	return &signInLimits{entries: make(map[string]*failureRecord), key: key}
 }
 
 func (l *signInLimits) expired(record *failureRecord, now time.Time) bool {
@@ -109,20 +116,58 @@ func (l *signInLimits) evict(now time.Time) {
 }
 
 func (l *signInLimits) usernameKey(username string) string {
-	mac := hmac.New(sha256.New, l.logKey)
-	mac.Write([]byte(username))
+	mac := hmac.New(sha256.New, l.key)
+	mac.Write([]byte("account\x00" + username))
 	return "user:" + hex.EncodeToString(mac.Sum(nil)[:6])
 }
 
-// signInLock refuses a password sign-in from a locked client or for a locked
-// username before any password work, and returns the keys to record the
-// outcome under. When it refuses, it has already written the reply.
+func (l *signInLimits) deviceMAC(username string, expires int64) []byte {
+	mac := hmac.New(sha256.New, l.key)
+	mac.Write([]byte("known-device\x00" + username + "\x00" + strconv.FormatInt(expires, 10)))
+	return mac.Sum(nil)
+}
+
+// rememberDevice marks this browser as one that has signed in to username.
+func (h *Handler) rememberDevice(w http.ResponseWriter, username string) {
+	expires := h.now().Add(knownDeviceTTL)
+	value := base64.RawURLEncoding.EncodeToString([]byte(username)) + "." + strconv.FormatInt(expires.Unix(), 10) + "." + base64.RawURLEncoding.EncodeToString(h.limits.deviceMAC(username, expires.Unix()))
+	http.SetCookie(w, &http.Cookie{Name: knownDeviceCookieName, Value: value, Path: "/ui/login", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: int(knownDeviceTTL.Seconds())})
+}
+
+// knownDevice reports whether the request carries a current known-device
+// cookie, signed by this server, for username.
+func (h *Handler) knownDevice(r *http.Request, username string, now time.Time) bool {
+	cookie, err := r.Cookie(knownDeviceCookieName)
+	if err != nil {
+		return false
+	}
+	parts := strings.Split(cookie.Value, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	name, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil || string(name) != username {
+		return false
+	}
+	expires, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || now.Unix() >= expires {
+		return false
+	}
+	got, err := base64.RawURLEncoding.DecodeString(parts[2])
+	return err == nil && hmac.Equal(got, h.limits.deviceMAC(username, expires))
+}
+
+// signInLock refuses a password sign-in from a locked client, or for a locked
+// username from a browser not known for it, before any password work, and
+// returns the keys to record the outcome under. When it refuses, it has
+// already written the reply.
 func (h *Handler) signInLock(w http.ResponseWriter, r *http.Request, username string) (client, user string, allowed bool) {
 	client, user = "ip:"+h.clientAddress(r), h.limits.usernameKey(username)
-	h.mu.Lock()
 	now := h.now()
+	known := h.knownDevice(r, username, now)
+	h.mu.Lock()
 	until := h.limits.lockedUntil(client, now)
-	if userUntil := h.limits.lockedUntil(user, now); userUntil.After(until) {
+	if userUntil := h.limits.lockedUntil(user, now); !known && userUntil.After(until) {
 		until = userUntil
 	}
 	h.mu.Unlock()

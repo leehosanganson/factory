@@ -269,6 +269,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer h.signInSucceeded(client, user)
+		h.rememberDevice(w, r.Form.Get("username"))
 	} else {
 		if len(r.Form) != 1 || len(r.Form["token"]) != 1 || r.Form.Get("token") == "" {
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
