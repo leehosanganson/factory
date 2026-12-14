@@ -135,7 +135,7 @@ jobs:
 
       - name: Collect end-to-end service logs
         if: failure()
-        run: mkdir -p e2e/report && docker compose -p factory-e2e logs --no-color > e2e/report/services.log 2>&1 || true
+        run: mkdir -p e2e/report && make --no-print-directory e2e-logs > e2e/report/services.log 2>&1 || true
 
       - name: Upload end-to-end report
         if: failure()

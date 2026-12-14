@@ -137,12 +137,15 @@ compose-check:
 # End-to-end suite: a disposable stack with a fake model, driven by Playwright
 # in Docker. See e2e/README.md. A failed run leaves the stack up for
 # inspection; `make e2e-down` removes it.
-.PHONY: e2e e2e-run e2e-up e2e-down e2e-tour
+.PHONY: e2e e2e-run e2e-up e2e-down e2e-logs e2e-tour
 E2E_PROJECT ?= factory-e2e
 E2E_PORT ?= 18444
 E2E_DIR = $(CURDIR)/.local/e2e
 E2E_ENV = env -u POSTGRES_PASSWORD FACTORY_UI_PORT=$(E2E_PORT)
-E2E_SANDBOX := $(call sandbox_mode,$(E2E_DIR)/.env)
+# Only SANDBOX=on picks the sandbox lane. The env file records the lane the
+# current stack runs, which e2e-down cleans up and e2e-up replaces.
+E2E_SANDBOX := $(if $(filter on,$(SANDBOX)),1)
+E2E_RECORDED_SANDBOX = $(call sandbox_recorded,$(E2E_DIR)/.env)
 E2E_COMPOSE_ARGS = $(COMPOSE) --project-name $(E2E_PROJECT) --env-file $(E2E_DIR)/.env -f docker-compose.yaml -f e2e/compose.yaml$(if $(filter 1,$(E2E_SANDBOX)), -f docker-compose.sandbox.yaml -f e2e/compose.sandbox.yaml)
 # Its own tag, so rebuilding it never replaces the image another stack pinned.
 E2E_SANDBOX_IMAGE = factory-sandbox-agent-e2e:local
@@ -159,7 +162,7 @@ E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PRO
 	--volume "$(CURDIR):/work" --workdir /work/e2e mcr.microsoft.com/playwright:v1.58.2-noble
 
 e2e:
-	@$(MAKE) --no-print-directory e2e-run || { echo 'E2E failed; stack left running at https://localhost:$(E2E_PORT). Report: e2e/report. Logs: $(COMPOSE) -p $(E2E_PROJECT) logs. Clean up: make e2e-down' >&2; exit 1; }
+	@$(MAKE) --no-print-directory e2e-run || { echo 'E2E failed; stack left running at https://localhost:$(E2E_PORT). Report: e2e/report. Logs: make e2e-logs. Clean up: make e2e-down' >&2; exit 1; }
 	@$(MAKE) --no-print-directory e2e-down
 
 # The same suite, saving a screenshot of each step to .local/tour for review.
@@ -179,8 +182,12 @@ ifeq ($(E2E_SANDBOX),1)
 	  trap 'kill $$watcher 2>/dev/null || true; rm -f "$$events"' EXIT; \
 	  $(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test 01 02 03 --grep-invert "@after-restart|@github|@sign-in-off"'; \
 	  $(E2E_PLAYWRIGHT) npx playwright test --grep @github; \
+	  for attempt in $$(seq 30); do \
+	    left="$$(docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)") $$(docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)")"; \
+	    if [ -z "$$(echo $$left)" ]; then break; fi; sleep 1; \
+	  done; \
+	  kill $$watcher; wait $$watcher 2>/dev/null || true; \
 	  started="$$(wc -l <"$$events")"; echo "Sandbox containers started: $$started"; test "$$started" -ge 3 || { echo 'Expected a sandbox container for each agent run' >&2; exit 1; }; \
-	  left="$$(docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)") $$(docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)")"; \
 	  test -z "$$(echo $$left)" || { echo "Sandbox containers or networks left after their jobs: $$left" >&2; exit 1; }
 else
 	$(E2E_PLAYWRIGHT) sh -c 'npm ci --no-audit --no-fund --silent && npx playwright test --grep-invert "@after-restart|@github|@sign-in-off"'
@@ -194,6 +201,7 @@ endif
 
 e2e-up:
 	@$(SANDBOX_CHECK)
+	$(if $(filter-out $(E2E_SANDBOX),$(E2E_RECORDED_SANDBOX))$(filter-out $(E2E_RECORDED_SANDBOX),$(E2E_SANDBOX)),$(MAKE) --no-print-directory e2e-down)
 	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
 	$(if $(filter 1,$(E2E_SANDBOX)),$(MAKE) --no-print-directory sandbox-agent-image SANDBOX_AGENT_IMAGE=$(E2E_SANDBOX_IMAGE))
 	$(if $(filter 1,$(E2E_SANDBOX)),set -e; $(call sandbox_init_args,$(E2E_SANDBOX_IMAGE), --gateway-upstream http://model:8080);) docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
@@ -201,17 +209,17 @@ e2e-up:
 		compose init --runtime-dir .local/e2e/runtime --env-file .local/e2e/.env --harness $(HARNESS) $(if $(filter pi,$(HARNESS)),--pi-dir e2e/pi) $$sandbox_args >/dev/null
 	$(E2E_COMPOSE) up --build --detach --wait
 
+e2e-down e2e-logs: E2E_SANDBOX = $(E2E_RECORDED_SANDBOX)
 e2e-down:
-ifeq ($(E2E_SANDBOX),1)
 	@# Stop the Worker before removing its sandboxes, so it starts no more.
-	if [ -f "$(E2E_DIR)/.env" ]; then $(E2E_COMPOSE) stop worker; \
-	  docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)" | xargs -r docker rm --force; fi
-endif
+	$(if $(filter 1,$(E2E_SANDBOX)),if [ -f "$(E2E_DIR)/.env" ]; then $(E2E_COMPOSE) stop worker; \
+	  docker ps --all --quiet --filter "$(E2E_SANDBOX_LABEL)" | xargs -r docker rm --force; fi)
 	if [ -f "$(E2E_DIR)/.env" ]; then $(E2E_COMPOSE) down --volumes --remove-orphans; fi
-ifeq ($(E2E_SANDBOX),1)
-	if [ -f "$(E2E_DIR)/.env" ]; then docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)" | xargs -r docker network rm; fi
-endif
+	$(if $(filter 1,$(E2E_SANDBOX)),if [ -f "$(E2E_DIR)/.env" ]; then docker network ls --quiet --filter "$(E2E_SANDBOX_LABEL)" | xargs -r docker network rm; fi)
 	rm -rf "$(E2E_DIR)"
+
+e2e-logs:
+	$(E2E_COMPOSE) logs --no-color
 
 test:
 	go test ./...
@@ -308,6 +316,7 @@ help:
 		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi, codex, opencode or gemini tests that agent; SANDBOX=on tests the sandbox' \
 		e2e-up 'Start the end-to-end stack without running tests (for iterating on a spec)' \
 		e2e-down 'Remove the end-to-end stack and its runtime' \
+		e2e-logs 'Print the end-to-end stack'"'"'s service logs' \
 		e2e-tour 'Run the end-to-end suite and save screenshots of each step to .local/tour' \
 		test 'Run all Go tests' \
 		sandbox-helper-image 'Build the per-job sandbox helper image' \
