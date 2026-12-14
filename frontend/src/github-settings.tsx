@@ -199,7 +199,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     setStatus(await call<GitHubStatus>(csrf, '', 'DELETE'));
     notifyGitHubChanged();
     onRepositoriesChanged();
-    return 'GitHub is disconnected. Factory forgot the token, and queued requests for these repositories were cancelled.';
+    return 'GitHub is disconnected. Factory forgot the token, and queued requests for these projects were cancelled.';
   });
 
   const add = (event: FormEvent<HTMLFormElement>) => {
@@ -211,7 +211,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       setRepository('');
       setChecksFor(added.alias);
       onRepositoriesChanged();
-      return `${added.repository} was added. It now appears in the Project list when you ask for work. The first request copies the repository, so it can take a little longer.`;
+      return `${added.repository} was added. It now appears in the Project list when you ask for work. The first request copies the project, so it can take a little longer.`;
     });
   };
 
@@ -269,10 +269,10 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     {status?.connected && <>
       <p>{status.login ? <>Connected as <strong>{status.login}</strong>.</> : 'Connected to GitHub.'} Factory uses the GitHub token ending in {status.token_last_four}.</p>
       {confirm?.kind === 'disconnect' ? <div className="github-confirm" role="group" aria-label="Confirm disconnect">
-        <p><strong>Disconnect GitHub?</strong> Factory forgets the token. Queued requests for these repositories will be cancelled. Requests already running are not stopped.</p>
+        <p><strong>Disconnect GitHub?</strong> Factory forgets the token. Queued requests for these projects will be cancelled. Requests already running are not stopped.</p>
         <div className="actions"><button type="button" className="danger" disabled={busy} onClick={disconnect}>Yes, disconnect GitHub</button><button type="button" className="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep it connected</button></div>
       </div> : <>
-        {intakeNeedsTokenNow && <p className="github-field-error">GitHub needs a new token. Create one, then disconnect and paste it.</p>}
+        {intakeNeedsTokenNow && <p className="github-field-error">GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.</p>}
         <div className="actions">{intakeNeedsTokenNow && <NewTokenLink id="github-new-token" label="Create a new GitHub token"/>}<button id="github-disconnect" type="button" className="github-danger" disabled={busy} onClick={() => setConfirm({ kind: 'disconnect' })}>Disconnect</button></div>
       </>}
 
@@ -284,7 +284,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
           <div><strong>{item.repository}</strong><br/><span className="muted">Changes are proposed against: {item.base_branch}</span></div>
           {confirm?.kind === 'remove' && confirm.alias === item.alias
             ? <div className="github-confirm" role="group" aria-label={`Confirm removing ${item.repository}`}>
-              <p>Remove {item.repository}? Queued requests for this repository will be cancelled.</p>
+              <p>Remove {item.repository}? Queued requests for this project will be cancelled.</p>
               <div className="actions"><button type="button" className="danger" disabled={busy} onClick={() => remove(item.alias, item.repository)}>{`Yes, remove ${item.repository}`}</button><button type="button" className="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep it</button></div>
             </div>
             : <div className="actions"><button type="button" className="github-danger" disabled={busy} onClick={() => setConfirm({ kind: 'remove', alias: item.alias, repository: item.repository })}>{`Remove ${item.repository}`}</button></div>}

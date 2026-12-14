@@ -111,7 +111,7 @@ export function digestText(digest: Digest) {
     else if (item.project) parts.push(`project ${item.project}`);
     if (item.review_job_id) parts.push('waiting for your review');
     if (item.finished_at) parts.push(`finished ${finishedWords(item.finished_at)}`);
-    if (item.pull_request) parts.push(`PR #${item.pull_request.number} ${item.pull_request.url}`);
+    if (item.pull_request) parts.push(`Pull request #${item.pull_request.number} ${item.pull_request.url}`);
     return parts.join(' · ') + ownerSuffix(item);
   });
   section('Needs attention', digest.needs_attention, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''} · ${item.needs_answer ? 'needs your answer' : 'needs your attention'}${ownerSuffix(item)}`);
@@ -247,7 +247,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
           !item.notebook && item.project && `Project ${item.project}`,
           item.review_job_id && item.notebook && <>Waiting for your review: <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a></>,
           item.finished_at && <span className="digest-date">Finished {finishedWords(item.finished_at)}</span>,
-          item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">PR #{item.pull_request.number}</a>,
+          item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">Pull request #{item.pull_request.number}</a>,
         ]} />}/>
         <DigestRows items={digest.needs_attention} heading="Needs attention" empty={`Nothing needs you ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
         <DigestRows items={digest.in_progress} heading="In progress" empty={`Nothing was being worked on ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, 'Working']} />}/>
