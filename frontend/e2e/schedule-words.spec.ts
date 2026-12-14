@@ -111,12 +111,16 @@ test.describe('in India, with a half-hour offset and no daylight saving', () => 
 test.describe('in UTC', () => {
   test.use({ timezoneId: 'UTC', locale: 'en-US' });
 
-  test('the label and the run description name UTC once', async ({ page }) => {
+  // A browser set to UTC still reads UTC as the person's own zone, not as a server convention.
+  test('the label, the run description and the saved result name UTC as your time zone', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-01-15T12:00:00Z'));
-    await openSchedules(page, [row('0 9 * * 1-5')]);
+    const posted = await openSchedules(page, [row('0 9 * * 1-5')]);
     const form = page.locator('.schedule-form').first();
-    await expect(form.getByLabel('Time (UTC)')).toHaveValue('09:00');
-    await expect(form.locator('.schedule-preview')).toHaveText('Runs: Every weekday (Monday to Friday) at 9:00 AM (UTC).');
-    await expect(page.locator('.schedule-row').first()).toContainText('Every weekday (Monday to Friday) at 9:00 AM (UTC)');
+    await expect(form.getByLabel('Time (your time zone: UTC)')).toHaveValue('09:00');
+    await expect(form.locator('.schedule-preview')).toHaveText('Runs: Every weekday (Monday to Friday) at 9:00 AM (your time zone: UTC).');
+    await expect(page.locator('.schedule-row').first()).toContainText('Every weekday (Monday to Friday) at 9:00 AM (your time zone: UTC)');
+    await create(page);
+    await expect(page.getByText('Schedule created. It runs every weekday (Monday to Friday) at 9:00 AM (your time zone: UTC).', { exact: true })).toBeVisible();
+    expect(posted).toEqual(['0 9 * * 1-5']);
   });
 });

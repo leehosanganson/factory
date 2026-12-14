@@ -26,32 +26,39 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
-test('the operator repeats a finished request on a schedule from its result', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', [
-    { specification: { repository: 'fixture', task: firstTask } },
-    { specification: { repository: 'fixture', task: 'Make it shorter.' } },
-  ]);
-  await page.getByRole('button', { name: 'Repeat on a schedule', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
-  await expect(page.getByText('Filled in from your request. Choose how often it runs, then select Create schedule.', { exact: true })).toBeVisible();
-  await expect(page.locator('#schedule-repeat')).toBeFocused();
-  await expect(page.locator('#schedule-repository')).toHaveValue('fixture');
-  await expect(page.locator('#schedule-task')).toHaveValue(firstTask);
+test.describe('in London in summer', () => {
+  test.use({ timezoneId: 'Europe/London', locale: 'en-US' });
 
-  let posted: { cron?: string; repository?: string; task?: string } = {};
-  await page.route('**/ui/api/v1/schedules', (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    posted = route.request().postDataJSON() as typeof posted;
-    return route.fulfill({ json: { schedule: { id: 'repeat-schedule' } } });
+  // The saved result reads in the person's own time; the server still receives UTC cron.
+  test('the operator repeats a finished request on a schedule from its result', async ({ page }, testInfo) => {
+    await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'));
+    await openResult(page, testInfo, 'operator', [
+      { specification: { repository: 'fixture', task: firstTask } },
+      { specification: { repository: 'fixture', task: 'Make it shorter.' } },
+    ]);
+    await page.getByRole('button', { name: 'Repeat on a schedule', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true })).toBeVisible();
+    await expect(page.getByText('Filled in from your request. Choose how often it runs, then select Create schedule.', { exact: true })).toBeVisible();
+    await expect(page.locator('#schedule-repeat')).toBeFocused();
+    await expect(page.locator('#schedule-repository')).toHaveValue('fixture');
+    await expect(page.locator('#schedule-task')).toHaveValue(firstTask);
+
+    let posted: { cron?: string; repository?: string; task?: string } = {};
+    await page.route('**/ui/api/v1/schedules', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      posted = route.request().postDataJSON() as typeof posted;
+      return route.fulfill({ json: { schedule: { id: 'repeat-schedule' } } });
+    });
+    await page.locator('#schedule-repeat').selectOption('daily');
+    await expect(page.getByLabel('Time (your time zone: Europe/London)')).toHaveValue('09:00');
+    await page.getByRole('button', { name: 'Create schedule', exact: true }).click();
+    await expect(page.getByText('Schedule created. It runs every day at 9:00 AM (your time zone: Europe/London).', { exact: true })).toBeVisible();
+    expect(posted.repository).toBe('fixture');
+    expect(posted.task).toBe(firstTask);
+    expect(posted.cron).toBe('0 8 * * *');
+    await expect(page.locator('.schedule-prefill')).toHaveCount(0);
+    await expect(page.locator('#schedule-task')).toHaveValue('');
   });
-  await page.locator('#schedule-repeat').selectOption('daily');
-  await page.getByRole('button', { name: 'Create schedule', exact: true }).click();
-  await expect(page.getByText(/^Schedule created\. It runs every day/)).toBeVisible();
-  expect(posted.repository).toBe('fixture');
-  expect(posted.task).toBe(firstTask);
-  expect(posted.cron).toBeTruthy();
-  await expect(page.locator('.schedule-prefill')).toHaveCount(0);
-  await expect(page.locator('#schedule-task')).toHaveValue('');
 });
 
 test('a teammate does not see Repeat on a schedule', async ({ page }, testInfo) => {
