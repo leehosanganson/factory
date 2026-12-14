@@ -519,6 +519,7 @@ function App() {
   const stream = useRef<EventSource | null>(null);
   const refreshTimer = useRef<number | undefined>(undefined);
   const appendAttempt = useRef<{ thread: string; fingerprint: string; key: string } | null>(null);
+  const boardCheckAttempt = useRef<{ thread: string; key: string } | null>(null);
   const scheduleAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const admissionAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const scheduleGeneration = useRef(0);
@@ -879,6 +880,27 @@ function App() {
     const agent = form.get('agent');
     await sendFollowup({ repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || ''), ...(agent === null ? {} : { agent: String(agent) }) }, formElement);
   }
+  // postFollowup adds a follow-up Job to a request. body is the JSON follow-up; key keeps a retried send from adding a second Job.
+  const postFollowup = (id: string, body: string, key: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body }, session.csrf);
+  // askCheckFromBoard sends the request page's check follow-up from a finished board card. The card has no project, so the request is read first for it. A failed send keeps its key, so a retry cannot add a second Job.
+  async function askCheckFromBoard(id: string) {
+    const detail = await api<{ jobs?: Job[] }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
+    const repository = [...(detail.jobs ?? [])].reverse().find((job) => job.specification)?.specification?.repository;
+    if (!repository) throw new Error('Open the request to ask Factory to check it.');
+    const body = JSON.stringify({ repository, task: checkRequestTask });
+    if (boardCheckAttempt.current?.thread !== id) boardCheckAttempt.current = { thread: id, key: idempotency() };
+    try {
+      await postFollowup(id, body, boardCheckAttempt.current.key);
+    } catch (error) {
+      if ((error as ApiError).code === 'thread_closed') { void refreshThreads('quiet'); throw new Error('This request is already completed.'); }
+      throw error;
+    }
+    boardCheckAttempt.current = null;
+    if (!mounted.current) return;
+    if (activeThreadID.current === id) { threadMutationGeneration.current++; void inspectThread(id); }
+    void refreshThreads('quiet');
+    if (boardScope === 'project') void loadProjectThreads(false);
+  }
   // Every follow-up goes through here, typed, from the check button, or from Stop and send. A typed follow-up (formElement given) clears its form and saved draft once sent; the check button leaves any draft the person is still writing alone. notice replaces the default sent message. Resolves true once the follow-up was accepted.
   async function sendFollowup(input: { repository: string; task: string; agent?: string }, formElement?: HTMLFormElement, notice?: string): Promise<boolean> {
     if (!thread || activeThreadID.current !== thread.id || thread.completed_at || threadPending) return false;
@@ -886,7 +908,7 @@ function App() {
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
     const id = thread.id; setThreadPending(true);
     try {
-      const result = await api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': appendAttempt.current.key }, body: fingerprint }, session.csrf);
+      const result = await postFollowup(id, fingerprint, appendAttempt.current.key);
       // Sent text is cleared even if the person has moved to another Thread meanwhile.
       if (formElement) saveFollowup(id, '');
       if (activeThreadID.current === id && mounted.current) {
@@ -1170,6 +1192,7 @@ function App() {
               selectedID={thread?.id}
               onSelect={selectThread}
               onQueue={queueDraft}
+              onAskCheck={askCheckFromBoard}
               queueBlocked={session.execution_ready === false}
               queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
               repositories={session.repositories}

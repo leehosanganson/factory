@@ -131,6 +131,8 @@ button.setup-blocked:disabled { background: var(--hover); color: var(--muted); o
 .workbench .draft-error { margin-bottom: 0; color: var(--bad); font-size: .875rem; }
 .workbench .ticket-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .workbench .ticket-actions button[aria-disabled="true"] { opacity: .8; cursor: wait; background: var(--action); }
+.workbench .ticket-check { margin-top: 10px; }
+.workbench .ticket-check button.secondary[aria-disabled="true"] { background: var(--hover); color: var(--muted); }
 .workbench .ticket-actions button, .workbench .draft-form button { min-height: 44px; padding: 8px 10px; font-size: .875rem; }
 .workbench .work-drop { display: flex; align-items: center; gap: 8px; padding: 12px; min-height: 48px; border: 1px dashed var(--line-strong); border-radius: 6px; color: var(--accent-strong); background: var(--sunk); font-size: .875rem; font-weight: 600; }
 .workbench .work-drop > span { font-size: 1.1rem; pointer-events: none; }

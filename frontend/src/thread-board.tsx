@@ -34,6 +34,8 @@ export const finishedCheckWords: Record<string, string> = { not_checked: 'Finish
 export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued' | 'check'>) => thread.stopping ? 'Stopping' : thread.queued && thread.status === 'in_progress' ? 'Waiting to start' : thread.status === 'done' && thread.check ? finishedCheckWords[thread.check] ?? statusWords(thread.status) : statusWords(thread.status);
 // checkWarned marks a finished request whose check warning the board shows in the warning tone.
 const checkWarned = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && !!thread.check;
+// canAskCheck matches the request page's check button: the owner's own open request whose finished work was not checked or did not pass.
+const canAskCheck = (thread: Thread) => checkWarned(thread) && thread.mine !== false && !thread.completed_at;
 
 // laneHolds reports whether a lane shows requests with this status. Needs attention also holds requests that need the owner's answer.
 // answerPending is the owner's question. A teammate never sees one, so the badge and the answer-first sort skip teammate rows.
@@ -55,11 +57,13 @@ const submittedLanes = [
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
 
-export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
+export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
   threads: Thread[];
   selectedID?: string;
   onSelect: (id: string) => void;
   onQueue: (request: ThreadRequest, key: string, goalID?: string) => Promise<void>;
+  // onAskCheck sends the request page's check follow-up for a finished card; it rejects with a message to show on the card.
+  onAskCheck?: (id: string) => Promise<void>;
   queueBlocked?: boolean;
   // queueSetup is shown above the drafts while queueBlocked is set; it says how to finish AI model setup.
   queueSetup?: ReactNode;
@@ -89,6 +93,8 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
   const [pending, setPending] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [overWork, setOverWork] = useState(false);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [askErrors, setAskErrors] = useState<Record<string, string>>({});
   const inFlight = useRef(false);
   const draggedKey = useRef<string | null>(null);
   const ticketButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -156,6 +162,21 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
     } finally {
       inFlight.current = false;
       setPending(null);
+    }
+  }
+
+  async function askCheck(id: string) {
+    if (!onAskCheck || asking !== null) return;
+    setAsking(id);
+    setAskErrors((rows) => { const next = { ...rows }; delete next[id]; return next; });
+    try {
+      await onAskCheck(id);
+      // The card moves to Work; focusing its open button lets the lane-change handling keep keyboard focus on the card.
+      ticketButtons.current.get(id)?.focus({ preventScroll: true });
+    } catch (error) {
+      setAskErrors((rows) => ({ ...rows, [id]: (error as Error).message }));
+    } finally {
+      setAsking(null);
     }
   }
 
@@ -244,6 +265,10 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, queueBlock
             {ownerWords(thread) && <span className="ticket-meta ticket-owner">Owner: {ownerWords(thread)}</span>}
             <DueLine due={thread.due_date} done={thread.status === 'done'} />
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated <span className="ticket-when">{new Date(thread.updated_at).toLocaleString()}</span></time>
+            {onAskCheck && canAskCheck(thread) && <div className="ticket-actions ticket-check">
+              <button type="button" className="secondary" aria-disabled={asking !== null} onClick={() => void askCheck(thread.id)}>{asking === thread.id ? 'Asking…' : 'Ask Factory to check this'}</button>
+              {askErrors[thread.id] && <p className="draft-error" role="alert">{askErrors[thread.id]}</p>}
+            </div>}
           </article>) : <p className="lane-empty">No requests here.</p>}
         </div>
       </section>;
