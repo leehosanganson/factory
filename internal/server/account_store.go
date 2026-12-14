@@ -2,6 +2,7 @@ package restserver
 
 import (
 	"bytes"
+	"crypto/cipher"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -46,15 +47,16 @@ type accountFile struct {
 }
 
 type accountJSON struct {
-	Username           string  `json:"username"`
-	PrincipalID        string  `json:"principal_id"`
-	Salt               string  `json:"salt"`
-	PasswordHash       string  `json:"password_hash"`
-	Role               *string `json:"role,omitempty"`
-	DisplayName        *string `json:"display_name,omitempty"`
-	Enabled            *bool   `json:"enabled,omitempty"`
-	MustChangePassword *bool   `json:"must_change_password,omitempty"`
-	CreatedAt          *string `json:"created_at,omitempty"`
+	Username           string    `json:"username"`
+	PrincipalID        string    `json:"principal_id"`
+	Salt               string    `json:"salt"`
+	PasswordHash       string    `json:"password_hash"`
+	Role               *string   `json:"role,omitempty"`
+	DisplayName        *string   `json:"display_name,omitempty"`
+	Enabled            *bool     `json:"enabled,omitempty"`
+	MustChangePassword *bool     `json:"must_change_password,omitempty"`
+	CreatedAt          *string   `json:"created_at,omitempty"`
+	TOTP               *totpJSON `json:"totp,omitempty"`
 }
 
 type storedAccount struct {
@@ -67,7 +69,9 @@ type storedAccount struct {
 	Enabled     bool
 	MustChange  bool
 	CreatedAt   string
-	teammate    bool
+	// TwoStep is nil while two-step sign-in is off.
+	TwoStep  *twoStep
+	teammate bool
 }
 
 // Teammate is a teammate account as the operator sees it. It carries no password material.
@@ -78,6 +82,7 @@ type Teammate struct {
 	Enabled            bool
 	MustChangePassword bool
 	CreatedAt          string
+	TwoStep            bool
 }
 
 // Account is the identity a successful password sign-in resolves to. It is
@@ -87,6 +92,7 @@ type Account struct {
 	Principal  Principal
 	generation uint64
 	credential string
+	secondStep bool
 }
 
 // Credential fingerprints the password and enabled state the sign-in used. A
@@ -122,6 +128,8 @@ type AccountStore struct {
 	accounts   []storedAccount
 	invites    []storedInvite
 	clock      func() time.Time
+	// sealer seals two-step secrets; without it two-step sign-in cannot be turned on.
+	sealer cipher.AEAD
 }
 
 // OpenAccountStore prepares the store for the account file at path. It reads
@@ -188,7 +196,7 @@ func (s *AccountStore) Authenticate(username, password string) (Account, bool) {
 	if err != nil || subtle.ConstantTimeCompare(got, want) != 1 || index < 0 || !record.Enabled {
 		return Account{}, false
 	}
-	return Account{Username: record.Username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: generation, credential: record.credential()}, true
+	return Account{Username: record.Username, Principal: Principal{ID: record.PrincipalID, Role: record.Role}, generation: generation, credential: record.credential(), secondStep: record.TwoStep != nil}, true
 }
 
 // Current reports whether nothing has changed since account was checked, so a
@@ -483,7 +491,9 @@ func writeSynced(file *os.File, data []byte) error {
 	return err
 }
 
-// credential fingerprints the password and enabled state of a stored account.
+// credential fingerprints the password, enabled state and two-step secret of
+// a stored account, so turning two-step sign-in on or off ends other sessions.
+// Using a code or a recovery code does not change it.
 func (a storedAccount) credential() string {
 	state := append(slices.Clone(a.Salt), a.Hash...)
 	if a.Enabled {
@@ -491,17 +501,20 @@ func (a storedAccount) credential() string {
 	} else {
 		state = append(state, 0)
 	}
+	if a.TwoStep != nil {
+		state = append(state, a.TwoStep.Sealed...)
+	}
 	sum := sha256.Sum256(state)
 	return hex.EncodeToString(sum[:])
 }
 
 func (a storedAccount) view() Teammate {
-	return Teammate{Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt}
+	return Teammate{Username: a.Username, PrincipalID: a.PrincipalID, Name: a.DisplayName, Enabled: a.Enabled, MustChangePassword: a.MustChange, CreatedAt: a.CreatedAt, TwoStep: a.TwoStep != nil}
 }
 
 func (a storedAccount) json() accountJSON {
 	role, enabled, mustChange := a.Role, a.Enabled, a.MustChange
-	out := accountJSON{Username: a.Username, PrincipalID: a.PrincipalID, Salt: hex.EncodeToString(a.Salt), PasswordHash: hex.EncodeToString(a.Hash), Role: &role, Enabled: &enabled, MustChangePassword: &mustChange}
+	out := accountJSON{Username: a.Username, PrincipalID: a.PrincipalID, Salt: hex.EncodeToString(a.Salt), PasswordHash: hex.EncodeToString(a.Hash), Role: &role, Enabled: &enabled, MustChangePassword: &mustChange, TOTP: a.TwoStep.json()}
 	if a.DisplayName != "" {
 		name := a.DisplayName
 		out.DisplayName = &name
@@ -561,7 +574,7 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 	}
 	account := storedAccount{Username: a.Username, PrincipalID: a.PrincipalID, Salt: salt, Hash: hash, Enabled: true}
 	if version == 1 {
-		if a.Role != nil || a.DisplayName != nil || a.Enabled != nil || a.MustChangePassword != nil || a.CreatedAt != nil {
+		if a.Role != nil || a.DisplayName != nil || a.Enabled != nil || a.MustChangePassword != nil || a.CreatedAt != nil || a.TOTP != nil {
 			return storedAccount{}, invalid
 		}
 		switch {
@@ -586,6 +599,13 @@ func (a accountJSON) stored(version int, operatorID string, submitters, configur
 	}
 	if a.CreatedAt != nil {
 		account.CreatedAt = *a.CreatedAt
+	}
+	if a.TOTP != nil {
+		state, err := a.TOTP.stored()
+		if err != nil {
+			return storedAccount{}, invalid
+		}
+		account.TwoStep = state
 	}
 	switch {
 	case account.Role == "operator":

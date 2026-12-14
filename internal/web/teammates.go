@@ -19,10 +19,10 @@ const (
 
 func isAccountPath(path string) bool {
 	switch path {
-	case teammatesPath, teammateResetPath, teammateRemovePath, changePasswordPath, invitesPath, inviteRevokePath:
+	case teammatesPath, teammateResetPath, teammateRemovePath, teammateTwoStepResetPath, changePasswordPath, invitesPath, inviteRevokePath:
 		return true
 	}
-	return false
+	return isTwoStepPath(path)
 }
 
 // serveAccounts handles the operator's teammate and invite calls and a teammate's
@@ -53,6 +53,10 @@ func (h *Handler) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		h.resetTeammate(w, r)
 	case r.URL.Path == teammateRemovePath && r.Method == http.MethodPost && operator:
 		h.removeTeammate(w, r)
+	case r.URL.Path == teammateTwoStepResetPath && r.Method == http.MethodPost && operator:
+		h.resetTeammateTwoStep(w, r, current)
+	case isTwoStepPath(r.URL.Path):
+		h.serveTwoStep(w, r, current)
 	case (r.URL.Path == invitesPath || r.URL.Path == inviteRevokePath) && !operator:
 		writeAccountError(w, http.StatusForbidden, "forbidden", "Only the admin can manage invites.")
 	case r.URL.Path == invitesPath && r.Method == http.MethodGet:
@@ -75,10 +79,11 @@ type teammateView struct {
 	Enabled            bool   `json:"enabled"`
 	MustChangePassword bool   `json:"must_change_password"`
 	CreatedAt          string `json:"created_at,omitempty"`
+	TwoStep            bool   `json:"two_step"`
 }
 
 func viewTeammate(teammate restserver.Teammate) teammateView {
-	return teammateView{Username: teammate.Username, Name: teammate.Name, PrincipalID: teammate.PrincipalID, Enabled: teammate.Enabled, MustChangePassword: teammate.MustChangePassword, CreatedAt: teammate.CreatedAt}
+	return teammateView{Username: teammate.Username, Name: teammate.Name, PrincipalID: teammate.PrincipalID, Enabled: teammate.Enabled, MustChangePassword: teammate.MustChangePassword, CreatedAt: teammate.CreatedAt, TwoStep: teammate.TwoStep}
 }
 
 func (h *Handler) listTeammates(w http.ResponseWriter) {
@@ -163,6 +168,11 @@ func (h *Handler) changePassword(w http.ResponseWriter, r *http.Request, current
 // moveSessionToCredential gives this session the account's new credential after a
 // password change. The account's other sessions keep the old one and end on their next request.
 func (h *Handler) moveSessionToCredential(r *http.Request, username, credential string) {
+	h.updateSession(r, username, func(s *session) { s.credential = credential })
+}
+
+// updateSession changes this request's session, if it still belongs to username.
+func (h *Handler) updateSession(r *http.Request, username string, change func(*session)) {
 	cookie, err := r.Cookie(cookieName)
 	if err != nil {
 		return
@@ -170,7 +180,7 @@ func (h *Handler) moveSessionToCredential(r *http.Request, username, credential 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if current, ok := h.sessions[cookie.Value]; ok && current.username == username {
-		current.credential = credential
+		change(&current)
 		h.sessions[cookie.Value] = current
 	}
 }
@@ -213,7 +223,7 @@ func writeAccountFailure(w http.ResponseWriter, err error) {
 	switch accountErr.Code {
 	case "invalid_name", "invalid_username", "invalid_password", "same_password", "invalid_expiry":
 		status = http.StatusBadRequest
-	case "wrong_password":
+	case "wrong_password", "wrong_code":
 		status = http.StatusForbidden
 	case "not_found", "invite_invalid":
 		status = http.StatusNotFound

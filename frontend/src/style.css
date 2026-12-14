@@ -1057,3 +1057,32 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .install-app-pop { position: absolute; z-index: 20; top: calc(100% + 8px); right: 0; width: max-content; max-width: min(280px, calc(100vw - 32px)); padding: 12px; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 18px rgb(0 0 0 / .12); font-size: .875rem; white-space: normal; }
 .install-app-pop p { margin: 0 0 8px; }
 .install-app-pop button { min-height: 44px; padding-block: 0; }
+
+/* Two-step sign-in: the code field reads like the app's code, and each error sits under its own field. */
+.topbar-account > .topbar-account-link { display: inline-flex; align-items: center; min-height: 44px; margin-block: -4px; padding-inline: 4px; color: var(--ink-soft); font-size: .875rem; font-weight: 600; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.topbar-account > .topbar-account-link:hover, .topbar-account > .topbar-account-link[aria-current="page"] { color: var(--accent); }
+.teammate-status[data-state="two-step"] { background: var(--accent-tint); color: var(--accent); border-color: var(--accent-tint-strong); }
+input.two-step-code { min-height: 48px; font-family: var(--font-mono); font-size: 1.25rem; letter-spacing: .12em; }
+input.two-step-code[aria-invalid="true"], .two-step-settings input[aria-invalid="true"] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
+.two-step-field-error { margin: 0; color: var(--bad); font-size: .9rem; font-weight: 600; }
+.two-step-hint { margin: 0; font-size: .875rem; }
+.two-step-sign-in button, .two-step-settings button, .two-step-settings input { min-height: 44px; }
+.two-step-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; margin-top: 4px; }
+.two-step-links .link-button, .two-step-sign-in .two-step-links .link-button { min-height: 44px; padding: 0 2px; background: none; border: 0; box-shadow: none; color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.two-step-links .link-button:hover { background: none; color: var(--accent-strong); }
+.narrow .two-step-links button { width: auto; margin-top: 0; }
+.two-step-steps { display: grid; gap: 18px; margin: 12px 0 0; padding-left: 22px; }
+.two-step-steps > li::marker { font-weight: 700; color: var(--muted); }
+.two-step-steps p { margin: 0 0 8px; }
+.two-step-qr { width: min(220px, 100%); padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.two-step-qr .phone-alerts-qr { max-width: none; }
+.two-step-open a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 600; text-underline-offset: .2em; }
+.two-step-key code { font-family: var(--font-mono); letter-spacing: .06em; }
+.two-step-form { margin-top: 4px; }
+.two-step-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; margin: 12px 0; padding: 12px 12px 12px 42px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.two-step-codes code { font-family: var(--font-mono); font-size: 1rem; user-select: all; }
+.two-step-left.is-low { color: var(--warn); font-weight: 600; }
+@media (max-width: 480px) {
+  .two-step-codes { grid-template-columns: 1fr; }
+  .two-step-settings .actions button { width: 100%; }
+}

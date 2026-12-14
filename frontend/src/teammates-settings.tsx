@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 
-type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean };
+type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean };
 type Issued = { name: string; username: string; password: string; kind: 'added' | 'reset' };
 type Invite = { id: string; name: string; created_by: string; created_at: string; expires_at: string };
 type CreatedLink = { url: string; name: string; expiresAt: string };
@@ -70,6 +70,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
   const [link, setLink] = useState<CreatedLink | null>(null);
   const [inviteError, setInviteError] = useState('');
   const [copied, setCopied] = useState(false);
+  // confirming names the row action waiting for confirmation, as "remove:username" or "two-step:username".
   const [confirming, setConfirming] = useState('');
   const [notice, setNotice] = useState('');
   const [actionError, setActionError] = useState('');
@@ -174,6 +175,13 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
     setNotice(`${teammate.name} was removed. Their requests keep their name.`);
   });
 
+  const resetTwoStep = (teammate: Teammate) => run(`two-step:${teammate.username}`, async () => {
+    await call(csrf, '/two-step/reset', 'POST', { username: teammate.username });
+    setConfirming('');
+    focusAfterRender('notice');
+    setNotice(`Two-step sign-in is off for ${teammate.name}. They can sign in with their password and turn it on again.`);
+  });
+
   const invite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (working.current) return;
@@ -242,20 +250,41 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
     {teammates && teammates.length === 0 && <p className="muted">No teammates yet. Invite one below.</p>}
     {teammates && teammates.length > 0 && <ul className="github-repositories teammates-list">
       {teammates.map((teammate) => {
-        const removing = confirming === teammate.username;
+        const removing = confirming === `remove:${teammate.username}`;
+        const resettingTwoStep = confirming === `two-step:${teammate.username}`;
         const inProgress = busy.endsWith(`:${teammate.username}`);
         const status = statusOf(teammate);
         return <li key={teammate.username}>
-          <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}>{status.words}</span></div>
-          {teammate.enabled && !removing && <div className="actions">
+          <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}>{status.words}</span>{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step">Two-step sign-in on</span>}</div>
+          {teammate.enabled && !removing && !resettingTwoStep && <div className="actions">
             <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => { if (busy === '') void reset(teammate); }}>{inProgress && busy.startsWith('reset:') ? 'Resetting...' : 'Reset password'}</button>
+            {teammate.two_step && <button type="button" className="secondary" aria-disabled={busy !== ''} ref={at(`two-step:${teammate.username}`)} onClick={() => {
+              if (busy !== '') return;
+              setConfirming(`two-step:${teammate.username}`);
+              setActionError('');
+              setNotice('');
+              focusAfterRender('confirm');
+            }}>Reset two-step sign-in</button>}
             <button type="button" className="github-danger" aria-disabled={busy !== ''} ref={at(`remove:${teammate.username}`)} onClick={() => {
               if (busy !== '') return;
-              setConfirming(teammate.username);
+              setConfirming(`remove:${teammate.username}`);
               setActionError('');
               setNotice('');
               focusAfterRender('confirm');
             }}>Remove</button>
+          </div>}
+          {teammate.enabled && resettingTwoStep && <div className="teammates-confirm" role="group" aria-label={`Reset two-step sign-in for ${teammate.name}`}>
+            <p>Reset two-step sign-in for {teammate.name}? Do this only when you are sure it is them, for example if they lost their phone. They will be signed out, their password alone will sign them in, and their recovery codes stop working.</p>
+            {actionError && <p className="github-field-error" role="alert">{actionError}</p>}
+            <div className="actions">
+              <button type="button" className="github-danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void resetTwoStep(teammate); }}>{inProgress && busy.startsWith('two-step:') ? 'Resetting...' : 'Reset two-step sign-in'}</button>
+              <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {
+                if (busy !== '') return;
+                setConfirming('');
+                setActionError('');
+                focusAfterRender(`two-step:${teammate.username}`);
+              }}>Cancel</button>
+            </div>
           </div>}
           {teammate.enabled && removing && <div className="teammates-confirm" role="group" aria-label={`Remove ${teammate.name}`}>
             <p>Remove {teammate.name}? They will be signed out and cannot sign in again. Their past requests keep their name.</p>
@@ -273,7 +302,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
     </ul>}
 
     {notice && <p role="status" className="muted" tabIndex={-1} ref={at('notice')}>{notice}</p>}
-    {actionError && <p className="github-field-error" role="alert">{actionError}</p>}
+    {actionError && !confirming.startsWith('two-step:') && <p className="github-field-error" role="alert">{actionError}</p>}
 
     {invites !== null && <div className="teammates-invite-box">
     <form className="github-form teammates-form teammates-invite-form" onSubmit={invite} noValidate>
