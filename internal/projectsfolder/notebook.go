@@ -746,16 +746,17 @@ func commitOutsideEdits(ctx context.Context, dir string) error {
 	return commitAs(ctx, dir, ActorYou, "Edited outside Factory", "save")
 }
 
-// requireNotebookClean refuses a save when anything outside pages/ has uncommitted changes.
+// requireNotebookClean refuses a save when anything outside pages/ and sources/ has uncommitted changes.
 // Changes under pages/ are ignored: valid ones were committed by commitOutsideEdits, and the
-// rest are skipped entries or leftover save files that must never block a save.
+// rest are skipped entries or leftover save files that must never block a save. Files under
+// sources/ are never committed, so they never block a save either.
 func requireNotebookClean(ctx context.Context, dir string) error {
 	entries, err := notebookStatus(ctx, dir)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
-		if !strings.HasPrefix(entry.path, notebookPagesDir+"/") {
+		if !strings.HasPrefix(entry.path, notebookPagesDir+"/") && !strings.HasPrefix(entry.path, SourcesDir+"/") {
 			return ErrDirty
 		}
 	}

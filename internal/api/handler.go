@@ -1177,7 +1177,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" {
+		if name != "repository" && name != "task" && name != "agent" && name != "sources" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -1204,6 +1204,10 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	if !h.repositoryAllowed(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	if message := h.notebookSourcesError(request); message != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", message)
 		return
 	}
 	admit := threadStore.AdmitThreadAs

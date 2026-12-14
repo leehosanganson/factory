@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -250,6 +251,8 @@ type notebookRoute struct {
 	working bool
 	// download is set for the notebook's zip of its pages.
 	download bool
+	// sources is set for the list of files in the notebook's sources folder.
+	sources bool
 }
 
 // notebookResultActions are the actions on a result, after its review route.
@@ -271,6 +274,8 @@ func parseNotebookRoute(path string) (notebookRoute, bool) {
 		return notebookRoute{name: parts[0]}, true
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "download":
 		return notebookRoute{name: parts[0], download: true}, true
+	case len(parts) == 2 && parts[0] != "" && parts[1] == "sources":
+		return notebookRoute{name: parts[0], sources: true}, true
 	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
 		return notebookRoute{name: parts[0], file: parts[2]}, true
 	case len(parts) == 4 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history":
@@ -296,7 +301,7 @@ func notebookRouteAllowed(path, method string) bool {
 		return method == http.MethodGet || method == http.MethodPost
 	case route.working:
 		return method == http.MethodGet
-	case route.download:
+	case route.download, route.sources:
 		return method == http.MethodGet
 	case route.result != "" && route.resultAction == "":
 		return method == http.MethodGet
@@ -341,6 +346,15 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 	}
 	if route.download {
 		h.downloadNotebook(w, r, route.name)
+		return
+	}
+	if route.sources {
+		data, ok := h.awaitNotebookCall(w, r, "list_sources", route.name, map[string]string{})
+		if !ok {
+			return
+		}
+		// The folder is named as the launcher shows it, so the page can say where to put source files.
+		writeNotebookAnswer(w, withReviewField(data, "folder", path.Join(h.folders.display, route.name, projectsfolder.SourcesDir)))
 		return
 	}
 	if route.file == "" {

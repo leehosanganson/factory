@@ -77,6 +77,8 @@ type folderRegistry struct {
 	resultOrder []string
 	// display is the folder as the launcher shows it, such as ~/.factory/projects. Empty when unset.
 	display string
+	// notebookSources is set when the Worker that sent the latest report can give a hand-off its sources.
+	notebookSources bool
 }
 
 var bareFolderName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -113,6 +115,13 @@ func newFolderRegistry(now func() time.Time) *folderRegistry {
 		display = "projects"
 	}
 	return &folderRegistry{now: now, results: map[string]*FolderResult{}, display: display}
+}
+
+// takesSources reports whether the Worker behind the latest folder report can give a hand-off its sources.
+func (f *folderRegistry) takesSources() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.notebookSources
 }
 
 // recordResultLocked keeps the newest results and drops the oldest past the cap.
@@ -192,6 +201,8 @@ type folderSyncRequest struct {
 	Results   []folderResultDTO `json:"results"`
 	// Published lists job results the Worker stored in a project since its last sync.
 	Published []folderPublishedDTO `json:"published,omitempty"`
+	// NotebookSources is set by a Worker that copies a hand-off's sources for the agent.
+	NotebookSources bool `json:"notebook_sources,omitempty"`
 }
 
 // folderPublishedDTO names a job whose result is now a branch in a project.
@@ -230,6 +241,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	f.reportedAt = now
 	f.projects = req.Projects
 	f.truncated = req.Truncated
+	f.notebookSources = req.NotebookSources
 	for _, published := range req.Published {
 		short := published.JobID[:8]
 		f.recordResultLocked(short, FolderResult{Project: published.Project, Branch: "factory/" + short})

@@ -895,6 +895,81 @@ function SeveralQuestions({ boxText, onUse, onStop }: { boxText: string; onUse: 
   );
 }
 
+// NotebookSource is one file in the notebook's sources folder that an agent can be given; a skipped one has a reason instead.
+type NotebookSource = { file: string; size: number };
+type SkippedSource = { file: string; problem: string };
+type SourceListing = { sources: NotebookSource[]; skipped: SkippedSource[]; truncated: boolean; folder: string };
+// maxSources matches the most sources one hand-off may name, and maxListedSources the most entries a list looks at.
+const maxSources = 10;
+const maxListedSources = 200;
+const sourcesHelp = 'The agent reads the files you choose and names the file and the page or section for each fact it takes from them. Chosen files are sent to the AI service with your request.';
+const sourcesKinds = `PDF, text, Markdown or CSV, up to 20 MB each, ${maxSources} per hand-off.`;
+const sourcesFailure = "Factory couldn't list this notebook's source files. You can still send the request without them.";
+
+function sizeWords(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// SourcePicker lists the files in the notebook's sources folder, so the person can choose which ones the agent uses and cites.
+// It says where the folder is, which files work, and why each file that can't be used is left out.
+function SourcePicker({ name, picked, onPick, disabled }: { name: string; picked: string[]; onPick: (files: string[]) => void; disabled: boolean }) {
+  const [listing, setListing] = useState<SourceListing>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    notebookCall<Partial<SourceListing>>(`/${encodeURIComponent(name)}/sources`)
+      .then((value) => { if (active) setListing({ sources: value.sources ?? [], skipped: value.skipped ?? [], truncated: value.truncated === true, folder: value.folder ?? '' }); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [name]);
+  const full = picked.length >= maxSources;
+  function toggle(file: string, checked: boolean) {
+    onPick(checked ? [...picked, file] : picked.filter((item) => item !== file));
+  }
+  const where = listing?.folder
+    ? <>To add files, put them in the sources folder inside this notebook's folder (<code>{listing.folder.split('/').map((part, index) => <span key={index}>{index > 0 && <>/<wbr /></>}{part}</span>)}</code>). Reopen this panel to see new files.</>
+    : "To add files, put them in the sources folder inside this notebook's folder. Reopen this panel to see new files.";
+  return (
+    <fieldset className="hand-sources" aria-describedby="hand-sources-help">
+      <legend>Sources (optional)</legend>
+      <p id="hand-sources-help" className="muted">{sourcesHelp}</p>
+      {failed && <p className="muted">{sourcesFailure}</p>}
+      {listing && <p className="muted">{where}</p>}
+      {listing && <p className="muted">{sourcesKinds}</p>}
+      {!failed && !listing && <p className="muted" role="status">Loading the source files…</p>}
+      {listing && listing.sources.length === 0 && <p>No files to choose yet.</p>}
+      {listing && listing.sources.length > 0 && (
+        <ul className="hand-source-list">
+          {listing.sources.map((source) => {
+            const checked = picked.includes(source.file);
+            return (
+              <li key={source.file}>
+                <label className="hand-source">
+                  <input type="checkbox" checked={checked} disabled={disabled || (full && !checked)} onChange={(event) => toggle(source.file, event.target.checked)} />
+                  <span className="hand-source-name">{source.file}</span>
+                  <span className="muted">{sizeWords(source.size)}</span>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {full && <p className="muted">You can choose up to {maxSources} sources.</p>}
+      {listing && listing.skipped.length > 0 && (
+        <div className="hand-sources-skipped">
+          <p className="muted">{listing.skipped.length === 1 ? "This file can't be used:" : "These files can't be used:"}</p>
+          <ul aria-label="Files that can't be used">
+            {listing.skipped.map((item) => <li key={item.file} className="muted"><span className="hand-source-name">{item.file}</span> — {item.problem}</li>)}
+          </ul>
+        </div>
+      )}
+      {listing?.truncated && <p className="muted">Only {maxListedSources} files in the sources folder are shown.</p>}
+    </fieldset>
+  );
+}
+
 // HandToAgent asks for one job on this notebook. Its text stays in the page until it is sent or the person cancels.
 // With a highlight, the form is in selection mode: the highlighted words are shown read-only and the request
 // names them. Without one, the form asks for work on the whole page.
@@ -912,6 +987,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [sources, setSources] = useState<string[]>([]);
   // The key stays the same while the same request is retried, so a send whose reply was lost does not
   // queue a second job. A changed request gets a new key.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -936,7 +1012,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   async function submit(event: FormEvent) {
     event.preventDefault();
     const task = highlight ? selectionTask({ instruction, highlight }) : instruction;
-    const body = { repository: name, task };
+    const body = sources.length ? { repository: name, task, sources } : { repository: name, task };
     const fingerprint = JSON.stringify(body);
     if (!attempt.current || attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
     const key = attempt.current.key;
@@ -991,6 +1067,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
         {!highlight && several && (
           <SeveralQuestions boxText={text} onUse={(instruction) => { onText(instruction); setSeveral(false); area.current?.focus(); }} onStop={() => { returnFocus.current = true; setSeveral(false); }} />
         )}
+        <SourcePicker name={name} picked={sources} onPick={setSources} disabled={busy} />
         {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
         {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
         {error && <p role="alert" className="notebook-error">{error}</p>}
@@ -1529,7 +1606,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
 // submitter sees one line and no request is sent.
 type ReviewRegion = { before_start: number; before_end: number; after_start: number; after_end: number; before: string; after: string };
 type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: ReviewRegion[] };
-type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string }; combine_job?: string };
+type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string }; combine_job?: string; sources?: string[] };
 // Keep, Discard and Restore each send one request. Combine starts an agent job; the three choices settle the result by hand.
 type ReviewAction = 'keep' | 'keep-rest' | 'discard' | 'restore' | 'combine' | 'mine' | 'factory' | 'both';
 type ReviewOutcome = '' | 'kept' | 'discarded' | 'restored' | 'settled' | 'superseded';
@@ -1615,6 +1692,35 @@ const discardedWords = 'Discarded. These changes are not in your notebook.';
 const restoredWords = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
 const clashLead = "Your pages changed while Factory was working, so these changes can't be kept as they are. Combine them into one page you can review, or discard Factory's changes.";
 const staleWords = 'These pages changed after this was kept, so nothing was restored. Open History on each page to choose a version:';
+
+// namesFile reports whether text names file on its own, not as part of a longer name such as data.md for a.md.
+function namesFile(text: string, file: string): boolean {
+  for (let at = text.indexOf(file); at >= 0; at = text.indexOf(file, at + 1)) {
+    const before = text[at - 1] ?? '';
+    const after = text[at + file.length] ?? '';
+    if (!/[A-Za-z0-9_.-]/.test(before) && !/[A-Za-z0-9_-]/.test(after)) return true;
+  }
+  return false;
+}
+
+// ReviewSources names the source files the hand-off gave the agent, and says whether the changed text names each one.
+function ReviewSources({ sources, pages }: { sources: string[]; pages: ReviewPage[] }) {
+  const after = pages.flatMap((page) => page.regions.map((region) => region.after)).join('\n');
+  return (
+    <div className="review-sources">
+      <p className="review-caption">Sources you gave the agent:</p>
+      <ul aria-label="Sources you gave the agent">
+        {sources.map((file) => (
+          <li key={file}>
+            <span className="hand-source-name">{file}</span>{' '}
+            <span className="muted">{namesFile(after, file) ? '(named in these changes)' : '(not named in these changes)'}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="muted">Named means the file name appears in the changed text.</p>
+    </div>
+  );
+}
 
 // pageFile is the page's file name, such as plan.md, from a path such as pages/plan.md.
 function pageFile(path: string): string {
@@ -1943,6 +2049,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         </div>
       )}
       {noticeText && <p role="status" tabIndex={-1} data-outcome className="review-notice">{noticeText}</p>}
+      {review.sources && review.sources.length > 0 && <ReviewSources sources={review.sources} pages={review.pages} />}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
       {review.pages.length > 0 && !closed && !kept && !combining && <p className="review-summary">{reviewSummaryWords(review.pages)}</p>}
       {review.pages.length === 0 && <p className="empty">No pages changed.</p>}

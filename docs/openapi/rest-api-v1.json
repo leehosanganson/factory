@@ -1482,6 +1482,7 @@
           "git_projects": { "type": "boolean", "description": "Worker can clone public https Git link projects into a private copy. Only such a claim carries a git_project, which has no token and no publication policy." },
           "folder_projects": { "type": "boolean", "description": "Worker has the projects folder mounted and can run jobs in its version-controlled projects. Only such a claim carries a folder_project, which names the project by alias and has no token, no zip and no publication policy." },
           "checks_presets": { "type": "boolean", "description": "Worker understands checks_preset and checks the project with its saved preset. Without this flag the claim carries no checks_preset, so an older Worker never receives a field it rejects." },
+          "notebook_sources": { "type": "boolean", "description": "Worker copies a notebook hand-off's sources into the agent's workspace. A claim without this flag never receives a job with sources: the Controller fails that job and answers 204, so an older Worker never runs a hand-off without its sources." },
           "claim_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Worker-generated idempotency identity for this claim request. Retry an ambiguous request with the same ID and exact repository alias set." },
           "worker_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
           "boot_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Fresh Worker process identity." },
@@ -1539,7 +1540,8 @@
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Configured repository alias, not a path." },
           "task": { "type": "string", "maxLength": 262144, "x-maxBytes": 262144, "description": "UTF-8 task text bounded to 256 KiB by byte length." },
           "issue": { "type": "integer", "minimum": 1 },
-          "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" }
+          "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" },
+          "sources": { "type": "array", "maxItems": 10, "items": { "type": "string" }, "description": "File names in the notebook's sources/ folder that a notebook hand-off gives the agent. Sent only to a Worker that claimed with notebook_sources." }
         }
       },
       "RemoteWorkerAttempt": {
@@ -1718,7 +1720,8 @@
         "properties": {
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Operator-configured repository alias; not a URL or filesystem path." },
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
-          "agent": { "$ref": "#/components/schemas/AgentName" }
+          "agent": { "$ref": "#/components/schemas/AgentName" },
+          "sources": { "type": "array", "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "minLength": 5, "maxLength": 79, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}\\.([Pp][Dd][Ff]|[Tt][Xx][Tt]|[Mm][Dd]|[Cc][Ss][Vv])$" }, "description": "Optional, for a ready notebook in the projects folder only: file names in the notebook's sources/ folder that the agent is given to read and cite. Names that look like secrets are refused. The Worker checks each file again before the agent starts, and a missing or unusable file fails the job." }
         }
       },
       "AgentName": {

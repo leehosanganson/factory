@@ -162,7 +162,7 @@ func TestNotebookHandOffPromptHasNoAskInstruction(t *testing.T) {
 	if finished.Status != restjobs.StatusSucceeded {
 		t.Fatalf("hand-off status = %s", finished.Status)
 	}
-	if want := notebookTaskPrompt(notebookCombineTestJobID, "Draft the kitchen section"); runner.prompt != want {
+	if want := notebookTaskPrompt(notebookCombineTestJobID, "Draft the kitchen section", nil); runner.prompt != want {
 		t.Fatalf("prompt = %q, want the notebook preamble and request only", runner.prompt)
 	}
 }

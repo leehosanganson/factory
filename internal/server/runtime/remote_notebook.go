@@ -202,6 +202,12 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			dtos = append(dtos, notebookPageFor(page))
 		}
 		return json.Marshal(map[string]any{"pages": dtos, "truncated": list.Truncated, "skipped": list.Skipped})
+	case "list_sources":
+		list, err := folder.ListSources(ctx, call.Notebook)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"sources": list.Sources, "truncated": list.Truncated, "skipped": list.Skipped})
 	case "read_page":
 		var args struct {
 			Path string `json:"path"`
@@ -443,6 +449,8 @@ func notebookMessage(err error) (string, string) {
 		return "changes_clash", projectsfolder.ErrChangesClash.Error()
 	case errors.Is(err, projectsfolder.ErrPagesChangedSince):
 		return "pages_changed", projectsfolder.ErrPagesChangedSince.Error()
+	case errors.Is(err, projectsfolder.ErrSourceUnsupported):
+		return "unsupported", projectsfolder.ErrSourceUnsupported.Error()
 	case errors.Is(err, projectsfolder.ErrNotFound):
 		return "not_found", "This notebook was not found."
 	case errors.Is(err, projectsfolder.ErrDirty):

@@ -109,7 +109,7 @@ func TestNotebookJobPromptCarriesPreambleAndShortID(t *testing.T) {
 		t.Fatalf("prompts = %d, want 1", len(runner.prompts))
 	}
 	prompt := runner.prompts[0]
-	if prompt != notebookTaskPrompt(notebookTestJobID, "Draft the kitchen section") {
+	if prompt != notebookTaskPrompt(notebookTestJobID, "Draft the kitchen section", nil) {
 		t.Fatalf("prompt is not the notebook preamble plus the task:\n%s", prompt)
 	}
 	if !strings.Contains(prompt, "pages/0000000a-<short-name>.md") || !strings.Contains(prompt, "at most 60 characters") {

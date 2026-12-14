@@ -48,13 +48,15 @@ type remoteWorkerClient struct {
 	bootID      string
 	// checksPresetsRejected records that the Controller rejected checks_presets, so later claims omit it.
 	checksPresetsRejected atomic.Bool
-	repositories          []string
-	threadSessions        bool
-	secret                string
-	client                *http.Client
-	requireCredentials    bool
-	publisher             restprovider.Publisher
-	publicationConfig     restserver.ProviderConfig
+	// notebookSourcesRejected records that the Controller rejected notebook_sources, so later claims and syncs omit it.
+	notebookSourcesRejected atomic.Bool
+	repositories            []string
+	threadSessions          bool
+	secret                  string
+	client                  *http.Client
+	requireCredentials      bool
+	publisher               restprovider.Publisher
+	publicationConfig       restserver.ProviderConfig
 	// githubProjects advertises that this Worker clones connected projects.
 	githubProjects bool
 	// gitProjects advertises that this Worker copies public link projects.
@@ -82,6 +84,7 @@ type remoteWorkerJob struct {
 			URL              string `json:"url"`
 			Title            string `json:"title"`
 		} `json:"issue_provenance,omitempty"`
+		Sources []string `json:"sources,omitempty"`
 	} `json:"request"`
 }
 type remoteWorkerAttempt struct {
@@ -253,12 +256,22 @@ func (c *remoteWorkerClient) credentialReadiness() *bool {
 func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorkerClaim, error) {
 	var claim remoteWorkerClaim
 	sendPresets := !c.checksPresetsRejected.Load()
-	status, err := c.postClaim(ctx, id, sendPresets, &claim)
+	sendSources := c.folderProjects && !c.notebookSourcesRejected.Load()
+	status, err := c.postClaim(ctx, id, sendPresets, sendSources, &claim)
+	if err != nil && sendSources && status == http.StatusBadRequest {
+		// A Controller from before notebook sources rejects notebook_sources the same way. Retry once
+		// without it; such a Controller never admits a hand-off with sources.
+		claim = remoteWorkerClaim{}
+		status, err = c.postClaim(ctx, id, sendPresets, false, &claim)
+		if err == nil {
+			c.notebookSourcesRejected.Store(true)
+		}
+	}
 	if err != nil && sendPresets && status == http.StatusBadRequest {
 		// An older Controller decodes claims strictly and rejects checks_presets with a 400 before
 		// it makes any claim. Retry once without the field, and send no presets from now on.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, false, &claim)
+		status, err = c.postClaim(ctx, id, false, false, &claim)
 		if err == nil {
 			c.checksPresetsRejected.Store(true)
 		}
@@ -275,21 +288,23 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	return c.validateClaim(&claim)
 }
 
-// postClaim sends one claim request. checksPresets controls whether the request advertises the checks_presets capability.
-func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets bool, claim *remoteWorkerClaim) (int, error) {
+// postClaim sends one claim request. checksPresets and notebookSources control whether the request advertises
+// the checks_presets and notebook_sources capabilities.
+func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources bool, claim *remoteWorkerClaim) (int, error) {
 	return c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
-		ClaimID        string    `json:"claim_id"`
-		WorkerID       string    `json:"worker_id"`
-		BootID         string    `json:"boot_id"`
-		Repositories   []string  `json:"repositories"`
-		ThreadSessions bool      `json:"thread_sessions,omitempty"`
-		ExecutionReady *bool     `json:"execution_ready,omitempty"`
-		GitHubProjects bool      `json:"github_projects,omitempty"`
-		GitProjects    bool      `json:"git_projects,omitempty"`
-		FolderProjects bool      `json:"folder_projects,omitempty"`
-		ReadyAgents    *[]string `json:"ready_agents,omitempty"`
-		ChecksPresets  bool      `json:"checks_presets,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets}, claim)
+		ClaimID         string    `json:"claim_id"`
+		WorkerID        string    `json:"worker_id"`
+		BootID          string    `json:"boot_id"`
+		Repositories    []string  `json:"repositories"`
+		ThreadSessions  bool      `json:"thread_sessions,omitempty"`
+		ExecutionReady  *bool     `json:"execution_ready,omitempty"`
+		GitHubProjects  bool      `json:"github_projects,omitempty"`
+		GitProjects     bool      `json:"git_projects,omitempty"`
+		FolderProjects  bool      `json:"folder_projects,omitempty"`
+		ReadyAgents     *[]string `json:"ready_agents,omitempty"`
+		ChecksPresets   bool      `json:"checks_presets,omitempty"`
+		NotebookSources bool      `json:"notebook_sources,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources}, claim)
 }
 
 // validateClaim checks a claim the Controller returned.

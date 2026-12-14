@@ -25,6 +25,8 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		{"/ui/api/v1/folder/notebooks/house/pages", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/download", http.MethodGet, true},
 		{"/ui/api/v1/folder/notebooks/house/download", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/sources", http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks/house/sources", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/download/extra", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks//download", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodGet, true},
