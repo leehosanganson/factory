@@ -29,7 +29,7 @@ https://localhost, https://{$FACTORY_UI_HOSTNAME:localhost} {
 		# The app lives at /ui/, the manifest's scope, so browsers offer to install it from there.
 		@entry path / /ui
 		redir @entry /ui/
-		@index path /ui/
+		@index path /ui/ /ui/invite
 		handle @index {
 			root * /srv/factory
 			rewrite * /index.html

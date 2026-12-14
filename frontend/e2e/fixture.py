@@ -66,6 +66,8 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "PUT" and re.fullmatch(r"/ui/api/v1/intake/[A-Za-z0-9_.-]+", path) and not parsed.query
             or self.command == "GET" and path == "/ui/api/v1/teammates" and not parsed.query
             or self.command == "POST" and path in ("/ui/api/v1/teammates", "/ui/api/v1/teammates/reset", "/ui/api/v1/teammates/remove", "/ui/api/v1/account/password") and not parsed.query
+            or self.command == "GET" and path in ("/ui/invite", "/ui/api/v1/invites") and not parsed.query
+            or self.command == "POST" and path in ("/ui/api/v1/invites", "/ui/api/v1/invites/revoke", "/ui/api/v1/invites/check", "/ui/api/v1/invites/accept") and not parsed.query
         )
         if not allowed:
             self.send_error(404)
