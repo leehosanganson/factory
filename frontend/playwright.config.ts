@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os';
 const frontendDir = resolve(import.meta.dirname);
 const runtimeDir = mkdtempSync(resolve(tmpdir(), 'factory-dashboard-playwright-'));
 const runtimeFile = resolve(runtimeDir, 'dashboard-runtime.json');
-const port = 47000 + Math.floor(Math.random() * 15000);
+// The port sits below the ephemeral ranges of Linux (32768-60999), macOS and Windows (49152-65535). The
+// fixture's own servers and outgoing connections take ephemeral ports, so a port drawn from those ranges
+// was sometimes already in use when the fixture started.
+const port = 20000 + Math.floor(Math.random() * 12000);
 const fixture = resolve(frontendDir, 'e2e/fixture.py');
 const binary = resolve(frontendDir, '../bin/factory');
 
