@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+import html
 import http.client
 import http.server
 import json
@@ -20,7 +22,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 
 class ProxyServer(http.server.ThreadingHTTPServer):
@@ -70,6 +72,10 @@ class Proxy(http.server.BaseHTTPRequestHandler):
             or self.command == "POST" and path in ("/ui/login/code", "/ui/api/v1/account/two-step/start", "/ui/api/v1/account/two-step/enable", "/ui/api/v1/account/two-step/disable", "/ui/api/v1/account/two-step/recovery-codes") and not parsed.query
             or self.command == "GET" and path in ("/ui/invite", "/ui/api/v1/invites") and not parsed.query
             or self.command == "POST" and path in ("/ui/api/v1/invites", "/ui/api/v1/invites/revoke", "/ui/api/v1/invites/check", "/ui/api/v1/invites/accept") and not parsed.query
+            or self.command == "POST" and re.fullmatch(r"/ui/sign-in/(google|github)/start", path) and not parsed.query
+            or self.command == "GET" and re.fullmatch(r"/ui/sign-in/(google|github)/callback", path) and re.fullmatch(r"[A-Za-z0-9_.%=&+-]*", parsed.query)
+            or self.command == "GET" and path == "/ui/api/v1/account/sign-in" and not parsed.query
+            or self.command == "POST" and path in ("/ui/api/v1/account/sign-in/link", "/ui/api/v1/account/sign-in/unlink") and not parsed.query
         )
         if not allowed:
             self.send_error(404)
@@ -106,6 +112,131 @@ class Proxy(http.server.BaseHTTPRequestHandler):
     do_POST = forward
     do_PATCH = forward
     do_DELETE = forward
+
+    def log_message(self, *_args: object) -> None:
+        pass
+
+
+def b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+class FakeSignInProvider(http.server.BaseHTTPRequestHandler):
+    """A stand-in for Google and GitHub sign-in, used only by the provider sign-in browser tests.
+
+    Its pages let the test choose who signs in; its token endpoint checks the PKCE verifier, and
+    Google's ID token is signed with a disposable RSA key through the openssl command.
+    """
+
+    protocol_version = "HTTP/1.1"
+    origin = ""
+    key_file = Path()
+    modulus = b""
+    clients: dict[str, tuple[str, str]] = {}
+    # Who can sign in at each provider: (subject or numeric ID, email or login).
+    people = {
+        "google": [("google-operator", "operator@example.com"), ("google-newcomer", "newcomer@example.com")],
+        "github": [("9001", "octo-operator"), ("9002", "octo-newcomer")],
+    }
+    pending: dict[str, dict[str, str]] = {}
+    grants: dict[str, dict[str, str]] = {}
+    tokens: dict[str, tuple[str, str]] = {}
+    lock = threading.Lock()
+
+    def reply(self, status: int, body: bytes, content_type: str, extra: dict[str, str] | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def reply_json(self, status: int, value: object) -> None:
+        self.reply(status, json.dumps(value).encode(), "application/json")
+
+    def form(self) -> dict[str, str]:
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0"))).decode()
+        return {key: values[0] for key, values in parse_qs(body).items() if len(values) == 1}
+
+    def do_GET(self) -> None:
+        parsed = urlsplit(self.path)
+        provider, _, action = parsed.path.strip("/").partition("/")
+        if provider not in self.clients:
+            self.reply(404, b"", "text/plain")
+            return
+        if action == "authorize":
+            query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
+            client_id, _ = self.clients[provider]
+            if query.get("client_id") != client_id or query.get("response_type") != "code" or query.get("code_challenge_method") != "S256" or not query.get("state") or not query.get("code_challenge") or not query.get("redirect_uri", "").startswith("https://") or provider == "google" and not query.get("nonce"):
+                self.reply(400, b"bad authorization request", "text/plain")
+                return
+            request = secrets.token_urlsafe(16)
+            with self.lock:
+                self.pending[request] = query
+            name = "Google" if provider == "google" else "GitHub"
+            choices = "".join(
+                f'<button name="who" value="{index}">{html.escape(label)}</button>' for index, (_, label) in enumerate(self.people[provider])
+            )
+            page = (
+                f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Fake {name} sign-in</title></head>'
+                f'<body><main><h1>Fake {name}: choose an account</h1><p>Factory browser test stand-in.</p>'
+                f'<form method="post" action="/{provider}/approve"><input type="hidden" name="request" value="{request}">{choices}</form></main></body></html>'
+            )
+            self.reply(200, page.encode(), "text/html; charset=utf-8")
+        elif action == "keys" and provider == "google":
+            self.reply_json(200, {"keys": [{"kty": "RSA", "kid": "fixture-key", "alg": "RS256", "use": "sig", "n": b64url(self.modulus), "e": "AQAB"}]})
+        elif action == "user" and provider == "github":
+            with self.lock:
+                person = self.tokens.get(self.headers.get("Authorization", "").removeprefix("Bearer "))
+            if person is None:
+                self.reply_json(401, {"message": "Bad credentials"})
+                return
+            self.reply_json(200, {"id": int(person[0]), "login": person[1], "email": None})
+        else:
+            self.reply(404, b"", "text/plain")
+
+    def do_POST(self) -> None:
+        provider, _, action = urlsplit(self.path).path.strip("/").partition("/")
+        if provider not in self.clients:
+            self.reply(404, b"", "text/plain")
+            return
+        form = self.form()
+        if action == "approve":
+            with self.lock:
+                request = self.pending.pop(form.get("request", ""), None)
+            if request is None or form.get("who") not in ("0", "1"):
+                self.reply(400, b"unknown request", "text/plain")
+                return
+            subject, label = self.people[provider][int(form["who"])]
+            code = secrets.token_urlsafe(24)
+            with self.lock:
+                self.grants[code] = {"provider": provider, "challenge": request["code_challenge"], "nonce": request.get("nonce", ""), "redirect_uri": request["redirect_uri"], "subject": subject, "label": label}
+            target = request["redirect_uri"] + "?" + urlencode({"code": code, "state": request["state"]})
+            self.reply(303, b"", "text/plain", {"Location": target})
+        elif action == "token":
+            client_id, client_secret = self.clients[provider]
+            with self.lock:
+                grant = self.grants.pop(form.get("code", ""), None)
+            verifier = hashlib.sha256(form.get("code_verifier", "").encode()).digest()
+            if form.get("client_id") != client_id or form.get("client_secret") != client_secret or grant is None or grant["provider"] != provider or form.get("redirect_uri") != grant["redirect_uri"] or b64url(verifier) != grant["challenge"]:
+                self.reply_json(400, {"error": "invalid_grant"})
+                return
+            if provider == "github":
+                token = secrets.token_urlsafe(24)
+                with self.lock:
+                    self.tokens[token] = (grant["subject"], grant["label"])
+                self.reply_json(200, {"access_token": token, "token_type": "bearer"})
+                return
+            now = int(time.time())
+            header = b64url(json.dumps({"alg": "RS256", "kid": "fixture-key", "typ": "JWT"}).encode())
+            claims = b64url(json.dumps({"iss": f"{self.origin}/google", "aud": client_id, "azp": client_id, "sub": grant["subject"], "email": grant["label"], "email_verified": True, "nonce": grant["nonce"], "iat": now, "exp": now + 600}).encode())
+            signed = f"{header}.{claims}"
+            signature = subprocess.run(["openssl", "dgst", "-sha256", "-sign", str(self.key_file)], input=signed.encode(), capture_output=True, check=True).stdout
+            self.reply_json(200, {"access_token": secrets.token_urlsafe(24), "id_token": f"{signed}.{b64url(signature)}", "token_type": "Bearer"})
+        else:
+            self.reply(404, b"", "text/plain")
 
     def log_message(self, *_args: object) -> None:
         pass
@@ -221,6 +352,33 @@ def main() -> int:
             server_key_file.chmod(0o600)
             config["web_ui"]["model_key_secret_file"] = str(server_key_file)
             setup_environment = {"FACTORY_ADMIN_USERNAME": "operator", "FACTORY_ADMIN_PASSWORD_FILE": str(admin_password_file)}
+        fake_provider: ProxyServer | None = None
+        if os.environ.get("FACTORY_E2E_SIGN_IN_PROVIDERS") == "1":
+            # Google and GitHub sign-in, pointed at a fake provider on this computer; it needs the setup-directory fixture.
+            if os.environ.get("FACTORY_E2E_SETUP_DIR") != "1":
+                raise SystemExit("FACTORY_E2E_SIGN_IN_PROVIDERS=1 needs FACTORY_E2E_SETUP_DIR=1")
+            providers = {}
+            for name in ("google", "github"):
+                client_secret = secrets.token_urlsafe(24)
+                secret_file = root / f"{name}-client-secret"
+                secret_file.write_text(client_secret + "\n")
+                secret_file.chmod(0o600)
+                client_id = f"factory-e2e-{name}"
+                FakeSignInProvider.clients[name] = (client_id, client_secret)
+                providers[name] = {"client_id": client_id, "client_secret_file": str(secret_file)}
+            config["web_ui"]["sign_in_providers"] = providers
+            signing_key = root / "fake-provider-key.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048", "-out", str(signing_key)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            modulus = subprocess.run(["openssl", "rsa", "-in", str(signing_key), "-noout", "-modulus"], check=True, capture_output=True, text=True).stdout.strip()
+            FakeSignInProvider.key_file = signing_key
+            FakeSignInProvider.modulus = bytes.fromhex(modulus.removeprefix("Modulus="))
+            fake_provider = ProxyServer(("127.0.0.1", 0), FakeSignInProvider)
+            if fake_provider.server_address[1] in (args.port, server_port):
+                raise RuntimeError("the fake sign-in provider took a port the test server needs; run again")
+            fake_provider.daemon_threads = True
+            FakeSignInProvider.origin = f"http://127.0.0.1:{fake_provider.server_address[1]}"
+            threading.Thread(target=fake_provider.serve_forever, daemon=True).start()
+            setup_environment["FACTORY_SIGN_IN_TEST_ORIGIN"] = FakeSignInProvider.origin
         config_path = root / "server.json"
         config_path.write_text(json.dumps(config))
         config_path.chmod(0o600)
@@ -327,6 +485,9 @@ def main() -> int:
             if proxy is not None:
                 proxy.shutdown()
                 proxy.server_close()
+            if fake_provider is not None:
+                fake_provider.shutdown()
+                fake_provider.server_close()
             if proxy_thread is not None:
                 proxy_thread.join(timeout=5)
             if process.poll() is None:

@@ -17,6 +17,7 @@ import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
 import { SignInCode, TwoStepSettings } from './two-step';
+import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
 import { ChoosePasswordPage } from './choose-password';
 import { InvitePage } from './invite';
 import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
@@ -45,7 +46,7 @@ import { ResultDestination } from './result-destination';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import './style.css';
 
-type Session = { repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; must_change_password?: boolean; sign_in_off?: boolean; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
+type Session = { repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; must_change_password?: boolean; sign_in_off?: boolean; sign_in_providers?: string[]; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
 type Job = { interrupted?: boolean; agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
@@ -480,9 +481,12 @@ function App() {
   const [username, setUsername] = useState('');
   const loginGeneration = useRef(0);
   const [loginPending, setLoginPending] = useState(false);
-  const [loginError, setLoginError] = useState('');
+  // A Google or GitHub sign-in comes back to the page with its outcome, which can be the second step still to do.
+  const [loginError, setLoginError] = useState(() => signInOutcome().message);
   // secondStep is set when the password was right and the account also needs a code from its authenticator app.
-  const [secondStep, setSecondStep] = useState(false);
+  const [secondStep, setSecondStep] = useState(() => signInOutcome().secondStep);
+  const [providerPending, setProviderPending] = useState('');
+  const clearProviderPending = useCallback(() => setProviderPending(''), []);
   const [notice, setNoticeText] = useState('');
   const [setupNotice, setSetupNotice] = useState(() => setupOutcome().signedIn ? setupOutcome().message : '');
   const [loginHint, setLoginHint] = useState(() => setupOutcome().signedIn ? '' : setupOutcome().message);
@@ -811,6 +815,12 @@ function App() {
     } catch (error) { if (mounted.current && loginGeneration.current === generation) setLoginError((error as Error).message); }
     finally { if (mounted.current && loginGeneration.current === generation) setLoginPending(false); }
   }
+  async function providerSignIn(provider: string) {
+    setProviderPending(provider); setLoginError(''); setLoginHint('');
+    const refused = await startProviderSignIn(provider, { purpose: 'sign-in' });
+    if (!refused || !mounted.current) return;
+    setProviderPending(''); setLoginError(refused.message);
+  }
   // A password change keeps this session, so the page reads the full session again instead of signing in.
   async function finishPasswordChange() {
     try {
@@ -828,7 +838,7 @@ function App() {
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++; scheduleGeneration.current++;
-      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login }); setNotebookFirst(false); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers }); setNotebookFirst(false); setDetail(null); setNotifications([]); setThread(null); setThreadReads([]); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules([]); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null; scheduleAttempt.current = null; scheduleKey.current = ''; admissionAttempt.current = null; setAdmissionPending(false);
     }
@@ -1128,6 +1138,7 @@ function App() {
                 Sign in
               </button>
             </form>
+            <ProviderButtons providers={session.sign_in_providers ?? []} pending={providerPending} onChoose={(provider) => void providerSignIn(provider)} onBack={clearProviderPending} />
             <p className="error" role="alert">
               {loginError}
             </p>
@@ -1249,7 +1260,7 @@ function App() {
     </FolderProjectsContext.Provider>
   );
   if (current === 'digest') return frame(<WeeklyDigest />);
-  if (current === 'account') return frame(<TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} />);
+  if (current === 'account') return frame(<><TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={goalHash} setup={{ role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);

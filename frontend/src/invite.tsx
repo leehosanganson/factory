@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
+import { ProviderButtons, inviteLanding, inviteOutcomeMessages, startProviderSignIn } from './sign-in-providers';
 
 // The token travels in the address's fragment (#...), which browsers never send to a server or in a Referer header.
 // The page posts it in a request body, so it stays out of every request line and access log.
@@ -20,7 +21,7 @@ const friendly: Record<string, string> = {
 type Field = 'username' | 'password' | 'confirm';
 type FieldError = { field: Field; message: string } | null;
 
-type State = { step: 'checking' } | { step: 'ready'; expiresAt: string } | { step: 'invalid' } | { step: 'blocked'; message: string };
+type State = { step: 'checking' } | { step: 'ready'; expiresAt: string; providers: string[] } | { step: 'invalid' } | { step: 'blocked'; message: string };
 
 async function post(path: string, body: unknown) {
   const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body) });
@@ -46,18 +47,24 @@ function Frame({ children }: { children: ReactNode }) {
   </>;
 }
 
-// InvitePage lets a person with an invite link choose their own username and password, then signs them in.
+// Read once when the page loads: a Google or GitHub accept comes back here only when it did not work.
+const landing = inviteLanding();
+
+// InvitePage lets a person with an invite link choose their own username and
+// password, or a linked Google or GitHub account, then signs them in.
 export function InvitePage() {
-  const [token] = useState(() => window.location.hash.replace(/^#/, ''));
+  const token = landing.token;
   const [state, setState] = useState<State>(() => token ? { step: 'checking' } : { step: 'invalid' });
   const [attempt, setAttempt] = useState(0);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   // fieldError belongs to one field and shows under it; error is for the whole form (rate limit, network).
-  const [fieldError, setFieldError] = useState<FieldError>(null);
-  const [error, setError] = useState('');
+  const [fieldError, setFieldError] = useState<FieldError>(() => landing.outcome === 'username' ? { field: 'username', message: inviteOutcomeMessages.username } : null);
+  const [error, setError] = useState(() => landing.outcome === 'username' ? '' : inviteOutcomeMessages[landing.outcome] || '');
   const [busy, setBusy] = useState(false);
+  const [providerPending, setProviderPending] = useState('');
+  const clearProviderPending = useCallback(() => setProviderPending(''), []);
   const usernameField = useRef<HTMLInputElement>(null);
   const passwordField = useRef<HTMLInputElement>(null);
   const confirmField = useRef<HTMLInputElement>(null);
@@ -70,7 +77,7 @@ export function InvitePage() {
       try {
         const { response, value, code } = await post('/ui/api/v1/invites/check', { token });
         if (!live) return;
-        if (response.ok) setState({ step: 'ready', expiresAt: value.expires_at || '' });
+        if (response.ok) setState({ step: 'ready', expiresAt: value.expires_at || '', providers: value.sign_in_providers ?? [] });
         else if (response.status === 429) setState({ step: 'blocked', message: value.error?.message || tooMany });
         else if (code === 'invite_invalid' || response.status === 404) setState({ step: 'invalid' });
         else setState({ step: 'blocked', message: value.error?.message || unreachable });
@@ -110,7 +117,7 @@ export function InvitePage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || providerPending) return;
     const chosen = username.trim();
     const bytes = new TextEncoder().encode(password).length;
     if (!usernamePattern.test(chosen)) { fail('username', friendly.invalid_username); return; }
@@ -139,6 +146,23 @@ export function InvitePage() {
     }
   }
 
+  // providerAccept creates the account through a provider with the username chosen here; the password fields are not used.
+  async function providerAccept(provider: string) {
+    if (busy || providerPending) return;
+    const chosen = username.trim();
+    if (!usernamePattern.test(chosen)) { fail('username', friendly.invalid_username); return; }
+    setError('');
+    setFieldError(null);
+    setProviderPending(provider);
+    const refused = await startProviderSignIn(provider, { purpose: 'invite', token, username: chosen });
+    if (!refused) return;
+    setProviderPending('');
+    if (refused.code === 'invite_invalid') { setState({ step: 'invalid' }); return; }
+    const message = friendly[refused.code] || refused.message;
+    if (refused.code === 'invalid_username' || refused.code === 'username_taken') fail('username', message);
+    else setError(message);
+  }
+
   if (state.step === 'checking') return <Frame><p className="session-opening" role="status">Checking your invite link…</p></Frame>;
 
   if (state.step === 'invalid' || state.step === 'blocked') {
@@ -163,7 +187,7 @@ export function InvitePage() {
     <section className="panel narrow invite-page" aria-labelledby="invite-title">
       <p className="eyebrow">Factory invite</p>
       <h1 id="invite-title">Join Factory</h1>
-      <p>You've been invited to send requests and follow the team board. Choose the username and password you'll sign in with.</p>
+      <p>You've been invited to send requests and follow the team board. Choose the username and password you'll sign in with{state.providers.length > 0 ? ', or a username and an account you already have' : ''}.</p>
       {expires && <p className="muted invite-expiry">This link works once, until {expires}.</p>}
       <form onSubmit={submit} noValidate>
         <label htmlFor="invite-username">Username</label>
@@ -178,8 +202,12 @@ export function InvitePage() {
         <input id="invite-confirm" name="confirm_password" type="password" autoComplete="new-password" maxLength={1024} value={confirm} onChange={(event) => { setConfirm(event.target.value); edited('confirm'); }} readOnly={busy} {...fieldProps('confirm')} ref={confirmField}/>
         {fieldMessage('confirm')}
         {error && <p className="error invite-error" role="alert">{error}</p>}
-        <button type="submit" className="invite-submit" aria-disabled={busy}>{busy ? 'Creating your account…' : 'Create account and sign in'}</button>
+        <button type="submit" className="invite-submit" aria-disabled={busy || providerPending !== ''}>{busy ? 'Creating your account…' : 'Create account and sign in'}</button>
       </form>
+      {state.providers.length > 0 && <>
+        <ProviderButtons providers={state.providers} pending={busy ? 'password' : providerPending} onChoose={(provider) => void providerAccept(provider)} onBack={clearProviderPending} label="or use the username above with" />
+        <p className="muted invite-hint">Factory creates your account with the username above, and you sign in with that account from then on.</p>
+      </>}
     </section>
   </Frame>;
 }

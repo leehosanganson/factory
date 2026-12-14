@@ -544,3 +544,21 @@ func LoadModelKeySecret(path string) (ModelKeySecret, error) {
 	}
 	return ModelKeySecret{key: sha256.Sum256(data), set: true}, nil
 }
+
+// SignInClientSecret is a sign-in provider's OAuth client secret. Formatting
+// it never shows the value.
+type SignInClientSecret struct{ value string }
+
+// LoadSignInClientSecret reads a client secret file with the same rules as the
+// provider token file: private, owned by the effective user, one value.
+func LoadSignInClientSecret(path string) (SignInClientSecret, error) {
+	token, err := LoadProviderToken(path)
+	if err != nil {
+		return SignInClientSecret{}, errors.New("sign-in client secret file must be a private, owner-readable regular file owned by the effective user, holding one secret without whitespace")
+	}
+	return SignInClientSecret{value: token.value}, nil
+}
+
+func (secret SignInClientSecret) Value() string { return secret.value }
+func (SignInClientSecret) String() string       { return "[REDACTED]" }
+func (SignInClientSecret) GoString() string     { return "[REDACTED]" }
