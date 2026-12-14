@@ -3,6 +3,9 @@ import type { Page } from '@playwright/test';
 import { card, dayFrom, dayWords, doneLateRow, futureRow, mockDue, overdueRow, signIn, teammateDatedRow, todayRow, undatedRow } from './due-date-fixtures.js';
 
 const dueInput = (page: Page) => page.getByLabel('Due date', { exact: true });
+// On a phone the due date shows on one line with the owner, and its editor folds away under that line.
+const showDueEditor = async (page: Page, phone: boolean) => { if (phone) await page.getByText('Change owner or due date', { exact: true }).click(); };
+const dueSummary = (page: Page) => page.getByRole('region', { name: 'Request review', exact: true }).locator('.thread-meta-line, form.thread-due > p, p.thread-due').first();
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`due dates on ${name}`, () => {
@@ -25,6 +28,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const saves = await mockDue(page);
       await signIn(page, testInfo);
       await card(page, undatedRow.id).locator('.thread-select').click();
+      await showDueEditor(page, name === 'phone');
       const save = page.getByRole('button', { name: 'Save due date', exact: true });
       await expect(dueInput(page)).toHaveValue('');
       await expect(save).toBeDisabled();
@@ -50,14 +54,15 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const saves = await mockDue(page);
       await signIn(page, testInfo);
       await card(page, overdueRow.id).locator('.thread-select').click();
+      const summary = dueSummary(page);
+      await expect(summary).toHaveText(new RegExp(`Due date: ${dayWords(overdueRow.due_date!)} · Overdue$`));
+      await showDueEditor(page, name === 'phone');
       await expect(dueInput(page)).toHaveValue(overdueRow.due_date!);
-      const summary = page.locator('form.thread-due > p').first();
-      await expect(summary).toHaveText(`Due date: ${dayWords(overdueRow.due_date!)} · Overdue`);
       await dueInput(page).fill(dayFrom(5));
       await page.getByRole('button', { name: 'Save due date', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Due date saved.' })).toBeVisible();
       await expect(card(page, overdueRow.id).getByText(/Overdue/)).toHaveCount(0);
-      await expect(summary).toHaveText(`Due date: ${dayWords(dayFrom(5))}`);
+      await expect(summary).toHaveText(new RegExp(`Due date: ${dayWords(dayFrom(5))}$`));
       await expect(card(page, overdueRow.id).getByText(`Due ${dayWords(dayFrom(5))}`, { exact: true })).toBeVisible();
       expect(saves[0].due_date).toBe(dayFrom(5));
     });
@@ -66,6 +71,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await mockDue(page, { failSave: true });
       await signIn(page, testInfo);
       await card(page, futureRow.id).locator('.thread-select').click();
+      await showDueEditor(page, name === 'phone');
       await dueInput(page).fill(dayFrom(30));
       await page.getByRole('button', { name: 'Save due date', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'The due date was not saved. Try again.' })).toBeVisible();
@@ -78,7 +84,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       await expect(card(page, teammateDatedRow.id).getByText(`Due ${dayWords(teammateDatedRow.due_date!)}`, { exact: true })).toBeVisible();
       await card(page, teammateDatedRow.id).locator('.thread-select').click();
-      await expect(page.getByText(`Due date: ${dayWords(teammateDatedRow.due_date!)}`, { exact: true })).toBeVisible();
+      await expect(dueSummary(page)).toHaveText(new RegExp(`Due date: ${dayWords(teammateDatedRow.due_date!)}$`));
+      await expect(page.getByText('Change owner or due date', { exact: true })).toBeHidden();
       await expect(dueInput(page)).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Save due date', exact: true })).toHaveCount(0);
     });
