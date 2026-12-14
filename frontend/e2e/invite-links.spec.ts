@@ -1,0 +1,115 @@
+import { expect, test } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import type { Runtime } from './runtime.js';
+
+// Invite links need browser-created accounts (FACTORY_E2E_SETUP_DIR=1), not the strict password-file fixture.
+test.skip(process.env.FACTORY_E2E_SETUP_DIR !== '1', 'Dedicated setup-directory fixture');
+
+async function runtime(): Promise<Runtime> {
+  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
+  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
+}
+
+const teammateCard = (page: Page) => page.getByRole('region', { name: 'Teammate accounts', exact: true });
+const linkPanel = (page: Page) => page.getByRole('region', { name: /^Invite link/ });
+const pendingInvites = (page: Page) => teammateCard(page).getByRole('list', { name: 'Pending invites', exact: true });
+
+async function signInOperator(page: Page) {
+  const { url, operatorPassword } = await runtime();
+  if (!operatorPassword) throw new Error('operator password is missing from the setup fixture');
+  await page.goto(url);
+  await page.getByLabel('Username', { exact: true }).fill('operator');
+  await page.getByLabel('Password', { exact: true }).fill(operatorPassword);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+  await page.locator('a[href="#harness"]').first().click();
+  await expect(teammateCard(page)).toBeVisible();
+}
+
+async function createInvite(page: Page, name: string, days = '7 days') {
+  await teammateCard(page).getByLabel('Their name (optional)', { exact: true }).fill(name);
+  await teammateCard(page).getByLabel('Link works for', { exact: true }).selectOption({ label: days });
+  await teammateCard(page).getByRole('button', { name: 'Create invite link', exact: true }).click();
+  await expect(linkPanel(page)).toBeVisible();
+  await expect(linkPanel(page)).toBeFocused();
+  const link = (await linkPanel(page).locator('code').textContent()) ?? '';
+  expect(link).toMatch(/\/ui\/invite#[A-Za-z0-9_-]{43}$/);
+  return link;
+}
+
+// openInvite opens the link in a fresh browser with no Factory session, as the invited person would.
+async function openInvite(browser: Browser, link: string) {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const page = await context.newPage();
+  await page.goto(link);
+  return { context, page };
+}
+
+const unusable = (page: Page) => page.getByRole('heading', { name: "This invite link can't be used", exact: true });
+
+test('an admin sends an invite link once, and the invited person chooses their own account and is signed in', async ({ page, context, browser }) => {
+  const { url } = await runtime();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
+  await signInOperator(page);
+  const link = await createInvite(page, 'Morgan Diaz');
+  await expect(linkPanel(page).getByRole('heading', { name: 'Invite link for Morgan Diaz', exact: true })).toBeVisible();
+  await expect(linkPanel(page).getByText(/It works once, until /)).toBeVisible();
+  await linkPanel(page).getByRole('button', { name: 'Copy link', exact: true }).click();
+  await expect(linkPanel(page).getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  await expect(pendingInvites(page).locator('li', { hasText: 'Morgan Diaz' })).toBeVisible();
+  await linkPanel(page).getByRole('button', { name: 'Done, I have sent it', exact: true }).click();
+  await expect(linkPanel(page)).toHaveCount(0);
+  await expect(page.getByText(link)).toHaveCount(0);
+
+  const invited = await openInvite(browser, link);
+  await expect(invited.page.getByRole('heading', { name: 'Join Factory', exact: true })).toBeVisible();
+  await expect(invited.page.getByText(/This link works once, until /)).toBeVisible();
+  await invited.page.getByLabel('Username', { exact: true }).fill('morgan');
+  await invited.page.getByLabel('Password', { exact: true }).fill('short');
+  await invited.page.getByLabel('Confirm password', { exact: true }).fill('short');
+  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await expect(invited.page.getByRole('alert')).toHaveText('Use a password of at least 16 characters.');
+  await expect(invited.page.getByLabel('Password', { exact: true })).toBeFocused();
+  const chosen = 'morgan picks a long phrase';
+  await invited.page.getByLabel('Username', { exact: true }).fill('operator');
+  await invited.page.getByLabel('Password', { exact: true }).fill(chosen);
+  await invited.page.getByLabel('Confirm password', { exact: true }).fill(chosen);
+  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await expect(invited.page.getByRole('alert')).toHaveText('That username is already used on this server. Choose another.');
+  await expect(invited.page.getByLabel('Username', { exact: true })).toBeFocused();
+  await invited.page.getByLabel('Username', { exact: true }).fill('morgan');
+  await invited.page.getByRole('button', { name: 'Create account and sign in', exact: true }).click();
+  await expect(invited.page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(invited.page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+  expect(new URL(invited.page.url()).hash).toBe('');
+  await invited.context.close();
+
+  await page.reload();
+  await page.locator('a[href="#harness"]').first().click();
+  await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz' }).getByText('Active')).toBeVisible();
+  await expect(pendingInvites(page)).toHaveCount(0);
+
+  const reused = await openInvite(browser, link);
+  await expect(unusable(reused.page)).toBeVisible();
+  await expect(reused.page.getByText('It may have expired, been used already, or been revoked. Ask the person who invited you for a new link.')).toBeVisible();
+  await expect(reused.page.getByLabel('Username', { exact: true })).toHaveCount(0);
+  await reused.context.close();
+});
+
+test('a revoked invite link stops working', async ({ page, browser }) => {
+  await signInOperator(page);
+  const link = await createInvite(page, 'Quinn Ng', '1 day');
+  await linkPanel(page).getByRole('button', { name: 'Done, I have sent it', exact: true }).click();
+  await expect(teammateCard(page).getByLabel('Their name (optional)', { exact: true })).toBeFocused();
+  await pendingInvites(page).getByRole('button', { name: 'Revoke invite for Quinn Ng', exact: true }).click();
+  await expect(teammateCard(page).getByText('The invite for Quinn Ng was revoked. Its link no longer works.')).toBeFocused();
+  await expect(pendingInvites(page).locator('li', { hasText: 'Quinn Ng' })).toHaveCount(0);
+
+  const invited = await openInvite(browser, link);
+  await expect(unusable(invited.page)).toBeVisible();
+  await expect(unusable(invited.page)).toBeFocused();
+  await invited.context.close();
+});

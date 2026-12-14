@@ -37,11 +37,12 @@ const (
 var teammateFieldNames = map[string]bool{"role": true, "display_name": true, "enabled": true, "must_change_password": true, "created_at": true}
 
 // accountFile is the setup-directory account file. Version 1 holds only the
-// operator's fields; version 2 adds the optional teammate fields. The store
-// always writes version 2.
+// operator's fields; version 2 adds the optional teammate fields and invites.
+// The store always writes version 2, and leaves out invites when there are none.
 type accountFile struct {
 	Version  int           `json:"version"`
 	Accounts []accountJSON `json:"accounts"`
+	Invites  []inviteJSON  `json:"invites,omitempty"`
 }
 
 type accountJSON struct {
@@ -104,6 +105,7 @@ func (e *AccountError) Error() string { return e.Message }
 var (
 	errAccountsUnavailable = &AccountError{Code: "unavailable", Message: "Factory could not save the account change. Reload and try again."}
 	errTeammateRemoved     = &AccountError{Code: "removed", Message: "This teammate was removed. Their username stays reserved, so add them again with a new username."}
+	errInvalidUsername     = &AccountError{Code: "invalid_username", Message: "Use a username of letters, numbers, dashes or underscores, starting with a letter or number, up to 64 characters."}
 )
 
 // AccountStore holds the setup-directory accounts: the operator and the
@@ -118,13 +120,15 @@ type AccountStore struct {
 	loaded     bool
 	generation uint64
 	accounts   []storedAccount
+	invites    []storedInvite
+	clock      func() time.Time
 }
 
 // OpenAccountStore prepares the store for the account file at path. It reads
 // nothing until first use. principals are the server's configured principals,
 // whose IDs a teammate may not take.
 func OpenAccountStore(path, operatorID string, principals []PrincipalConfig) *AccountStore {
-	return &AccountStore{path: path, operatorID: operatorID, configured: principals}
+	return &AccountStore{path: path, operatorID: operatorID, configured: principals, clock: time.Now}
 }
 
 // Check reports whether the account file is present and valid. An absent file
@@ -151,11 +155,11 @@ func (s *AccountStore) ensureLoadedLocked() error {
 	if err != nil {
 		return err
 	}
-	accounts, err := parseAccountFile(data, s.operatorID, s.configured)
+	accounts, invites, err := parseAccountFile(data, s.operatorID, s.configured)
 	if err != nil {
 		return err
 	}
-	s.accounts, s.loaded = accounts, true
+	s.accounts, s.invites, s.loaded = accounts, invites, true
 	s.generation++
 	return nil
 }
@@ -241,7 +245,7 @@ func (s *AccountStore) AddTeammate(name, username string) (Teammate, string, err
 		return Teammate{}, "", &AccountError{Code: "invalid_name", Message: "Enter the teammate's name, up to 80 characters."}
 	}
 	if !webUsernamePattern.MatchString(username) {
-		return Teammate{}, "", &AccountError{Code: "invalid_username", Message: "Use a username of letters, numbers, dashes or underscores, starting with a letter or number, up to 64 characters."}
+		return Teammate{}, "", errInvalidUsername
 	}
 	password, err := startingPassword()
 	if err != nil {
@@ -256,16 +260,12 @@ func (s *AccountStore) AddTeammate(name, username string) (Teammate, string, err
 	if err := s.ensureLoadedLocked(); err != nil {
 		return Teammate{}, "", errAccountsUnavailable
 	}
-	principalID := TeammatePrincipalPrefix + username
-	if s.indexLocked(username) >= 0 || s.principalConfiguredLocked(principalID) {
-		return Teammate{}, "", &AccountError{Code: "username_taken", Message: "That username is already used on this server. Choose another."}
+	if err := s.usernameFreeLocked(username); err != nil {
+		return Teammate{}, "", err
 	}
-	if len(s.accounts) >= MaxWebAccounts {
-		return Teammate{}, "", &AccountError{Code: "account_limit", Message: "This server has reached its limit of 100 accounts, including removed teammates."}
-	}
-	record := storedAccount{Username: username, PrincipalID: principalID, Role: "submitter", Salt: salt, Hash: hash, DisplayName: name, Enabled: true, MustChange: true, CreatedAt: time.Now().UTC().Format(time.RFC3339), teammate: true}
+	record := storedAccount{Username: username, PrincipalID: TeammatePrincipalPrefix + username, Role: "submitter", Salt: salt, Hash: hash, DisplayName: name, Enabled: true, MustChange: true, CreatedAt: time.Now().UTC().Format(time.RFC3339), teammate: true}
 	next := append(slices.Clone(s.accounts), record)
-	if err := s.commitLocked(next); err != nil {
+	if err := s.commitLocked(next, s.invites); err != nil {
 		return Teammate{}, "", err
 	}
 	return record.view(), password, nil
@@ -293,7 +293,7 @@ func (s *AccountStore) ResetTeammate(username string) (Teammate, string, error) 
 	}
 	next := slices.Clone(s.accounts)
 	next[index].Salt, next[index].Hash, next[index].MustChange = salt, hash, true
-	if err := s.commitLocked(next); err != nil {
+	if err := s.commitLocked(next, s.invites); err != nil {
 		return Teammate{}, "", err
 	}
 	return next[index].view(), password, nil
@@ -314,7 +314,7 @@ func (s *AccountStore) RemoveTeammate(username string) (Teammate, error) {
 	}
 	next := slices.Clone(s.accounts)
 	next[index].Enabled = false
-	if err := s.commitLocked(next); err != nil {
+	if err := s.commitLocked(next, s.invites); err != nil {
 		return Teammate{}, err
 	}
 	return next[index].view(), nil
@@ -365,7 +365,7 @@ func (s *AccountStore) ChangePassword(username, currentPassword, newPassword str
 	}
 	next := slices.Clone(s.accounts)
 	next[index].Salt, next[index].Hash, next[index].MustChange = salt, hash, false
-	if err := s.commitLocked(next); err != nil {
+	if err := s.commitLocked(next, s.invites); err != nil {
 		return "", err
 	}
 	return next[index].credential(), nil
@@ -395,6 +395,18 @@ func (s *AccountStore) indexLocked(username string) int {
 	return -1
 }
 
+// usernameFreeLocked refuses a new teammate username that an account or a
+// configured principal already uses, or any new account past the limit.
+func (s *AccountStore) usernameFreeLocked(username string) error {
+	if s.indexLocked(username) >= 0 || s.principalConfiguredLocked(TeammatePrincipalPrefix+username) {
+		return &AccountError{Code: "username_taken", Message: "That username is already used on this server. Choose another."}
+	}
+	if len(s.accounts) >= MaxWebAccounts {
+		return &AccountError{Code: "account_limit", Message: "This server has reached its limit of 100 accounts, including removed teammates."}
+	}
+	return nil
+}
+
 func (s *AccountStore) principalConfiguredLocked(principalID string) bool {
 	if principalID == s.operatorID {
 		return true
@@ -407,12 +419,18 @@ func (s *AccountStore) principalConfiguredLocked(principalID string) bool {
 	return false
 }
 
-// commitLocked publishes next as the account file and makes it current. A failed
-// write drops the loaded state, so the next use reads what is on disk.
-func (s *AccountStore) commitLocked(next []storedAccount) error {
+// commitLocked publishes next and invites as the account file and makes them
+// current, leaving out invites past their expiry. A failed write drops the
+// loaded state, so the next use reads what is on disk.
+func (s *AccountStore) commitLocked(next []storedAccount, invites []storedInvite) error {
 	doc := accountFile{Version: 2, Accounts: make([]accountJSON, 0, len(next))}
 	for _, account := range next {
 		doc.Accounts = append(doc.Accounts, account.json())
+	}
+	now := s.clock()
+	invites = slices.DeleteFunc(slices.Clone(invites), func(invite storedInvite) bool { return !now.Before(invite.ExpiresAt) })
+	for _, invite := range invites {
+		doc.Invites = append(doc.Invites, invite.json())
 	}
 	data, err := json.Marshal(doc)
 	if err == nil {
@@ -420,10 +438,10 @@ func (s *AccountStore) commitLocked(next []storedAccount) error {
 	}
 	s.generation++
 	if err != nil {
-		s.loaded, s.accounts = false, nil
+		s.loaded, s.accounts, s.invites = false, nil, nil
 		return errAccountsUnavailable
 	}
-	s.accounts, s.loaded = next, true
+	s.accounts, s.invites, s.loaded = next, invites, true
 	return nil
 }
 
@@ -498,17 +516,21 @@ func (a storedAccount) json() accountJSON {
 // parseAccountFile validates the account file. Version 1 files hold only the
 // operator and enabled configured submitters, as the strict loader does.
 // Version 2 files may also hold teammates, whose principal IDs are derived from
-// their usernames.
-func parseAccountFile(data []byte, operatorID string, configured []PrincipalConfig) ([]storedAccount, error) {
+// their usernames, and invites.
+func parseAccountFile(data []byte, operatorID string, configured []PrincipalConfig) ([]storedAccount, []storedInvite, error) {
 	invalid := errors.New("invalid web password file")
 	if validatePasswordJSON(data, true) != nil {
-		return nil, invalid
+		return nil, nil, invalid
 	}
 	var doc accountFile
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&doc) != nil || dec.Decode(new(any)) != io.EOF || (doc.Version != 1 && doc.Version != 2) || len(doc.Accounts) == 0 || len(doc.Accounts) > MaxWebAccounts {
-		return nil, invalid
+		return nil, nil, invalid
+	}
+	invites, err := parseInvites(doc.Version, doc.Invites)
+	if err != nil {
+		return nil, nil, invalid
 	}
 	submitters, ids := map[string]bool{}, map[string]bool{}
 	for _, principal := range configured {
@@ -522,12 +544,12 @@ func parseAccountFile(data []byte, operatorID string, configured []PrincipalConf
 	for _, a := range doc.Accounts {
 		account, err := a.stored(doc.Version, operatorID, submitters, ids)
 		if err != nil || seen[account.Username] {
-			return nil, invalid
+			return nil, nil, invalid
 		}
 		seen[account.Username] = true
 		accounts = append(accounts, account)
 	}
-	return accounts, nil
+	return accounts, invites, nil
 }
 
 func (a accountJSON) stored(version int, operatorID string, submitters, configured map[string]bool) (storedAccount, error) {

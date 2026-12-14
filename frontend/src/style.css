@@ -1017,3 +1017,15 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   :where(:root:not([data-theme="light"])) button:disabled, :where(:root:not([data-theme="light"])) .teammates-settings [aria-disabled="true"], :where(:root:not([data-theme="light"])) .choose-password-save[aria-disabled="true"] { box-shadow: inset 0 0 0 1px var(--line-strong); }
   :where(:root:not([data-theme="light"])) ::placeholder { color: var(--muted); opacity: 1; }
 }
+.invite-page input, .invite-page button, .invite-page .invite-sign-in { min-height: 44px; }
+.invite-page .invite-hint { margin: 0 0 6px; font-size: .875rem; }
+.invite-page .invite-expiry { margin: 4px 0 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--accent-tint); border-radius: 0 6px 6px 0; color: var(--ink-soft); }
+.invite-page .invite-error { margin: 4px 0 0; font-weight: 600; }
+.invite-page .invite-submit { margin-top: 14px; }
+.invite-page .invite-submit[aria-disabled="true"] { background: var(--sunk); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); cursor: not-allowed; }
+.invite-page h1:focus { outline: none; }
+.invite-page .invite-sign-in { display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; color: var(--accent); font-weight: 600; text-underline-offset: .2em; }
+.teammates-link .teammates-password code { font-family: var(--font-mono); font-size: .9rem; flex: 1 1 260px; min-width: 0; }
+.teammates-settings select { max-width: 220px; }
+.teammates-invites .teammate-identity .muted { font-size: .875rem; }
+@media (max-width: 640px) { .teammates-settings select { max-width: 100%; } }

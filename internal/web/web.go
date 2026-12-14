@@ -143,6 +143,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.logout(w, r)
 		return
 	}
+	if h.accounts != nil && !open && (r.URL.Path == inviteCheckPath || r.URL.Path == inviteAcceptPath) {
+		h.serveInviteRedeem(w, r)
+		return
+	}
 	if h.accounts != nil && !open && isAccountPath(r.URL.Path) {
 		h.serveAccounts(w, r)
 		return
@@ -155,7 +159,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		methodNotAllowed(w, http.MethodPost)
 		return
 	}
-	if r.URL.Path == "/" || r.URL.Path == "/ui" || r.URL.Path == "/ui/" {
+	if r.URL.Path == "/" || r.URL.Path == "/ui" || r.URL.Path == "/ui/" || r.URL.Path == invitePagePath {
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w, http.MethodGet)
 			return

@@ -17,6 +17,7 @@ import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
 import { ChoosePasswordPage } from './choose-password';
+import { InvitePage } from './invite';
 import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { RequestTemplatesPanel, SaveAsTemplate, StartFromTemplate } from './request-templates';
 import { GoalPage, GoalsPage, ThreadGoalControl, goalIDFromHash, type GoalRef } from './goals';
@@ -2433,4 +2434,5 @@ function shorten(text: string): string {
   return line.length > 80 ? `${line.slice(0, 77)}…` : line;
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><SetupGate><App/></SetupGate></StrictMode>);
+// An invite link opens its own page, before any account or setup check.
+createRoot(document.getElementById('root')!).render(<StrictMode>{window.location.pathname === '/ui/invite' ? <InvitePage/> : <SetupGate><App/></SetupGate>}</StrictMode>);

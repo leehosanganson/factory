@@ -88,12 +88,31 @@ func LoadPasswordAccounts(path string, principals []PrincipalConfig, operatorID 
 }
 
 // Version 1 fixes PBKDF2-HMAC-SHA256 at PasswordIterations with a 16-byte salt.
-// Version 2 adds the teammate fields in the setup-directory account file only;
-// extended is false for the strict server-JSON password file, which stays version 1.
+// Version 2 adds the teammate fields and invites in the setup-directory account
+// file only; extended is false for the strict server-JSON password file, which
+// stays version 1.
 func validatePasswordJSON(data []byte, extended bool) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
-	var object func(bool) error
-	object = func(account bool) error {
+	const (
+		fileObject = iota
+		accountObject
+		inviteObject
+	)
+	array := func(each func() error) error {
+		value, err := dec.Token()
+		if err != nil || value != json.Delim('[') {
+			return errors.New("expected array")
+		}
+		for dec.More() {
+			if err := each(); err != nil {
+				return err
+			}
+		}
+		_, err = dec.Token()
+		return err
+	}
+	var object func(int) error
+	object = func(kind int) error {
 		token, err := dec.Token()
 		if err != nil || token != json.Delim('{') {
 			return errors.New("expected object")
@@ -109,7 +128,16 @@ func validatePasswordJSON(data []byte, extended bool) error {
 				return errors.New("duplicate field")
 			}
 			seen[name] = true
-			if account {
+			if kind == inviteObject {
+				if !inviteFieldNames[name] {
+					return errors.New("unknown invite field")
+				}
+				if value, err := dec.Token(); err != nil {
+					return errors.New("expected value")
+				} else if _, ok := value.(string); !ok {
+					return errors.New("expected string")
+				}
+			} else if kind == accountObject {
 				if name != "username" && name != "principal_id" && name != "salt" && name != "password_hash" && !(extended && teammateFieldNames[name]) {
 					return errors.New("unknown account field")
 				}
@@ -133,16 +161,11 @@ func validatePasswordJSON(data []byte, extended bool) error {
 					return errors.New("invalid version")
 				}
 			} else if name == "accounts" {
-				value, err := dec.Token()
-				if err != nil || value != json.Delim('[') {
-					return errors.New("expected accounts")
+				if err := array(func() error { return object(accountObject) }); err != nil {
+					return err
 				}
-				for dec.More() {
-					if err := object(true); err != nil {
-						return err
-					}
-				}
-				if _, err := dec.Token(); err != nil {
+			} else if name == "invites" && extended {
+				if err := array(func() error { return object(inviteObject) }); err != nil {
 					return err
 				}
 			} else {
@@ -152,7 +175,7 @@ func validatePasswordJSON(data []byte, extended bool) error {
 		_, err = dec.Token()
 		return err
 	}
-	if err := object(false); err != nil {
+	if err := object(fileObject); err != nil {
 		return err
 	}
 	if _, err := dec.Token(); err != io.EOF {
