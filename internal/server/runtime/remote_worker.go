@@ -266,6 +266,17 @@ func (c *remoteWorkerClient) credentialReadiness() *bool {
 	return &ready
 }
 
+// executionReadiness is what the Worker tells the Controller with each claim
+// and heartbeat: not ready while its sandbox is down, and otherwise its
+// credential readiness.
+func (c *remoteWorkerClient) executionReadiness() *bool {
+	if c.sandbox != nil && !c.sandbox.healthy() {
+		ready := false
+		return &ready
+	}
+	return c.credentialReadiness()
+}
+
 func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorkerClaim, error) {
 	var claim remoteWorkerClaim
 	sendPresets := !c.checksPresetsRejected.Load()
@@ -317,7 +328,7 @@ func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPre
 		ReadyAgents     *[]string `json:"ready_agents,omitempty"`
 		ChecksPresets   bool      `json:"checks_presets,omitempty"`
 		NotebookSources bool      `json:"notebook_sources,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.credentialReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources}, claim)
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources}, claim)
 }
 
 // validateClaim checks a claim the Controller returned.
@@ -368,7 +379,7 @@ func (c *remoteWorkerClient) heartbeat(ctx context.Context, attempt remoteWorker
 	_, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "heartbeat"), struct {
 		remoteWorkerAttemptRequest
 		ExecutionReady *bool `json:"execution_ready,omitempty"`
-	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, c.credentialReadiness()}, &result)
+	}{remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, c.executionReadiness()}, &result)
 	if err != nil {
 		return false, err
 	}
@@ -427,7 +438,15 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 }
 
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome remoteWorkerFinish) error {
-	_, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && status == http.StatusBadRequest && slices.Contains(outcome.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) {
+		// A Controller from before the sandbox limitation rejects it. Retry once
+		// without it: the job still ends failed, only the reason is lost.
+		outcome.Evidence.Limitations = slices.DeleteFunc(slices.Clone(outcome.Evidence.Limitations), func(limitation string) bool {
+			return limitation == restjobs.LimitationSandboxUnavailable
+		})
+		_, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	return err
 }
 
