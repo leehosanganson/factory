@@ -16,6 +16,7 @@ import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
+import { SignInCode, TwoStepSettings } from './two-step';
 import { ChoosePasswordPage } from './choose-password';
 import { InvitePage } from './invite';
 import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
@@ -397,7 +398,7 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
   return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
 }
 
-type Route = 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook';
+type Route = 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
 
 function routeFromHash(hash: string): Route {
   if (hash === '#digest') return 'digest';
@@ -407,6 +408,7 @@ function routeFromHash(hash: string): Route {
   if (hash === '#notebooks' || hash === '#notebooks/new') return 'notebooks';
   if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations') return 'operations';
+  if (hash === '#account') return 'account';
   return 'workbench';
 }
 
@@ -479,6 +481,8 @@ function App() {
   const loginGeneration = useRef(0);
   const [loginPending, setLoginPending] = useState(false);
   const [loginError, setLoginError] = useState('');
+  // secondStep is set when the password was right and the account also needs a code from its authenticator app.
+  const [secondStep, setSecondStep] = useState(false);
   const [notice, setNoticeText] = useState('');
   const [setupNotice, setSetupNotice] = useState(() => setupOutcome().signedIn ? setupOutcome().message : '');
   const [loginHint, setLoginHint] = useState(() => setupOutcome().signedIn ? '' : setupOutcome().message);
@@ -799,7 +803,11 @@ function App() {
       if (response.status === 429) { const text = (await response.text()).trim(); throw new Error(text.startsWith('Too many sign-in attempts.') ? text : 'Too many sign-in attempts. Try again in a minute.'); }
       if (!response.ok) throw new Error(session.password_login ? 'Username or password was not accepted.' : 'This enabled account token was not accepted.');
       const newSession = await response.json();
-      if (mounted.current && loginGeneration.current === generation) { setLoginHint(''); setSession({ ...newSession, password_login: session.password_login }); }
+      if (mounted.current && loginGeneration.current === generation) {
+        setLoginHint('');
+        if (newSession.second_step) setSecondStep(true);
+        else setSession({ ...newSession, password_login: session.password_login });
+      }
     } catch (error) { if (mounted.current && loginGeneration.current === generation) setLoginError((error as Error).message); }
     finally { if (mounted.current && loginGeneration.current === generation) setLoginPending(false); }
   }
@@ -1071,6 +1079,12 @@ function App() {
           </div>
         </header>
         <main>
+          {secondStep ? (
+            <SignInCode<Session>
+              onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); setSession({ ...signedIn, password_login: session.password_login }); }}
+              onStartOver={(message) => { setSecondStep(false); setLoginError(message); }}
+            />
+          ) : (
           <section className="panel narrow" aria-labelledby="login-title">
             <p className="eyebrow">FACTORY ACCESS</p>
             <h1 id="login-title">Sign in</h1>
@@ -1119,11 +1133,12 @@ function App() {
             </p>
             <InstallApp place="sign-in" />
           </section>
+          )}
         </main>
       </>
     );
 
-  const current: Route = session.role === 'submitter' && route !== 'digest' && route !== 'goals' && route !== 'goal' ? 'workbench' : route;
+  const current: Route = session.role === 'submitter' && route !== 'digest' && route !== 'goals' && route !== 'goal' && route !== 'account' ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks' : current;
   const pages: [Route, string][] = notebookFirst
@@ -1184,7 +1199,7 @@ function App() {
             <a className="brand" href="/ui">
               Factory
             </a>
-            <span>{pages.find(([key]) => key === navPage)?.[1]}</span>
+            <span>{pages.find(([key]) => key === navPage)?.[1] ?? (current === 'account' ? 'Your account' : '')}</span>
           </div>
           {session.role === 'operator' && (
             <nav className="page-nav" aria-label="Pages">
@@ -1202,15 +1217,22 @@ function App() {
                 Sign-in is off on this computer
               </span>
             ) : (
-              <button
-                className="quiet"
-                type="button"
-                onClick={() => {
-                  if (allowLeave()) void logout();
-                }}
-              >
-                Sign out
-              </button>
+              <>
+                {session.password_login && (
+                  <a className="topbar-account-link" href="#account" aria-current={current === 'account' ? 'page' : undefined}>
+                    Account
+                  </a>
+                )}
+                <button
+                  className="quiet"
+                  type="button"
+                  onClick={() => {
+                    if (allowLeave()) void logout();
+                  }}
+                >
+                  Sign out
+                </button>
+              </>
             )}
           </div>
         </header>
@@ -1227,6 +1249,7 @@ function App() {
     </FolderProjectsContext.Provider>
   );
   if (current === 'digest') return frame(<WeeklyDigest />);
+  if (current === 'account') return frame(<TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} />);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={goalHash} setup={{ role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);

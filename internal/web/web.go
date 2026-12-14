@@ -36,6 +36,8 @@ type session struct {
 	credential string
 	csrf       string
 	expires    time.Time
+	// enrollment is a two-step secret waiting for its first code.
+	enrollment *enrollment
 }
 
 // errSignInRefused means the account changed while the sign-in was checked, so the sign-in must be repeated.
@@ -56,10 +58,12 @@ type Handler struct {
 	loginWindow   time.Time
 	limits        *signInLimits
 	logf          func(format string, args ...any)
+	// tickets are the sign-ins waiting for a two-step code, by cookie value.
+	tickets map[string]*secondStepTicket
 }
 
 func New(api *restapi.Handler, operatorID string, passwords ...*restserver.PasswordAccounts) http.Handler {
-	h := &Handler{api: api, operatorID: operatorID, sessions: make(map[string]session), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
+	h := &Handler{api: api, operatorID: operatorID, sessions: make(map[string]session), tickets: make(map[string]*secondStepTicket), now: time.Now, loginSlots: make(chan struct{}, 2), limits: newSignInLimits(), logf: log.Printf}
 	if len(passwords) > 0 {
 		h.passwords = passwords[0]
 	}
@@ -143,6 +147,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.logout(w, r)
 		return
 	}
+	if h.accounts != nil && !open && r.URL.Path == loginCodePath && r.Method == http.MethodPost {
+		h.loginCode(w, r)
+		return
+	}
 	if h.accounts != nil && !open && (r.URL.Path == inviteCheckPath || r.URL.Path == inviteAcceptPath) {
 		h.serveInviteRedeem(w, r)
 		return
@@ -155,7 +163,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.proxy(w, r)
 		return
 	}
-	if r.URL.Path == "/ui/login" || r.URL.Path == "/ui/logout" {
+	if r.URL.Path == "/ui/login" || r.URL.Path == "/ui/logout" || r.URL.Path == loginCodePath {
 		methodNotAllowed(w, http.MethodPost)
 		return
 	}
@@ -265,8 +273,8 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer release()
+		var account restserver.Account
 		if accountsActive {
-			var account restserver.Account
 			account, ok = h.accounts.Authenticate(r.Form.Get("username"), r.Form.Get("password"))
 			principal, username, credential = account.Principal, account.Username, account.Credential()
 			stillValid = func() bool { return h.accounts.Current(account) }
@@ -276,6 +284,10 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			h.signInFailed(client, user)
 			http.Error(w, "invalid credentials", http.StatusUnauthorized)
+			return
+		}
+		if account.NeedsSecondStep() {
+			h.startSecondStep(w, r, account)
 			return
 		}
 		defer h.signInSucceeded(client, user)
