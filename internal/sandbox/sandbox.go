@@ -79,6 +79,9 @@ func Run(ctx context.Context, sb Sandbox, job Job, snapshotRoot, stagingParent s
 	if startErr != nil {
 		return Bundle{}, startErr
 	}
+	if handle == nil {
+		return Bundle{}, errors.New("sandbox started without a handle")
+	}
 	if writeErr != nil {
 		return Bundle{}, fmt.Errorf("sandbox did not read the whole snapshot: %w", writeErr)
 	}

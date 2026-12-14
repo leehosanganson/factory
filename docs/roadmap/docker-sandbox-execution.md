@@ -7,7 +7,7 @@ This is direction, not shipped behavior. The user decided it on 2026-12-14. Only
 ## Decided direction
 
 - The controller and workers run on a server. No agent runs on a user's machine.
-- Each job runs in its own locked-down sandbox. The first version is a fresh container per job. gVisor may be added later as an optional runtime.
+- Each job runs in its own locked-down sandbox. The first version is a fresh container per job. When the server has gVisor installed, Factory uses it for these containers automatically; without it, jobs still run in the locked-down container.
 - Model API keys never enter the sandbox. A model gateway outside the sandbox comes in a later step.
 - Project files and notebooks stay on the server. A job gets a snapshot in and returns a validated result out. Jobs on the same project run one after another.
 
@@ -68,9 +68,9 @@ The reader treats every frame as untrusted. The writer applies the same rules, s
 | All files | 2 GiB | 32 MiB |
 | Path length | 4,096 bytes | 1,024 bytes |
 
-The tar stream itself is also capped: the total file limit plus a fixed allowance per entry for headers, padding, and long names. Oversized archive metadata is therefore rejected as a limit. The result limits follow the 8 MiB job download cap, and the snapshot limits follow the recovery bundle caps. Both are starting values to tune with real projects.
+The tar stream itself is also capped: the total file limit plus a fixed allowance per entry for headers, padding, and long names. Oversized archive metadata is therefore rejected as a limit. The per-file result cap matches the 8 MiB job download cap, and the snapshot entry count and total match the recovery bundle caps; the other values are new. Both are starting values to tune with real projects.
 
-The reader extracts into a new private directory under a parent the caller chooses. It creates each file with exclusive-create and no-follow flags. On any error it removes that directory, so a rejected or truncated frame leaves nothing behind. The caller owns the directory and applies or moves its contents.
+The reader extracts into a new private directory under a parent the caller chooses. It creates each file with exclusive-create and no-follow flags. Files are extracted before the trailing digest is checked, so on any error, including a digest mismatch, it removes that directory and the caller never sees it; a rejected or truncated frame leaves nothing behind. The caller owns the directory and applies or moves its contents.
 
 ## What is wired
 
@@ -82,7 +82,7 @@ Nothing in the job path uses `internal/sandbox` yet. Jobs still run through the 
 2. **Docker backend.** One fresh container per job from a digest-pinned image. A fixed helper in the image reads the snapshot frame on standard input with the same reader and writes the result frame on standard output with the same writer. The container runs as a non-root user with a read-only root filesystem, all capabilities dropped, no new privileges, CPU, memory, process, and scratch-space limits, and no network. Factory labels each container with its job and attempt, and cleanup removes only containers that carry the expected labels. Tests use a helper-only harness, since there is no model access yet.
 3. **Model gateway.** A trusted service outside the sandbox holds the model API keys. The sandbox can reach only the gateway, which accepts bounded model requests tied to one job attempt.
 4. **Wire the job path.** The worker runs native-harness jobs through `sandbox.Run` when the operator turns sandboxes on. If the sandbox cannot start, the job fails rather than falling back to a local process. The worker applies the validated patch or notebook output to its own workspace, runs checks, and publishes as it does today. Jobs on the same project run one after another.
-5. **Optional gVisor.** The operator can select the gVisor runtime for the containers. If it is selected and unavailable, jobs fail rather than run without it.
+5. **Automatic gVisor.** Factory detects the gVisor runtime and uses it for the containers when the server has it. An operator who requires it can make jobs fail rather than run without it.
 
 ## What the Docker backend needs from this step
 
