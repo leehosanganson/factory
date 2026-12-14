@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -50,7 +51,16 @@ type Runner struct {
 	// so Codex then uses a provider of its own for BaseURL. The sandbox's
 	// model gateway carries no websockets.
 	HTTPOnly bool
+	// ExtraEnv adds variables, such as a sandbox's proxy, to the environment
+	// Codex runs with. Codex's own variables take precedence.
+	ExtraEnv []string
+	// DisableRemoteFeatures turns off plugins and API-key model discovery,
+	// which call hosts other than the model API and send the key there.
+	DisableRemoteFeatures bool
 }
+
+// remoteFeatures are the Codex features DisableRemoteFeatures turns off.
+var remoteFeatures = []string{"--disable", "plugins", "--disable", "remote_plugin", "--disable", "api_key_model_discovery"}
 
 // Run sends the task on stdin and returns the agent's last message. Each Thread
 // keeps one Codex session, whose ID is stored in the Thread's state directory
@@ -192,9 +202,13 @@ func (r Runner) checkModel() error {
 
 // configArgs turns off Codex's update checks, analytics, and OpenTelemetry
 // export, and points Codex at BaseURL when one is set (see HTTPOnly). These
-// are config overrides, so Codex writes no config file of its own.
+// are config overrides, so Codex writes no config file of its own. With
+// DisableRemoteFeatures it also turns off Codex's remote features.
 func (r Runner) configArgs() ([]string, error) {
 	args := []string{"-c", "check_for_update_on_startup=false", "-c", "analytics.enabled=false", "-c", `otel.exporter="none"`}
+	if r.DisableRemoteFeatures {
+		args = append(args, remoteFeatures...)
+	}
 	if r.BaseURL == "" {
 		return args, nil
 	}
@@ -210,9 +224,10 @@ func (r Runner) configArgs() ([]string, error) {
 }
 
 // environment passes Codex only what it needs: its private home and the API
-// key. Codex reads no other OpenAI variable, so none is passed.
+// key, after any ExtraEnv. Codex reads no other OpenAI variable, so none is
+// passed.
 func (r Runner) environment(home string) []string {
-	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "CODEX_HOME=" + home}
+	env := append(slices.Clone(r.ExtraEnv), "PATH="+os.Getenv("PATH"), "HOME="+os.Getenv("HOME"), "CODEX_HOME="+home)
 	if key := r.key(); key != "" {
 		env = append(env, "CODEX_API_KEY="+key)
 	}

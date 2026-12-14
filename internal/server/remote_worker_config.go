@@ -65,6 +65,17 @@ type RemoteSandboxConfig struct {
 	RequireGVisor bool                 `json:"require_gvisor,omitempty"`
 	Limits        RemoteSandboxLimits  `json:"limits,omitempty"`
 	Gateway       RemoteSandboxGateway `json:"gateway"`
+	// Logins opts an agent adapter into the operator's own login in place of
+	// the gateway's key: the sandbox gets the named variables from the
+	// Worker's environment, where job code can read them. See "Operator
+	// login" in docs/roadmap/docker-sandbox-execution.md.
+	Logins map[string]RemoteSandboxLogin `json:"logins,omitempty"`
+}
+
+// RemoteSandboxLogin names the variables in the Worker's environment that
+// hold an agent's native login. The config holds names only, never values.
+type RemoteSandboxLogin struct {
+	Env []string `json:"env"`
 }
 
 // RemoteSandboxLimits bounds each sandbox container. Zero values take the
@@ -325,6 +336,11 @@ func (c RemoteWorkerConfig) validateSandbox(jobTimeout time.Duration) error {
 		case "claude", "codex", "opencode", "pi":
 		default:
 			return fmt.Errorf("harness profile %q: sandboxed jobs support the claude, codex, opencode, and pi adapters", name)
+		}
+	}
+	for adapter, login := range s.Logins {
+		if err := sandbox.ValidateLogin(adapter, login.Env); err != nil {
+			return fmt.Errorf("logins.%s: %w", adapter, err)
 		}
 	}
 	if s.DockerBinary != "" && (!filepath.IsAbs(s.DockerBinary) || strings.ContainsRune(s.DockerBinary, 0)) {

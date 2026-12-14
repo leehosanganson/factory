@@ -356,3 +356,44 @@ func processAlive(pid int) bool {
 	fields := strings.Fields(string(data[strings.LastIndexByte(string(data), ')')+1:]))
 	return len(fields) == 0 || fields[0] != "Z"
 }
+
+// In a sandbox with the operator's login, Codex reaches OpenAI through the
+// gateway's proxy, and its plugin and model-discovery calls, which go to
+// other hosts and carry the key, are off.
+func TestExtraEnvironmentAndRemoteFeaturesOffReachRunAndModelCheck(t *testing.T) {
+	exe, log := fakeCodex(t, startedThread+replyWith("OK")+"exit 0\n")
+	t.Setenv("CODEX_API_KEY", "operator-login")
+	runner := Runner{Executable: exe, Model: "gpt-5", ExtraEnv: []string{"HTTPS_PROXY=http://factory:t@gw:8080", "PATH=/ignored"}, DisableRemoteFeatures: true}
+	check := func(what string) {
+		env := read(t, log+".env")
+		for _, want := range []string{"HTTPS_PROXY=http://factory:t@gw:8080", "CODEX_API_KEY=operator-login"} {
+			if !strings.Contains(env, want) {
+				t.Errorf("%s environment is missing %s:\n%s", what, want, env)
+			}
+		}
+		if strings.Contains(env, "PATH=/ignored") {
+			t.Errorf("%s: extra environment replaced PATH:\n%s", what, env)
+		}
+		args := read(t, log+".args")
+		for _, feature := range []string{"plugins", "remote_plugin", "api_key_model_discovery"} {
+			if !strings.Contains(args, "--disable\n"+feature+"\n") {
+				t.Errorf("%s args do not disable %s:\n%s", what, feature, args)
+			}
+		}
+	}
+	if _, err := runner.Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err != nil {
+		t.Fatal(err)
+	}
+	check("run")
+	if err := runner.Validate(context.Background(), Provider); err != nil {
+		t.Fatal(err)
+	}
+	check("model check")
+
+	if _, err := (Runner{Executable: exe}).Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err != nil {
+		t.Fatal(err)
+	}
+	if args := read(t, log+".args"); strings.Contains(args, "remote_plugin") {
+		t.Errorf("remote features are off by default:\n%s", args)
+	}
+}

@@ -21,6 +21,9 @@ type Runner struct {
 	Executable string
 	Provider   string
 	Model      string
+	// ExtraEnv adds variables, such as a sandbox's proxy, to the environment
+	// Pi runs with. Pi's own variables take precedence.
+	ExtraEnv []string
 }
 
 // removeStalePiSessions deletes leftover thread transcripts in stateDir. Only
@@ -77,7 +80,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd := exec.CommandContext(ctx, r.Executable, args...)
 	cmd.Dir = task.WorkDir
 	cmd.Stdin = strings.NewReader(task.Prompt)
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "PI_CODING_AGENT_DIR=" + os.Getenv("PI_CODING_AGENT_DIR")}
+	cmd.Env = environment(r.ExtraEnv)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		group := -cmd.Process.Pid

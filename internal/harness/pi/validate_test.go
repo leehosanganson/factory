@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/harness"
 )
 
 func TestValidationHasNoToolsOrSessionAndUsesSelectedModel(t *testing.T) {
@@ -26,4 +28,35 @@ func TestValidationHasNoToolsOrSessionAndUsesSelectedModel(t *testing.T) {
 			t.Fatalf("missing %s: %s", flag, args)
 		}
 	}
+}
+
+func TestExtraEnvironmentReachesRunAndModelCheckBehindPisOwn(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "pi")
+	envLog := filepath.Join(dir, "env")
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\nenv > '"+envLog+"'\nprintf OK\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PI_CODING_AGENT_DIR", filepath.Join(dir, "agent"))
+	runner := Runner{Executable: exe, Provider: "anthropic", Model: "claude-sonnet-4-5", ExtraEnv: []string{"HTTPS_PROXY=http://factory:t@gw:8080", "PI_CODING_AGENT_DIR=/elsewhere"}}
+	check := func(what string) {
+		data, _ := os.ReadFile(envLog)
+		env := string(data)
+		for _, want := range []string{"HTTPS_PROXY=http://factory:t@gw:8080", "PI_CODING_AGENT_DIR=" + filepath.Join(dir, "agent")} {
+			if !strings.Contains(env, want) {
+				t.Errorf("%s environment is missing %s:\n%s", what, want, env)
+			}
+		}
+		if strings.Contains(env, "/elsewhere") {
+			t.Errorf("%s: extra environment replaced Pi's own:\n%s", what, env)
+		}
+	}
+	if _, err := runner.Run(context.Background(), harness.Task{WorkDir: dir, StateDir: t.TempDir(), Prompt: "x", ReplyLimit: 64}); err != nil {
+		t.Fatal(err)
+	}
+	check("run")
+	if err := runner.Validate(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	check("model check")
 }

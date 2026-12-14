@@ -107,3 +107,76 @@ func TestDecodeJobSpecRefusesUnknownFieldsAndTrailingData(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateLoginAcceptsEnvironmentNamesForEachSandboxAgent(t *testing.T) {
+	for adapter, names := range map[string][]string{
+		"claude":   {"CLAUDE_CODE_OAUTH_TOKEN"},
+		"codex":    {"CODEX_API_KEY"},
+		"opencode": {"ANTHROPIC_API_KEY", "OPENAI_API_KEY"},
+		"pi":       {"ANTHROPIC_API_KEY"},
+	} {
+		if err := sandbox.ValidateLogin(adapter, names); err != nil {
+			t.Errorf("%s with %v refused: %v", adapter, names, err)
+		}
+	}
+}
+
+func TestValidateLoginRefusesUnsafeNamesAndAgents(t *testing.T) {
+	for name, login := range map[string]struct {
+		adapter string
+		names   []string
+	}{
+		"Gemini":                {"gemini", []string{"GEMINI_API_KEY"}},
+		"unknown agent":         {"aider", []string{"ANTHROPIC_API_KEY"}},
+		"no names":              {"claude", nil},
+		"lower case":            {"claude", []string{"anthropic_api_key"}},
+		"leading digit":         {"claude", []string{"1KEY"}},
+		"leading underscore":    {"claude", []string{"_KEY"}},
+		"punctuation":           {"claude", []string{"ANTHROPIC-API-KEY"}},
+		"too long":              {"claude", []string{"K" + strings.Repeat("E", 64)}},
+		"Factory variable":      {"claude", []string{"FACTORY_SHARED_SECRET"}},
+		"Docker variable":       {"claude", []string{"DOCKER_HOST"}},
+		"PATH":                  {"claude", []string{"PATH"}},
+		"HOME":                  {"claude", []string{"HOME"}},
+		"proxy":                 {"claude", []string{"HTTPS_PROXY"}},
+		"no proxy":              {"claude", []string{"NO_PROXY"}},
+		"duplicate":             {"claude", []string{"ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"}},
+		"base URL":              {"claude", []string{"ANTHROPIC_BASE_URL"}},
+		"Codex without its key": {"codex", []string{"OPENAI_API_KEY"}},
+	} {
+		if err := sandbox.ValidateLogin(login.adapter, login.names); err == nil {
+			t.Errorf("%s: ValidateLogin accepted %s with %v", name, login.adapter, login.names)
+		}
+	}
+}
+
+func TestJobSpecCarriesOnlyValidLoginNames(t *testing.T) {
+	spec := agentSpec()
+	spec.LoginEnv = []string{"CLAUDE_CODE_OAUTH_TOKEN"}
+	data, err := spec.Encode()
+	if err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	got, err := sandbox.DecodeJobSpec(data)
+	if err != nil || len(got.LoginEnv) != 1 || got.LoginEnv[0] != "CLAUDE_CODE_OAUTH_TOKEN" {
+		t.Fatalf("decoded %+v, %v", got, err)
+	}
+	spec.LoginEnv = []string{"HTTPS_PROXY"}
+	if err := spec.Validate(); err == nil {
+		t.Fatal("Validate accepted a proxy variable as a login")
+	}
+}
+
+// A login value must be long enough that removing it from what the sandbox
+// returns cannot match ordinary text; an error names only the variable.
+func TestCheckLoginValueRefusesAnEmptyOrShortValueByNameOnly(t *testing.T) {
+	for _, value := range []string{"", "short77"} {
+		err := sandbox.CheckLoginValue("CODEX_API_KEY", value)
+		if err == nil || !strings.Contains(err.Error(), "CODEX_API_KEY") || value != "" && strings.Contains(err.Error(), value) {
+			t.Errorf("CheckLoginValue(%q) = %v, want an error naming only the variable", value, err)
+		}
+	}
+	if err := sandbox.CheckLoginValue("CODEX_API_KEY", "eight888"); err != nil {
+		t.Errorf("CheckLoginValue of 8 characters = %v", err)
+	}
+}
