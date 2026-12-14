@@ -441,7 +441,7 @@ test('operator returning from confirmed AI model settings sees readiness without
   await page.getByRole('button', { name: 'Use this model for new work', exact: true }).click();
   await expect(page.getByText(/^Ready\. New tasks use .+ \/ .+\.$/)).toBeVisible();
 
-  await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+  await page.getByRole('link', { name: 'Requests', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Next step: choose an AI model' })).toHaveCount(0);
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill('Ready after confirming the model.');
@@ -1011,7 +1011,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
     for (const job of body.jobs ?? []) if (job.specification?.task === sourceEditTask) job.reply = operatorReply;
     await route.fulfill({ response, json: body });
   });
-  await page.getByRole('link', { name: 'Workbench', exact: true }).click();
+  await page.getByRole('link', { name: 'Requests', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill(sourceEditTask);
