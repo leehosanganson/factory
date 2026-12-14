@@ -7,7 +7,7 @@ h1,h2,h3{font-family:var(--font-serif);font-weight:500;letter-spacing:-.01em;mar
 /* The agent's reply uses the notebook Markdown renderer at the review panel's own size, so its headings sit under "Agent's reply". */
 .task-reply { min-width: 0; overflow-wrap: anywhere; }
 .task-reply > .markdown { max-width: none; gap: 8px; font-size: inherit; line-height: 1.6; }
-.task-reply > .markdown :is(h4, h5, h6) { margin: 4px 0 0; font-size: 1.05em; }
+.task-reply > .markdown :is(h4, h5, h6) { margin: 8px 0 0; font-size: 1.15em; font-weight: 700; }
 .task-reply > .markdown table { font-size: inherit; }
 
 /* Personal workspace */
@@ -1129,4 +1129,9 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
   .linked-sign-in-row { grid-template-columns: minmax(0, 1fr); }
   .linked-sign-in-row > button { width: 100%; }
   .linked-sign-ins-settings .actions button { width: 100%; }
+}
+
+/* A wide table on a phone keeps each column wide enough for a few words and scrolls sideways inside its box, instead of squeezing every column to one word a line. */
+@media (max-width: 760px) {
+  .markdown th, .markdown td { min-width: 14ch; }
 }

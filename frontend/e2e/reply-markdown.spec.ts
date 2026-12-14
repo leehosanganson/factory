@@ -30,6 +30,10 @@ const reply = [
   '',
   `Full log: ${longURL}`,
   '',
+  'Done.',
+  'Changed the footer.',
+  'Tests pass.',
+  '',
   '<script>alert(1)</script>',
   '<img src=x onerror="alert(2)">',
 ].join('\n');
@@ -99,12 +103,19 @@ test('the agent reply shows headings, lists, tables and code, and keeps HTML as 
   await expect(replyBox.locator('script, img')).toHaveCount(0);
   expect(dialogs).toEqual([]);
 
+  // A reply written as short plain lines keeps each line, instead of running them together.
+  const plainLines = replyBox.locator('p', { hasText: 'Done.' });
+  await expect(plainLines.locator('br')).toHaveCount(2);
+  expect(await plainLines.innerText()).toBe('Done.\nChanged the footer.\nTests pass.');
+
   await page.setViewportSize({ width: 360, height: 800 });
   await expectNoSidewaysScroll(page);
   // The wide table and the long code line scroll inside their own box; the long address wraps inside the reply.
   const frame = replyBox.getByRole('region', { name: 'Table' });
   expect(await frame.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   await expect(replyBox.getByText('Scroll sideways to see more columns')).toBeVisible();
+  // Each column stays wide enough for a few words, so no row grows tall with one word a line (squeezed rows were over 150px).
+  for (const height of await frame.locator('tr').evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))) expect(height).toBeLessThan(120);
   expect(await replyBox.locator('pre').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   const replyWidth = await replyBox.evaluate((element) => element.getBoundingClientRect().right);
   const urlLine = replyBox.locator('p', { hasText: 'Full log:' });

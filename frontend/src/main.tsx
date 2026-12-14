@@ -1509,7 +1509,7 @@ function App() {
                           {job.reply && (
                             <div className="safe-outcome">
                               <h3>Agent's reply</h3>
-                              <div className="task-reply"><Markdown source={job.reply} shift={3} /></div>
+                              <div className="task-reply"><Markdown source={job.reply} shift={3} breaks /></div>
                               {job.reply_truncated && <p className="muted">Reply truncated.</p>}
                             </div>
                           )}
