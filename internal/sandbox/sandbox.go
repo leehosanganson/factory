@@ -18,15 +18,21 @@ import (
 var ErrCanceled = errors.New("sandbox run canceled")
 
 // Job is the job context a sandbox receives. It never carries provider
-// credentials: the most it holds is an attempt-scoped gateway token. The
-// prompt is not here: it travels inside the snapshot, in JobDir, because a
-// backend may expose a job's fields on a command line or in an environment.
+// credentials: the most it holds is an attempt-scoped gateway token and the
+// names of an operator login. The prompt is not here: it travels inside the
+// snapshot, in JobDir, because a backend may expose a job's fields on a
+// command line or in an environment.
 type Job struct {
 	ID         string
 	Generation int64
 	// Gateway is how the run reaches the model gateway. It is empty for a run
 	// without model access.
 	Gateway GatewayAccess
+	// LoginEnv, when set, names the variables of the operator's own login,
+	// which the backend copies by name from the worker's environment into the
+	// sandbox. The run then reaches the gateway only as an HTTPS proxy whose
+	// tunnels the gateway's grant for this attempt allows; see ValidateLogin.
+	LoginEnv []string
 }
 
 // GatewayAccess is a run's way to the model gateway: the attempt's network,

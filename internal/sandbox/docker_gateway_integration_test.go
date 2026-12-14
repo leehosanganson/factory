@@ -128,7 +128,20 @@ type gatewayFixture struct {
 // startGateway runs testdata/gateway-fixture, built here and run from the
 // helper image (same base, no extra image), on a new internal network, with a
 // fake provider on its own loopback. Its token is for jobID's first attempt.
+// The network and the gateway's container have the same name.
 func startGateway(t *testing.T, jobID string) gatewayFixture {
+	t.Helper()
+	return runGatewayFixture(t, jobID, false)
+}
+
+// startTunnelGateway is startGateway with a tunnel grant, whose tunnels all
+// reach the fixture's fake TLS provider.
+func startTunnelGateway(t *testing.T, jobID string) gatewayFixture {
+	t.Helper()
+	return runGatewayFixture(t, jobID, true)
+}
+
+func runGatewayFixture(t *testing.T, jobID string, tunnel bool) gatewayFixture {
 	t.Helper()
 	image := integrationImage(t)
 	suffix := randomHex(t)
@@ -137,7 +150,12 @@ func startGateway(t *testing.T, jobID string) gatewayFixture {
 	realKey := "sk-fake-provider-key-" + randomHex(t) + randomHex(t)
 
 	fixture := filepath.Join(t.TempDir(), "gateway-fixture")
-	build := exec.Command("go", "build", "-trimpath", "-o", fixture, "./testdata/gateway-fixture")
+	fixtureArgs := []string{"--job-id=" + jobID, "--generation=1"}
+	if tunnel {
+		fixtureArgs = append(fixtureArgs, "--tunnel")
+	}
+	// The fixture uses the gateway's end-to-end build, for its tunnel hook.
+	build := exec.Command("go", "build", "-trimpath", "-tags=e2efake", "-o", fixture, "./testdata/gateway-fixture")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build gateway fixture: %v\n%s", err, out)
@@ -158,12 +176,14 @@ func startGateway(t *testing.T, jobID string) gatewayFixture {
 	if addrs, err := bridge.Addrs(); err != nil || len(addrs) != 0 {
 		t.Fatalf("the host has an address on the gateway network: %v %v", addrs, err)
 	}
-	dockerOK(t, []string{"FIXTURE_UPSTREAM_KEY=" + realKey},
-		"run", "--detach", "--pull=never", "--name="+name, label,
-		"--network="+name, "--network-alias=model-gateway",
+	run := []string{
+		"run", "--detach", "--pull=never", "--name=" + name, label,
+		"--network=" + name, "--network-alias=model-gateway",
 		"--user=65532:65532", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-		"--env=FIXTURE_UPSTREAM_KEY", "--volume="+fixture+":/gateway-fixture:ro", "--entrypoint=/gateway-fixture",
-		image, "--job-id="+jobID, "--generation=1")
+		"--env=FIXTURE_UPSTREAM_KEY", "--volume=" + fixture + ":/gateway-fixture:ro", "--entrypoint=/gateway-fixture",
+		image,
+	}
+	dockerOK(t, []string{"FIXTURE_UPSTREAM_KEY=" + realKey}, append(run, fixtureArgs...)...)
 	t.Cleanup(func() { dockerCleanup(t, "rm", "--force", name) })
 
 	token := ""

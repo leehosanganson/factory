@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -59,6 +60,9 @@ type Runner struct {
 	// BaseURL, when set, is the API endpoint OpenCode calls for Provider instead
 	// of the provider's default. It is an operator-only Worker setting.
 	BaseURL string
+	// ExtraEnv adds variables, such as a sandbox's proxy, to the environment
+	// OpenCode runs with. OpenCode's own variables take precedence.
+	ExtraEnv []string
 }
 
 // Run sends the task on stdin and returns the agent's last text. Each
@@ -241,16 +245,17 @@ func (r Runner) configContent() (string, error) {
 // environment passes OpenCode only what it needs: a private HOME, its update
 // and project-config switches, and the key for the provider it is calling.
 // OPENCODE_DISABLE_PROJECT_CONFIG keeps a repository's own opencode.json from
-// changing the provider, its endpoint, or its permissions.
+// changing the provider, its endpoint, or its permissions. Any ExtraEnv comes
+// first, so these take precedence.
 func (r Runner) environment(home, config string) []string {
-	env := []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + home,
+	env := append(slices.Clone(r.ExtraEnv),
+		"PATH="+os.Getenv("PATH"),
+		"HOME="+home,
 		"OPENCODE_DISABLE_AUTOUPDATE=1",
 		"OPENCODE_DISABLE_MODELS_FETCH=1",
 		"OPENCODE_DISABLE_PROJECT_CONFIG=1",
 		"OPENCODE_DISABLE_CLAUDE_CODE=1",
-	}
+	)
 	if key := r.key(); key != "" {
 		env = append(env, keyVariable(r.Provider)+"="+key)
 	}

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -30,7 +31,7 @@ func (r Runner) Validate(ctx context.Context) error {
 		return errors.New("provider and model required")
 	}
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	err := runPi(ctx, r.Executable, output, "-p", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--provider", r.Provider, "--model", r.Model, "--thinking", "off", "Reply only OK.")
+	err := runPi(ctx, r.Executable, r.ExtraEnv, output, "-p", "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-mcp", "--no-prompt-templates", "--provider", r.Provider, "--model", r.Model, "--thinking", "off", "Reply only OK.")
 	if err == nil {
 		return nil
 	}
@@ -45,14 +46,20 @@ func ListModels(ctx context.Context, executable string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	output := &harness.BoundedCapture{Max: maxModelListBytes}
-	if err := runPi(ctx, executable, output, "--list-models"); err != nil {
+	if err := runPi(ctx, executable, nil, output, "--list-models"); err != nil {
 		return "", errors.New("model list unavailable")
 	}
 	return output.String(), nil
 }
 
+// environment passes Pi only its PATH, HOME, and agent directory, after any
+// extra variables, so these take precedence.
+func environment(extra []string) []string {
+	return append(slices.Clone(extra), "PATH="+os.Getenv("PATH"), "HOME="+os.Getenv("HOME"), "PI_CODING_AGENT_DIR="+os.Getenv("PI_CODING_AGENT_DIR"))
+}
+
 // runPi executes Pi from an empty scratch directory with a minimal environment.
-func runPi(ctx context.Context, executable string, output io.Writer, args ...string) error {
+func runPi(ctx context.Context, executable string, extraEnv []string, output io.Writer, args ...string) error {
 	dir, err := os.MkdirTemp("", "factory-model-check-")
 	if err != nil {
 		return errors.New("validation unavailable")
@@ -60,7 +67,7 @@ func runPi(ctx context.Context, executable string, output io.Writer, args ...str
 	defer os.RemoveAll(dir)
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.Dir = dir
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "PI_CODING_AGENT_DIR=" + os.Getenv("PI_CODING_AGENT_DIR")}
+	cmd.Env = environment(extraEnv)
 	cmd.Stdout = output
 	cmd.Stderr = output
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

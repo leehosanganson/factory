@@ -2,6 +2,8 @@ package sandbox_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io/fs"
 	"os"
@@ -37,6 +39,13 @@ func agentTestImage(t *testing.T) string {
 		if err := os.WriteFile(filepath.Join(fakes, name), source, 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	tunnel, err := os.ReadFile("testdata/fake-agent/tunnel.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakes, "tunnel.js"), tunnel, 0o644); err != nil {
+		t.Fatal(err)
 	}
 	out, err := exec.Command("docker", "image", "inspect", "--format={{range .Config.Env}}{{println .}}{{end}}", base).Output()
 	if err != nil {
@@ -177,6 +186,98 @@ func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 				// The project starts the next turn as the agent left it, with the
 				// deleted file back so the next turn deletes it again.
 				mustWrite(t, filepath.Join(project, "old.txt"), "remove me\n", 0o644)
+			}
+		})
+	}
+}
+
+// TestDockerIntegrationOperatorLogin runs each agent with an operator login
+// from the test's own environment, passed to the sandbox by name only. The
+// fake agent has no gateway route: it calls the provider's API host with the
+// login through the gateway's tunnel, which the gateway fixture sends to its
+// fake TLS provider. That provider answers with the login's SHA-256, so the
+// login arrives unchanged while neither the gateway nor its log holds it, and
+// nothing the sandbox returns does either. Checks see neither the login nor
+// the proxy.
+func TestDockerIntegrationOperatorLogin(t *testing.T) {
+	image := agentTestImage(t)
+	for _, agent := range []struct{ adapter, provider, login string }{
+		{"claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN"},
+		{"codex", "openai", "CODEX_API_KEY"},
+		{"opencode", "openai", "OPENAI_API_KEY"},
+		{"pi", "anthropic", "ANTHROPIC_API_KEY"},
+	} {
+		t.Run(agent.adapter, func(t *testing.T) {
+			value := "fake-operator-login-" + randomHex(t) + randomHex(t)
+			t.Setenv(agent.login, value)
+			job := sandbox.Job{ID: "login-" + agent.adapter + "-" + randomHex(t), Generation: 1, LoginEnv: []string{agent.login}}
+			gw := startTunnelGateway(t, job.ID)
+			job.Gateway = sandbox.GatewayAccess{Network: gw.network, URL: "http://model-gateway:8080", Token: gw.token}
+			d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { assertNoJobContainers(t, job) })
+			spec := sandbox.JobSpec{
+				Version: 1, Mode: sandbox.ModeAgent, Adapter: agent.adapter, Provider: agent.provider, Model: "test-model",
+				Prompt: "tidy the readme", ReplyLimit: 8 << 10, LoginEnv: []string{agent.login},
+				Checks: []sandbox.CheckSpec{
+					{Name: "no-login", Argv: []string{"sh", "-c", "! env | grep -e PROXY -e " + agent.login}, TimeoutSeconds: 60},
+				},
+			}
+			snapshot, err := sandbox.BuildSnapshot(context.Background(), agentProject(t), spec, t.TempDir(), t.TempDir())
+			if err != nil {
+				t.Fatalf("BuildSnapshot: %v", err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			bundle, err := sandbox.Run(ctx, d, job, snapshot.Files, t.TempDir())
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			result, err := sandbox.ReadResult(bundle)
+			if err != nil {
+				t.Fatalf("ReadResult: %v", err)
+			}
+			t.Logf("status %+v, reply %q, checks %+v", result.Status, result.Reply, result.Checks)
+			if result.Status.Outcome != sandbox.OutcomeSucceeded {
+				log, _ := os.ReadFile(filepath.Join(bundle.Dir, "logs", "agent.txt"))
+				t.Fatalf("the job failed: %+v\n%s", result.Status, log)
+			}
+			sum := sha256.Sum256([]byte(value))
+			for _, want := range []string{
+				agent.adapter + " replied: ", `"fake_provider":true`, `"host":"api.` + agent.provider + `.com"`,
+				`"login_sha256":"` + hex.EncodeToString(sum[:]) + `"`, `"saw_token":false`,
+			} {
+				if !strings.Contains(result.Reply, want) {
+					t.Errorf("reply = %q, want %s from the fake provider through the tunnel", result.Reply, want)
+				}
+			}
+			if want := []sandbox.CheckResult{{Name: "no-login", Outcome: sandbox.CheckPassed}}; !slices.Equal(result.Checks, want) {
+				t.Errorf("checks = %+v, want %+v: a check saw the login or the proxy", result.Checks, want)
+			}
+			err = filepath.WalkDir(bundle.Dir, func(path string, entry fs.DirEntry, err error) error {
+				if err != nil || entry.IsDir() {
+					return err
+				}
+				data, err := os.ReadFile(path)
+				if strings.Contains(string(data), value) || strings.Contains(string(data), gw.token) {
+					t.Errorf("%s holds the login or the token", path)
+				}
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			logs, err := exec.Command("docker", "logs", gw.network).CombinedOutput()
+			if err != nil {
+				t.Fatalf("gateway logs: %v", err)
+			}
+			if strings.Contains(string(logs), value) {
+				t.Error("the gateway log holds the login")
+			}
+			if want := "tunnel job=" + job.ID + ` generation=1 host="api.` + agent.provider + `.com:443" status=200`; !strings.Contains(string(logs), want) {
+				t.Errorf("gateway log has no %s:\n%s", want, logs)
 			}
 		})
 	}

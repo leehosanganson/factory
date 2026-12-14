@@ -198,3 +198,27 @@ func TestModelCheckUsesTheSavedKeyAndFewRetries(t *testing.T) {
 		t.Fatalf("model check environment = %s", env)
 	}
 }
+
+func TestExtraEnvironmentReachesRunAndModelCheckBehindClaudesOwn(t *testing.T) {
+	exe, log := fakeClaude(t, `echo '{"type":"result","is_error":false,"result":"OK"}'`+"\n")
+	runner := Runner{Executable: exe, Model: "sonnet", ExtraEnv: []string{"HTTPS_PROXY=http://factory:t@gw:8080", "CLAUDE_CODE_OAUTH_TOKEN=operator-login", "DISABLE_AUTOUPDATER=0"}}
+	check := func(what string) {
+		env := read(t, log+".env")
+		for _, want := range []string{"HTTPS_PROXY=http://factory:t@gw:8080", "CLAUDE_CODE_OAUTH_TOKEN=operator-login", "DISABLE_AUTOUPDATER=1"} {
+			if !strings.Contains(env, want) {
+				t.Errorf("%s environment is missing %s:\n%s", what, want, env)
+			}
+		}
+		if strings.Contains(env, "DISABLE_AUTOUPDATER=0") {
+			t.Errorf("%s: extra environment replaced Claude Code's own:\n%s", what, env)
+		}
+	}
+	if _, err := runner.Run(context.Background(), harness.Task{WorkDir: t.TempDir(), StateDir: t.TempDir(), Prompt: "x", ReplyLimit: 64}); err != nil {
+		t.Fatal(err)
+	}
+	check("run")
+	if err := runner.Validate(context.Background(), Provider); err != nil {
+		t.Fatal(err)
+	}
+	check("model check")
+}

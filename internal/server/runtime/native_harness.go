@@ -140,11 +140,21 @@ func (h nativeHarness) models(ctx context.Context) []restapi.HarnessModel {
 	return models
 }
 
+// hasOperatorLogin reports whether this sandboxed agent uses the operator's
+// own login in place of a gateway key.
+func (h nativeHarness) hasOperatorLogin() bool {
+	return h.sandbox != nil && h.sandbox.login(h.adapter) != nil
+}
+
 // apiKeyProviders are the providers whose browser-saved API key this harness
 // can use. Pi on the host reads keys only from its own files, so it has none
-// yet. A sandboxed agent uses the key for each provider the gateway serves it.
+// yet. A sandboxed agent uses the key for each provider the gateway serves it,
+// unless it has an operator login, which takes the place of any saved key.
 func (h nativeHarness) apiKeyProviders() []string {
 	if h.sandbox != nil {
+		if h.sandbox.login(h.adapter) != nil {
+			return nil
+		}
 		return sandbox.GatewayProviders(h.adapter)
 	}
 	switch h.adapter {
@@ -161,8 +171,12 @@ func (h nativeHarness) apiKeyProviders() []string {
 }
 
 // credentialsReady reports the Worker's own sign-in for the agent. A sandboxed
-// agent never uses it: only a key saved in the Controller makes it ready.
+// agent never uses it: only a key saved in the Controller, or a usable
+// operator login, makes it ready.
 func (h nativeHarness) credentialsReady() bool {
+	if h.hasOperatorLogin() {
+		return loginProblem(h.sandbox.login(h.adapter)) == nil
+	}
 	if h.sandbox != nil {
 		return false
 	}

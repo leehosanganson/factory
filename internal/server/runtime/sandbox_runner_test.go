@@ -962,3 +962,169 @@ func TestSandboxedWorkerIsNotReadyWhileItsSandboxIsDown(t *testing.T) {
 	now = now.Add(sandboxHealthTTL)
 	claimSends("sandbox back", nil, 2)
 }
+
+const sandboxTestLogin = "sk-ant-oat01-operator-login-stays-in-the-environment"
+
+// With an operator login, the grant opens only the gateway's tunnel and
+// carries no key, not even a saved one, and the job and the sandbox carry
+// only the login's variable names.
+func TestSandboxAttemptWithAnOperatorLoginGetsATunnelGrantAndPassesNamesOnly(t *testing.T) {
+	worktree, stateDir, outputDir := sandboxWorkspace(t)
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", sandboxTestLogin)
+	var job sandbox.Job
+	var jobFile []byte
+	executor, _, grants := newTestSandboxExecutor(t, func(_ context.Context, j sandbox.Job, workDir, resultDir string) error {
+		job = j
+		jobFile, _ = os.ReadFile(filepath.Join(workDir, filepath.FromSlash(sandbox.JobFile)))
+		return succeeded("ok").write(t, resultDir)
+	})
+	executor.logins = map[string][]string{"claude": {"CLAUDE_CODE_OAUTH_TOKEN"}}
+	if _, _, err := testAgent(executor).runAttempt(context.Background(), sandboxTestJob, 1, harness.Task{WorkDir: worktree, StateDir: stateDir, Prompt: "p", ReplyLimit: 10}, nil, outputDir); err != nil {
+		t.Fatal(err)
+	}
+	if grant := grants.issued[0]; !grant.Tunnel || grant.Keys != nil || !slices.Equal(grant.Providers, []gateway.Provider{gateway.Anthropic}) {
+		t.Fatalf("grant = %v, want a tunnel grant for Anthropic with no keys", grant)
+	}
+	if !slices.Equal(job.LoginEnv, []string{"CLAUDE_CODE_OAUTH_TOKEN"}) || job.Gateway.Token != "fgw_token_1" {
+		t.Fatalf("job = %+v", job)
+	}
+	spec, err := sandbox.DecodeJobSpec(jobFile)
+	if err != nil || !slices.Equal(spec.LoginEnv, []string{"CLAUDE_CODE_OAUTH_TOKEN"}) {
+		t.Fatalf("job file = %s, %v", jobFile, err)
+	}
+	if strings.Contains(string(jobFile), sandboxTestLogin) || strings.Contains(string(jobFile), sandboxTestKey) {
+		t.Fatal("the job file carries a credential")
+	}
+	grants.allRevoked(t)
+}
+
+// A login value too short to redact safely counts as missing.
+func TestSandboxWithAnOperatorLoginRunsNothingWhileItsValueIsMissingOrShort(t *testing.T) {
+	for _, value := range []string{"", "short77"} {
+		t.Run(fmt.Sprintf("%d characters", len(value)), func(t *testing.T) {
+			worktree, stateDir, outputDir := sandboxWorkspace(t)
+			t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", value)
+			executor, _, grants := newTestSandboxExecutor(t, func(context.Context, sandbox.Job, string, string) error {
+				t.Error("a sandbox ran without a usable operator login")
+				return nil
+			})
+			executor.logins = map[string][]string{"claude": {"CLAUDE_CODE_OAUTH_TOKEN"}}
+			_, _, err := testAgent(executor).runAttempt(context.Background(), sandboxTestJob, 1, harness.Task{WorkDir: worktree, StateDir: stateDir, Prompt: "p", ReplyLimit: 10}, nil, outputDir)
+			if err == nil || !strings.Contains(err.Error(), "CLAUDE_CODE_OAUTH_TOKEN") || value != "" && strings.Contains(err.Error(), value) {
+				t.Fatalf("runAttempt = %v, want an error naming the variable and not its value", err)
+			}
+			if err := executor.validate(context.Background(), "claude", restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}, ""); err != (harness.ValidationError{Reason: harness.ReasonCredentialsUnavailable}) {
+				t.Fatalf("validate = %v", err)
+			}
+			if len(grants.issued) != 0 {
+				t.Fatal("a grant was issued without a usable operator login")
+			}
+		})
+	}
+}
+
+// Without require_harness_credentials every agent is offered as before,
+// except one with an operator login, which is offered only while its login
+// is usable.
+func TestSandboxedAgentWithAnOperatorLoginIsReadyOnlyWithItEvenWithoutRequiredCredentials(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	client := &remoteWorkerClient{harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude"}, "pi": {adapter: "pi"}})}
+	executor, _, _ := newTestSandboxExecutor(t, nil)
+	executor.logins = map[string][]string{"claude": {"CLAUDE_CODE_OAUTH_TOKEN"}}
+	client.useSandbox(executor)
+	for value, want := range map[string][]string{"": {"pi"}, "short77": {"pi"}, sandboxTestLogin: {"claude", "pi"}} {
+		t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", value)
+		if ready := client.readyAgents(); !slices.Equal(ready, want) {
+			t.Errorf("with a %d-character login, ready = %v, want %v", len(value), ready, want)
+		}
+	}
+}
+
+func TestSandboxValidateWithAnOperatorLoginUsesTheTunnel(t *testing.T) {
+	t.Setenv("CODEX_API_KEY", sandboxTestLogin)
+	var spec sandbox.JobSpec
+	executor, _, grants := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, workDir, resultDir string) error {
+		data, _ := os.ReadFile(filepath.Join(workDir, filepath.FromSlash(sandbox.JobFile)))
+		spec, _ = sandbox.DecodeJobSpec(data)
+		return succeeded("").write(t, resultDir)
+	})
+	executor.logins = map[string][]string{"codex": {"CODEX_API_KEY"}}
+	if err := executor.validate(context.Background(), "codex", restapi.HarnessSettings{Provider: "openai", Model: "gpt-5"}, "sk-saved"); err != nil {
+		t.Fatal(err)
+	}
+	if grant := grants.issued[0]; !grant.Tunnel || grant.Keys != nil {
+		t.Fatalf("grant = %v", grant)
+	}
+	if !slices.Equal(spec.LoginEnv, []string{"CODEX_API_KEY"}) {
+		t.Fatalf("spec = %+v", spec)
+	}
+	grants.allRevoked(t)
+}
+
+// An agent with an operator login is ready only while every login variable
+// has a value, never takes a key saved in Settings, and reports no key
+// providers, so the Controller offers no key for it.
+func TestSandboxedAgentsWithAnOperatorLoginAreReadyOnlyWithTheirLogin(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	client := &remoteWorkerClient{requireCredentials: true, harnessRuns: newHarnessRuns(map[string]nativeHarness{"claude": {adapter: "claude"}, "pi": {adapter: "pi"}})}
+	executor, _, _ := newTestSandboxExecutor(t, nil)
+	executor.logins = map[string][]string{"claude": {"CLAUDE_CODE_OAUTH_TOKEN"}}
+	client.useSandbox(executor)
+	client.harnessMu.Lock()
+	client.applyAgentReplyLocked(restapi.WorkerHarnessReply{Agents: map[string]restapi.WorkerAgentReply{"claude": {HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}, APIKey: "sk-saved"}}})
+	report := client.agentReportLocked()
+	key := client.harnessRuns["claude"].key
+	client.harnessMu.Unlock()
+	if ready := client.readyAgents(); len(ready) != 0 {
+		t.Fatalf("ready without the login's value: %v", ready)
+	}
+	if key != "" {
+		t.Fatal("an agent with an operator login kept a saved key")
+	}
+	for _, agent := range report.Agents {
+		want := sandbox.GatewayProviders(agent.Adapter)
+		if agent.Adapter == "claude" {
+			want = nil
+		}
+		if !slices.Equal(agent.KeyUsers, want) {
+			t.Fatalf("%s reports key providers %v, want %v", agent.Name, agent.KeyUsers, want)
+		}
+	}
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", sandboxTestLogin)
+	if ready := client.readyAgents(); !slices.Equal(ready, []string{"claude"}) {
+		t.Fatalf("ready with the login = %v", ready)
+	}
+}
+
+func TestSandboxWarnsThatAnOperatorLoginIsReadableInTheSandbox(t *testing.T) {
+	var output strings.Builder
+	log.SetOutput(&output)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("ANTHROPIC_API_KEY", "sk-the-workers-own-key")
+	config := restserver.RemoteWorkerConfig{
+		HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"claude": {Adapter: "claude"}, "pi": {Adapter: "pi"}},
+		Sandbox:         &restserver.RemoteSandboxConfig{Logins: map[string]restserver.RemoteSandboxLogin{"claude": {Env: []string{"ANTHROPIC_API_KEY"}}}},
+	}
+	warnSandboxSettings(config)
+	logged := output.String()
+	if !strings.Contains(logged, "sandbox: Claude Code uses an operator login; job code in the sandbox can read it") {
+		t.Fatalf("log = %q, want the operator-login warning", logged)
+	}
+	if strings.Contains(logged, "sign-in is ignored") || strings.Contains(logged, "sk-the-workers-own-key") {
+		t.Fatalf("log = %q", logged)
+	}
+	if !strings.Contains(logged, "require_harness_credentials is off") {
+		t.Fatalf("log = %q, want the warning for Pi, which has no login", logged)
+	}
+
+	output.Reset()
+	config.HarnessProfiles = map[string]restserver.RemoteHarnessConfig{"claude": {Adapter: "claude"}}
+	warnSandboxSettings(config)
+	if logged := output.String(); strings.Contains(logged, "require_harness_credentials is off") {
+		t.Fatalf("log = %q, but every agent uses its own login", logged)
+	}
+}

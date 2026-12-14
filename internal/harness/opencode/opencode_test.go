@@ -341,3 +341,29 @@ func TestCancelKillsTheWholeProcessGroup(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+func TestExtraEnvironmentReachesRunAndModelCheckBehindOpenCodesOwn(t *testing.T) {
+	exe, log := fakeOpenCode(t, startedSession+replyEvent("OK")+"exit 0\n")
+	// In a sandbox the login is in OpenCode's caller's environment too.
+	t.Setenv("ANTHROPIC_API_KEY", "operator-login")
+	runner := Runner{Executable: exe, Provider: "anthropic", Model: "claude-sonnet-4-5", ExtraEnv: []string{"HTTPS_PROXY=http://factory:t@gw:8080", "ANTHROPIC_API_KEY=operator-login", "OPENCODE_DISABLE_AUTOUPDATE=0"}}
+	check := func(what string) {
+		env := read(t, log+".env")
+		for _, want := range []string{"HTTPS_PROXY=http://factory:t@gw:8080", "ANTHROPIC_API_KEY=operator-login", "OPENCODE_DISABLE_AUTOUPDATE=1"} {
+			if !strings.Contains(env, want) {
+				t.Errorf("%s environment is missing %s:\n%s", what, want, env)
+			}
+		}
+		if strings.Contains(env, "OPENCODE_DISABLE_AUTOUPDATE=0") {
+			t.Errorf("%s: extra environment replaced OpenCode's own:\n%s", what, env)
+		}
+	}
+	if _, err := runner.Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false)); err != nil {
+		t.Fatal(err)
+	}
+	check("run")
+	if err := runner.Validate(context.Background(), "anthropic"); err != nil {
+		t.Fatal(err)
+	}
+	check("model check")
+}

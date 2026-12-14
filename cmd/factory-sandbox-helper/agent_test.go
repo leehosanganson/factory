@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +21,8 @@ import (
 const (
 	gatewayToken = "fxgw_test.token-0123456789"
 	gatewayHost  = "http://model-gateway:8080"
+	// operatorLogin is the value of every login variable in login mode.
+	operatorLogin = "sk-ant-oat01-operator.login-9876543210"
 )
 
 // fakeAgent speaks just enough of each agent's command-line protocol for its
@@ -32,7 +36,7 @@ name=$(basename "$0")
 printf '%s\n' "$@" > "$PWD/../$name.args"
 env > "$PWD/../$name.env"
 prompt=$(cat)
-key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY"
+key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN"
 [ -z "$key" ] && key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
 echo "diagnostic: key=$key" >&2
 case "$prompt" in *fail*) exit 3 ;; esac
@@ -53,6 +57,7 @@ claude)
   echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
   case "$prompt" in *"key in state"*) printf '{"key":"%s"}\n' "$key" > "$CLAUDE_CONFIG_DIR/settings.json" ;; esac
   case "$prompt" in *"big state"*) head -c 17000000 /dev/zero > "$CLAUDE_CONFIG_DIR/cache.bin" ;; esac
+  case "$prompt" in *"say the key"*) echo "the key is $key" ;; esac
   echo "claude replied" ;;
 codex)
   out=; prev=
@@ -163,6 +168,9 @@ func assertNoToken(t *testing.T, bundle sandbox.Bundle) {
 		}
 		if bytes.Contains(data, []byte(gatewayToken)) {
 			t.Errorf("result file %s carries the gateway token", file.Path)
+		}
+		if bytes.Contains(data, []byte(operatorLogin)) {
+			t.Errorf("result file %s carries the operator's login", file.Path)
 		}
 	}
 }
@@ -685,7 +693,7 @@ func TestCollectingChangesNeverFollowsALink(t *testing.T) {
 			if err := swap(project); err != nil {
 				t.Fatal(err)
 			}
-			out := newResult("some-other-token")
+			out := newResult(newSecrets("some-other-token", nil))
 			_, err := out.addPatch(project, projectChanges{changed: []string{"README.md", "dir/file.txt"}})
 			if err == nil {
 				t.Fatal("collecting through a link succeeded")
@@ -696,5 +704,179 @@ func TestCollectingChangesNeverFollowsALink(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+const gatewayProxy = "http://factory:" + gatewayToken + "@model-gateway:8080"
+
+// loginEnv sets the helper up as the backend does for an operator login: the
+// gateway only as HTTPS_PROXY, and the named login variables.
+func loginEnv(t *testing.T, names ...string) {
+	t.Helper()
+	agentEnv(t)
+	for _, name := range []string{"ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"} {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	t.Setenv("HTTPS_PROXY", gatewayProxy)
+	for _, name := range names {
+		t.Setenv(name, operatorLogin)
+	}
+}
+
+func loginJob(adapter, provider string, names ...string) sandbox.JobSpec {
+	spec := agentJob(adapter, provider)
+	spec.LoginEnv = names
+	return spec
+}
+
+func TestLoginModeGivesEachAgentTheProxyAndTheLoginWithoutGatewayRoutes(t *testing.T) {
+	for _, choice := range []struct {
+		adapter, provider, login string
+	}{
+		{"claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN"},
+		{"codex", "openai", "CODEX_API_KEY"},
+		{"opencode", "anthropic", "ANTHROPIC_API_KEY"},
+		{"opencode", "openai", "OPENAI_API_KEY"},
+		{"pi", "anthropic", "ANTHROPIC_API_KEY"},
+		{"pi", "openai", "OPENAI_API_KEY"},
+	} {
+		t.Run(choice.adapter+"-"+choice.provider, func(t *testing.T) {
+			loginEnv(t, choice.login)
+			got := runAgent(t, loginJob(choice.adapter, choice.provider, choice.login), baseProject, nil)
+			if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Reply != choice.adapter+" replied" {
+				t.Fatalf("result = %+v", got.result)
+			}
+			env := environment(t, filepath.Join(got.scratch, choice.adapter+".env"))
+			if env["HTTPS_PROXY"] != gatewayProxy || env[choice.login] != operatorLogin {
+				t.Fatalf("%s env = %v, want the proxy and the login", choice.adapter, env)
+			}
+			for name, value := range env {
+				if strings.HasSuffix(name, "_BASE_URL") || name != choice.login && strings.Contains(value, operatorLogin) || name != "HTTPS_PROXY" && strings.Contains(value, gatewayToken) {
+					t.Errorf("%s got %s=%s", choice.adapter, name, value)
+				}
+			}
+			args := readText(t, filepath.Join(got.scratch, choice.adapter+".args"))
+			if strings.Contains(args, "model-gateway") {
+				t.Errorf("%s args point at the gateway: %q", choice.adapter, args)
+			}
+			switch choice.adapter {
+			case "claude":
+				if env["DISABLE_AUTOUPDATER"] != "1" || env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] != "1" {
+					t.Errorf("claude env = %v", env)
+				}
+			case "codex":
+				for _, feature := range []string{"plugins", "remote_plugin", "api_key_model_discovery"} {
+					if !strings.Contains(args, "--disable\n"+feature+"\n") {
+						t.Errorf("codex args do not disable %s: %q", feature, args)
+					}
+				}
+			case "opencode":
+				if strings.Contains(env["OPENCODE_CONFIG_CONTENT"], "baseURL") || env["OPENCODE_DISABLE_MODELS_FETCH"] != "1" {
+					t.Errorf("opencode env = %v", env)
+				}
+			case "pi":
+				var models struct {
+					Providers map[string]map[string]string `json:"providers"`
+				}
+				agentDir := filepath.Join(got.scratch, "home", ".pi", "agent")
+				if err := json.Unmarshal([]byte(readText(t, filepath.Join(agentDir, "models.json"))), &models); err != nil {
+					t.Fatal(err)
+				}
+				if want := map[string]string{"apiKey": operatorLogin}; len(models.Providers) != 1 || !maps.Equal(models.Providers[choice.provider], want) {
+					t.Errorf("models.json = %+v, want only the login as %s's key", models, choice.provider)
+				}
+			}
+		})
+	}
+}
+
+func TestLoginModeRemovesTheLoginFromTheLogsAndReply(t *testing.T) {
+	loginEnv(t, "CLAUDE_CODE_OAUTH_TOKEN")
+	spec := loginJob("claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN")
+	spec.Prompt = "say the key"
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Reply != "the key is [operator login]\nclaude replied" {
+		t.Fatalf("result = %+v", got.result)
+	}
+	if log := readText(t, filepath.Join(got.bundle.Dir, "logs", "agent.txt")); !strings.Contains(log, "diagnostic: key=[operator login]") {
+		t.Fatalf("agent log = %q, want the diagnostic with the login removed", log)
+	}
+}
+
+func TestLoginModeFailsChangesAndWithholdsStateThatCarryTheLogin(t *testing.T) {
+	loginEnv(t, "CLAUDE_CODE_OAUTH_TOKEN")
+	spec := loginJob("claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN")
+	spec.Prompt = "leak the key into the project"
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeFailed || got.result.Status.Reason != sandbox.ReasonTokenInChanges || got.result.Reply != "" {
+		t.Fatalf("result = %+v", got.result)
+	}
+	spec.Prompt = "keep the key in state"
+	got = runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Status.StateWithheld != 1 || hasFile(got.bundle, "state/claude-config/settings.json") {
+		t.Fatalf("status = %+v, want success with the state file holding the login withheld", got.result.Status)
+	}
+}
+
+func TestLoginModeChecksNeverSeeTheLoginOrTheProxy(t *testing.T) {
+	loginEnv(t, "CLAUDE_CODE_OAUTH_TOKEN")
+	spec := loginJob("claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN")
+	spec.Checks = []sandbox.CheckSpec{{Name: "env", Argv: []string{"sh", "-c", "env > check.env"}, TimeoutSeconds: 30}}
+	got := runAgent(t, spec, baseProject, nil)
+	data := readText(t, filepath.Join(got.bundle.Dir, "patch", "files", "check.env"))
+	if strings.Contains(data, "OAUTH") || strings.Contains(data, "PROXY") {
+		t.Fatalf("check environment = %q", data)
+	}
+}
+
+func TestLoginModeFailsWithoutTheProxyOrALoginValue(t *testing.T) {
+	for name, change := range map[string][2]string{
+		"no proxy":          {"HTTPS_PROXY", ""},
+		"no login value":    {"CLAUDE_CODE_OAUTH_TOKEN", ""},
+		"short login value": {"CLAUDE_CODE_OAUTH_TOKEN", "short77"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			loginEnv(t, "CLAUDE_CODE_OAUTH_TOKEN")
+			t.Setenv(change[0], change[1])
+			job, err := loginJob("claude", "anthropic", "CLAUDE_CODE_OAUTH_TOKEN").Encode()
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "job.json")
+			if err := os.WriteFile(path, job, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var frame bytes.Buffer
+			if err := sandbox.WriteFiles(&frame, sandbox.Header{Kind: sandbox.FrameSnapshot, JobID: jobID, Generation: 2}, []sandbox.SourceFile{{Name: sandbox.JobFile, Path: path}}, sandbox.SnapshotLimits()); err != nil {
+				t.Fatal(err)
+			}
+			restoreHelperEnv(t)
+			var stdout bytes.Buffer
+			runErr := run([]string{"--job-id=" + jobID, "--generation=2", "--work-dir=" + t.TempDir(), "--harness=agent"}, &frame, &stdout)
+			if runErr == nil || stdout.Len() != 0 {
+				t.Fatalf("run = %v with %d bytes of output, want an infrastructure failure", runErr, stdout.Len())
+			}
+			if strings.Contains(runErr.Error(), operatorLogin) || strings.Contains(runErr.Error(), gatewayToken) || change[1] != "" && strings.Contains(runErr.Error(), change[1]) {
+				t.Fatalf("the error carries a secret: %v", runErr)
+			}
+		})
+	}
+}
+
+// The helper's errors reach the worker's log, so an error that quotes a
+// secret has it removed, and one without keeps its chain.
+func TestHelperErrorsCarryNoSecret(t *testing.T) {
+	s := newSecrets(gatewayToken, []string{"CLAUDE_CODE_OAUTH_TOKEN=" + operatorLogin})
+	err := s.redactError(fmt.Errorf("git add: %w: %s", os.ErrPermission, "bad path "+operatorLogin+" for "+gatewayToken))
+	if strings.Contains(err.Error(), operatorLogin) || strings.Contains(err.Error(), gatewayToken) || !strings.Contains(err.Error(), "[operator login]") {
+		t.Fatalf("error = %v", err)
+	}
+	plain := fmt.Errorf("git add: %w", os.ErrPermission)
+	if got := s.redactError(plain); got != plain || !errors.Is(got, os.ErrPermission) {
+		t.Fatalf("an error without a secret changed: %v", got)
+	}
+	if s.redactError(nil) != nil {
+		t.Fatal("nil became an error")
 	}
 }

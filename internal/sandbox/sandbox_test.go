@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -19,7 +20,7 @@ func TestRunRoundTripsFakeJob(t *testing.T) {
 	project := t.TempDir()
 	mustWrite(t, filepath.Join(project, "question.txt"), "what is 6*7?", 0o644)
 	fake := &sandbox.Fake{Root: t.TempDir(), Harness: func(ctx context.Context, job sandbox.Job, workDir, resultDir string) error {
-		if job != testJob {
+		if !reflect.DeepEqual(job, testJob) {
 			t.Errorf("harness got job %+v, want %+v", job, testJob)
 		}
 		if workDir == project {
