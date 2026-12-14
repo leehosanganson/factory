@@ -489,9 +489,9 @@ func TestConcurrentThreadAdmissionCreatesOneThreadAndJob(t *testing.T) {
 }
 
 func TestDeriveThreadStatusUsesRecoveryClassificationAndUnknownStatePrecedence(t *testing.T) {
-	jobs := []Snapshot{{ID: "live", Status: StatusRunning}, {ID: "done", Status: StatusFailed}}
+	jobs := []Snapshot{{ID: "done", Status: StatusFailed}, {ID: "live", Status: StatusRunning}}
 	if got := DeriveThreadStatus(jobs, func(id string) bool { return id == "live" }); got != ThreadStatusNeedAttention {
-		t.Fatalf("recovery-needed status=%q, want need_attention", got)
+		t.Fatalf("recovery-needed latest status=%q, want need_attention", got)
 	}
 	if got := DeriveThreadStatus(jobs, func(string) bool { return false }); got != ThreadStatusInProgress {
 		t.Fatalf("live-running status=%q, want in_progress", got)
@@ -502,6 +502,25 @@ func TestDeriveThreadStatusUsesRecoveryClassificationAndUnknownStatePrecedence(t
 	}
 	if got := DeriveThreadStatus(nil, nil); got != ThreadStatusNeedAttention {
 		t.Fatalf("empty member set status=%q, want need_attention", got)
+	}
+}
+
+// Once a newer Job follows an interrupted one, the status follows the newer Job.
+func TestDeriveThreadStatusFollowsTheJobAfterAnInterruptedOne(t *testing.T) {
+	interrupted := func(id string) bool { return id == "cut-off" }
+	for _, tt := range []struct {
+		latest Status
+		want   ThreadStatus
+	}{
+		{StatusQueued, ThreadStatusInProgress},
+		{StatusRunning, ThreadStatusInProgress},
+		{StatusSucceeded, ThreadStatusDone},
+		{StatusFailed, ThreadStatusDone},
+	} {
+		jobs := []Snapshot{{ID: "cut-off", Status: StatusRunning}, {ID: "again", Status: tt.latest}}
+		if got := DeriveThreadStatus(jobs, interrupted); got != tt.want {
+			t.Errorf("latest %s: status=%q, want %q", tt.latest, got, tt.want)
+		}
 	}
 }
 

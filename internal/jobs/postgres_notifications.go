@@ -75,10 +75,14 @@ func insertPostgresThreadNotification(ctx context.Context, tx *sql.Tx, threadID 
 }
 
 // postgresThreadStatusSQL derives a Thread status with the precedence of
-// DeriveThreadStatus. $1 is the Thread ID.
+// DeriveThreadStatus. $1 is the Thread ID. A running Job with no live Worker
+// lease is interrupted, as in recoveryNeededWithQuery: an interrupted latest Job
+// needs attention, and an interrupted earlier Job is ignored, so the status
+// follows the attempt the owner started after it.
 const postgresThreadStatusSQL = `SELECT CASE
-		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status IN ('queued','running')) THEN 'in_progress'
-		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status NOT IN ('succeeded','failed','canceled')) THEN 'need_attention'
+		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND m.position=(SELECT MAX(position) FROM factory_thread_jobs WHERE thread_id=$1) AND j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership o WHERE o.job_id=j.id AND o.lease_until>clock_timestamp())) THEN 'need_attention'
+		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND (j.status='queued' OR (j.status='running' AND EXISTS(SELECT 1 FROM factory_rest_worker_ownership o WHERE o.job_id=j.id AND o.lease_until>clock_timestamp())))) THEN 'in_progress'
+		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status NOT IN ('queued','running','succeeded','failed','canceled')) THEN 'need_attention'
 		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id JOIN factory_job_verification_evidence e ON e.job_id=j.id WHERE m.thread_id=$1 AND m.position=(SELECT MAX(position) FROM factory_thread_jobs WHERE thread_id=$1) AND j.status='succeeded' AND (e.evidence_json::jsonb #>> '{awaiting_answer,question}') IS NOT NULL) THEN 'needs_answer'
 		ELSE 'done' END FROM factory_threads WHERE id=$1`
 
