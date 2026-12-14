@@ -36,6 +36,15 @@ var (
 	ErrSourceUnsupported = errors.New("Factory can't use this source file. It must be a PDF, text, Markdown or CSV file, and not a link or a folder.")
 )
 
+// Plain-words errors for adding a file to a notebook's sources folder from the dashboard.
+var (
+	ErrSourceExists         = errors.New("You already have a file with this name. Rename your copy and add it again.")
+	ErrSourceKindMismatch   = errors.New("This file is not the kind its name says, such as a PDF that is not a PDF, or text that is not plain text. Check the file, then add it again.")
+	ErrSourceUploadTooLarge = errors.New("This file is larger than 20 MB. Choose a smaller file, or split it into parts.")
+	ErrSourceUploadLost     = errors.New("Adding this file stopped partway. Add it again.")
+	ErrSourceUploadsBusy    = errors.New("Factory is already adding 3 files to this notebook. Wait for one to finish, then try again.")
+)
+
 // BothTooLongError is ErrKeepBothTooLong for a named page, so the person can see which one is too long.
 type BothTooLongError struct {
 	Page string
@@ -50,6 +59,20 @@ func (e *BothTooLongError) Is(target error) bool {
 	return target == ErrKeepBothTooLong
 }
 
+// SourceExistsError is ErrSourceExists for a named file, so the person can see which name is taken.
+type SourceExistsError struct {
+	File string
+}
+
+func (e *SourceExistsError) Error() string {
+	return "You already have a file called " + e.File + ". Rename your copy and add it again."
+}
+
+// Is makes the named error match ErrSourceExists, which is the code the API reports.
+func (e *SourceExistsError) Is(target error) bool {
+	return target == ErrSourceExists
+}
+
 // NotebookErrors lists every notebook error, so tests can check the wording of each one.
 var NotebookErrors = []error{
 	ErrNotNotebook, ErrPageChanged, ErrPageExists, ErrPageNotFound, ErrPageTooLarge,
@@ -57,5 +80,6 @@ var NotebookErrors = []error{
 	ErrVersionNotFound, ErrResultKept, ErrResultRestored, ErrResultNotKept, ErrResultMissing, ErrResultUnsupported,
 	ErrChangesClash, ErrPagesChangedSince, ErrResultSuperseded, ErrNoClash, ErrResultReleased,
 	ErrResultHandled, ErrSettledElsewhere, ErrKeepBothTooLong, ErrBadSourceName, ErrSourceMissing,
-	ErrSourceTooLarge, ErrSourceUnsupported,
+	ErrSourceTooLarge, ErrSourceUnsupported, ErrSourceExists, ErrSourceKindMismatch, ErrSourceUploadTooLarge,
+	ErrSourceUploadLost, ErrSourceUploadsBusy,
 }

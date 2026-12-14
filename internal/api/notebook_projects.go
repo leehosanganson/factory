@@ -47,6 +47,10 @@ const (
 	notebookFailedMessage     = "Factory couldn't finish this. Try again."
 )
 
+// notebookDeliverBytes bounds the calls one sync hands the Worker, below the 512 KB the Worker reads of an
+// answer. A call larger than this alone, such as a piece of a file, still goes on its own.
+const notebookDeliverBytes = 384 << 10
+
 var (
 	// notebookWaitTimeout is how long a browser request waits for its call's result. It is a
 	// variable so tests can shorten it.
@@ -189,10 +193,15 @@ func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
 	}
 	n.expireLocked(now)
 	response := notebookSyncResponse{Hot: now.Before(n.hotUntil), Ops: []notebookOpDeliver{}}
+	delivered := 0
 	for _, op := range n.ops {
 		if op.claimed {
 			continue
 		}
+		if len(response.Ops) > 0 && delivered+len(op.args) > notebookDeliverBytes {
+			break
+		}
+		delivered += len(op.args)
 		op.claimed = true
 		response.Ops = append(response.Ops, notebookOpDeliver{ID: op.id, Kind: op.kind, Notebook: op.notebook, Args: op.args, QueuedMS: now.Sub(op.createdAt).Milliseconds()})
 	}
@@ -301,8 +310,10 @@ func notebookRouteAllowed(path, method string) bool {
 		return method == http.MethodGet || method == http.MethodPost
 	case route.working:
 		return method == http.MethodGet
-	case route.download, route.sources:
+	case route.download:
 		return method == http.MethodGet
+	case route.sources:
+		return method == http.MethodGet || method == http.MethodPost
 	case route.result != "" && route.resultAction == "":
 		return method == http.MethodGet
 	case route.result != "":
@@ -346,6 +357,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 	}
 	if route.download {
 		h.downloadNotebook(w, r, route.name)
+		return
+	}
+	if route.sources && r.Method == http.MethodPost {
+		h.addSource(w, r, route.name)
 		return
 	}
 	if route.sources {
@@ -671,6 +686,11 @@ func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, arg
 		return nil, false, nil
 	}
 	if !op.result.ok {
+		if (kind == notebookAddSourceKind || kind == notebookAbortSourceKind) && op.result.code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			return nil, false, func(w http.ResponseWriter) {
+				writeError(w, http.StatusBadRequest, "worker_outdated", sourceUploadOutdatedMessage)
+			}
+		}
 		if kind == notebookKeepSupportedKind && op.result.code == "invalid" && op.result.message == notebookKindUnknownMessage {
 			return nil, false, func(w http.ResponseWriter) {
 				writeError(w, http.StatusConflict, "worker_outdated", workerOutdatedMessage)
@@ -765,6 +785,14 @@ func writeNotebookFailure(w http.ResponseWriter, result notebookOpResult) {
 		writeError(w, http.StatusConflict, "result_released", message)
 	case "result_handled":
 		writeError(w, http.StatusConflict, "result_handled", message)
+	case "source_exists":
+		writeError(w, http.StatusConflict, "source_exists", message)
+	case "source_too_large":
+		writeError(w, http.StatusRequestEntityTooLarge, "source_too_large", message)
+	case "upload_lost":
+		writeError(w, http.StatusConflict, "upload_lost", message)
+	case "uploads_busy":
+		writeError(w, http.StatusConflict, "notebook_busy", message)
 	case "keep_both_too_long":
 		writeError(w, http.StatusConflict, "keep_both_too_long", message)
 	case "result_settled_elsewhere":

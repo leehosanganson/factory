@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -184,5 +185,51 @@ func TestFolderWorkerAdvertisesSourcesAndFallsBackForAnOlderController(t *testin
 		if len(claims) != 2 || len(syncs) != 2 || older && claims[0]["checks_presets"] != true {
 			t.Fatalf("older=%v: claims = %v syncs = %v, want two of each, keeping checks_presets", older, claims, syncs)
 		}
+	}
+}
+
+// An add_source call writes a file into the sources folder in pieces, the list says the Worker takes added
+// files, and each refusal reaches the Controller as its own code with plain words.
+func TestAddSourceCallsWriteTheFileAndAnswerPlainRefusals(t *testing.T) {
+	root, notebook, _ := notebookTestFolder(t)
+	const upload = "0123456789abcdef0123456789abcdef"
+	call := func(kind string, args any) notebookResult {
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runNotebookDelivery(context.Background(), root, notebookCall{ID: "call", Kind: kind, Notebook: notebook, Args: raw}, time.Now())
+	}
+	content := "a,b\n" + strings.Repeat("1,2\n", 3000)
+	first := call("add_source", map[string]any{"upload": upload, "file": "prices.csv", "offset": 0, "data": []byte(content[:9000])})
+	if !first.OK || !strings.Contains(string(first.Data), `"size":9000`) {
+		t.Fatalf("first piece = %+v data = %s", first, first.Data)
+	}
+	last := call("add_source", map[string]any{"upload": upload, "file": "prices.csv", "offset": 9000, "data": []byte(content[9000:]), "done": true})
+	if !last.OK || !strings.Contains(string(last.Data), `"file":"prices.csv"`) {
+		t.Fatalf("last piece = %+v data = %s", last, last.Data)
+	}
+	if written, err := os.ReadFile(filepath.Join(root, notebook, projectsfolder.SourcesDir, "prices.csv")); err != nil || string(written) != content {
+		t.Fatalf("written = %d bytes, err = %v", len(written), err)
+	}
+	listed := call("list_sources", map[string]string{})
+	if !listed.OK || !strings.Contains(string(listed.Data), `"uploads":true`) {
+		t.Fatalf("list = %+v data = %s", listed, listed.Data)
+	}
+	again := call("add_source", map[string]any{"upload": upload, "file": "prices.csv", "offset": 0, "data": []byte("a,b\n"), "done": true})
+	if again.OK || again.Code != "source_exists" || again.Message != "You already have a file called prices.csv. Rename your copy and add it again." {
+		t.Fatalf("existing name = %+v", again)
+	}
+	fake := call("add_source", map[string]any{"upload": upload, "file": "fake.pdf", "offset": 0, "data": []byte("not a pdf"), "done": true})
+	if fake.OK || fake.Code != "unsupported" || fake.Message != projectsfolder.ErrSourceKindMismatch.Error() {
+		t.Fatalf("wrong kind = %+v", fake)
+	}
+	lost := call("add_source", map[string]any{"upload": upload, "file": "late.txt", "offset": 10, "data": []byte("x"), "done": true})
+	if lost.OK || lost.Code != "upload_lost" {
+		t.Fatalf("unknown upload = %+v", lost)
+	}
+	aborted := call("abort_source", map[string]any{"upload": upload})
+	if !aborted.OK {
+		t.Fatalf("abort = %+v", aborted)
 	}
 }

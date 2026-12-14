@@ -898,13 +898,54 @@ function SeveralQuestions({ boxText, onUse, onStop }: { boxText: string; onUse: 
 // NotebookSource is one file in the notebook's sources folder that an agent can be given; a skipped one has a reason instead.
 type NotebookSource = { file: string; size: number };
 type SkippedSource = { file: string; problem: string };
-type SourceListing = { sources: NotebookSource[]; skipped: SkippedSource[]; truncated: boolean; folder: string };
+// uploads is set when the Worker that holds the notebook takes files added here.
+type SourceListing = { sources: NotebookSource[]; skipped: SkippedSource[]; truncated: boolean; folder: string; uploads: boolean };
 // maxSources matches the most sources one hand-off may name, and maxListedSources the most entries a list looks at.
 const maxSources = 10;
 const maxListedSources = 200;
 const sourcesHelp = 'The agent reads the files you choose and names the file and the page or section for each fact it takes from them. Chosen files are sent to the AI service with your request.';
 const sourcesKinds = `PDF, text, Markdown or CSV, up to 20 MB each, ${maxSources} per hand-off.`;
 const sourcesFailure = "Factory couldn't list this notebook's source files. You can still send the request without them.";
+
+// A file is added in pieces that fit Factory's notebook channel; the Worker checks each piece again.
+const sourcePieceBytes = 256 * 1024;
+const maxSourceBytes = 20 * 1024 * 1024;
+const sourceKinds = /\.(pdf|txt|md|csv)$/i;
+const sourceKindProblem = "This kind of file can't be added. Use PDF, text, Markdown or CSV.";
+const sourceSizeProblem = 'This file is larger than 20 MB. Choose a smaller file, or split it into parts.';
+const sourceUnreachable = "Factory couldn't reach this notebook, so the file wasn't added. Try again in a moment.";
+// AddedSource is one file the person chose to add, with how far it got or why it was not added.
+type AddedSource = { file: string; state: 'adding' | 'added' | 'failed'; percent: number; message: string };
+
+// readBase64 reads part of a file as base64, the form a piece of a file is sent in.
+function readBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => { const url = String(reader.result); resolve(url.slice(url.indexOf(',') + 1)); };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+// addSourceFile sends one file to the notebook's sources folder in pieces. When a piece is refused, the
+// Worker is asked to drop the part already written, and the refusal is passed on.
+async function addSourceFile(name: string, csrf: string, file: File, onProgress: (percent: number) => void) {
+  const upload = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const path = `/${encodeURIComponent(name)}/sources`;
+  let offset = 0;
+  try {
+    do {
+      const end = Math.min(offset + sourcePieceBytes, file.size);
+      const data = await readBase64(file.slice(offset, end));
+      await notebookCall(path, 'POST', csrf, { upload, file: file.name, offset, data, done: end === file.size });
+      offset = end;
+      onProgress(file.size ? Math.round((offset * 100) / file.size) : 100);
+    } while (offset < file.size);
+  } catch (caught) {
+    void notebookCall(path, 'POST', csrf, { upload, abort: true }).catch(() => undefined);
+    throw caught;
+  }
+}
 
 function sizeWords(bytes: number): string {
   if (bytes < 1024) return `${bytes} bytes`;
@@ -914,29 +955,49 @@ function sizeWords(bytes: number): string {
 
 // SourcePicker lists the files in the notebook's sources folder, so the person can choose which ones the agent uses and cites.
 // It says where the folder is, which files work, and why each file that can't be used is left out.
-function SourcePicker({ name, picked, onPick, disabled }: { name: string; picked: string[]; onPick: (files: string[]) => void; disabled: boolean }) {
+// When the Worker takes added files, Add files sends chosen files to the folder one at a time and says how each one went.
+function SourcePicker({ csrf, name, picked, onPick, disabled }: { csrf: string; name: string; picked: string[]; onPick: (files: string[]) => void; disabled: boolean }) {
   const [listing, setListing] = useState<SourceListing>();
   const [failed, setFailed] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [added, setAdded] = useState<AddedSource[]>([]);
+  const adding = added.some((item) => item.state === 'adding');
   useEffect(() => {
     let active = true;
     notebookCall<Partial<SourceListing>>(`/${encodeURIComponent(name)}/sources`)
-      .then((value) => { if (active) setListing({ sources: value.sources ?? [], skipped: value.skipped ?? [], truncated: value.truncated === true, folder: value.folder ?? '' }); })
+      .then((value) => { if (active) { setListing({ sources: value.sources ?? [], skipped: value.skipped ?? [], truncated: value.truncated === true, folder: value.folder ?? '', uploads: value.uploads === true }); setFailed(false); } })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
-  }, [name]);
+  }, [name, reload]);
+  async function addFiles(files: File[]) {
+    setAdded(files.map((file) => ({ file: file.name, state: 'adding', percent: 0, message: '' })));
+    const update = (index: number, change: Partial<AddedSource>) => setAdded((items) => items.map((item, at) => (at === index ? { ...item, ...change } : item)));
+    for (const [index, file] of files.entries()) {
+      if (!sourceKinds.test(file.name)) { update(index, { state: 'failed', message: sourceKindProblem }); continue; }
+      if (file.size > maxSourceBytes) { update(index, { state: 'failed', message: sourceSizeProblem }); continue; }
+      try {
+        await addSourceFile(name, csrf, file, (percent) => update(index, { percent }));
+        update(index, { state: 'added', percent: 100 });
+        setReload((count) => count + 1);
+      } catch (caught) {
+        update(index, { state: 'failed', message: caught instanceof NotebookError && caught.code !== 'notebook_unavailable' && caught.code !== 'notebook_timeout' ? caught.message : sourceUnreachable });
+      }
+    }
+  }
   const full = picked.length >= maxSources;
   function toggle(file: string, checked: boolean) {
     onPick(checked ? [...picked, file] : picked.filter((item) => item !== file));
   }
-  const where = listing?.folder
-    ? <>To add files, put them in the sources folder inside this notebook's folder (<code>{listing.folder.split('/').map((part, index) => <span key={index}>{index > 0 && <>/<wbr /></>}{part}</span>)}</code>). Reopen this panel to see new files.</>
-    : "To add files, put them in the sources folder inside this notebook's folder. Reopen this panel to see new files.";
+  const folder = listing?.folder ? <> (<code>{listing.folder.split('/').map((part, index) => <span key={index}>{index > 0 && <>/<wbr /></>}{part}</span>)}</code>)</> : null;
+  const where = listing?.uploads
+    ? <>You can also put files in the sources folder inside this notebook's folder{folder}. Reopen this panel to see files put there.</>
+    : <>To add files, put them in the sources folder inside this notebook's folder{folder}. Reopen this panel to see new files.</>;
   return (
     <fieldset className="hand-sources" aria-describedby="hand-sources-help">
       <legend>Sources (optional)</legend>
       <p id="hand-sources-help" className="muted">{sourcesHelp}</p>
       {failed && <p className="muted">{sourcesFailure}</p>}
-      {listing && <p className="muted">{where}</p>}
+      {listing && !listing.uploads && <p className="muted">{where}</p>}
       {listing && <p className="muted">{sourcesKinds}</p>}
       {!failed && !listing && <p className="muted" role="status">Loading the source files…</p>}
       {listing && listing.sources.length === 0 && <p>No files to choose yet.</p>}
@@ -955,6 +1016,30 @@ function SourcePicker({ name, picked, onPick, disabled }: { name: string; picked
             );
           })}
         </ul>
+      )}
+      {listing?.uploads && (
+        <label className="secondary hand-source-add" data-disabled={disabled || adding ? 'true' : undefined}>
+          Add files
+          <input type="file" multiple accept=".pdf,.txt,.md,.csv" disabled={disabled || adding} onChange={(event) => { const files = Array.from(event.target.files ?? []); event.target.value = ''; if (files.length) void addFiles(files); }} />
+        </label>
+      )}
+      {added.length > 0 && (
+        <ul className="hand-source-adding" aria-label="Files you added" aria-live="polite">
+          {added.map((item, index) => (
+            <li key={index} className={item.state === 'failed' ? 'notebook-error' : item.state === 'adding' ? 'hand-source-progress' : 'muted'}>
+              <span className="hand-source-name">{item.file}</span>
+              {' — '}
+              {item.state === 'adding' ? `Adding… ${item.percent}%` : item.state === 'added' ? 'Added. You can choose it above.' : item.message}
+              {item.state === 'adding' && <progress max={100} value={item.percent} aria-label={item.file} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      {listing?.uploads && (
+        <details className="hand-source-where">
+          <summary>Where are these files kept?</summary>
+          <p className="muted">{where}</p>
+        </details>
       )}
       {full && <p className="muted">You can choose up to {maxSources} sources.</p>}
       {listing && listing.skipped.length > 0 && (
@@ -1067,7 +1152,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
         {!highlight && several && (
           <SeveralQuestions boxText={text} onUse={(instruction) => { onText(instruction); setSeveral(false); area.current?.focus(); }} onStop={() => { returnFocus.current = true; setSeveral(false); }} />
         )}
-        <SourcePicker name={name} picked={sources} onPick={setSources} disabled={busy} />
+        <SourcePicker csrf={csrf} name={name} picked={sources} onPick={setSources} disabled={busy} />
         {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
         {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
         {error && <p role="alert" className="notebook-error">{error}</p>}

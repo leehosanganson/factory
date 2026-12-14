@@ -26,7 +26,12 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		{"/ui/api/v1/folder/notebooks/house/download", http.MethodGet, true},
 		{"/ui/api/v1/folder/notebooks/house/download", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/sources", http.MethodGet, true},
-		{"/ui/api/v1/folder/notebooks/house/sources", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/sources", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/sources", http.MethodPut, false},
+		{"/ui/api/v1/folder/notebooks/house/sources", http.MethodDelete, false},
+		{"/ui/api/v1/folder/notebooks/house/sources/paper.pdf", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks//sources", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/download", http.MethodPut, false},
 		{"/ui/api/v1/folder/notebooks/house/download/extra", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks//download", http.MethodGet, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodGet, true},
@@ -57,12 +62,12 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 			t.Fatalf("dashboardProxyAllowed(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
-	if submitterProxyAllowed("/ui/api/v1/folder/notebooks", http.MethodGet) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodPut) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md/history", http.MethodGet) {
+	if submitterProxyAllowed("/ui/api/v1/folder/notebooks", http.MethodGet) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/sources", http.MethodPost) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodPut) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md/history", http.MethodGet) {
 		t.Fatal("a submitter may reach notebook routes")
 	}
 }
 
-func TestNotebookPageSaveThroughProxyNeedsCSRFAndSameOrigin(t *testing.T) {
+func TestNotebookWritesThroughProxyNeedCSRFAndSameOrigin(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -91,8 +96,8 @@ func TestNotebookPageSaveThroughProxyNeedsCSRFAndSameOrigin(t *testing.T) {
 		t.Fatalf("login response=%s err=%v", loginResponse.Body.String(), err)
 	}
 
-	put := func(csrf string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPut, "/ui/api/v1/folder/notebooks/house/pages/plan.md", strings.NewReader(`{"content":"# Plan\n","base_hash":""}`))
+	send := func(method, path, body, csrf string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
 		request.Host = "factory.example"
 		request.Header.Set("Origin", "https://factory.example")
 		request.Header.Set("Content-Type", "application/json")
@@ -104,12 +109,18 @@ func TestNotebookPageSaveThroughProxyNeedsCSRFAndSameOrigin(t *testing.T) {
 		handler.ServeHTTP(response, request)
 		return response
 	}
-	if rejected := put(""); rejected.Code != http.StatusForbidden {
-		t.Fatalf("save without CSRF status=%d body=%s; want 403", rejected.Code, rejected.Body.String())
+	writes := []struct{ method, path, body string }{
+		{http.MethodPut, "/ui/api/v1/folder/notebooks/house/pages/plan.md", `{"content":"# Plan\n","base_hash":""}`},
+		{http.MethodPost, "/ui/api/v1/folder/notebooks/house/sources", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.txt","offset":0,"data":"aGk=","done":true}`},
 	}
-	// With CSRF the request reaches the API, which answers in its own words rather than the proxy's 404.
-	accepted := put(sessionData.CSRF)
-	if accepted.Code == http.StatusForbidden || accepted.Body.String() == "404 page not found\n" {
-		t.Fatalf("save with CSRF was not passed to the API: status=%d body=%s", accepted.Code, accepted.Body.String())
+	for _, write := range writes {
+		if rejected := send(write.method, write.path, write.body, ""); rejected.Code != http.StatusForbidden {
+			t.Fatalf("%s %s without CSRF status=%d body=%s; want 403", write.method, write.path, rejected.Code, rejected.Body.String())
+		}
+		// With CSRF the request reaches the API, which answers in its own words rather than the proxy's 404.
+		accepted := send(write.method, write.path, write.body, sessionData.CSRF)
+		if accepted.Code == http.StatusForbidden || accepted.Body.String() == "404 page not found\n" {
+			t.Fatalf("%s %s with CSRF was not passed to the API: status=%d body=%s", write.method, write.path, accepted.Code, accepted.Body.String())
+		}
 	}
 }

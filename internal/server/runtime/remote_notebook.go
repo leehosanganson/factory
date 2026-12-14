@@ -207,7 +207,35 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		if err != nil {
 			return nil, err
 		}
-		return json.Marshal(map[string]any{"sources": list.Sources, "truncated": list.Truncated, "skipped": list.Skipped})
+		// uploads tells the browser this Worker takes files added from the dashboard.
+		return json.Marshal(map[string]any{"sources": list.Sources, "truncated": list.Truncated, "skipped": list.Skipped, "uploads": true})
+	case "add_source":
+		var args struct {
+			Upload string `json:"upload"`
+			File   string `json:"file"`
+			Offset int64  `json:"offset"`
+			Data   []byte `json:"data"`
+			Done   bool   `json:"done"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		source, err := folder.AddSource(ctx, call.Notebook, projectsfolder.SourceChunk{Upload: args.Upload, File: args.File, Offset: args.Offset, Data: args.Data, Done: args.Done})
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]any{"file": source.File, "size": source.Size, "done": args.Done})
+	case "abort_source":
+		var args struct {
+			Upload string `json:"upload"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		if err := folder.AbortSource(ctx, call.Notebook, args.Upload); err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]bool{"aborted": true})
 	case "read_page":
 		var args struct {
 			Path string `json:"path"`
@@ -451,6 +479,18 @@ func notebookMessage(err error) (string, string) {
 		return "pages_changed", projectsfolder.ErrPagesChangedSince.Error()
 	case errors.Is(err, projectsfolder.ErrSourceUnsupported):
 		return "unsupported", projectsfolder.ErrSourceUnsupported.Error()
+	case errors.Is(err, projectsfolder.ErrSourceKindMismatch):
+		return "unsupported", projectsfolder.ErrSourceKindMismatch.Error()
+	case errors.Is(err, projectsfolder.ErrBadSourceName):
+		return "invalid", projectsfolder.ErrBadSourceName.Error()
+	case errors.Is(err, projectsfolder.ErrSourceExists):
+		return "source_exists", err.Error()
+	case errors.Is(err, projectsfolder.ErrSourceUploadTooLarge):
+		return "source_too_large", projectsfolder.ErrSourceUploadTooLarge.Error()
+	case errors.Is(err, projectsfolder.ErrSourceUploadLost):
+		return "upload_lost", projectsfolder.ErrSourceUploadLost.Error()
+	case errors.Is(err, projectsfolder.ErrSourceUploadsBusy):
+		return "uploads_busy", projectsfolder.ErrSourceUploadsBusy.Error()
 	case errors.Is(err, projectsfolder.ErrNotFound):
 		return "not_found", "This notebook was not found."
 	case errors.Is(err, projectsfolder.ErrDirty):

@@ -120,3 +120,110 @@ test('the review names the sources the hand-off gave and which ones the changed 
   await expect(page.getByText('Named means the file name appears in the changed text.')).toBeVisible();
   await checkScreen(page, 'review-sources', { dark: true, tap: false });
 });
+
+const existsMessage = (file: string) => `You already have a file called ${file}. Rename your copy and add it again.`;
+
+// serveUploads answers the notebook routes for a Worker that takes added files. Each piece is kept, a file
+// whose last piece arrives joins the list, and a name already in the list is refused as the Worker does.
+// hold, when given, keeps the answer to the second piece of that file until it is released.
+function serveUploads(listed: { file: string; size: number }[], hold?: { file: string; released: Promise<void> }) {
+  const received = new Map<string, Buffer>();
+  const aborted: string[] = [];
+  const handler = async (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
+    if (path === '/thesis/sources' && request.method() === 'POST') {
+      const body = request.postDataJSON() as { upload: string; file?: string; offset?: number; data?: string; done?: boolean; abort?: boolean };
+      if (body.abort) { aborted.push(body.upload); return route.fulfill({ json: { aborted: true } }); }
+      const file = body.file ?? '';
+      if (body.offset === 0 && listed.some((item) => item.file === file)) {
+        return route.fulfill({ status: 409, json: { error: { code: 'source_exists', message: existsMessage(file) } } });
+      }
+      const sofar = received.get(body.upload) ?? Buffer.alloc(0);
+      expect(body.offset).toBe(sofar.length);
+      const next = Buffer.concat([sofar, Buffer.from(body.data ?? '', 'base64')]);
+      received.set(body.upload, next);
+      if (hold && file === hold.file && sofar.length > 0) await hold.released;
+      if (body.done) listed.push({ file, size: next.length });
+      return route.fulfill({ json: { file, size: next.length, done: body.done === true } });
+    }
+    if (path === '/thesis/sources') return route.fulfill({ json: { sources: [...listed].sort((a, b) => a.file.localeCompare(b.file)), skipped: [], truncated: false, folder: folderPath, uploads: true } });
+    return serveFolder({ sources: listed, skipped: [] })(route);
+  };
+  return { handler, received, aborted };
+}
+
+async function openHandOffWith(page: Page, handler: (route: Route) => Promise<void>) {
+  const runtime = await fixture();
+  await page.route('**/ui/api/v1/folder/notebooks**', handler);
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.evaluate(() => { window.location.hash = '#notebook/thesis/notes.md'; });
+  await expect(page.getByRole('heading', { name: 'Thesis notes', exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
+  return page.getByRole('form', { name: 'Hand to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
+}
+
+const shotDir = process.env.SOURCE_UPLOAD_SHOT_DIR;
+
+test('Add files sends a chosen file in pieces, and the new file is listed and can be chosen', async ({ page }) => {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const listed = [{ file: 'commute-times.csv', size: 18_432 }];
+  const uploads = serveUploads(listed, { file: 'Field survey.pdf', released });
+  const picker = await openHandOffWith(page, uploads.handler);
+  // Add files comes first; where the folder is stays one tap away.
+  const where = picker.getByText('You can also put files in the sources folder');
+  await expect(where).toBeHidden();
+  await checkScreen(page, 'source-add-button', { dark: true, dir: shotDir });
+  await picker.getByText('Where are these files kept?').click();
+  await expect(where).toBeVisible();
+  await expect(where).toContainText(folderPath);
+
+  // Three pieces: the second waits, so the progress shows partway.
+  const content = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(600 * 1024, 'x')]);
+  await picker.getByLabel('Add files').setInputFiles({ name: 'Field survey.pdf', mimeType: 'application/pdf', buffer: content });
+  const progress = picker.getByRole('list', { name: 'Files you added' });
+  await expect(progress).toContainText(/Field survey\.pdf — Adding… \d+%/);
+  await expect(progress.getByRole('progressbar', { name: 'Field survey.pdf' })).toHaveAttribute('value', /^[1-9]\d?$/);
+  await expect(picker.getByLabel('Add files')).toBeDisabled();
+  await checkScreen(page, 'source-adding', { dark: true, dir: shotDir });
+  release();
+  await expect(progress).toContainText('Field survey.pdf — Added. You can choose it above.');
+  expect([...uploads.received.values()][0].equals(content)).toBe(true);
+  const added = picker.getByRole('checkbox', { name: /Field survey\.pdf/ });
+  await expect(added).toBeVisible();
+  await added.check();
+  await expect(added).toBeChecked();
+  await expect(picker.getByLabel('Add files')).toBeEnabled();
+  await checkScreen(page, 'source-added', { dark: true, dir: shotDir });
+});
+
+test('Add files says plainly why a file of the wrong type or with a name already used is not added', async ({ page }) => {
+  const listed = [{ file: 'commute-times.csv', size: 18_432 }];
+  const uploads = serveUploads(listed);
+  const picker = await openHandOffWith(page, uploads.handler);
+  await picker.getByLabel('Add files').setInputFiles([
+    { name: 'notes.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK') },
+    { name: 'commute-times.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b\n1,2\n') },
+  ]);
+  const progress = picker.getByRole('list', { name: 'Files you added' });
+  await expect(progress.getByRole('listitem')).toHaveText([
+    "notes.docx — This kind of file can't be added. Use PDF, text, Markdown or CSV.",
+    `commute-times.csv — ${existsMessage('commute-times.csv')}`,
+  ]);
+  // The wrong type never leaves the browser; the refused name asks the Worker to drop anything it wrote.
+  expect(uploads.received.size).toBe(0);
+  await expect.poll(() => uploads.aborted.length).toBe(1);
+  await expect(picker.getByRole('checkbox')).toHaveCount(1);
+  await checkScreen(page, 'source-add-errors', { dark: true, dir: shotDir });
+});
+
+test('Add files is not offered when the Worker does not take added files', async ({ page }) => {
+  await openHandOff(page, { sources, skipped });
+  const picker = page.getByRole('form', { name: 'Hand to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
+  await expect(picker.getByRole('checkbox')).toHaveCount(3);
+  await expect(picker.getByLabel('Add files')).toHaveCount(0);
+});
