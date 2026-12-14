@@ -701,6 +701,8 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .notebook-page select { width: 100%; min-height: 44px; font: inherit; border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; background: var(--panel); color: var(--ink); }
 .page-textarea { min-height: 360px; font-family: var(--font-ui); font-size: 16px; line-height: 1.6; }
 .page-text-hint { margin: 0; font-size: 14px; }
+.page-format { display: flex; flex-wrap: wrap; gap: 8px; }
+.page-format .page-format-button { min-height: 44px; padding: 8px 12px; }
 .page-editor-tabs { display: flex; gap: 8px; }
 .page-view-toggle { min-height: 44px; flex: 1 1 0; }
 .page-editor-tabs .page-view-toggle[aria-pressed="true"] { background: var(--action); color: var(--on-action); border-color: var(--action); }
@@ -709,6 +711,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 999px) {
   .page-editor-panes[data-view="write"] > .page-preview { display: none; }
   .page-editor-panes[data-view="preview"] > .page-textarea { display: none; }
+  .page-format:has(~ .page-editor-panes[data-view="preview"]) { display: none; }
 }
 @media (min-width: 1000px) {
   .page-editor-tabs { display: none; }

@@ -705,7 +705,7 @@ test('the editor shows a formatted preview beside the text on a wide screen, and
   await open(page, freshMock());
   await openPlan(page);
   await page.getByRole('button', { name: 'Edit page', exact: true }).click();
-  await expect(page.getByLabel('Page text')).toHaveAccessibleDescription('Use # for a heading, - for a list, and **bold** for bold text. Add @2026-12-18 to a line to see it on This week.');
+  await expect(page.getByLabel('Page text')).toHaveAccessibleDescription('Use the buttons to add headings, bold text and lists. Add a date like @2026-12-18 to a line to see it on This week.');
   await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeHidden();
   const preview = previewPane(page);
   await expect(preview).toBeVisible();
