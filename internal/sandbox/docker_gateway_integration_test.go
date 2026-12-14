@@ -73,9 +73,9 @@ func TestDockerIntegrationReachesOnlyTheGateway(t *testing.T) {
 		t.Fatal("the gateway fixture printed no token")
 	}
 
-	d, job := dockerIntegration(t, name)
+	d, job := dockerIntegration(t)
 	job.ID = "gateway-" + suffix
-	job.Gateway = sandbox.GatewayAccess{URL: "http://model-gateway:8080", Token: token}
+	job.Gateway = sandbox.GatewayAccess{Network: name, URL: "http://model-gateway:8080", Token: token}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	bundle, err := sandbox.Run(ctx, d, job, t.TempDir(), t.TempDir())

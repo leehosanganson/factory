@@ -65,14 +65,16 @@ var providers = map[Provider]providerSpec{
 // ReverseProxy already drops hop-by-hop and X-Forwarded-* headers.
 var clientCredentialHeaders = []string{"Authorization", "Proxy-Authorization", "X-Api-Key", "Api-Key", "X-Goog-Api-Key", "Cookie", "Forwarded", "X-Real-Ip", "Openai-Organization", "Openai-Project"}
 
-// Upstream is one provider's API and the key the gateway sends it.
+// Upstream is one provider's API and, optionally, a static key the gateway
+// sends it.
 type Upstream struct {
 	// BaseURL is the provider's API origin, optionally with a path prefix for
 	// an OpenAI-compatible service. Default: the provider's official API. It
 	// must be https; plain http is accepted only for a loopback address.
 	BaseURL string
-	// Key is the provider API key. It is sent only to BaseURL and never
-	// logged or returned.
+	// Key is an optional static provider API key, used for a grant that
+	// brings no key of its own for this provider. It is sent only to BaseURL
+	// and never logged or returned.
 	Key string
 }
 
@@ -103,6 +105,11 @@ type Grant struct {
 	MaxRequests int
 	// MaxRequestBytes caps the total request body bytes over the token's life.
 	MaxRequestBytes int64
+	// Keys are the provider API keys for this grant only, by provider. A
+	// provider without one here uses its upstream's static key. The gateway
+	// keeps them in memory and drops them when the grant is revoked or
+	// expires.
+	Keys map[Provider]string
 }
 
 // Gateway is an http.Handler that forwards model API calls for tokens it has
@@ -138,6 +145,9 @@ type grant struct {
 	// Guarded by Gateway.mu.
 	requestsLeft int
 	bytesLeft    int64
+	// keys holds the key sent upstream for each allowed provider. It is
+	// cleared when the grant is dropped.
+	keys map[Provider]string
 }
 
 var (
@@ -160,7 +170,7 @@ func New(cfg Config) (*Gateway, error) {
 			return nil, fmt.Errorf("gateway does not support provider %q", provider)
 		}
 		// The key is never put in an error message.
-		if !keyPattern.MatchString(up.Key) {
+		if up.Key != "" && !keyPattern.MatchString(up.Key) {
 			return nil, fmt.Errorf("gateway upstream %s needs an API key of printable characters without spaces", provider)
 		}
 		base, err := parseBaseURL(cmp.Or(up.BaseURL, spec.defaultBaseURL))
@@ -238,11 +248,27 @@ func (gw *Gateway) Issue(g Grant) (string, error) {
 		return "", errors.New("gateway grant needs at least one provider")
 	}
 	allowed := map[Provider]bool{}
+	keys := map[Provider]string{}
 	for _, provider := range g.Providers {
-		if _, ok := gw.upstreams[provider]; !ok {
+		up, ok := gw.upstreams[provider]
+		if !ok {
 			return "", fmt.Errorf("gateway has no upstream for provider %q", provider)
 		}
 		allowed[provider] = true
+		// A key is never put in an error message.
+		key := cmp.Or(g.Keys[provider], up.key)
+		if key == "" {
+			return "", fmt.Errorf("gateway has no key for provider %s: pass one with the grant or configure a static key", provider)
+		}
+		if !keyPattern.MatchString(key) {
+			return "", fmt.Errorf("gateway grant key for provider %s must be printable characters without spaces", provider)
+		}
+		keys[provider] = key
+	}
+	for provider := range g.Keys {
+		if !allowed[provider] {
+			return "", fmt.Errorf("gateway grant has a key for provider %q, which it does not allow", provider)
+		}
 	}
 	var id [tokenIDBytes]byte
 	var secret [tokenSecretLen]byte
@@ -252,17 +278,20 @@ func (gw *Gateway) Issue(g Grant) (string, error) {
 	entry := &grant{
 		jobID: g.JobID, generation: g.Generation, providers: allowed, expiresAt: g.ExpiresAt,
 		secretHash: sha256.Sum256(secret[:]), ctx: ctx, cancel: cancel,
-		requestsLeft: g.MaxRequests, bytesLeft: g.MaxRequestBytes,
+		requestsLeft: g.MaxRequests, bytesLeft: g.MaxRequestBytes, keys: keys,
 	}
+	tokenID := hex.EncodeToString(id[:])
 	gw.mu.Lock()
-	defer gw.mu.Unlock()
-	for key, other := range gw.grants {
-		if !now.Before(other.expiresAt) {
-			gw.dropLocked(key, other)
-		}
-	}
-	gw.grants[hex.EncodeToString(id[:])] = entry
-	return tokenPrefix + hex.EncodeToString(id[:]) + "_" + hex.EncodeToString(secret[:]), nil
+	gw.grants[tokenID] = entry
+	gw.mu.Unlock()
+	// The grant's context ends on revoke or at expiry; either way the grant
+	// and its keys go, even if no request ever arrives.
+	context.AfterFunc(ctx, func() {
+		gw.mu.Lock()
+		defer gw.mu.Unlock()
+		gw.dropLocked(tokenID, entry)
+	})
+	return tokenPrefix + tokenID + "_" + hex.EncodeToString(secret[:]), nil
 }
 
 // Revoke ends a token at once, including its in-flight requests. Revoking an
@@ -277,7 +306,10 @@ func (gw *Gateway) Revoke(token string) {
 
 func (gw *Gateway) dropLocked(id string, entry *grant) {
 	entry.cancel()
-	delete(gw.grants, id)
+	if gw.grants[id] == entry {
+		delete(gw.grants, id)
+	}
+	clear(entry.keys)
 }
 
 // lookupLocked finds the grant for token, comparing the secret's hash in
@@ -308,6 +340,7 @@ func (gw *Gateway) lookupLocked(token string) (string, *grant) {
 // set reserved, so a body that runs past it has spent the budget.
 type admission struct {
 	grant       *grant
+	key         string
 	reserved    int64
 	budgetBound bool
 }
@@ -344,7 +377,7 @@ func (gw *Gateway) admit(token string, provider Provider, contentLength int64) (
 	}
 	entry.requestsLeft--
 	entry.bytesLeft -= reserved
-	return &admission{grant: entry, reserved: reserved, budgetBound: budgetBound}, 0, ""
+	return &admission{grant: entry, key: entry.keys[provider], reserved: reserved, budgetBound: budgetBound}, 0, ""
 }
 
 // settle returns the reserved bytes a request did not use.
@@ -441,7 +474,7 @@ func (gw *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			for _, name := range clientCredentialHeaders {
 				pr.Out.Header.Del(name)
 			}
-			up.spec.authorize(pr.Out.Header, up.key)
+			up.spec.authorize(pr.Out.Header, admitted.key)
 		},
 		Transport:     gw.transport,
 		FlushInterval: -1,

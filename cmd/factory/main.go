@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/leehosanganson/factory/internal/factory"
+	"github.com/leehosanganson/factory/internal/gateway"
 	"github.com/leehosanganson/factory/internal/issue/poller"
 	"github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/server"
@@ -118,6 +119,18 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			return serverruntime.RunWorker(ctx, config)
 		case "intake-owner":
 			return runIntakeOwnerCommand(args[1:], out)
+		case "gateway":
+			configPath, err := parseGatewayOptions(args[1:])
+			if err != nil {
+				return err
+			}
+			config, err := restserver.LoadGatewayConfig(configPath)
+			if err != nil {
+				return err
+			}
+			ctx, stop := foregroundContext()
+			defer stop()
+			return gateway.Serve(ctx, config)
 		case "issue-poller":
 			if len(args) > 1 && (args[1] == "list" || args[1] == "resolve") {
 				ctx, stop := foregroundContext()
@@ -393,7 +406,7 @@ func commandHelpRequested(args []string) bool {
 		return len(args) == 4 && args[1] == "bundle" && (args[2] == "create" || args[2] == "verify" || args[2] == "inspect" || args[2] == "restore") && (args[3] == "-h" || args[3] == "--help" || args[3] == "help")
 	}
 	switch args[0] {
-	case "implement", "tidy", "job", "run", "monitor", "work", "rest", "doctor", "worker", "issue-poller", "intake-owner", "probe", "compose", "start", "stop", "status":
+	case "implement", "tidy", "job", "run", "monitor", "work", "rest", "doctor", "worker", "gateway", "issue-poller", "intake-owner", "probe", "compose", "start", "stop", "status":
 		for _, arg := range args[1:] {
 			if arg == "-h" || arg == "--help" || arg == "help" && len(args) == 2 {
 				return true
@@ -461,6 +474,10 @@ func printCommandHelp(out io.Writer, args []string) {
 	case "work":
 		title = "Issue work requests"
 		commands, paragraphs = workHelp(subcommand)
+	case "gateway":
+		title = "Model gateway"
+		commands = []helpCommand{{"factory gateway --config <absolute-path>", "Start the model gateway that holds provider API keys for sandboxed jobs."}}
+		paragraphs = []string{"Not used by any job yet. The strict JSON config names a listener for sandbox traffic, a separate admin listener bound to one IP address (never a wildcard) with a generated bearer secret file, the model provider upstreams with optional static key files, and default per-attempt budgets. It never logs keys or tokens. See docs/roadmap/docker-sandbox-execution.md."}
 	case "intake-owner":
 		title = "GitHub issue intake owner"
 		commands = []helpCommand{{"factory intake-owner register --config <path> --source <owner/repo> --label <label> --kind webhook|poller", "Assign one exact source/label pair before starting its adapter."}, {"factory intake-owner inspect --config <path> --source <owner/repo> --label <label>", "Show the current sticky owner and append-only transfer audit."}, {"factory intake-owner transfer --config <path> --source <owner/repo> --label <label> --kind webhook|poller --attest <statement>", "Transfer ownership after stopping the old adapter and reconciling source effects."}}
@@ -698,6 +715,13 @@ func parseServerOptions(args []string) (string, error) {
 func parseWorkerOptions(args []string) (string, error) {
 	if len(args) != 2 || args[0] != "--config" || !filepath.IsAbs(args[1]) {
 		return "", fmt.Errorf("usage: factory worker --config <absolute-path>")
+	}
+	return args[1], nil
+}
+
+func parseGatewayOptions(args []string) (string, error) {
+	if len(args) != 2 || args[0] != "--config" || !filepath.IsAbs(args[1]) {
+		return "", fmt.Errorf("usage: factory gateway --config <absolute-path>")
 	}
 	return args[1], nil
 }
@@ -1031,6 +1055,7 @@ func printRootHelpWithOptions(out io.Writer, width int, terminal, noColor bool) 
 		{"factory server --config <absolute-path>", "Start the REST API server."},
 		{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."},
 		{"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."},
+		{"factory gateway --config <absolute-path>", "Start the model gateway for sandboxed jobs (not used by any job yet)."},
 		{"factory issue-poller --config <absolute-path>", "Poll allowlisted GitHub issues and admit jobs into PostgreSQL."},
 		{"factory intake-owner register|inspect|transfer --config <absolute-path> --source <owner/repo> --label <exact-label> --kind webhook|poller [--attest <statement>]", "Register, inspect, or transfer ownership of one exact PostgreSQL issue-intake pair."},
 		{"factory issue-poller list|resolve --config <absolute-path>", "Inspect or resolve bounded issue-poller operator outcomes."},
