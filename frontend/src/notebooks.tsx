@@ -2,6 +2,8 @@ import { Component, useCallback, useDeferredValue, useEffect, useRef, useState }
 import type { FormEvent, ReactNode } from 'react';
 import { Markdown } from './markdown';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
+import { formatPage } from './page-format';
+import type { FormatAction } from './page-format';
 
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
 // They use the operator's folder routes under /ui/api/v1/folder/notebooks.
@@ -1098,6 +1100,10 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   const [handThread, setHandThread] = useState('');
   // view picks Write or Preview on a narrow screen. On a wide one both panes show, and the choice is not used.
   const [view, setView] = useState<'write' | 'preview'>('write');
+  const pageArea = useRef<HTMLTextAreaElement>(null);
+  // pendingSelection is a selection to restore after the draft changes without the browser's undo, such as in a fallback.
+  const pendingSelection = useRef<[number, number] | null>(null);
+  const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | null>(null);
   // The preview renders the draft at a lower priority, so typing stays responsive on a long page.
   const previewSource = useDeferredValue(draft);
   // announcement is read out once when a new selection shows the action; it is cleared first so a repeat is heard too.
@@ -1198,6 +1204,14 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     }
   }, [handing]);
 
+  // A formatting edit that could not use the browser's undo sets the draft, then the selection is put back here.
+  useEffect(() => {
+    const selection = pendingSelection.current;
+    if (!selection || !pageArea.current) return;
+    pendingSelection.current = null;
+    pageArea.current.setSelectionRange(selection[0], selection[1]);
+  }, [draft]);
+
   // A pending hold timer is dropped when the page leaves the screen, so it never sets state after unmount.
   useEffect(() => () => window.clearTimeout(holdTimer.current), []);
 
@@ -1253,6 +1267,54 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     );
   }
   if (!loaded) return <p className="muted" role="status">Loading page…</p>;
+
+  // applyFormat runs one toolbar action on the editor's selection. The change goes through the browser's insertText
+  // command where it works, so Undo reverts it. Where it does not, the draft is set directly.
+  function applyFormat(action: FormatAction) {
+    const area = pageArea.current;
+    if (!area || saving) return;
+    const edit = formatPage(area.value, area.selectionStart, area.selectionEnd, action);
+    const next = area.value.slice(0, edit.from) + edit.insert + area.value.slice(edit.to);
+    area.focus();
+    if (next === area.value) {
+      area.setSelectionRange(edit.selectStart, edit.selectEnd);
+      return;
+    }
+    area.setSelectionRange(edit.from, edit.to);
+    const inserted = document.execCommand('insertText', false, edit.insert);
+    if (inserted && area.value === next) {
+      area.setSelectionRange(edit.selectStart, edit.selectEnd);
+      setDraft(next);
+      return;
+    }
+    pendingSelection.current = [edit.selectStart, edit.selectEnd];
+    setDraft(next);
+  }
+
+  // copyPage puts the rendered page on the clipboard as HTML, with plain text as the fallback, so Word and
+  // Google Docs keep the headings, bold text, lists and tables.
+  async function copyPage() {
+    const body = bodyRef.current;
+    if (!body) return;
+    const title = loaded!.page.title || loaded!.page.file;
+    try {
+      if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) throw new Error('clipboard unavailable');
+      const wrapper = document.createElement('div');
+      const heading = document.createElement('h1');
+      heading.textContent = title;
+      wrapper.append(heading, ...Array.from(body.childNodes, (node) => node.cloneNode(true)));
+      // The sideways-scroll cue under a wide table is screen help, not page text.
+      wrapper.querySelectorAll('.markdown-table-cue').forEach((cue) => cue.remove());
+      const cues = new Set(Array.from(body.querySelectorAll('.markdown-table-cue'), (cue) => cue.textContent ?? ''));
+      const text = body.innerText.split('\n').filter((line) => !cues.has(line)).join('\n');
+      const html = new Blob([wrapper.innerHTML], { type: 'text/html' });
+      const plain = new Blob([`${title}\n\n${text}`], { type: 'text/plain' });
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': html, 'text/plain': plain })]);
+      setCopyNote({ ok: true, text: 'Copied. Paste it into Word or Google Docs.' });
+    } catch {
+      setCopyNote({ ok: false, text: "This browser won't let Factory copy the page. Select the text on the page and copy it instead." });
+    }
+  }
 
   function startEditing() {
     setDraft(loaded!.content);
@@ -1345,9 +1407,11 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
             <button type="button" className="page-tool primary-tool" onClick={startEditing} disabled={handing}>Edit page</button>
             <a className="page-tool" href={historyHref(name, file)}>History</a>
             <button type="button" className="page-tool" onClick={() => { if (loaded) saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file); }}>Download this page (.md)</button>
+            <button type="button" className="page-tool" onClick={() => void copyPage()}>Copy formatted text</button>
             <button type="button" className="page-tool" onClick={() => window.print()}>Print or save as PDF</button>
             <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
           </div>
+          {copyNote && <p role={copyNote.ok ? 'status' : 'alert'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
           <p className="muted print-help">To make a PDF, choose Save as PDF as the destination in the print dialog.</p>
           {highlight && !handing && (
             // The action sits right after the page tools in the tab order, so a keyboard user reaches it with one Tab.
@@ -1389,13 +1453,39 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
       {editing && (
         <form className="page-editor" onSubmit={save}>
           <label htmlFor="page-text">Page text</label>
-          <p id="page-text-hint" className="muted page-text-hint">Use # for a heading, - for a list, and **bold** for bold text. Add @2026-12-18 to a line to see it on This week.</p>
+          <p id="page-text-hint" className="muted page-text-hint">Use the buttons to add headings, bold text and lists. Add a date like @2026-12-18 to a line to see it on This week.</p>
+          <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
+            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('heading')}>Heading</button>
+            <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')}>Bold</button>
+            <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+I Meta+I" onClick={() => applyFormat('italic')}>Italic</button>
+            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('bullet')}>Bulleted list</button>
+            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('numbered')}>Numbered list</button>
+            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('checklist')}>Checklist item</button>
+            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('link')}>Link</button>
+          </div>
           <div className="page-editor-tabs" role="group" aria-label="Editor view">
             <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'write'} onClick={() => setView('write')}>Write</button>
             <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>Preview</button>
           </div>
           <div className="page-editor-panes" data-view={view}>
-            <textarea id="page-text" className="page-textarea" aria-describedby="page-text-hint" value={draft} rows={18} readOnly={saving} onChange={(event) => setDraft(event.target.value)} />
+            <textarea
+              id="page-text"
+              ref={pageArea}
+              className="page-textarea"
+              aria-describedby="page-text-hint"
+              value={draft}
+              rows={18}
+              readOnly={saving}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+                const key = event.key.toLowerCase();
+                if (key === 'b' || key === 'i') {
+                  event.preventDefault();
+                  applyFormat(key === 'b' ? 'bold' : 'italic');
+                }
+              }}
+            />
             <section className="page-preview" aria-label="Preview">
               <PageBoundary>
                 <Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} />
