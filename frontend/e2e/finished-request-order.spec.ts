@@ -143,6 +143,18 @@ test('a failed request says it was not finished or checked and gives one next st
   await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();
 });
 
+// A sandboxed Worker records this limitation when its sandbox or model gateway, not the agent, failed the job.
+test('a failed request says when the sandbox, not the agent, caused the failure', async ({ page }) => {
+  const fixture = await runtime();
+  const evidence = { checks: [], limitations: ['Agent-reported completion is not an independent correctness verdict.', 'The sandbox or model gateway on the Worker failed, not the agent.'] };
+  await openThread(page, fixture, [attempt('sandbox-down', { status: 'failed', verification: evidence })], 'need_attention');
+  const job = page.locator('.thread-job');
+  await expect(job.locator('.check-headline')).toHaveText('Factory could not finish this request, so its work was not checked.');
+  await expect(job).toContainText('The agent did not cause this. The sandbox Factory runs agents in, or its link to the AI service, was not working.');
+  await expect(job).not.toContainText('The sandbox or model gateway on the Worker failed');
+  await expect(job.locator('.check-next')).toHaveCount(1);
+});
+
 test('a failed request without recorded evidence still gives the next step, and a stopped one says it was stopped', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('failed-bare', { status: 'failed' })], 'need_attention');

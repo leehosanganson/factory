@@ -46,6 +46,13 @@ func fakeDocker(dir, mode string, args []string) int {
 		}
 		os.Stdout.Write(data)
 		return 0
+	case "version":
+		if mode == "daemon-down" {
+			fmt.Fprintln(os.Stderr, "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
+			return 1
+		}
+		fmt.Println("29.0.0")
+		return 0
 	case "image":
 		// image inspect --format=... IMAGE
 		if _, err := os.Stat(filepath.Join(dir, "image-present")); err != nil {
@@ -675,6 +682,21 @@ func TestDockerStartFailsAndCleansUpWhenSnapshotIsNotRead(t *testing.T) {
 			t.Fatalf("containers left behind: %v", remaining)
 		}
 	})
+}
+
+// A sandboxed Worker pings the daemon to tell whether it can take jobs.
+func TestDockerPingFailsWhileTheDaemonIsDown(t *testing.T) {
+	for mode, wantErr := range map[string]bool{"ok": false, "daemon-down": true} {
+		cfg, dir := fakeDockerSetup(t, mode)
+		err := newDocker(t, cfg).Ping(context.Background())
+		if (err != nil) != wantErr || fakeCalls(t, dir, "version") != 1 {
+			t.Fatalf("%s: Ping = %v after %d version calls", mode, err, fakeCalls(t, dir, "version"))
+		}
+	}
+	missing := sandbox.DockerConfig{Binary: filepath.Join(t.TempDir(), "docker"), Image: testImage}
+	if err := newDocker(t, missing).Ping(context.Background()); err == nil {
+		t.Fatal("Ping succeeded without a docker CLI")
+	}
 }
 
 func TestDockerStartFailsWhenDockerIsMissing(t *testing.T) {

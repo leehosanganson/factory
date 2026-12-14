@@ -507,3 +507,21 @@ func TestRemoteWorkerFinishEscapedReplyUsesSeparateBodyLimit(t *testing.T) {
 		t.Fatalf("finish store calls=%d, want one", store.finishCalls)
 	}
 }
+
+// A sandboxed Worker records why a job failed when its sandbox, not the agent, broke.
+func TestRemoteWorkerFinishAcceptsSandboxUnavailableLimitation(t *testing.T) {
+	limitations := []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationNoProjectChecksFound, restjobs.LimitationSandboxUnavailable}
+	encoded, err := json.Marshal(limitations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"generation":1,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","status":"failed","evidence":{"checks":[],"limitations":` + string(encoded) + `}}`
+	store := &remoteWorkerStoreFake{}
+	response := remoteRequest(newRemoteWorkerHandler(t, store), "/v1/worker/attempts/"+remoteTestJobID+"/finish", body, remoteTestSecret)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s, want the sandbox limitation accepted", response.Code, response.Body.String())
+	}
+	if store.finishCalls != 1 || store.storedStatus != restjobs.StatusFailed || !reflect.DeepEqual(store.storedEvidence.Limitations, limitations) {
+		t.Fatalf("finish calls=%d status=%s limitations=%v", store.finishCalls, store.storedStatus, store.storedEvidence.Limitations)
+	}
+}

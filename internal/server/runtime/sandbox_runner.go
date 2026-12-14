@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
@@ -36,6 +37,10 @@ const (
 	// sandboxMissingToolDetail is the check detail for a check whose program
 	// is not in the sandbox image.
 	sandboxMissingToolDetail = "The check's program is not in the sandbox image; build an image with it from factory-sandbox-agent."
+	// sandboxHealthTTL is how long a sandbox health check stands, so claims
+	// and heartbeats do not each run one.
+	sandboxHealthTTL     = 20 * time.Second
+	sandboxHealthTimeout = 5 * time.Second
 )
 
 // errSandboxAgentFailed marks a sandboxed run that the agent itself failed:
@@ -85,6 +90,52 @@ type sandboxExecutor struct {
 	maxRequests int
 	maxBytes    int64
 	runTimeout  time.Duration
+	// health is nil only in tests that do not check it.
+	health *sandboxHealth
+}
+
+// healthy reports whether the sandbox's Docker host and gateway answered
+// their last check.
+func (e *sandboxExecutor) healthy() bool {
+	return e.health == nil || e.health.ready()
+}
+
+// sandboxHealth caches whether the sandbox's Docker host and model gateway
+// answer, so a Worker whose sandbox is down says it is not ready and is given
+// no job until both answer again.
+type sandboxHealth struct {
+	check func(context.Context) error
+	now   func() time.Time
+	// mu guards checkedAt and up, and makes concurrent callers share a check.
+	mu        sync.Mutex
+	checkedAt time.Time
+	up        bool
+}
+
+// newSandboxHealth starts healthy, as the start-up preflight has just passed.
+func newSandboxHealth(check func(context.Context) error, now func() time.Time) *sandboxHealth {
+	return &sandboxHealth{check: check, now: now, checkedAt: now(), up: true}
+}
+
+// ready returns the last check's answer while it stands, and checks again
+// once it is older than sandboxHealthTTL.
+func (h *sandboxHealth) ready() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.now().Sub(h.checkedAt) < sandboxHealthTTL {
+		return h.up
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), sandboxHealthTimeout)
+	defer cancel()
+	err := h.check(ctx)
+	switch {
+	case err != nil && h.up:
+		log.Printf("sandbox is down, so the Worker takes no jobs until it answers again: %v", err)
+	case err == nil && !h.up:
+		log.Print("sandbox answers again, so the Worker takes jobs")
+	}
+	h.checkedAt, h.up = h.now(), err == nil
+	return h.up
 }
 
 // startRemoteSandbox checks the Docker host and the model gateway before the
@@ -118,7 +169,14 @@ func startRemoteSandbox(ctx context.Context, config restserver.RemoteWorkerConfi
 	if err != nil {
 		return nil, nil, err
 	}
-	executor := &sandboxExecutor{backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: dockerConfig.RunTimeout}
+	health := newSandboxHealth(func(ctx context.Context) error {
+		if err := docker.Ping(ctx); err != nil {
+			return err
+		}
+		_, err := admin.Health(ctx)
+		return err
+	}, time.Now)
+	executor := &sandboxExecutor{backend: dockerSandboxBackend{docker}, grants: admin, gatewayURL: s.Gateway.URL, maxRequests: s.Gateway.MaxRequests, maxBytes: s.Gateway.MaxBytes, runTimeout: dockerConfig.RunTimeout, health: health}
 	return executor, docker, nil
 }
 

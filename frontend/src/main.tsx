@@ -50,6 +50,8 @@ type Session = { repositories?: string[]; folder_projects?: string[];agents?: Ag
 type Job = { interrupted?: boolean; agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
+// The Worker records this when its sandbox, not the agent, failed. It must match LimitationSandboxUnavailable in internal/jobs/manager.go.
+const sandboxUnavailableLimitation = 'The sandbox or model gateway on the Worker failed, not the agent.';
 const limitationWords: Record<string, string> = {
   [agentNotVerdictLimitation]: 'The agent says it finished, but nobody has checked its work yet. Review the change before you use it.',
   'No operator-configured verification checks were run.': 'No automatic checks are set up for this project.',
@@ -57,6 +59,7 @@ const limitationWords: Record<string, string> = {
   [noWebPagesLimitation]: noWebPagesLimitation,
   [chosenNoChecksLimitation]: 'You can change this in Settings.',
   [notebookChecksSkippedLimitation]: notebookReviewWords,
+  [sandboxUnavailableLimitation]: 'The agent did not cause this. The sandbox Factory runs agents in, or its link to the AI service, was not working. Try again in a few minutes. If it keeps happening, ask the person who runs Factory to check the sandbox.',
 };
 const stageWords: Record<string, string> = { requirements: 'reading your request', implement: 'making the change', review: 'checking the change', document: 'writing up the change' };
 const stateWords: Record<string, string> = { started: 'started', completed: 'done', failed: 'failed' };

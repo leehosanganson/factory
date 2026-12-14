@@ -274,6 +274,8 @@ const (
 	LimitationNoWebPagesFound = "Factory found no web pages (.html files) in this project."
 	// LimitationNotebookChecksSkipped means the job worked in a notebook, where no project checks apply.
 	LimitationNotebookChecksSkipped = "Factory did not run checks because this is a notebook."
+	// LimitationSandboxUnavailable means a sandboxed Worker's Docker host or model gateway failed the job, not the agent.
+	LimitationSandboxUnavailable = "The sandbox or model gateway on the Worker failed, not the agent."
 )
 
 const MaxTaskReplyBytes = 8 << 10
@@ -432,7 +434,7 @@ func namedVerificationCheck(name string) bool {
 
 func knownVerificationLimitation(limitation string) bool {
 	switch limitation {
-	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped:
+	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationSandboxUnavailable:
 		return true
 	}
 	return false
