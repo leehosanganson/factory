@@ -1788,9 +1788,66 @@ function namesFile(text: string, file: string): boolean {
   return false;
 }
 
-// ReviewSources names the source files the hand-off gave the agent, and says whether the changed text names each one.
+// sourcePlaces lists the page or section given right after each place text names file, such as "p. 4" in
+// "(Survey 2026.pdf, p. 4)", once each and in the order they appear.
+const sourcePlacePattern = /^[`*_]*\s*[,:]?\s*((?:pp?\.|pages?|sections?|sec\.|§|slides?|rows?|tables?|chapters?|ch\.)\s*\d[\dA-Za-z.]*(?:\s*[-–]\s*\d[\dA-Za-z.]*)?)/i;
+function sourcePlaces(text: string, file: string): string[] {
+  const places: string[] = [];
+  for (let at = text.indexOf(file); at >= 0; at = text.indexOf(file, at + 1)) {
+    const before = text[at - 1] ?? '';
+    const after = text[at + file.length] ?? '';
+    if (/[A-Za-z0-9_.-]/.test(before) || /[A-Za-z0-9_-]/.test(after)) continue;
+    const place = sourcePlacePattern.exec(text.slice(at + file.length, at + file.length + 40))?.[1].replace(/\s+/g, ' ').replace(/\.$/, '');
+    if (place && !places.includes(place)) places.push(place);
+  }
+  return places;
+}
+
+const maxShownPlaces = 8;
+const maxShownUnsourced = 20;
+const maxUnsourcedLine = 160;
+
+// sourceWords says whether the changed text names file, and which pages or sections it gives for it.
+function sourceWords(text: string, file: string): string {
+  if (!namesFile(text, file)) return '(not named in these changes)';
+  const places = sourcePlaces(text, file);
+  if (places.length === 0) return '(named in these changes, with no page or section)';
+  const shown = places.slice(0, maxShownPlaces).join(', ');
+  const more = places.length > maxShownPlaces ? `, and ${places.length - maxShownPlaces} more` : '';
+  return `(named in these changes: ${shown}${more})`;
+}
+
+// unsourcedLines lists the added lines that state a number but name none of the given files and no web link. These are
+// the facts a person should check before relying on them. Headings, table rules, code and date markers are left out.
+function unsourcedLines(pages: ReviewPage[], sources: string[]): string[] {
+  const lines: string[] = [];
+  for (const page of pages) {
+    for (const region of page.regions) {
+      const earlier = new Set(region.before.split('\n').map((line) => line.trim()));
+      let fenced = false;
+      for (const raw of region.after.split('\n')) {
+        const line = raw.trim();
+        if (/^(```|~~~)/.test(line)) {
+          fenced = !fenced;
+          continue;
+        }
+        if (fenced || line === '' || earlier.has(line) || line.startsWith('#')) continue;
+        if (/^\|?\s*:?-{3,}/.test(line)) continue;
+        if (!/\d/.test(line.replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/@\d{4}-\d{2}-\d{2}/g, ''))) continue;
+        if (/https?:\/\//i.test(line) || sources.some((file) => namesFile(line, file))) continue;
+        const shown = line.startsWith('|') ? line.replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()).join(' · ') : line;
+        if (!lines.includes(shown)) lines.push(shown);
+      }
+    }
+  }
+  return lines;
+}
+
+// ReviewSources names the source files the hand-off gave the agent, says whether the changed text names each one and
+// with which pages or sections, and lists added lines with numbers that name no source.
 function ReviewSources({ sources, pages }: { sources: string[]; pages: ReviewPage[] }) {
   const after = pages.flatMap((page) => page.regions.map((region) => region.after)).join('\n');
+  const unsourced = unsourcedLines(pages, sources);
   return (
     <div className="review-sources">
       <p className="review-caption">Sources you gave the agent:</p>
@@ -1798,11 +1855,25 @@ function ReviewSources({ sources, pages }: { sources: string[]; pages: ReviewPag
         {sources.map((file) => (
           <li key={file}>
             <span className="hand-source-name">{file}</span>{' '}
-            <span className="muted">{namesFile(after, file) ? '(named in these changes)' : '(not named in these changes)'}</span>
+            <span className="muted">{sourceWords(after, file)}</span>
           </li>
         ))}
       </ul>
-      <p className="muted">Named means the file name appears in the changed text.</p>
+      <p className="muted">Named means the file name appears in the changed text. A page or section is shown when the agent wrote one right after the name, such as (paper.pdf, p. 4).</p>
+      {unsourced.length === 0 ? (
+        <p className="muted">Every checked added line with a number names one of these files or a web link.</p>
+      ) : (
+        <details className="review-unsourced">
+          <summary>{unsourced.length === 1 ? '1 added line with a number names no source' : `${unsourced.length} added lines with numbers name no source`}</summary>
+          <p className="muted">These lines name none of your files and no web link. Check them before you rely on them.</p>
+          <ul aria-label="Added lines with no source">
+            {unsourced.slice(0, maxShownUnsourced).map((line) => (
+              <li key={line}>{line.length > maxUnsourcedLine ? `${line.slice(0, maxUnsourcedLine)}…` : line}</li>
+            ))}
+          </ul>
+          {unsourced.length > maxShownUnsourced && <p className="muted">{`And ${unsourced.length - maxShownUnsourced} more.`}</p>}
+        </details>
+      )}
     </div>
   );
 }
