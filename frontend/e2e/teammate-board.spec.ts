@@ -156,7 +156,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await expect(review.locator('.changed-files')).toBeHidden();
   await review.getByText('Show the unfinished changes', { exact: true }).click();
   await expect(review.locator('.changed-files')).toContainText('hello.txt');
-  for (const control of ['Stop', 'Ask Factory to check this work', 'Apply to project', 'Undo', 'Save for reuse']) {
+  for (const control of ['Stop', 'Ask Factory to check this work', 'Start again', 'Apply to project', 'Undo', 'Save for reuse']) {
     await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
   }
   await expect(review.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toHaveCount(0);
