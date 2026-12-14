@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { RepositoryField } from './repository-field';
+import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
 import { StartFromTemplate } from './request-templates';
@@ -77,6 +77,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
   people?: Person[];
   morePages?: boolean;
 }) {
+  const folders = useContext(FolderProjectsContext);
   const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
   const [composeTask, setComposeTask] = useState(loadCompose);
   const [composeRepository, setComposeRepository] = useState(repositories?.length === 1 ? repositories[0] : '');
@@ -227,7 +228,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
             {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
             <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
           </form> : <p className="draft-task">{draft.request.task}</p>}
-          <span className="ticket-meta">Project: {draft.request.repository}</span>
+          <span className="ticket-meta">Project: {repositoryLabel(draft.request.repository, folders)}</span>
           {draft.request.agent && <span className="ticket-meta">Agent: {agents?.find((agent) => agent.name === draft.request.agent)?.label ?? draft.request.agent}</span>}
           {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Send.</p>}
           {editing !== draft.key && <div className="ticket-actions">
@@ -266,7 +267,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
           {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}${thread.mine === false ? ' is-teammate' : ''}`} key={thread.id}>
             <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : checkWarned(thread) ? ' ticket-badge-check' : ''}`}>{threadWords(thread)}</span>{thread.status === 'done' && thread.pull_request && <span className="ticket-state ticket-badge-pr">PR #{thread.pull_request.number}</span>}</div>
             <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
-            {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {thread.project}</span>}</span>}
+            {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {repositoryLabel(thread.project, folders)}</span>}</span>}
             {ownerWords(thread) && <span className="ticket-meta ticket-owner">Owner: {ownerWords(thread)}</span>}
             <DueLine due={thread.due_date} done={thread.status === 'done'} />
             <time className="ticket-meta" dateTime={thread.updated_at}>Updated <span className="ticket-when">{new Date(thread.updated_at).toLocaleString()}</span></time>
