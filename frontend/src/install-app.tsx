@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { addsToHomeScreen, openedAsApp } from './alerts';
 
 // InstallOffer is the beforeinstallprompt event a browser fires when it can install
@@ -55,5 +55,34 @@ export function InstallApp({ place }: { place: 'sign-in' | 'header' }) {
   }
   if (!addsToHomeScreen()) return null;
   if (place === 'sign-in') return <p className="install-app-line muted">{homeScreenLine}</p>;
-  return <details className="install-app-menu"><summary>Install Factory</summary><p>{homeScreenLine}</p></details>;
+  return <HomeScreenMenu />;
+}
+
+// HomeScreenMenu keeps the Home Screen line under "Install Factory" in the header.
+// "Got it" and Escape close it and return focus to the label; a tap elsewhere
+// closes it and leaves focus where the person tapped.
+function HomeScreenMenu() {
+  const menu = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && menu.current?.open) closeMenu(menu.current, true); };
+    const onPointer = (event: PointerEvent) => { if (menu.current?.open && !menu.current.contains(event.target as Node)) closeMenu(menu.current, false); };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointer);
+    };
+  }, []);
+  return <details ref={menu} className="install-app-menu">
+    <summary>Install Factory</summary>
+    <div className="install-app-pop">
+      <p>{homeScreenLine}</p>
+      <button className="secondary" type="button" onClick={() => { if (menu.current) closeMenu(menu.current, true); }}>Got it</button>
+    </div>
+  </details>;
+}
+
+function closeMenu(menu: HTMLDetailsElement, refocus: boolean) {
+  menu.open = false;
+  if (refocus) menu.querySelector('summary')?.focus();
 }

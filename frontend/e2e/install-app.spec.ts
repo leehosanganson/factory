@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
 
@@ -45,6 +45,15 @@ async function offerInstall(page: Page) {
 
 const installButton = (page: Page) => page.getByRole('button', { name: 'Install Factory' });
 const prompts = (page: Page) => page.evaluate(() => (window as unknown as InstallWindow).installPrompts);
+const height = async (locator: Locator) => (await locator.boundingBox())?.height ?? 0;
+
+// gapUnderSignIn is the space between the Sign in button and what follows it, so the
+// install control reads as part of the screen rather than floating below it.
+async function gapUnderSignIn(page: Page, below: Locator) {
+  const signIn = await page.getByRole('button', { name: 'Sign in' }).boundingBox();
+  const next = await below.boundingBox();
+  return (next?.y ?? 0) - ((signIn?.y ?? 0) + (signIn?.height ?? 0));
+}
 
 test.describe('in a browser that can install Factory', () => {
   test('the sign-in screen offers no install control until the browser offers to install', async ({ page }) => {
@@ -62,6 +71,27 @@ test.describe('in a browser that can install Factory', () => {
     // The browser's own prompt is open; the control stays until the person answers.
     await expect(installButton(page)).toBeVisible();
     await page.evaluate(() => (window as unknown as InstallWindow).answerInstall('accepted'));
+    await expect(installButton(page)).toHaveCount(0);
+  });
+
+  test('the control sits close under the form, and a sign-in error still shows above it', async ({ page }) => {
+    await openSignIn(page);
+    await offerInstall(page);
+    const gap = await gapUnderSignIn(page, installButton(page));
+    expect(gap).toBeGreaterThanOrEqual(20);
+    expect(gap).toBeLessThanOrEqual(36);
+    await page.getByLabel('Access token').fill('not-a-real-token');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('alert')).toContainText('enabled account token was not accepted');
+    await expect(installButton(page)).toBeVisible();
+  });
+
+  test('a declined prompt cannot be shown again, so the control hides', async ({ page }) => {
+    await openSignIn(page);
+    await offerInstall(page);
+    await installButton(page).click();
+    await expect.poll(() => prompts(page)).toBe(1);
+    await page.evaluate(() => (window as unknown as InstallWindow).answerInstall('dismissed'));
     await expect(installButton(page)).toHaveCount(0);
   });
 
@@ -84,6 +114,15 @@ test.describe('in a browser that can install Factory', () => {
     await expect.poll(() => prompts(page)).toBe(1);
     await page.evaluate(() => (window as unknown as InstallWindow).answerInstall('accepted'));
     await expect(installButton(page)).toHaveCount(0);
+  });
+
+  test('on a phone-width screen the header controls keep a 44px tap area', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openSignedIn(page);
+    await offerInstall(page);
+    const topbar = page.locator('header.topbar');
+    expect(await height(topbar.getByRole('button', { name: 'Install Factory' }))).toBeGreaterThanOrEqual(44);
+    expect(await height(topbar.getByRole('button', { name: 'Sign out' }))).toBeGreaterThanOrEqual(44);
   });
 
   test('the signed-in control hides after the app is installed', async ({ page }) => {
@@ -112,15 +151,52 @@ test.describe('on an iPhone', () => {
 
   test('the sign-in screen says how to add Factory to the Home Screen', async ({ page }) => {
     await openSignIn(page);
-    await expect(page.getByText(iPhoneLine, { exact: true })).toBeVisible();
+    const line = page.getByText(iPhoneLine, { exact: true });
+    await expect(line).toBeVisible();
     await expect(installButton(page)).toHaveCount(0);
+    const gap = await gapUnderSignIn(page, line);
+    expect(gap).toBeGreaterThanOrEqual(20);
+    expect(gap).toBeLessThanOrEqual(36);
   });
 
-  test('the signed-in app shows the same line from its Install Factory control', async ({ page }) => {
+  test('the signed-in app shows the same line under its Install Factory control', async ({ page }) => {
     await openSignedIn(page);
-    await expect(page.getByText(iPhoneLine, { exact: true })).toBeHidden();
-    await page.locator('header.topbar').getByText('Install Factory', { exact: true }).click();
+    const label = page.locator('header.topbar summary', { hasText: 'Install Factory' });
+    const line = page.getByText(iPhoneLine, { exact: true });
+    await expect(line).toBeHidden();
+    expect(await height(label)).toBeGreaterThanOrEqual(44);
+    expect(await height(page.locator('header.topbar').getByRole('button', { name: 'Sign out' }))).toBeGreaterThanOrEqual(44);
+    await label.click();
+    await expect(line).toBeVisible();
+    // The line opens right-aligned under its label and stays on screen.
+    const labelBox = await label.boundingBox();
+    const lineBox = await page.locator('.install-app-pop').boundingBox();
+    expect(lineBox!.y).toBeGreaterThanOrEqual(labelBox!.y + labelBox!.height);
+    expect(Math.abs((lineBox!.x + lineBox!.width) - (labelBox!.x + labelBox!.width))).toBeLessThanOrEqual(1);
+    expect(lineBox!.x).toBeGreaterThanOrEqual(0);
+    const gotIt = page.getByRole('button', { name: 'Got it' });
+    expect(await height(gotIt)).toBeGreaterThanOrEqual(44);
+    await gotIt.click();
+    await expect(line).toBeHidden();
+    await expect(label).toBeFocused();
+  });
+
+  test('Escape closes the Home Screen line and returns to its label', async ({ page }) => {
+    await openSignedIn(page);
+    const label = page.locator('header.topbar summary', { hasText: 'Install Factory' });
+    await label.click();
     await expect(page.getByText(iPhoneLine, { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText(iPhoneLine, { exact: true })).toBeHidden();
+    await expect(label).toBeFocused();
+  });
+
+  test('a tap elsewhere closes the Home Screen line', async ({ page }) => {
+    await openSignedIn(page);
+    await page.locator('header.topbar summary', { hasText: 'Install Factory' }).click();
+    await expect(page.getByText(iPhoneLine, { exact: true })).toBeVisible();
+    await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+    await expect(page.getByText(iPhoneLine, { exact: true })).toBeHidden();
   });
 
   test('Factory opened from the Home Screen does not ask to be added again', async ({ page }) => {
