@@ -385,3 +385,99 @@ func TestNotebookReminderLegacyAlertFileLoadsAndSends(t *testing.T) {
 		t.Fatalf("want the reminder from the legacy link, got %+v", got)
 	}
 }
+
+// TestNotebookReminderWithATimeIsSentAtThatTime checks that a line with a time is sent at that time, even before
+// 8:00, and that a line without one still waits for 8:00.
+func TestNotebookReminderWithATimeIsSentAtThatTime(t *testing.T) {
+	setup := newReminderSetup(t, privateLink, "UTC", time.Date(2026, 12, 18, 6, 29, 0, 0, time.UTC))
+	setup.setLines(
+		reminderLineAt("bills.md", 1, "Early swim", "2026-12-18", "06:30"),
+		reminderLine("bills.md", 2, "Pay rent", "2026-12-18"),
+	)
+	steps := []struct {
+		hour, minute int
+		want         []string
+	}{
+		{6, 29, nil},
+		{6, 30, []string{"Early swim"}},
+		{7, 59, []string{"Early swim"}},
+		{8, 0, []string{"Early swim", "Pay rent"}},
+	}
+	for _, step := range steps {
+		*setup.clock = time.Date(2026, 12, 18, step.hour, step.minute, 0, 0, time.UTC)
+		got := setup.check(t)
+		if len(got) != len(step.want) {
+			t.Fatalf("at %02d:%02d sent %+v, want %v", step.hour, step.minute, got, step.want)
+		}
+		for i, text := range step.want {
+			if !strings.Contains(got[i].body, "Due today: "+text) {
+				t.Fatalf("at %02d:%02d message %d = %+v, want %q", step.hour, step.minute, i, got[i], text)
+			}
+		}
+	}
+}
+
+// TestNotebookReminderTimeIsInTheSavedTimeZone reads 14:30 in New York, which is 19:30 UTC in December. The
+// check at 19:20 is less than the 15-minute recheck before 19:30, so the next check is moved to the line's time.
+func TestNotebookReminderTimeIsInTheSavedTimeZone(t *testing.T) {
+	setup := newReminderSetup(t, privateLink, "America/New_York", time.Date(2026, 12, 18, 19, 20, 0, 0, time.UTC))
+	setup.setLines(reminderLineAt("house.md", 4, "Call the lender", "2026-12-18", "14:30"))
+	if got := setup.check(t); len(got) != 0 {
+		t.Fatalf("sent before 14:30 New York time: %+v", got)
+	}
+	*setup.clock = time.Date(2026, 12, 18, 19, 30, 0, 0, time.UTC)
+	if got := setup.check(t); len(got) != 1 || !strings.Contains(got[0].body, "Call the lender") {
+		t.Fatalf("want the line at 14:30 New York time, got %+v", got)
+	}
+}
+
+// TestNotebookReminderTimeFollowsADaylightSavingChange uses 14 March 2027, when New York moves from UTC-5 to
+// UTC-4 at 02:00. A 09:00 line that day is due at 13:00 UTC, not 14:00.
+func TestNotebookReminderTimeFollowsADaylightSavingChange(t *testing.T) {
+	setup := newReminderSetup(t, privateLink, "America/New_York", time.Date(2027, 3, 14, 12, 59, 0, 0, time.UTC))
+	setup.setLines(reminderLineAt("house.md", 4, "Open house", "2027-03-14", "09:00"))
+	if got := setup.check(t); len(got) != 0 {
+		t.Fatalf("sent before 09:00 New York time: %+v", got)
+	}
+	*setup.clock = time.Date(2027, 3, 14, 13, 0, 0, 0, time.UTC)
+	if got := setup.check(t); len(got) != 1 {
+		t.Fatalf("want the line at 09:00 daylight time, got %+v", got)
+	}
+}
+
+// TestNotebookReminderChangingTheTimeDoesNotSendTwice moves a line's time before and after it is sent. The
+// fingerprint leaves the time out, so the line is still one line and is sent once.
+func TestNotebookReminderChangingTheTimeDoesNotSendTwice(t *testing.T) {
+	setup := newReminderSetup(t, privateLink, "UTC", time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC))
+	setup.setLines(reminderLineAt("house.md", 4, "Call the lender", "2026-12-18", "14:30"))
+	if got := setup.check(t); len(got) != 0 {
+		t.Fatalf("sent before 14:30: %+v", got)
+	}
+	// Moved earlier before it was sent: it goes at the new time.
+	setup.setLines(reminderLineAt("house.md", 4, "Call the lender", "2026-12-18", "11:00"))
+	*setup.clock = time.Date(2026, 12, 18, 11, 0, 0, 0, time.UTC)
+	if got := setup.check(t); len(got) != 1 {
+		t.Fatalf("want the line at its new time, got %+v", got)
+	}
+	// Moved later after it was sent, then the time removed: it is not sent again.
+	setup.setLines(reminderLineAt("house.md", 4, "Call the lender", "2026-12-18", "14:30"))
+	*setup.clock = time.Date(2026, 12, 18, 14, 30, 0, 0, time.UTC)
+	if got := setup.check(t); len(got) != 1 {
+		t.Fatalf("a line whose time changed was sent again: %+v", got)
+	}
+	setup.setLines(reminderLine("house.md", 4, "Call the lender", "2026-12-18"))
+	*setup.clock = time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC)
+	if got := setup.check(t); len(got) != 1 {
+		t.Fatalf("a line whose time was removed was sent again: %+v", got)
+	}
+}
+
+// TestNotebookReminderWhoseTimeHasPassedIsSentAtTheNextCheck saves a 14:30 line at 16:00 the same day. As with
+// a line without a time saved after 8:00, it is sent at the next check, not skipped.
+func TestNotebookReminderWhoseTimeHasPassedIsSentAtTheNextCheck(t *testing.T) {
+	setup := newReminderSetup(t, privateLink, "UTC", time.Date(2026, 12, 18, 16, 0, 0, 0, time.UTC))
+	setup.setLines(reminderLineAt("house.md", 4, "Call the lender", "2026-12-18", "14:30"))
+	if got := setup.check(t); len(got) != 1 {
+		t.Fatalf("want a line whose time has passed sent now, got %+v", got)
+	}
+}
