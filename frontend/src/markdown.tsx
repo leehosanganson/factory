@@ -68,7 +68,7 @@ function tableStart(lines: string[], i: number): Align[] | undefined {
 
 // parseBlocks reads lines whose first line is numbered first (1-based) and returns the blocks.
 // Block quotes nest at most maxQuoteDepth levels; a deeper > is ordinary text.
-function parseBlocks(lines: string[], first: number, depth: number): Block[] {
+function parseBlocks(lines: string[], first: number, depth: number, breaks = false): Block[] {
   const quotes = depth < maxQuoteDepth;
   const blocks: Block[] = [];
   let i = 0;
@@ -102,7 +102,7 @@ function parseBlocks(lines: string[], first: number, depth: number): Block[] {
         inner.push(lines[j].replace(/^\s{0,3}>\s?/, ''));
         j++;
       }
-      blocks.push({ kind: 'quote', blocks: parseBlocks(inner, line, depth + 1), start: line, end: first + j - 1 });
+      blocks.push({ kind: 'quote', blocks: parseBlocks(inner, line, depth + 1, breaks), start: line, end: first + j - 1 });
       i = j;
       continue;
     }
@@ -148,7 +148,7 @@ function parseBlocks(lines: string[], first: number, depth: number): Block[] {
       parts.push(lines[j].trim());
       j++;
     }
-    blocks.push({ kind: 'paragraph', text: parts.join(' '), start: line, end: first + j - 1 });
+    blocks.push({ kind: 'paragraph', text: parts.join(breaks ? '\n' : ' '), start: line, end: first + j - 1 });
     i = j;
   }
   return blocks;
@@ -211,7 +211,7 @@ function renderBlock(block: Block, index: number, shift: number): ReactNode {
       return <Tag key={key} {...lines}>{renderInline(block.text, key)}</Tag>;
     }
     case 'paragraph':
-      return <p key={key} {...lines}>{renderInline(block.text, key)}</p>;
+      return <p key={key} {...lines}>{block.text.split('\n').map((part, partIndex) => <Fragment key={`${key}-line-${partIndex}`}>{partIndex > 0 && <br />}{renderInline(part, `${key}-line-${partIndex}`)}</Fragment>)}</p>;
     case 'list': {
       const Tag = block.ordered ? 'ol' : 'ul';
       return (
@@ -271,9 +271,11 @@ function MarkdownTable({ lines, children }: { lines: { 'data-line-start': number
 
 // shift moves every heading down that many levels, so a page with its own title keeps one h1.
 // skipTitle hides a first level-1 heading with that text, since the page already shows it as its title.
-export function Markdown({ source, shift = 0, skipTitle }: { source: string; shift?: number; skipTitle?: string }) {
+// breaks keeps each line break inside a paragraph, for text such as an agent's reply that is often written as
+// short plain lines; without it, lines next to each other join into one paragraph, as Markdown does.
+export function Markdown({ source, shift = 0, skipTitle, breaks = false }: { source: string; shift?: number; skipTitle?: string; breaks?: boolean }) {
   const lines = source.split('\n').map((line) => line.replace(/\r$/, ''));
-  const blocks = parseBlocks(lines, 1, 0);
+  const blocks = parseBlocks(lines, 1, 0, breaks);
   const first = blocks[0];
   const shown = skipTitle !== undefined && first?.kind === 'heading' && first.level === 1 && first.text === skipTitle.trim() ? blocks.slice(1) : blocks;
   return <div className="markdown">{shown.map((block, index) => renderBlock(block, index, shift))}</div>;
