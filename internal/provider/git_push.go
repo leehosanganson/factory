@@ -31,14 +31,7 @@ func gitPushBranch(ctx context.Context, token, pushURL, repository, worktree, br
 	if _, err := publicationRemoteFor(ctx, repository, pushURL, worktree); err != nil {
 		return err
 	}
-	options := []string{"-c", "push.gpgSign=false", "-c", "http.followRedirects=false", "-c", "http.sslVerify=true"}
-	var env []string
-	if token != "" {
-		options = append(options, gitCredentialArgs()...)
-		env = []string{"FACTORY_GITHUB_TOKEN=" + token}
-	} else {
-		options = append(options, "-c", "core.hooksPath=/dev/null")
-	}
+	options, env := githubGitOptions(token)
 	if err := pushIsolatedCommit(ctx, worktree, commit, branch, pushURL, options, env); err != nil {
 		return errors.New("GitHub branch push failed")
 	}
@@ -61,27 +54,22 @@ func githubWebEndpoint() (string, string) {
 // gitCredentialArgs disables hooks and supplies a credential helper that reads
 // the token from FACTORY_GITHUB_TOKEN, so the token never appears in argv,
 // remote URLs, or repository config. Callers must set that variable with
-// gitCommand.
+// githubGitOptions.
 func gitCredentialArgs() []string {
 	helper := "!f() { p=; h=; while IFS='=' read -r k v; do case $k in protocol) p=$v;; host) h=$v;; esac; done; [ \"$p\" = '" + githubWebProtocol + "' ] && [ \"$h\" = '" + githubWebHost + "' ] || exit 0; printf 'username=x-access-token\\npassword=%s\\n' \"$FACTORY_GITHUB_TOKEN\"; }; f"
 	return []string{"-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "credential.helper=" + helper}
 }
 
-// GitRunWithToken runs git in dir with the hardened provider environment and
-// the token credential helper. It returns a generic error that never includes
-// git's output, so the token cannot reach logs through errors.
-func GitRunWithToken(ctx context.Context, token, dir string, args ...string) error {
-	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(dir) {
-		return errors.New("invalid Git request")
-	}
-	prefix := []string{"-c", "core.hooksPath=/dev/null"}
+func githubGitOptions(token string) ([]string, []string) {
+	options := []string{"-c", "push.gpgSign=false", "-c", "http.followRedirects=false", "-c", "http.sslVerify=true"}
+	var env []string
 	if token != "" {
-		prefix = gitCredentialArgs()
+		options = append(options, gitCredentialArgs()...)
+		env = []string{"FACTORY_GITHUB_TOKEN=" + token}
+	} else {
+		options = append(options, "-c", "core.hooksPath=/dev/null")
 	}
-	if _, err := gitOutputWithToken(ctx, dir, token, append(prefix, args...)...); err != nil {
-		return errors.New("Git operation failed")
-	}
-	return nil
+	return options, env
 }
 
 // VerifyCloneOrigin fails unless dir's fetch and push origin are exactly origin
@@ -169,15 +157,21 @@ func GitDeleteBranchWithToken(ctx context.Context, token, repository, worktree, 
 	if ctx == nil || ctx.Err() != nil || !ValidRepository(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) || !isGitObjectID(expectedSHA) {
 		return errors.New("invalid GitHub branch deletion request")
 	}
-	remote, err := publicationRemote(ctx, repository, worktree)
-	if err != nil {
+	if _, err := publicationRemote(ctx, repository, worktree); err != nil {
 		return err
 	}
-	args := []string{"push", "--porcelain", "--no-follow-tags", "--force-with-lease=refs/heads/" + branch + ":" + expectedSHA, remote, ":refs/heads/" + branch}
-	if token != "" {
-		args = append(gitCredentialArgs(), args...)
+	dir, err := os.MkdirTemp("", "factory-delete-*")
+	if err != nil {
+		return errors.New("GitHub branch deletion failed")
 	}
-	if _, err := gitOutputWithToken(ctx, worktree, token, args...); err != nil {
+	defer os.RemoveAll(dir)
+	if err := initPrivateBare(ctx, dir, expectedSHA); err != nil {
+		return errors.New("GitHub branch deletion failed")
+	}
+	remote := GitHubWebOrigin + "/" + repository + ".git"
+	options, env := githubGitOptions(token)
+	args := append(options, "--git-dir=.", "push", "--porcelain", "--no-follow-tags", "--force-with-lease=refs/heads/"+branch+":"+expectedSHA, remote, ":refs/heads/"+branch)
+	if err := runPrivateGit(ctx, dir, env, args...); err != nil {
 		return errors.New("GitHub branch deletion failed")
 	}
 	return nil
@@ -196,15 +190,7 @@ func isGitObjectID(value string) bool {
 }
 
 func gitOutput(ctx context.Context, worktree string, args ...string) (string, error) {
-	return gitOutputWithToken(ctx, worktree, "", args...)
-}
-
-func gitOutputWithToken(ctx context.Context, worktree, token string, args ...string) (string, error) {
-	var env []string
-	if token != "" {
-		env = []string{"FACTORY_GITHUB_TOKEN=" + token}
-	}
-	return gitOutputWithEnv(ctx, worktree, env, args...)
+	return gitOutputWithEnv(ctx, worktree, nil, args...)
 }
 
 // gitOutputWithEnv runs git with the filtered provider environment plus env.
@@ -218,6 +204,7 @@ func gitOutputWithEnv(ctx context.Context, worktree string, env []string, args .
 
 func gitProviderCommand(ctx context.Context, worktree string, env []string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", worktree}, args...)...)
+	cmd.Dir = worktree
 	cmd.Env = gitProviderEnvironment(os.Environ())
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
 	cmd.Env = append(cmd.Env, env...)

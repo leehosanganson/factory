@@ -25,11 +25,7 @@ func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote st
 		return err
 	}
 	defer os.RemoveAll(dir)
-	format := "sha1"
-	if len(commit) == 64 {
-		format = "sha256"
-	}
-	if _, err := gitOutput(ctx, dir, "init", "--bare", "--template=", "--object-format="+format); err != nil {
+	if err := initPrivateBare(ctx, dir, commit); err != nil {
 		return err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "objects", "info", "alternates"), []byte(objects+"\n"), 0o600); err != nil {
@@ -39,13 +35,27 @@ func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote st
 	if err != nil || kind != "commit\n" {
 		return errors.New("invalid publication commit")
 	}
+	args := append([]string{"--git-dir=."}, options...)
+	args = append(args, "push", "--porcelain", "--no-follow-tags", remote, commit+":refs/heads/"+branch)
+	return runPrivateGit(ctx, dir, env, args...)
+}
+
+func initPrivateBare(ctx context.Context, dir, commit string) error {
+	format := "sha1"
+	if len(commit) == 64 {
+		format = "sha256"
+	}
+	_, err := gitOutput(ctx, dir, "init", "--bare", "--template=", "--object-format="+format)
+	return err
+}
+
+func runPrivateGit(ctx context.Context, dir string, env []string, args ...string) error {
 	home := filepath.Join(dir, "home")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		return err
 	}
 	env = append(env, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
-	args := append([]string{"--git-dir=.", "-c", "core.attributesFile=/dev/null"}, options...)
-	args = append(args, "push", "--porcelain", "--no-follow-tags", remote, commit+":refs/heads/"+branch)
-	_, err = gitOutputWithEnv(ctx, dir, env, args...)
+	args = append([]string{"-c", "core.attributesFile=/dev/null"}, args...)
+	_, err := gitOutputWithEnv(ctx, dir, env, args...)
 	return err
 }
