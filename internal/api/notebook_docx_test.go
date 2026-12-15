@@ -14,8 +14,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // docxParts opens a Word file and returns each part's content by name.
@@ -484,18 +482,14 @@ func TestNotebookPageDocxRejectsBadRoutesBeforeAnyCall(t *testing.T) {
 	}
 }
 
-// The Word download has the same access rules as the notebook's zip: only the signed-in operator may use it.
+// The Word download has the same access rules as the notebook's zip: a dashboard session is required.
 func TestNotebookPageDocxHasTheZipsAccessRules(t *testing.T) {
 	clock := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
 	handler := notebookTestHandler(t, &clock)
 	notebookWorkerSync(handler)
 
 	for _, path := range []string{"/v1/folder/notebooks/house/download", "/v1/folder/notebooks/house/download/plan.docx"} {
-		submitter := httptest.NewRecorder()
-		handler.ServeAsDashboardSubmitter(submitter, httptest.NewRequest(http.MethodGet, path, nil), restserver.Principal{ID: "alice", Role: "submitter"})
-		if submitter.Code != http.StatusNotFound {
-			t.Errorf("teammate GET %s = %d, want 404", path, submitter.Code)
-		}
+
 		anonymous := httptest.NewRecorder()
 		handler.ServeHTTP(anonymous, httptest.NewRequest(http.MethodGet, path, nil))
 		if anonymous.Code != http.StatusUnauthorized {

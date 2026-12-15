@@ -522,6 +522,8 @@ func notebookProxyAllowed(path, method string) bool {
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/folder/notebooks/"), "/")
 	switch {
+	case len(parts) == 1 && parts[0] == "working":
+		return method == http.MethodGet
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "pages":
 		return method == http.MethodGet
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "download":
@@ -646,6 +648,9 @@ func notificationListQueryAllowed(query map[string][]string) bool {
 }
 
 func submitterProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/folder/notebooks" || strings.HasPrefix(path, "/ui/api/v1/folder/notebooks/") {
+		return notebookProxyAllowed(path, method)
+	}
 	if path == "/ui/api/v1/templates" || strings.HasPrefix(path, "/ui/api/v1/templates/") {
 		return templateProxyAllowed(path, method)
 	}

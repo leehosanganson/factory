@@ -7,7 +7,7 @@ import type { FormatAction } from './page-format';
 import { tableCsv } from './table-csv';
 
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
-// They use the operator's folder routes under /ui/api/v1/folder/notebooks.
+// They use the dashboard's notebook routes under /ui/api/v1/folder/notebooks.
 
 export type NotebookSummary = { name: string; title: string };
 type PageInfo = { file: string; title: string; hash: string; size: number; updated_at: string };
@@ -331,16 +331,15 @@ function updatedText(value: string): string {
   return Number.isNaN(time.getTime()) ? '' : `Updated ${time.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
 }
 
-// notebookRepositories holds the names of this operator's notebooks. Only an operator can read the notebook
-// routes, so a job on a notebook is known from this list for operators, and from the Worker's limitation for
-// everyone else. The limitation string must match LimitationNotebookChecksSkipped in internal/jobs/manager.go.
+// The Worker's limitation identifies finished notebook jobs even if the shared list is unavailable.
+// The limitation string must match LimitationNotebookChecksSkipped in internal/jobs/manager.go.
 let notebookRepositories = new Set<string>();
 
 export function isNotebookRepository(name: string): boolean {
   return notebookRepositories.has(name);
 }
 
-// loadNotebooks reads the operator's notebooks. It rejects when the list cannot be read.
+// loadNotebooks reads the shared notebooks. It rejects when the list cannot be read.
 export async function loadNotebooks(): Promise<NotebookSummary[]> {
   const value = await notebookCall<{ notebooks: NotebookSummary[] }>('');
   return value.notebooks;
@@ -1745,8 +1744,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
 }
 
 // The review of an agent's result. It shows what the agent changed in the notebook as readable text, then offers
-// Keep, Discard and Restore the version before this. Only an operator can read a result or act on it, so a
-// submitter sees one line and no request is sent.
+// Keep, Discard and Restore the version before this. The server authorizes each review and action.
 type ReviewRegion = { before_start: number; before_end: number; after_start: number; after_end: number; before: string; after: string };
 type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: ReviewRegion[] };
 type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string }; combine_job?: string; sources?: string[] };
@@ -1827,7 +1825,6 @@ function reviewSummaryWords(pages: ReviewPage[]): string {
   });
   return `This result ${nameList(parts)}.`;
 }
-const reviewSubmitterWords = 'An operator reviews and keeps notebook changes.';
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
 const reviewMissingWords = 'This result is no longer saved. It may have been discarded.';
@@ -1975,7 +1972,7 @@ function ReviewRegionBlocks({ region }: { region: ReviewRegion }) {
 }
 
 // NotebookReview shows one agent result. Level 1 is the result's own page; level 3 is inside a request.
-export function NotebookReview({ name, jobID, csrf, operator, level, standalone = false, threadID = '' }: { name: string; jobID: string; csrf: string; operator: boolean; level: 1 | 3; standalone?: boolean; threadID?: string }) {
+export function NotebookReview({ name, jobID, csrf, level, standalone = false, threadID = '' }: { name: string; jobID: string; csrf: string; level: 1 | 3; standalone?: boolean; threadID?: string }) {
   const [review, setReview] = useState<ReviewResult>();
   const [loadError, setLoadError] = useState<ReviewLoad>('');
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -2012,7 +2009,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const Heading = level === 1 ? 'h1' : 'h3';
   const Subheading = level === 1 ? 'h2' : 'h4';
 
-  const askable = operator && !!review && outcome === '' && !review.kept && !released && !elsewhere;
+  const askable = !!review && outcome === '' && !review.kept && !released && !elsewhere;
   useEffect(() => {
     if (!askable || threadID) return;
     let active = true;
@@ -2027,7 +2024,6 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   }, [askOpen]);
 
   useEffect(() => {
-    if (!operator) return;
     let active = true;
     notebookCall<ReviewResult>(resultPath)
       .then((value) => {
@@ -2045,7 +2041,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
         setLoadError(caught instanceof NotebookError && caught.code === 'not_found' ? 'missing' : 'failed');
       });
     return () => { active = false; };
-  }, [resultPath, operator, loadAttempt]);
+  }, [resultPath, loadAttempt]);
 
   // Moving focus keeps keyboard and screen reader users on what changed: a confirm panel takes focus when it opens,
   // and the message an action leaves takes focus once the action has settled.
@@ -2074,9 +2070,6 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   }, [combineJob]);
 
   const heading = <Heading id={headingID}>Review</Heading>;
-  if (!operator) {
-    return <section className="review review-submitter" aria-labelledby={headingID}>{heading}<p className="muted">{reviewSubmitterWords}</p></section>;
-  }
   if (loadError === 'failed') {
     return (
       <section className="review" aria-labelledby={headingID}>
@@ -2390,7 +2383,7 @@ export function ResultScreen({ csrf, name, jobID }: { csrf: string; name: string
   return (
     <section className="notebook-page review-screen">
       <p><a className="back-link" href={notebookHref(name)}>Back to notebook</a></p>
-      <NotebookReview name={name} jobID={jobID} csrf={csrf} operator level={1} standalone />
+      <NotebookReview name={name} jobID={jobID} csrf={csrf} level={1} standalone />
     </section>
   );
 }
