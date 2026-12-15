@@ -1,6 +1,6 @@
 # Embedded REST operator dashboard
 
-Use **Theme** in the top bar to choose **System**, **Light**, or **Dark**. System follows your device’s appearance. The browser remembers your choice on this device.
+On a wider screen, use **Theme** in the top bar to choose **System**, **Light**, or **Dark**. System follows your device’s appearance. The browser remembers your choice on this device. The phone layout does not show Theme yet, so a phone uses System unless a choice was saved earlier in the same browser.
 
 When the server publishes to GitLab, the dashboard shows **Merge request !12** instead of **Pull request #12** and explains that the administrator sets up GitLab publishing in the server configuration.
 

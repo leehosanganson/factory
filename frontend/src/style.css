@@ -1178,6 +1178,8 @@ button:disabled, .teammates-settings [aria-disabled="true"], .choose-password-sa
 /* Installing Factory: one calm control, shown only when the browser can install it or, on an iPhone or iPad, as the Home Screen line. */
 .topbar-account { display: flex; align-items: center; gap: 4px 12px; }
 select.theme { width: auto; padding: 4px 6px; font-size: .875rem; cursor: pointer; }
+/* Phones: the top bar has no room for Theme until the phone menu holds it; phones follow the device setting. */
+@media (max-width: 760px) { .topbar-account select.theme { display: none; } }
 /* The account controls keep a 44px tap area; the negative margin keeps the bar its usual height. */
 .topbar-account > button, .install-app-menu summary { display: inline-flex; align-items: center; min-height: 44px; padding-block: 0; margin-block: -4px; }
 /* An empty sign-in error takes no room, so the install control sits close under the form; it is still there to announce an error. */
