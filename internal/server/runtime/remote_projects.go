@@ -168,8 +168,8 @@ func cloneRemoteProject(ctx context.Context, project remoteWorkerGitHubProject, 
 // stored in the checkout.
 func projectPublisher(project remoteWorkerGitHubProject) *restprovider.GitHubPublisher {
 	origin := githubProjectGitBase + "/" + project.Repository + ".git"
-	push := func(ctx context.Context, token, repository, worktree, branch string) error {
-		return restprovider.GitPushBranchToClone(ctx, token, origin, repository, worktree, branch)
+	push := func(ctx context.Context, token, repository, worktree, branch, commit string) error {
+		return restprovider.GitPushBranchToClone(ctx, token, origin, repository, worktree, branch, commit)
 	}
 	return restprovider.NewGitHubPublisherWithTokenPushAt(githubProjectAPIBase, project.Token, &http.Client{Timeout: 20 * time.Second}, push)
 }

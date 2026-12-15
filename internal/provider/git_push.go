@@ -10,37 +10,36 @@ import (
 	"strings"
 )
 
-func GitPushBranch(ctx context.Context, repository, worktree, branch string) error {
-	return GitPushBranchWithToken(ctx, "", repository, worktree, branch)
-}
-
-func GitPushBranchWithToken(ctx context.Context, token, repository, worktree, branch string) error {
-	return gitPushBranch(ctx, token, "", repository, worktree, branch)
+func GitPushBranchWithToken(ctx context.Context, token, repository, worktree, branch, commit string) error {
+	return gitPushBranch(ctx, token, GitHubWebOrigin+"/"+repository+".git", repository, worktree, branch, commit)
 }
 
 // GitPushBranchToClone pushes like GitPushBranchWithToken for a project the
 // Worker cloned itself. clonedRemote is the origin URL that clone was made
 // from; it is accepted as the publication remote in place of a GitHub URL.
-func GitPushBranchToClone(ctx context.Context, token, clonedRemote, repository, worktree, branch string) error {
+func GitPushBranchToClone(ctx context.Context, token, clonedRemote, repository, worktree, branch, commit string) error {
 	if clonedRemote == "" {
 		return errors.New("invalid GitHub branch push request")
 	}
-	return gitPushBranch(ctx, token, clonedRemote, repository, worktree, branch)
+	return gitPushBranch(ctx, token, clonedRemote, repository, worktree, branch, commit)
 }
 
-func gitPushBranch(ctx context.Context, token, clonedRemote, repository, worktree, branch string) error {
+func gitPushBranch(ctx context.Context, token, pushURL, repository, worktree, branch, commit string) error {
 	if ctx == nil || ctx.Err() != nil || !ValidRepository(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) {
 		return errors.New("invalid GitHub branch push request")
 	}
-	remote, err := publicationRemoteFor(ctx, repository, clonedRemote, worktree)
-	if err != nil {
+	if _, err := publicationRemoteFor(ctx, repository, pushURL, worktree); err != nil {
 		return err
 	}
-	args := []string{"push", "--porcelain", "--no-follow-tags", remote, "HEAD:refs/heads/" + branch}
+	options := []string{"-c", "push.gpgSign=false", "-c", "http.followRedirects=false", "-c", "http.sslVerify=true"}
+	var env []string
 	if token != "" {
-		args = append(gitCredentialArgs(), args...)
+		options = append(options, gitCredentialArgs()...)
+		env = []string{"FACTORY_GITHUB_TOKEN=" + token}
+	} else {
+		options = append(options, "-c", "core.hooksPath=/dev/null")
 	}
-	if _, err := gitOutputWithToken(ctx, worktree, token, args...); err != nil {
+	if err := pushIsolatedCommit(ctx, worktree, commit, branch, pushURL, options, env); err != nil {
 		return errors.New("GitHub branch push failed")
 	}
 	return nil
