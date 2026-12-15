@@ -155,7 +155,13 @@ func ThreadTitle(jobs []Snapshot) string {
 	if len(jobs) == 0 {
 		return ""
 	}
-	for _, line := range strings.Split(jobs[0].Request.Task, "\n") {
+	return TaskTitle(jobs[0].Request.Task)
+}
+
+// TaskTitle is the first non-empty line of a task, trimmed and capped at
+// ThreadTitleMaxRunes including its ellipsis. It returns "" for a blank task.
+func TaskTitle(task string) string {
+	for _, line := range strings.Split(task, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

@@ -15,7 +15,7 @@ func TestOperatorJobDetailHidesAgentQuestion(t *testing.T) {
 	job := restjobs.Snapshot{ID: "job-op", Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Limitations: []string{}, AwaitingAnswer: &restjobs.AwaitingAnswer{Question: question}}}
 	recorder := httptest.NewRecorder()
 	handler := &Handler{}
-	handler.writeDashboardJob(recorder, context.Background(), job)
+	handler.writeDashboardJob(recorder, context.Background(), job, "")
 	if strings.Contains(recorder.Body.String(), question) {
 		t.Fatalf("operator job detail exposed the owner's question: %s", recorder.Body.String())
 	}

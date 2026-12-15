@@ -551,11 +551,16 @@ type History struct {
 }
 
 // JobSummary is the safe, compact representation returned by collection listing.
+// Submitter and Title are owner-scoped projection inputs: they are never
+// serialized here, and the API layer exposes Title only to the submitter.
 type JobSummary struct {
 	ID        string    `json:"id"`
 	Status    Status    `json:"status"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	Submitter string    `json:"-"`
+	// Title is the task's first line; see TaskTitle.
+	Title string `json:"-"`
 }
 
 // JobPage is an admission-ordered page bounded by SnapshotSequence. NextSequence
@@ -1269,7 +1274,7 @@ func validateJobPageRequest(ctx context.Context, afterSequence, snapshotSequence
 }
 
 func summarize(snapshot Snapshot) JobSummary {
-	return JobSummary{ID: snapshot.ID, Status: snapshot.Status, CreatedAt: snapshot.CreatedAt, UpdatedAt: snapshot.UpdatedAt}
+	return JobSummary{ID: snapshot.ID, Status: snapshot.Status, CreatedAt: snapshot.CreatedAt, UpdatedAt: snapshot.UpdatedAt, Submitter: snapshot.Submitter, Title: TaskTitle(snapshot.Request.Task)}
 }
 
 // History returns a defensive copy of the retained bounded event history.

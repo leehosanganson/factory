@@ -5,11 +5,12 @@ import type { Runtime } from './runtime.js';
 
 // Recent requests on Tasks and schedules shows the 10 newest requests first, and Show more requests adds 10 more
 // each press, so a long history does not make the page very long. The job listing is mocked with 25 requests, oldest first
-// as the server sends them.
+// as the server sends them. Each row has the shape the real list sends the operator: the task's first line as title
+// on the operator's own requests, and who sent it. The list never carries the task itself.
 const total = 25;
 const jobs = Array.from({ length: total }, (_, index) => {
   const at = new Date(Date.UTC(2026, 11, 1, 9, index)).toISOString();
-  return { id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, status: 'succeeded', created_at: at, updated_at: at, specification: { repository: 'fixture', task: `Task number ${index + 1}\nMore detail` } };
+  return { id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, status: 'succeeded', created_at: at, updated_at: at, title: `Task number ${index + 1}`, submitter_name: 'Operator' };
 });
 const label = (n: number) => `Task number ${n}`;
 
@@ -79,4 +80,19 @@ test('a short history shows every request and no Show more requests button', asy
   await expect(titles(page).first()).toHaveText(label(4));
   await expect(panel(page).getByRole('button', { name: 'Show more requests' })).toHaveCount(0);
   await expect(panel(page).getByText(/^Showing/)).toHaveCount(0);
+});
+
+test('a request someone else sent is named by who sent it and when, not by its private task', async ({ page }) => {
+  const fixture = await runtime();
+  const at = new Date(Date.UTC(2026, 11, 2, 9, 30)).toISOString();
+  const others = [{ id: '00000000-0000-4000-8000-000000000099', status: 'running', created_at: at, updated_at: at, submitter_name: 'Alice' }, jobs[0]];
+  await page.route('**/ui/api/v1/jobs?**', (route: Route) => route.request().method() === 'GET' ? route.fulfill({ json: { jobs: others, has_more: false } }) : route.fallback());
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await expect(titles(page)).toHaveCount(2);
+  await expect(titles(page).first()).toHaveText(label(1));
+  const shown = await page.evaluate((value) => new Date(value).toLocaleString(), at);
+  await expect(titles(page).last()).toHaveText(`Request by Alice, ${shown}`);
 });

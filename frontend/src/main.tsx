@@ -49,7 +49,7 @@ import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import './style.css';
 
 type Session = { repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; must_change_password?: boolean; sign_in_off?: boolean; sign_in_providers?: string[]; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
-type Job = { interrupted?: boolean; agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] } };
+type Job = { title?: string; submitter_name?: string; interrupted?: boolean; agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
 // The Worker records this when its sandbox, not the agent, failed. It must match LimitationSandboxUnavailable in internal/jobs/manager.go.
@@ -2513,10 +2513,12 @@ function RecentRequests({ jobs, onOpen }: { jobs: Job[]; onOpen: (id: string) =>
   </>;
 }
 
-// jobLabel names a recent request by its task's first line, or by the time it was made when the task has no text.
+// jobLabel names a request by its task's first line. The server sends that line only for your own
+// requests, so another person's request is named by who sent it and when.
 function jobLabel(job: Job) {
-  const line = job.specification ? shorten(job.specification.task) : '';
-  return line || `Request from ${date(job.created_at)}`;
+  const line = job.title || (job.specification ? shorten(job.specification.task) : '');
+  if (line) return line;
+  return job.submitter_name ? `Request by ${job.submitter_name}, ${date(job.created_at)}` : `Request from ${date(job.created_at)}`;
 }
 
 function shorten(text: string): string {

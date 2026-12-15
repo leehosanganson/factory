@@ -22,9 +22,43 @@ type dashboardJobDetail struct {
 	RecoveryState         string                         `json:"recovery_state"`
 	// FolderResult names the projects-folder branch that holds this job's result, when it has one.
 	FolderResult *FolderResult `json:"folder_result,omitempty"`
+	// Title is the task's first line, set only when the operator sent the request; see dashboardJobRow.
+	Title         string `json:"title,omitempty"`
+	SubmitterName string `json:"submitter_name"`
 }
 
-func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, job restjobs.Snapshot) {
+// dashboardJobRow is a Recent requests row for the dashboard operator. Title is the
+// task's first line and is set only on the operator's own requests, because the task
+// stays owner-only. SubmitterName names who sent the request, so rows stay apart.
+type dashboardJobRow struct {
+	ID            string          `json:"id"`
+	Status        restjobs.Status `json:"status"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+	Title         string          `json:"title,omitempty"`
+	SubmitterName string          `json:"submitter_name"`
+}
+
+type dashboardJobPage struct {
+	Jobs             []dashboardJobRow `json:"jobs"`
+	SnapshotSequence uint64            `json:"snapshot_sequence"`
+	NextSequence     uint64            `json:"next_sequence,omitempty"`
+	HasMore          bool              `json:"has_more"`
+}
+
+func (h *Handler) projectDashboardJobPage(page restjobs.JobPage, operatorID string) dashboardJobPage {
+	rows := make([]dashboardJobRow, 0, len(page.Jobs))
+	for _, job := range page.Jobs {
+		row := dashboardJobRow{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, SubmitterName: h.personName(job.Submitter)}
+		if operatorID != "" && job.Submitter == operatorID {
+			row.Title = job.Title
+		}
+		rows = append(rows, row)
+	}
+	return dashboardJobPage{Jobs: rows, SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore}
+}
+
+func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, job restjobs.Snapshot, operatorID string) {
 	state := "unavailable"
 	if reader, ok := h.manager.(restjobs.RecoveryReader); ok {
 		if status, needed, err := reader.ReadRecoveryNeeded(ctx, job.ID); err == nil && status == job.Status {
@@ -44,12 +78,16 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 		evidence.AwaitingAnswer = nil
 		job.Verification = &evidence
 	}
-	writeJSON(w, http.StatusOK, dashboardJobDetail{
+	detail := dashboardJobDetail{
 		ID: job.ID, Submitter: job.Submitter, Status: job.Status, CancellationRequested: job.CancellationRequested,
 		CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Provider: job.Provider,
 		Verification: job.Verification, Worker: job.Worker, Progress: job.Progress, RecoveryState: state,
-		FolderResult: folderResult,
-	})
+		FolderResult: folderResult, SubmitterName: h.personName(job.Submitter),
+	}
+	if operatorID != "" && job.Submitter == operatorID {
+		detail.Title = restjobs.TaskTitle(job.Request.Task)
+	}
+	writeJSON(w, http.StatusOK, detail)
 }
 
 // jobSnapshotView is the job snapshot a teammate sees, plus where a folder job's result is kept.

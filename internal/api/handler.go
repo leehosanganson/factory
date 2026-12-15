@@ -669,7 +669,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			if caller.Role == "submitter" {
 				h.listJobsForPrincipal(w, r, caller.ID)
 			} else {
-				h.listJobs(w, r)
+				h.listJobs(w, r, caller.ID)
 			}
 			return
 		}
@@ -689,7 +689,7 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 			if caller.Role == "submitter" {
 				h.getJobForPrincipal(w, r, parts[0], caller.ID)
 			} else {
-				h.getJob(w, r, parts[0])
+				h.getJob(w, r, parts[0], caller.ID)
 			}
 			return
 		}
@@ -904,7 +904,7 @@ func (h *Handler) listWorkerSessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
-func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, callerID string) {
 	query, err := parseJobListQuery(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -915,6 +915,10 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request) {
 	page, err := h.manager.ListJobs(ctx, query.after, query.snapshot, query.limit)
 	if err != nil {
 		h.writeManagerError(w, err)
+		return
+	}
+	if isDashboardOperator(r) {
+		writeJSON(w, http.StatusOK, h.projectDashboardJobPage(page, callerID))
 		return
 	}
 	writeJSON(w, http.StatusOK, page)
@@ -1678,7 +1682,7 @@ func (h *Handler) getHistoryForPrincipal(w http.ResponseWriter, id, principalID 
 	h.getHistory(w, id)
 }
 
-func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, id string) {
+func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, id, callerID string) {
 	snapshot, err := h.manager.Get(id)
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -1693,7 +1697,7 @@ func (h *Handler) getJob(w http.ResponseWriter, r *http.Request, id string) {
 		}
 	}
 	if isDashboardOperator(r) {
-		h.writeDashboardJob(w, r.Context(), snapshot)
+		h.writeDashboardJob(w, r.Context(), snapshot, callerID)
 		return
 	}
 	writeJSON(w, http.StatusOK, jobSnapshotView{Snapshot: snapshot, FolderResult: h.folderResultFor(snapshot)})

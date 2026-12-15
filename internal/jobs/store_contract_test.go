@@ -659,6 +659,26 @@ func runStoreContract(t *testing.T, newStore func(*testing.T) Store) {
 		}
 	})
 
+	t.Run("listed summaries carry the submitter and task title as unserialized projection inputs", func(t *testing.T) {
+		store := newStore(t)
+		job, _, err := store.AdmitAs("summary-title", "alice", Request{Repository: "widget", Task: "\n  Fix the login page  \nprivate detail"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := store.ListJobs(context.Background(), 0, 0, 1)
+		if err != nil || len(page.Jobs) != 1 || page.Jobs[0].ID != job.ID || page.Jobs[0].Submitter != "alice" || page.Jobs[0].Title != "Fix the login page" {
+			t.Fatalf("list page = (%+v, %v), want submitter and title", page, err)
+		}
+		owned, err := store.ListForPrincipal(context.Background(), "alice", 0, 0, 1)
+		if err != nil || len(owned.Jobs) != 1 || owned.Jobs[0].Title != "Fix the login page" {
+			t.Fatalf("owner page = (%+v, %v), want title", owned, err)
+		}
+		encoded, err := json.Marshal(page)
+		if err != nil || strings.Contains(string(encoded), "alice") || strings.Contains(string(encoded), "login") {
+			t.Fatalf("summary serialized projection inputs: %s err=%v", encoded, err)
+		}
+	})
+
 	t.Run("provenance deduplicates independently of idempotency keys", func(t *testing.T) {
 		store := newStore(t)
 		request := provenanceRequest("same complete task")
