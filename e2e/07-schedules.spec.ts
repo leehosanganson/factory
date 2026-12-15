@@ -6,7 +6,7 @@ import { shot, signIn } from "./helpers";
 // before the spec ends, so it cannot start another run during the tour.
 test("an operator schedules a weekday task in plain words, runs it now, and sees the finished run", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("banner").getByRole("link", { name: "Tasks and schedules", exact: true }).click();
+  await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Tasks and schedules", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Schedules", exact: true })).toBeVisible();
 
   await page.getByLabel("How often", { exact: true }).selectOption("weekdays");

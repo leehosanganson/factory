@@ -107,22 +107,23 @@ test.describe('in a browser that can install Factory', () => {
     await openSignedIn(page);
     await expect(installButton(page)).toHaveCount(0);
     await offerInstall(page);
-    const topbar = page.locator('header.topbar');
-    await expect(topbar.getByRole('button', { name: 'Install Factory' })).toBeVisible();
-    await expect(topbar.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    const sidebar = page.getByRole('complementary', { name: 'Workspace navigation' });
+    await expect(sidebar.getByRole('button', { name: 'Install Factory' })).toBeVisible();
+    await expect(sidebar.getByRole('button', { name: 'Sign out' })).toBeVisible();
     await installButton(page).click();
     await expect.poll(() => prompts(page)).toBe(1);
     await page.evaluate(() => (window as unknown as InstallWindow).answerInstall('accepted'));
     await expect(installButton(page)).toHaveCount(0);
   });
 
-  test('on a phone-width screen the header controls keep a 44px tap area', async ({ page }) => {
+  test('on a phone-width screen the menu controls keep a 44px tap area', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openSignedIn(page);
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await offerInstall(page);
-    const topbar = page.locator('header.topbar');
-    expect(await height(topbar.getByRole('button', { name: 'Install Factory' }))).toBeGreaterThanOrEqual(44);
-    expect(await height(topbar.getByRole('button', { name: 'Sign out' }))).toBeGreaterThanOrEqual(44);
+    const sidebar = page.getByRole('complementary', { name: 'Workspace navigation' });
+    expect(await height(sidebar.getByRole('button', { name: 'Install Factory' }))).toBeGreaterThanOrEqual(44);
+    expect(await height(sidebar.getByRole('button', { name: 'Sign out' }))).toBeGreaterThanOrEqual(44);
   });
 
   test('the signed-in control hides after the app is installed', async ({ page }) => {
@@ -159,19 +160,22 @@ test.describe('on an iPhone', () => {
     expect(gap).toBeLessThanOrEqual(36);
   });
 
-  test('the signed-in app shows the same line under its Install Factory control', async ({ page }) => {
+  test('the signed-in app shows the same line above its Install Factory control', async ({ page }) => {
     await openSignedIn(page);
-    const label = page.locator('header.topbar summary', { hasText: 'Install Factory' });
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    const label = page.getByText('Install Factory', { exact: true });
     const line = page.getByText(iPhoneLine, { exact: true });
     await expect(line).toBeHidden();
     expect(await height(label)).toBeGreaterThanOrEqual(44);
-    expect(await height(page.locator('header.topbar').getByRole('button', { name: 'Sign out' }))).toBeGreaterThanOrEqual(44);
+    expect(await height(page.getByRole('complementary', { name: 'Workspace navigation' }).getByRole('button', { name: 'Sign out' }))).toBeGreaterThanOrEqual(44);
     await label.click();
     await expect(line).toBeVisible();
-    // The line opens right-aligned under its label and stays on screen.
+    // The line opens right-aligned above its label and stays on screen.
     const labelBox = await label.boundingBox();
     const lineBox = await page.locator('.install-app-pop').boundingBox();
-    expect(lineBox!.y).toBeGreaterThanOrEqual(labelBox!.y + labelBox!.height);
+    expect(lineBox!.y).toBeGreaterThanOrEqual(0);
+    expect(lineBox!.y + lineBox!.height).toBeLessThanOrEqual(labelBox!.y);
+    expect(lineBox!.x + lineBox!.width).toBeLessThanOrEqual(390);
     expect(Math.abs((lineBox!.x + lineBox!.width) - (labelBox!.x + labelBox!.width))).toBeLessThanOrEqual(1);
     expect(lineBox!.x).toBeGreaterThanOrEqual(0);
     const gotIt = page.getByRole('button', { name: 'Got it' });
@@ -183,7 +187,8 @@ test.describe('on an iPhone', () => {
 
   test('Escape closes the Home Screen line and returns to its label', async ({ page }) => {
     await openSignedIn(page);
-    const label = page.locator('header.topbar summary', { hasText: 'Install Factory' });
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    const label = page.getByText('Install Factory', { exact: true });
     await label.click();
     await expect(page.getByText(iPhoneLine, { exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
@@ -193,9 +198,11 @@ test.describe('on an iPhone', () => {
 
   test('a tap elsewhere closes the Home Screen line', async ({ page }) => {
     await openSignedIn(page);
-    await page.locator('header.topbar summary', { hasText: 'Install Factory' }).click();
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByText('Install Factory', { exact: true }).click();
     await expect(page.getByText(iPhoneLine, { exact: true })).toBeVisible();
-    await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+    await page.getByRole('link', { name: 'Requests', exact: true }).click();
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
     await expect(page.getByText(iPhoneLine, { exact: true })).toBeHidden();
   });
 

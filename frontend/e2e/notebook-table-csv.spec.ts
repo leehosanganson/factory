@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -54,7 +55,7 @@ async function openPage(page: Page, content = twoTables) {
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Supplier comparison', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Supplier comparison', exact: true, level: 1 })).toBeVisible();

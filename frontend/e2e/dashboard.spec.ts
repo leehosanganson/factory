@@ -1040,7 +1040,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await expect.poll(async () => (await context.cookies(origin)).some((cookie) => cookie.name === 'factory_operator_session')).toBe(false);
 });
 
-test('with sign-in off the header says so instead of offering Sign out', async ({ page }) => {
+test('with sign-in off the sidebar says so instead of offering Sign out', async ({ page }) => {
   const fixture = await runtime();
   const signInOff = (route: Route) => route.fetch().then(async (response) => route.fulfill({ response, json: { ...(await response.json()), sign_in_off: true } }));
   await page.route('**/ui/login', (route) => signInOff(route));

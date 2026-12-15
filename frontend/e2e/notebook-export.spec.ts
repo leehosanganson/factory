@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -61,7 +62,7 @@ async function signIn(page: Page): Promise<Runtime> {
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await visitPage(page, 'Notebooks');
   return runtime;
 }
 
@@ -163,8 +164,8 @@ test('printing another notebook screen keeps the app chrome', async ({ page }) =
   await signIn(page);
   await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
   await page.emulateMedia({ media: 'print' });
-  await expect(page.locator('.topbar')).toBeVisible();
-  await expect(page.locator('.workspace-rail')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Workspace navigation', includeHidden: true })).toBeVisible();
   await expect(page.getByRole('button', { name: printControl, exact: true })).toHaveCount(0);
   await page.emulateMedia({ media: 'screen' });
 });
@@ -208,8 +209,8 @@ test('a page prints or saves as PDF from the page tools', async ({ page }) => {
   // The print view: the app chrome is gone, and the title, text and table remain.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ media: 'print' });
-  await expect(page.locator('.topbar')).toBeHidden();
-  await expect(page.locator('.workspace-rail')).toBeHidden();
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeHidden();
+  await expect(page.getByRole('complementary', { name: 'Workspace navigation', includeHidden: true })).toBeHidden();
   await expect(page.locator('.page-tools')).toBeHidden();
   await expect(page.getByRole('button', { name: printControl, exact: true })).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
@@ -223,7 +224,7 @@ test('a page prints or saves as PDF from the page tools', async ({ page }) => {
   await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await expect(page.getByLabel('Page text')).toBeVisible();
   await page.emulateMedia({ media: 'print' });
-  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
   await expect(page.getByLabel('Page text')).toBeVisible();
   await page.emulateMedia({ media: 'screen' });
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();

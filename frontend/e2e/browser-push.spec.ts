@@ -15,7 +15,10 @@ async function signIn(page: Page) {
   const fixture = await runtime();
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
+  // Let the initial alert preferences load before enabling notifications. Otherwise the new setting can fold the controls away.
+  const preferences = page.waitForResponse('**/ui/api/v1/phone-alerts');
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await preferences;
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
 

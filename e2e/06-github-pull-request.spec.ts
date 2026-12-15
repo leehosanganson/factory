@@ -25,7 +25,7 @@ async function inspectFakeGitHub(request: APIRequestContext) {
 test.describe("@github", () => {
   test("an operator connects GitHub, adds a repository, and a finished task opens a pull request", async ({ page }) => {
     await signIn(page);
-    await page.getByRole("banner").getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
 
     await page.getByLabel("GitHub token").fill(token);
     await page.getByRole("button", { name: "Connect GitHub" }).click();
@@ -39,7 +39,7 @@ test.describe("@github", () => {
     await expect(page.getByRole("status").filter({ hasText: `${repository} was added.` })).toBeVisible({ timeout: 60_000 });
     expect(await page.content()).not.toContain(token);
 
-    await page.getByRole("banner").getByRole("link", { name: "Requests", exact: true }).click();
+    await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Requests", exact: true }).click();
     const draft = await addDraft(page, task, project);
     await draft.getByRole("button", { name: "Send", exact: true }).click();
 

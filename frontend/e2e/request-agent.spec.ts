@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -45,7 +46,7 @@ async function openDashboard(page: Page, sessionAgents: typeof agents, submitted
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await visitPage(page, 'Tasks and schedules');
   await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
 }
 

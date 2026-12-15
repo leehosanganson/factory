@@ -47,7 +47,7 @@ test.describe("@github", () => {
     // The poller checks each project about once a minute, so the default 90 second test timeout is too short.
     test.setTimeout(300_000);
     await signIn(page);
-    await page.getByRole("banner").getByRole("link", { name: "Settings", exact: true }).click();
+    await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
 
     const intake = page.getByRole("region", { name: "Start work from GitHub issues", exact: true });
     await expect(intake.getByRole("heading", { level: 2, name: repository })).toBeVisible();
@@ -64,7 +64,7 @@ test.describe("@github", () => {
     const issue = await openLabelledIssue(page.request);
     expect(await labelsOn(page.request, issue.number)).toEqual(["factory"]);
 
-    await page.getByRole("banner").getByRole("link", { name: "Requests", exact: true }).click();
+    await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Requests", exact: true }).click();
     const finished = page.getByRole("region", { name: "Finished" });
     try {
       // The card shows the start of the issue prompt, not the file name, so match the prompt's opening words.
