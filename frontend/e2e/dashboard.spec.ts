@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { visitPage } from './navigation.js';
 import type { Runtime } from './runtime.js';
 
 // The AI model settings link is found by its target so the test does not depend on the nav label.
@@ -12,6 +13,29 @@ async function runtime(): Promise<Runtime> {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
+}
+
+for (const role of ['operator', 'submitter'] as const) {
+  test(`${role} sets up notifications away from Requests`, async ({ page }) => {
+    const fixture = await runtime();
+    await page.route('**/ui/api/v1/phone-alerts', route => route.fulfill({ json: { available: true, configured: false } }));
+    await page.goto(fixture.url);
+    await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    const setup = page.getByRole('region', { name: 'Notifications', exact: true });
+    await expect(setup).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toHaveCount(0);
+    await visitPage(page, 'Notifications');
+    await expect(page).toHaveURL(/#notifications$/);
+    await expect(setup.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
+    await expect(setup.getByRole('button', { name: 'Use a phone app instead' })).toHaveCount(role === 'operator' ? 1 : 0);
+    await expect(setup.getByRole('button', { name: 'Slack', exact: true })).toHaveCount(role === 'operator' ? 1 : 0);
+    if (role === 'submitter') {
+      await visitPage(page, 'Inbox');
+      await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible();
+    }
+  });
 }
 
 test('the first visitor on this computer creates the account without a setup token', async ({ page }) => {

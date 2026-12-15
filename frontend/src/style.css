@@ -119,7 +119,7 @@ html:has(.phone-bar) { scroll-padding-top: calc(60px + env(safe-area-inset-top))
 body:has(#login-title) { min-height: 100vh; background: radial-gradient(ellipse at 50% 0, var(--info), transparent 72%), var(--paper); }
 .panel:has(#login-title) { margin-block: clamp(32px, 12vh, 144px); box-shadow: 0 16px 56px #1527480f; }
 .panel:has(#login-title) .error:empty { margin: 0; min-height: 0; }
-.workbench main > :is(.goal-page, .goals-page, .notebook-page, .digest-panel) { margin-inline: auto; border-top: 0; padding-top: 0; }
+.workbench main > :is(.goal-page, .goals-page, .notebook-page, .digest-panel, .notifications-page) { margin-inline: auto; border-top: 0; padding-top: 0; }
 .workbench main:has(.admission) { max-width: 1280px; }
 
 .workbench button { min-height: 44px; font-size: .875rem; border-radius: var(--radius); }
@@ -754,7 +754,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .notify .phone-alerts, .notify .phone-alerts-form { max-width: none; }
 .notify-choice { min-width: 0; color: var(--ink-soft); font-size: .875rem; }
 .notify-choice .alerts-panel { background: transparent; }
-.notify-choice h3 { margin: 0 0 2px; font-size: .95rem; }
+.notify-choice > h2, .notify-choice h3 { margin: 0 0 2px; font-size: .95rem; }
 .notify-choice p { margin: 4px 0 0; }
 .notify-choice .alerts-control { margin-top: 6px; max-width: none; }
 .notify-choice .alerts-panel { margin-top: 0; max-width: none; padding: 0; border: 0; }

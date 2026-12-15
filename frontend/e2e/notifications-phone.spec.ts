@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -23,9 +24,9 @@ function secureAddress(fixture: Runtime) {
   return fixture.url.replace('127.0.0.1', 'factory.test');
 }
 
-// openRequests signs in at the given address and waits for the Requests board.
+// openNotifications signs in at the given address and opens Notifications.
 // The phone alerts endpoint is stubbed so the operator fallback always shows.
-async function openRequests(page: Page, address: string, token: string) {
+async function openNotifications(page: Page, address: string, token: string) {
   await page.route('**/ui/api/v1/phone-alerts', (route) => {
     if (route.request().method() !== 'POST') return route.fulfill({ json: phoneAlertsStatus });
     return route.fulfill({ json: { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-10T10:00:00Z' } });
@@ -33,7 +34,7 @@ async function openRequests(page: Page, address: string, token: string) {
   await page.goto(address);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await visitPage(page, 'Notifications');
 }
 
 // qrPath draws the cells of a QR code for text the same way the page does: the same encoder and error
@@ -72,10 +73,10 @@ async function checkLayout(page: Page, state: string, width: number) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, `${state} at ${width}px scrolls sideways`).toBeLessThanOrEqual(0);
   if (width === 1280) {
-    // The notification row spans the same content column as the board, so their right edges line up.
+    // The notification row spans the same content column as the page heading, so their right edges line up.
     const notify = await page.locator('.notify').boundingBox();
-    const board = await page.locator('.owner-board').boundingBox();
-    expect(Math.abs((notify!.x + notify!.width) - (board!.x + board!.width)), `${state} notification row right edge`).toBeLessThanOrEqual(2);
+    const heading = await page.locator('#notifications-title').boundingBox();
+    expect(Math.abs((notify!.x + notify!.width) - (heading!.x + heading!.width)), `${state} notification row right edge`).toBeLessThanOrEqual(2);
   }
   const buttons = page.locator('.notify button');
   const count = await buttons.count();
@@ -88,7 +89,7 @@ async function checkLayout(page: Page, state: string, width: number) {
 test.describe('notifications on this computer (localhost)', () => {
   test('the default address says it only works on this computer and offers the phone app', async ({ page }, testInfo) => {
     const fixture = await runtime();
-    await openRequests(page, fixture.url, fixture.token);
+    await openNotifications(page, fixture.url, fixture.token);
     await expect(page.getByRole('heading', { name: 'On this device' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'On your phone' })).toBeVisible();
     await expect(page.getByText('This address only works on this computer, so a phone cannot reach it for notifications.', { exact: false }).first()).toBeVisible();
@@ -111,7 +112,7 @@ test.describe('notifications on this computer (localhost)', () => {
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await visitPage(page, 'Notifications');
     const phoneCard = page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
     const setupButton = page.getByRole('button', { name: 'Use a phone app instead' });
 
@@ -145,7 +146,7 @@ test.describe('notifications on this computer (localhost)', () => {
     await page.goto(fixture.url);
     await page.getByLabel('Access token').fill(fixture.token);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+    await visitPage(page, 'Notifications');
 
     await page.getByRole('button', { name: 'Use a phone app instead' }).click();
     const form = page.getByRole('form', { name: 'Send alerts to your phone or chat' });
@@ -176,9 +177,9 @@ test.describe('notifications on this computer (localhost)', () => {
 test.describe('notifications from a secure address that is not this computer', () => {
   test('a phone can open this address, so the page says what to do there', async ({ page }, testInfo) => {
     const fixture = await runtime();
-    await openRequests(page, secureAddress(fixture), fixture.token);
+    await openNotifications(page, secureAddress(fixture), fixture.token);
     const phoneAddress = `${new URL(page.url()).origin}/ui/`;
-    await expect(page.getByText("Scan this code with your phone's camera to open Factory. Sign in, then press Notify me when work finishes.")).toBeVisible();
+    await expect(page.getByText("Scan this code with your phone's camera to open Factory. Sign in, open Notifications, then press Notify me when work finishes.")).toBeVisible();
     await expect(page.getByText(phoneAddress, { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy address' })).toBeVisible();
     await expect(page.getByText('This address only works on this computer.', { exact: false })).toHaveCount(0);
@@ -188,12 +189,12 @@ test.describe('notifications from a secure address that is not this computer', (
 
   test('the phone card shows a QR code of the address alone, with the address and Copy address as the fallback', async ({ page, context }, testInfo) => {
     const fixture = await runtime();
-    await openRequests(page, secureAddress(fixture), fixture.token);
+    await openNotifications(page, secureAddress(fixture), fixture.token);
     const origin = new URL(page.url()).origin;
     const phoneAddress = `${origin}/ui/`;
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     const card = page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
-    await expect(card.getByText("Scan this code with your phone's camera to open Factory. Sign in, then press Notify me when work finishes.", { exact: true })).toBeVisible();
+    await expect(card.getByText("Scan this code with your phone's camera to open Factory. Sign in, open Notifications, then press Notify me when work finishes.", { exact: true })).toBeVisible();
     const code = card.getByRole('img', { name: 'QR code that opens Factory on your phone' });
     await expect(code).toBeVisible();
 
@@ -225,7 +226,7 @@ test.describe('notifications from a secure address that is not this computer', (
   test('a secure address with a browser that has no push says the browser is the cause', async ({ page }, testInfo) => {
     await page.addInitScript(() => { delete (window as unknown as { PushManager?: unknown }).PushManager; });
     const fixture = await runtime();
-    await openRequests(page, secureAddress(fixture), fixture.token);
+    await openNotifications(page, secureAddress(fixture), fixture.token);
     // Notification exists but push does not, so alerts still work while this tab is open, and the page says so.
     await expect(page.getByText('Alerts show only while this tab is open in this browser.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
@@ -241,7 +242,7 @@ test.describe('notifications from a secure address that is not this computer', (
       // Without PushManager this iPhone tab cannot register push, so the Home Screen step is the next thing to do.
       await page.addInitScript(() => { delete (window as unknown as { PushManager?: unknown }).PushManager; });
       const fixture = await runtime();
-      await openRequests(page, secureAddress(fixture), fixture.token);
+      await openNotifications(page, secureAddress(fixture), fixture.token);
       await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'On this device' })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'On your phone' })).toHaveCount(0);

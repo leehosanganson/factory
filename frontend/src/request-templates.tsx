@@ -240,7 +240,8 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
 
   const count = templates?.length ?? 0;
   return <details className="panel request-templates-panel">
-    <summary><span className="templates-summary-title">Saved requests</span><span className="muted" role="status">{templates ? `${count} saved` : failed ? 'Not loaded' : 'Loading…'}</span></summary>
+    <summary><span className="templates-summary-title">Saved requests</span></summary>
+    {!failed && <p className="muted" role="status">{templates ? `${count} saved` : 'Loading…'}</p>}
     <p className="muted">Saved requests are wording you use again, such as “Update the opening hours on the contact page”. Start a new request from one in its project. Only the person who saved it, or an operator, can rename, edit or delete it.</p>
     {failed && !templates && <p className="muted" role="status">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={retry}>Try again</button></p>}
     {notice && <p className="muted" role="status">{notice}</p>}
