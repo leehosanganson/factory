@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { formatPage } from '../src/page-format';
-import type { FormatAction } from '../src/page-format';
+import { formatPage } from '../src/page-format.js';
+import type { FormatAction } from '../src/page-format.js';
 
 // formatPage's edits on plain text, for the selections a person can make in the page editor.
 function apply(text: string, start: number, end: number, action: FormatAction) {

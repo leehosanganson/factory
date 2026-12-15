@@ -388,8 +388,8 @@ for (const [name, cards, shownButtons] of [
     await stubGitHub(page, unconfigured as Reply);
     await stubOtherPaths(page, cards);
     await signInAsOperator(page, fixture);
-    await expect(githubRegion(page).getByRole('button', { name: 'Paste a public link', exact: true })).toHaveCount(shownButtons.includes('Paste a public link') ? 1 : 0);
-    await expect(githubRegion(page).getByRole('button', { name: 'Use your projects folder', exact: true })).toHaveCount(shownButtons.includes('Use your projects folder') ? 1 : 0);
+    await expect(githubRegion(page).getByRole('button', { name: 'Paste a public link', exact: true })).toHaveCount((shownButtons as readonly string[]).includes('Paste a public link') ? 1 : 0);
+    await expect(githubRegion(page).getByRole('button', { name: 'Use your projects folder', exact: true })).toHaveCount((shownButtons as readonly string[]).includes('Use your projects folder') ? 1 : 0);
     for (const label of shownButtons) await expect(githubRegion(page).getByRole('button', { name: label, exact: true })).toBeVisible();
   });
 }
