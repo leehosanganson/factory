@@ -9,6 +9,16 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
+func (h *Handler) webResearchError(name string) string {
+	if !h.folders.offersWebResearch(name) {
+		return "Web research is not turned on for any Worker. Ask your administrator."
+	}
+	if !slices.Contains(h.claimableFolderNames(), name) {
+		return "Request is invalid."
+	}
+	return ""
+}
+
 // notebookSourcesError checks the sources a new hand-off names, and returns the plain refusal or "".
 // Sources are only for a ready notebook, at most projectsfolder.MaxHandOffSources distinct flat file names.
 // The Worker checks each file again on disk before the agent starts.
