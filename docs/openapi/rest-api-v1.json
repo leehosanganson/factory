@@ -1458,6 +1458,14 @@
       }
     },
     "schemas": {
+      "DashboardSession": {
+        "type": "object",
+        "description": "Browser dashboard only: GET /ui/session and successful sign-in. Not a bearer-token REST route.",
+        "properties": {
+          "authenticated": { "type": "boolean" },
+          "provider": { "type": "string", "enum": ["github", "gitlab", ""], "description": "Configured publishing backend, or empty when none is configured. Only sent with full signed-in sessions." }
+        }
+      },
       "NotebookSourceListing": {
         "type": "object",
         "description": "Dashboard operator only: GET /ui/api/v1/folder/notebooks/{notebook}/sources. Not a bearer-token REST route.",

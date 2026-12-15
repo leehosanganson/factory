@@ -458,6 +458,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		MaxTaskBytes:        config.Limits.TaskBytes,
 		RepositoryAliases:   repositoryAliases(config.Repositories),
 		DashboardOperatorID: dashboardOperatorID,
+		ProviderBackend:     config.Provider.Backend,
 		LivePeople: func() []restapi.Person {
 			people := principalPeople(config.Principals)
 			if accounts != nil {

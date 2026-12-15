@@ -1,3 +1,4 @@
+import { changeRequest, ChangeRequestContext, useChangeRequest, type PublishingProvider } from './change-request';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Fragment, StrictMode } from 'react';
@@ -49,7 +50,7 @@ import { ResultDestination } from './result-destination';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import './style.css';
 
-type Session = { repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; must_change_password?: boolean; sign_in_off?: boolean; sign_in_providers?: string[]; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
+type Session = { provider?: PublishingProvider; repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; must_change_password?: boolean; sign_in_off?: boolean; sign_in_providers?: string[]; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
 type Job = { title?: string; submitter_name?: string; interrupted?: boolean; agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
 const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
@@ -106,8 +107,8 @@ function checkVerdict(job: Job): { text: string; tone: string } {
   return { text: 'Finished, but not every check passed. Look at the problem below before you use this.', tone: 'unchecked' };
 }
 // uncheckedNextStep turns "not checked" into one thing the owner can do now.
-function uncheckedNextStep(job: Job, canAskForCheck: boolean) {
-  const look = job.pull_request ? 'Open the pull request and read the changes before you merge it.' : job.changes?.length ? 'Read the changes under "What changed" below and confirm they do what you asked.' : 'Look at the project and confirm the work is there.';
+function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
+  const look = job.pull_request ? `Open the ${noun} and read the changes before you merge it.` : job.changes?.length ? 'Read the changes under "What changed" below and confirm they do what you asked.' : 'Look at the project and confirm the work is there.';
   return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
 }
 // stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It only points at Continue this request when that box is on the page, and at Start again when that button is.
@@ -201,18 +202,19 @@ const hostOf = (link: string) => { try { return new URL(link).hostname; } catch 
 // NoPullRequestNote says why a finished change has no pull request, and the next step this viewer can take.
 // Only the operator is offered Connect GitHub, and only where GitHub could give a pull request.
 function NoPullRequestNote({ job, teammate, operator, source }: { job: Job; teammate: boolean; operator: boolean; source?: ProjectSource }) {
-  if (teammate) return <p className="delivery-note">No pull request was opened for this project.</p>;
+  const cr = useChangeRequest();
+  if (teammate) return <p className="delivery-note">No {cr.noun} was opened for this project.</p>;
   const download = job.download ? ' Download the changed files to copy them into your project; the download explains how.' : '';
   const followUp = ' Follow-ups you send in this request build on this change.';
-  if (job.folder_result) return <p className="delivery-note">No pull request was opened, because this project is in your projects folder.{operator ? ' Use Apply to project above to copy the change into the project.' : ' The operator can apply the change to the project.'}{followUp}</p>;
+  if (job.folder_result) return <p className="delivery-note">No {cr.noun} was opened, because this project is in your projects folder.{operator ? ' Use Apply to project above to copy the change into the project.' : ' The operator can apply the change to the project.'}{followUp}</p>;
   const link = linkURLOf(job, source);
   if (link !== undefined) {
-    const offer = operator && source?.github !== 'unavailable' && hostOf(link) === 'github.com';
+    const offer = !cr.gitlab && operator && source?.github !== 'unavailable' && hostOf(link) === 'github.com';
     const words = source?.github === 'connected' ? 'Add this repository in GitHub to get pull requests next time' : 'Connect GitHub to get pull requests next time';
-    return <p className="delivery-note">No pull request was opened, because this project is a public link, not a GitHub project.{download}{offer && <> <a href="#github">{words}</a>.</>}{followUp}</p>;
+    return <p className="delivery-note">No {cr.noun} was opened, because this project is a public link{cr.gitlab ? '' : ', not a GitHub project'}.{download}{offer && <> <a href="#github">{words}</a>.</>}{followUp}</p>;
   }
-  const offer = operator && source?.github === 'not_connected';
-  return <p className="delivery-note">{offer ? 'No pull request was opened, because GitHub is not connected to Factory.' : 'No pull request was opened for this project.'}{download}{offer && <> <a href="#github">Connect GitHub to get pull requests next time</a>.</>}{followUp}</p>;
+  const offer = !cr.gitlab && operator && source?.github === 'not_connected';
+  return <p className="delivery-note">{offer ? 'No pull request was opened, because GitHub is not connected to Factory.' : `No ${cr.noun} was opened for this project.`}{download}{offer && <> <a href="#github">Connect GitHub to get pull requests next time</a>.</>}{followUp}</p>;
 }
 
 // isUnfinishedJob is true for a failed or stopped Job: its work is partial and was not checked.
@@ -266,6 +268,7 @@ function HtmlPreview({ jobID, file, primary }: { jobID: string; file: ChangedFil
 }
 // teammate is true on a request a teammate made: the follow-up hint is the owner's to read, so it is left out.
 function ChangedFiles({ job, teammate = false, operator = false, source, singleAttempt = false }: { job: Job; teammate?: boolean; operator?: boolean; source?: ProjectSource; singleAttempt?: boolean }) {
+  const cr = useChangeRequest();
   if (!job.changes?.length && !job.pull_request) return null;
   const previews = job.changes?.some((file) => file.preview);
   // A website change is best checked by looking at it, so the first changed page's Preview leads and the zip follows.
@@ -273,7 +276,7 @@ function ChangedFiles({ job, teammate = false, operator = false, source, singleA
   const list = <>
     <h3>What changed</h3>
     {job.pull_request && <DeliveryLine jobs={[job]} operator={operator} source={source} singleAttempt={singleAttempt}/>}
-    {job.pull_request && /^https:\/\//.test(job.pull_request.url) && <p><a className="pr-link" href={job.pull_request.url} target="_blank" rel="noreferrer noopener">Open pull request #{job.pull_request.number}</a></p>}
+    {job.pull_request && /^https:\/\//.test(job.pull_request.url) && <p><a className="pr-link" href={job.pull_request.url} target="_blank" rel="noreferrer noopener">{cr.open(job.pull_request.number)}</a></p>}
     {/* With GitHub connected, a Job succeeds only once its pull request is published, so a succeeded Job with changes and no pull request ran without GitHub. */}
     {job.status === 'succeeded' && !job.pull_request && !!job.changes?.length && !isNotebookJob(job) && <NoPullRequestNote job={job} teammate={teammate} operator={operator} source={source}/>}
     {!!job.changes?.length && <p className="change-summary">{changeSentence(job.changes, job.changes_truncated)}</p>}
@@ -305,17 +308,18 @@ function WebsiteSteps() {
 // deliveryLine says where the newest finished change went, in one line near the top of the result.
 // A published pull request is named; without GitHub the change comes back as a zip, which the owner can download.
 function DeliveryLine({ jobs, operator = false, source, singleAttempt = false }: { jobs: Job[]; operator?: boolean; source?: ProjectSource; singleAttempt?: boolean }) {
+  const cr = useChangeRequest();
   const job = [...jobs].reverse().find((row) => row.status === 'succeeded' && (row.pull_request || row.changes?.length));
   if (!job) return null;
-  if (job.pull_request && /^https:\/\//.test(job.pull_request.url)) return <p className="delivery-line"><a href={job.pull_request.url} target="_blank" rel="noreferrer noopener">Pull request #{job.pull_request.number} opened</a></p>;
+  if (job.pull_request && /^https:\/\//.test(job.pull_request.url)) return <p className="delivery-line"><a href={job.pull_request.url} target="_blank" rel="noreferrer noopener">{cr.label(job.pull_request.number)} opened</a></p>;
   if (isNotebookJob(job)) return null;
   // Each line names the project kind the same way the note under What changed does.
   if (job.folder_result) return <p className="delivery-line">{operator ? 'Saved in your projects folder. Use Apply to project to copy it into the project.' : 'Saved in your projects folder.'}</p>;
   if (!job.download) return null;
   // A single attempt's Download button sits right below this line and the note explains why there is no pull request, so the zip line would repeat them.
   if (singleAttempt) return null;
-  if (linkURLOf(job, source) !== undefined) return <p className="delivery-line">Ready to download as a zip. This project is a public link, not a GitHub project.</p>;
-  if (operator && source?.github === 'not_connected') return <p className="delivery-line">Ready to download as a zip. GitHub is not connected to Factory.</p>;
+  if (linkURLOf(job, source) !== undefined) return <p className="delivery-line">Ready to download as a zip. This project is a public link{cr.gitlab ? '' : ', not a GitHub project'}.</p>;
+  if (!cr.gitlab && operator && source?.github === 'not_connected') return <p className="delivery-line">Ready to download as a zip. GitHub is not connected to Factory.</p>;
   return <p className="delivery-line">Ready to download as a zip.</p>;
 }
 // Long IDs (UUIDs) are shortened for list rows; the full ID is in the row's title and detail view.
@@ -1175,8 +1179,10 @@ function App() {
     ? [['notebooks', 'Notebooks'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']]
     : [['workbench', 'Requests'], ['goals', 'Goals'], ['notebooks', 'Notebooks'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
   // Every signed-in page shares one frame so navigation and styling stay consistent.
+  const cr = changeRequest(session.provider);
   const folderNames = session.folder_projects ?? [];
   const frame = (content: ReactNode) => (
+    <ChangeRequestContext.Provider value={cr}>
     <FolderProjectsContext.Provider value={folderNames}>
     <ProjectSourceContext.Provider value={projectSource}>
       <div className="workbench">
@@ -1277,6 +1283,7 @@ function App() {
       </div>
     </ProjectSourceContext.Provider>
     </FolderProjectsContext.Provider>
+    </ChangeRequestContext.Provider>
   );
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<><TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>);
@@ -1572,7 +1579,7 @@ function App() {
                               ))}
                               {job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer && (
                                 <p className="check-next">
-                                  <strong>What to do next:</strong> {uncheckedNextStep(job, askForCheck)}
+                                  <strong>What to do next:</strong> {uncheckedNextStep(job, askForCheck, cr.noun)}
                                 </p>
                               )}
                               {stoppedHere && (
@@ -2372,6 +2379,7 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
   );
 }
 function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; history: History; csrf: string; onRefresh: () => void; onError: (message: string) => void }) {
+  const cr = useChangeRequest();
   const [busy, setBusy] = useState(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -2407,7 +2415,7 @@ function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; histo
         {job.worker && field("Factory's helper", job.worker.worker_id)}
         {job.worker && field('Helper start ID', job.worker.boot_id)}
         {job.progress && field('Stage', `${job.progress.stage} · ${job.progress.state}`)}
-        {job.provider && field('Pull request', `${job.provider.repository}#${job.provider.number}`)}
+        {job.provider && field(cr.title, `${job.provider.repository}${cr.prefix}${job.provider.number}`)}
       </div>
       {job.recovery_state === 'needs_operator' && (
         <p className="muted">
@@ -2439,7 +2447,7 @@ function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; histo
       )}
       {job.provider?.url && (
         <a href={job.provider.url} target="_blank" rel="noopener noreferrer">
-          Open pull request
+          Open {cr.noun}
         </a>
       )}
       <h3>Lifecycle</h3>
