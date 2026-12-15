@@ -13,7 +13,9 @@ frontend-build:
 	npm run build --prefix frontend
 
 frontend-check:
-	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; npm ci --prefix frontend; FACTORY_ASSET_OUT_DIR="$$output" npm run build --prefix frontend; for file in index.html dashboard.css dashboard.js sw.js manifest.webmanifest icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do cmp "internal/web/assets/$$file" "$$output/$$file"; done; test "$$(find "$$output" -type f | wc -l)" -eq 12
+	npm ci --prefix frontend
+	cd frontend && npx tsc -p e2e/tsconfig.json --noEmit
+	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; FACTORY_ASSET_OUT_DIR="$$output" npm run build --prefix frontend; for file in index.html dashboard.css dashboard.js sw.js manifest.webmanifest icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do cmp "internal/web/assets/$$file" "$$output/$$file"; done; test "$$(find "$$output" -type f | wc -l)" -eq 12
 
 DASHBOARD_E2E_SCRIPT ?= test:e2e
 
@@ -366,7 +368,7 @@ help:
 		build 'Compile the Factory CLI' \
 		frontend-dev 'Watch UI source and reload at https://127.0.0.1:5173 (requires local TLS files)' \
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \
-		frontend-check 'Build React dashboard assets and verify the checked-in assets are current' \
+		frontend-check 'Type-check dashboard e2e tests, build React assets and verify the checked-in assets are current' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
 		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port, the sandbox overlay, and how make up picks sandbox mode' \
