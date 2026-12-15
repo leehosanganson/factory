@@ -265,12 +265,13 @@ test('the review shows new, changed and removed pages as readable Before and Aft
   await checkScreen(page, 'review', { dir: reviewShots });
 });
 
-// Each reason a page cannot be kept shows its own sentence under Can't keep, and a summary sits above the actions. The
-// server would refuse the whole result, so Keep is not offered and Discard is the main action.
+// Each reason a page cannot be kept shows its own sentence under Can't keep, and a summary sits above the actions. No
+// page can be kept, so the server would refuse any Keep: Keep is not offered and Discard is the main action. A file
+// outside the notebook's pages is named by its path and counted as a file, not a page.
 test('each reason a page cannot be kept gives its sentence, and the result offers Discard instead of Keep', async ({ page }) => {
   const mock = freshMock();
   const reasons = [
-    { title: 'Outside pages', problem: cantKeepSentences.outside, path: 'notes.txt' },
+    { title: 'notes.txt', problem: cantKeepSentences.outside, path: 'notes.txt' },
     { title: 'Shared link page', problem: cantKeepSentences.link, path: 'pages/link.md' },
     { title: 'Picture page', problem: cantKeepSentences.text, path: 'pages/picture.md' },
     { title: 'Long page', problem: cantKeepSentences.large, path: 'pages/long.md' },
@@ -282,14 +283,14 @@ test('each reason a page cannot be kept gives its sentence, and the result offer
   await openResult(page, mock);
   const list = page.getByRole('list', { name: 'Changed pages', exact: true });
   await expect(list.locator(':scope > li')).toHaveCount(5);
-  await expect(page.locator('.review-summary')).toHaveText('This result changes 5 pages (Outside pages, Shared link page, Picture page and 2 more).');
+  await expect(page.locator('.review-summary')).toHaveText('This result changes 4 pages and 1 file (notes.txt, Shared link page, Picture page and 2 more).');
   for (const reason of reasons) {
     const item = list.locator(':scope > li').filter({ hasText: reason.title });
     await expect(item.locator('.review-status')).toHaveText("Can't keep");
     await expect(item.locator('.review-problem')).toHaveText(reason.problem);
   }
   const summary = page.locator('.review-cannot-keep');
-  await expect(summary).toContainText("5 pages can't be kept.");
+  await expect(summary).toHaveText("4 pages and 1 file can't be kept, so this result can't be kept. Discard these changes, then hand the work to an agent again.");
   await expect(summary).toContainText("so this result can't be kept.");
   await expect(page.locator('.review-intro')).toHaveText('Review what the agent changed. Nothing in this result has changed your notebook.');
   await expect(page.getByRole('button', { name: /^Keep/ })).toHaveCount(0);
@@ -635,24 +636,41 @@ test('a mixed result offers Keep the pages that can be kept, asks first, and kee
   await checkScreen(page, 'mixed-kept', { dark: true, dir: keepRestShots });
 });
 
-// A problem outside pages/ refuses the whole result, so neither Keep of the pages that can be kept nor the plain Keep is
-// offered. The all-or-nothing summary stays, and Discard is the main action.
-test('a mixed result with a file outside pages/ does not offer Keep of the pages that can be kept', async ({ page }) => {
+// A file outside the notebook's pages is left out like a page with a problem. The review names it by its path, says
+// why it can't be kept, and offers Keep of the pages that can be kept; the kept view says what was left out. The
+// screenshots show the review before Keep, in both colour schemes at both widths.
+test('a mixed result with a file outside pages/ keeps the pages that can be kept and leaves the file out', async ({ page }) => {
   const mock = freshMock();
-  mock.pages.push({ path: 'notes.txt', title: 'Outside pages', status: 'added', problem: cantKeepSentences.outside, regions: [] });
+  // The server titles a file outside the pages from its name, as it does a page; the review shows its path instead.
+  mock.pages.push({ path: 'notes.txt', title: 'Notes.txt', status: 'added', problem: cantKeepSentences.outside, regions: [] });
   mock.keep = { status: 422, code: 'result_unsupported', message: keepRefusedUnsupported };
   await openResult(page, mock);
-  await expect(page.locator('.review-summary')).toHaveText('This result adds 2 pages (Questions for the builder and Outside pages), changes 2 pages (Renovation plan and Shared links) and removes 1 page (Old notes).');
-  await expect(page.locator('.review-cannot-keep')).toHaveText("2 pages can't be kept. Factory keeps a result only when every page in it can be kept, so this result can't be kept. Discard these changes, then hand the work to an agent again.");
-  await expect(page.getByRole('button', { name: keepRestButton, exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /that can be kept/ })).toHaveCount(0);
-  const outside = page.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li').filter({ hasText: 'Outside pages' });
-  await expect(outside.locator('.review-status')).toHaveText("Can't keep");
-  await expect(outside.locator('.review-problem')).toHaveText(cantKeepSentences.outside);
+  await expect(page.locator('.review-summary')).toHaveText('This result adds 1 page and 1 file (Questions for the builder and notes.txt), changes 2 pages (Renovation plan and Shared links) and removes 1 page (Old notes).');
+  await expect(page.locator('.review-cannot-keep')).toHaveText("1 page and 1 file can't be kept (Shared links and notes.txt), so they will be left out if you keep the rest. The other 3 pages can be kept.");
+  const changed = page.getByRole('list', { name: 'Changed pages', exact: true });
+  const outside = changed.locator(':scope > li').filter({ has: page.getByRole('heading', { name: 'notes.txt', exact: true }) });
+  await expect(outside.locator('.review-status')).toHaveText('Will be left out');
+  await expect(outside.locator('.review-problem')).toHaveText("This file is outside the notebook's pages, so Factory can't keep it. It will be left out if you keep the rest.");
+  await expect(changed.getByRole('heading', { name: 'Notes.txt', exact: true })).toHaveCount(0);
+  const link = changed.locator(':scope > li').filter({ hasText: 'Shared links' });
+  await expect(link.locator('.review-problem')).toHaveText(keepRestLeftOut);
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).not.toHaveClass(/secondary/);
-  expect(mock.kept).toBe(false);
-  expect(mock.calls).toEqual(['review']);
+  await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveClass(/secondary/);
+  await checkScreen(page, 'outside-before', { dark: true, dir: keepRestShots });
+  await page.getByRole('button', { name: keepRestButton, exact: true }).click();
+  await expect(page.getByText("Keep the 3 pages that can be kept? Shared links and notes.txt can't be kept, so they are left out and not changed. You can restore the version before this from History.", { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: keepRestYes, exact: true }).click();
+  const notice = page.getByRole('status').filter({ hasText: 'Kept 3 pages. Shared links and notes.txt were left out, so they are not in your notebook.' });
+  await expect(notice).toBeVisible();
+  await expect(notice).toBeFocused();
+  expect(mock.calls).toEqual(['review', 'keep-rest']);
+  expect(mock.kept).toBe(true);
+  await expect(outside.locator('.review-status')).toHaveText('Left out');
+  await expect(page.locator('.review-problem')).toHaveCount(0);
+  const links = page.getByRole('list', { name: 'Changed pages in your notebook', exact: true });
+  await expect(links.locator(':scope > li')).toHaveCount(2);
+  await expect(links.getByRole('link', { name: 'notes.txt' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
 });
 
 // The server checks a Keep of the pages that can be kept again. A refusal shows its message and keeps nothing.
