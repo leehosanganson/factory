@@ -443,11 +443,12 @@ func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request,
 	return f.keepResult(ctx, name, shortID, request, supersedes, false)
 }
 
-// KeepSupportedPages keeps the pages of a result that Factory can keep, and leaves out the pages
-// with a problem. Only a problem with a file inside pages/ is left out, so a change outside pages/
-// and a result with more than MaxNotebookPages files are still refused, as are a result with no page
-// that can be kept and a clash. The left-out pages keep the notebook's version. Keep is refused
-// with the same errors otherwise. The kept merge is one version that restore-before can undo.
+// KeepSupportedPages keeps the pages of a result that Factory can keep, and leaves out every other
+// changed file: a page with a problem and a file outside pages/. The left-out files keep the
+// notebook's version, so a file outside pages/ is never written. A result with more than
+// MaxNotebookPages files, a result with no page that can be kept and a clash on any changed file,
+// left out or not, are still refused. Keep is refused with the same errors otherwise. The kept merge
+// is one version that restore-before can undo.
 func (f *Folder) KeepSupportedPages(ctx context.Context, name, shortID, request, supersedes string) error {
 	return f.keepResult(ctx, name, shortID, request, supersedes, true)
 }
@@ -542,10 +543,10 @@ func keepMessage(request string, replaced []string) string {
 	return message
 }
 
-// splitByProblems sorts a result's changed files into the ones Factory can keep and the pages it
-// leaves out. A problem refuses the result as ErrResultUnsupported, except that with skipProblems a
-// problem on a page inside pages/ leaves that page out. A file outside pages/ is never left out. A
-// result whose every page has a problem is refused too, because a Keep would save nothing.
+// splitByProblems sorts a result's changed files into the ones Factory can keep and the files it
+// leaves out. Without skipProblems, any problem refuses the result as ErrResultUnsupported. With
+// skipProblems, every file with a problem is left out, including a file outside pages/. A result
+// with no page that can be kept is refused too, because a Keep would save nothing.
 func splitByProblems(ctx context.Context, dir string, changes []resultChange, base, tip string, skipProblems bool) (keep, left []resultChange, err error) {
 	for _, change := range changes {
 		_, _, problem, err := changeProblem(ctx, dir, change, base, tip)
@@ -555,7 +556,7 @@ func splitByProblems(ctx context.Context, dir string, changes []resultChange, ba
 		switch {
 		case problem == "":
 			keep = append(keep, change)
-		case skipProblems && ValidPagePath(change.Path):
+		case skipProblems:
 			left = append(left, change)
 		default:
 			return nil, nil, ErrResultUnsupported
@@ -568,7 +569,7 @@ func splitByProblems(ctx context.Context, dir string, changes []resultChange, ba
 }
 
 // mergeKeptPages merges a result with only the keep changes applied. The merge starts from the
-// notebook's tree (the ours strategy), so each left-out page keeps the notebook's version, and each
+// notebook's tree (the ours strategy), so each left-out file keeps the notebook's version, and each
 // kept page takes the result's version. The result is still the second parent, so it counts as kept
 // and restore-before undoes exactly these pages. A failure before the commit leaves no merge behind.
 func mergeKeptPages(ctx context.Context, dir, message, head, tip string, keep []resultChange) error {
