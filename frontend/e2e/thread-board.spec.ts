@@ -701,6 +701,9 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(false));
   await expect(page).not.toHaveTitle(/^\(/);
   await page.reload();
+  // Alerts that already work fold into one line; Change alerts opens the full choices.
+  await expect(page.getByText('Alerts are on: this browser.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Change alerts' }).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
   await page.getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();

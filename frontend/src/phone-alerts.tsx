@@ -48,6 +48,8 @@ export function ownServerBase(raw: string): { base?: string; problem?: string } 
 // and the setup form sits below the cards, so the state is shared here.
 export function usePhoneAlerts(csrf: string, enabled: boolean) {
   const [status, setStatus] = useState<Status | null>(null);
+  // loaded is true once the server answered, or failed to answer, the first status check.
+  const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
@@ -63,7 +65,7 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    call(csrf).then((value) => { if (live) setStatus(value); }).catch(() => { /* hidden when unavailable */ });
+    call(csrf).then((value) => { if (live) setStatus(value); }).catch(() => { /* hidden when unavailable */ }).finally(() => { if (live) setLoaded(true); });
     return () => { live = false; };
   }, [csrf, enabled]);
 
@@ -131,7 +133,8 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
   function begin() { setOpen(true); setNote(''); setError(''); }
   function cancel() { setOpen(false); setError(''); }
 
-  return { status, linked: Boolean(status?.configured), open, busy, note, error, setupLink, hideSetupLink: () => setSetupLink(''), field, savedPanel, setupButton, act, oneTap, save, saveLink, turnOff, begin, cancel };
+  // checked says the saved link is known: a teammate has none, and an operator's comes from the server.
+  return { status, linked: Boolean(status?.configured), checked: !enabled || loaded, open, busy, note, error, setupLink, hideSetupLink: () => setSetupLink(''), field, savedPanel, setupButton, act, oneTap, save, saveLink, turnOff, begin, cancel };
 }
 
 export type PhoneAlertsState = ReturnType<typeof usePhoneAlerts>;
@@ -273,9 +276,9 @@ export function PhoneAlertsChoices({ s }: { s: PhoneAlertsState }) {
     {choice === 'own' ? <PhoneAlertsOwnServer s={s} onCancel={cancel}/> : choice ? <PhoneAlertsChat key={choice} s={s} kind={choice} onCancel={cancel}/> : null}
     <div className="phone-alerts-public">
       <p><strong>Quick setup through the public ntfy.sh service</strong></p>
-      <p className="phone-alerts-privacy">Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.</p>
+      <p className="phone-alerts-privacy" id="public-ntfy-privacy">Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.</p>
       <p>Factory makes a hard-to-guess link, saves it, and shows a code to scan with the free ntfy app.</p>
-      <div className="notify-actions"><button className="secondary" type="button" disabled={s.busy} onClick={() => void s.oneTap()}>Set up with ntfy.sh</button></div>
+      <div className="notify-actions"><button className="secondary" type="button" disabled={s.busy} aria-describedby="public-ntfy-privacy" onClick={() => void s.oneTap()}>Set up with ntfy.sh</button></div>
     </div>
   </>;
 }
@@ -358,10 +361,11 @@ export function PhoneAlertsSetup({ s }: { s: PhoneAlertsState }) {
         <li>Open the app, tap the + button, and subscribe to a new topic. Give it a name that is hard to guess, like a password, and write the name down.</li>
         <li>Paste the link below. It is <code>https://ntfy.sh/</code> followed by that name.</li>
       </ol>
-      <p className="phone-alerts-privacy"><strong>Keep the link private.</strong> Anyone who knows it can read the messages, and each message includes the request's title, except on ntfy.sh, where messages only say that work finished, needs your answer, or a dated note is due. Factory stores the link encrypted and does not show it again.</p>
       <label htmlFor="phone-alert-link">Alert link</label>
-      <input ref={field} id="phone-alert-link" name="url" type="url" required maxLength={2048} placeholder="https://ntfy.sh/your-topic-name" autoComplete="off" spellCheck={false}/>
-      <p className="muted phone-alerts-hint">Your team uses Slack or Discord? Paste the link the chat gives you for incoming messages (Slack and Discord call it a "webhook" link) instead.</p>
+      {/* The warning sits between the label and the field, so the risk is in view where the link is typed. */}
+      <p className="phone-alerts-privacy" id="phone-alert-link-privacy"><strong>Keep the link private.</strong> Anyone who knows it can read the messages, and each message includes the request's title, except on ntfy.sh, where messages only say that work finished, needs your answer, or a dated note is due. Factory stores the link encrypted and does not show it again.</p>
+      <input ref={field} id="phone-alert-link" name="url" type="url" required maxLength={2048} placeholder="https://ntfy.sh/your-topic-name" autoComplete="off" spellCheck={false} aria-describedby="phone-alert-link-privacy phone-alert-link-hint"/>
+      <p className="muted phone-alerts-hint" id="phone-alert-link-hint">Your team uses Slack or Discord? Paste the link the chat gives you for incoming messages (Slack and Discord call it a "webhook" link) instead.</p>
       <div className="phone-alerts-actions"><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button></div>
     </form>
     {!status.configured && note && <p className="phone-alerts-note" role="status">{note}</p>}
