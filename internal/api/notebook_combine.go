@@ -22,7 +22,7 @@ const (
 	notebookCombineLimitMsg = "Factory has already combined these changes twice. Keep one of the results, or discard them."
 )
 
-// combineKey identifies one combine request by its operator and idempotency key.
+// combineKey identifies one combine request by its caller and idempotency key.
 type combineKey struct {
 	principal string
 	key       string
@@ -40,7 +40,7 @@ type combineReplay struct {
 // Worker checks first that Keep would clash and that the result is still pending. The job is then
 // admitted as a standalone job, because the hand-off that made the result is standalone too, and
 // it carries the original result in its request, so the Worker can prepare its helper files.
-func (h *Handler) combineResult(w http.ResponseWriter, r *http.Request, name string, result restjobs.Snapshot) {
+func (h *Handler) combineResult(w http.ResponseWriter, r *http.Request, name string, result restjobs.Snapshot, principal string) {
 	keys := r.Header.Values("Idempotency-Key")
 	if len(keys) != 1 || strings.TrimSpace(keys[0]) == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -48,7 +48,6 @@ func (h *Handler) combineResult(w http.ResponseWriter, r *http.Request, name str
 	}
 	h.combineMu.Lock()
 	defer h.combineMu.Unlock()
-	principal := h.config.DashboardOperatorID
 	identity := combineKey{principal: principal, key: strings.TrimSpace(keys[0])}
 	if replay, ok := h.notebooks.combineReplay(identity); ok {
 		if replay.result != result.ID {

@@ -17,7 +17,7 @@ for (const role of ['operator', 'submitter'] as const) {
     const pages = sidebar.getByRole('navigation', { name: 'Pages' });
     await expect(pages.getByRole('link')).toHaveText(role === 'operator'
       ? ['Requests', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings']
-      : ['Requests', 'Inbox', 'Goals', 'This week']);
+      : ['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week']);
     await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
     await expect(pages.getByRole('link', { name: 'Requests' })).toHaveAttribute('aria-current', 'page');
     await pages.getByRole('link', { name: 'Goals' }).click();
@@ -34,7 +34,7 @@ test('a password teammate has submitter pages and an Account link', async ({ pag
     await route.fulfill({ response, json: { ...await response.json(), password_login: true } });
   });
   await page.reload();
-  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Requests', 'Inbox', 'Goals', 'This week']);
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week']);
   await expect(page.getByRole('link', { name: 'Account' })).toHaveAttribute('href', '#account');
 });
 

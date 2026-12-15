@@ -333,14 +333,14 @@ func notebookRouteAllowed(path, method string) bool {
 	}
 }
 
-func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principal string) {
 	route, ok := parseNotebookRoute(r.URL.Path)
 	if !ok || !notebookRouteAllowed(r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
 	if route.working {
-		h.listWorkingHandOffs(w, r)
+		h.listWorkingHandOffs(w, r, principal)
 		return
 	}
 	if route.root {
@@ -356,7 +356,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if route.result != "" {
-		h.serveNotebookResult(w, r, route)
+		h.serveNotebookResult(w, r, route, principal)
 		return
 	}
 	if route.download {
@@ -412,13 +412,14 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 // serveNotebookResult answers the review of an agent result in a notebook, and its Keep,
 // Discard and restore-before actions. The job must be a succeeded job of this notebook. The
 // Worker checks the saved result itself, so a result that is gone is answered there.
-func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute) {
+func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute, principal string) {
 	if !remoteJobIDPattern.MatchString(route.result) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
 	job, err := h.manager.Get(route.result)
-	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded {
+	if err != nil || job.ID != route.result || job.Request.Repository != route.name || job.Status != restjobs.StatusSucceeded ||
+		(!isDashboardOperator(r) && job.Submitter != principal) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
@@ -442,9 +443,9 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	case "restore-before":
 		h.notebookCall(w, r, http.StatusOK, "restore_before", route.name, args)
 	case "combine":
-		h.combineResult(w, r, route.name, job)
+		h.combineResult(w, r, route.name, job, principal)
 	case "choose":
-		h.chooseResult(w, r, route.name, job, args)
+		h.chooseResult(w, r, route.name, job, args, principal)
 	}
 }
 
@@ -546,14 +547,42 @@ func (h *Handler) downloadNotebook(w http.ResponseWriter, r *http.Request, name 
 // serveHistory answers the history routes of one page: the version list, one old version, and
 // restoring that version.
 func (h *Handler) serveHistory(w http.ResponseWriter, r *http.Request, route notebookRoute, pagePath string) {
-	switch {
-	case route.restore:
+	if route.restore {
 		h.restoreVersion(w, r, route.name, pagePath, route.version)
-	case route.version != "":
-		h.notebookCall(w, r, http.StatusOK, "read_version", route.name, map[string]string{"path": pagePath, "version": route.version})
-	default:
-		h.notebookCall(w, r, http.StatusOK, "history", route.name, map[string]string{"path": pagePath})
+		return
 	}
+	kind, args := "history", map[string]string{"path": pagePath}
+	if route.version != "" {
+		kind, args["version"] = "read_version", route.version
+	}
+	data, ok := h.awaitNotebookCall(w, r, kind, route.name, args)
+	if !ok {
+		return
+	}
+	if !isDashboardSubmitter(r) {
+		writeNotebookAnswer(w, data)
+		return
+	}
+	// Keep commit subjects include private request text, even in existing notebooks.
+	var history struct {
+		Versions  []projectsfolder.Version
+		Truncated bool
+		Version   projectsfolder.Version
+		Content   string
+	}
+	if json.Unmarshal(data, &history) != nil {
+		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
+		return
+	}
+	if route.version != "" {
+		history.Version.Description = "Saved version"
+		writeJSON(w, http.StatusOK, map[string]any{"version": history.Version, "content": history.Content})
+		return
+	}
+	for i := range history.Versions {
+		history.Versions[i].Description = "Saved version"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"versions": history.Versions, "truncated": history.Truncated})
 }
 
 // restoreVersion saves an old version of a page as the person's new save. The base hash is the

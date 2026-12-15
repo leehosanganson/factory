@@ -40,13 +40,13 @@ type digestItem struct {
 	PullRequest *digestPullRequest    `json:"pull_request,omitempty"`
 	// NeedsAnswer is true when the agent is waiting for the owner's answer.
 	NeedsAnswer bool `json:"needs_answer,omitempty"`
-	// Notebook names the notebook of a hand-off to a notebook. Operator-owned only, and Project is then empty.
+	// Notebook names the notebook of a hand-off to a notebook. Sender only, and Project is then empty.
 	Notebook string `json:"notebook,omitempty"`
-	// ReviewJobID is the hand-off whose changes wait for the operator's review. Operator-owned only.
+	// ReviewJobID is the hand-off whose changes wait for the sender's review.
 	ReviewJobID string `json:"review_job_id,omitempty"`
 }
 
-// digestNotebooks is the operator's notebook view for the digest. Names are the ready notebooks.
+// digestNotebooks is the caller's notebook view for the digest. Names are the ready notebooks.
 // Waiting holds, per notebook, the 8-character short IDs of the results that wait for review.
 type digestNotebooks struct {
 	Names   []string
@@ -230,7 +230,7 @@ func (w digestWindow) contains(at time.Time) bool {
 
 // buildDigest groups the Threads visible to caller. Summaries are the caller's listing, so visibility
 // is already applied; snapshot loads a Thread's Jobs and is called only for Threads finished in the window.
-// notebooks is nil unless the caller is the operator, so notebook fields never reach a submitter.
+// Notebook fields are shown only on the caller's own hand-offs.
 func buildDigest(caller restserver.Principal, window digestWindow, summaries []restjobs.ThreadSummary, notebooks *digestNotebooks, owners func(owner, callerID string) threadOwnerFields, snapshot func(id string) (restjobs.ThreadSnapshot, error)) (digestResponse, error) {
 	response := digestResponse{
 		WeekStart:      window.start.Format(digestDateLayout),
@@ -314,11 +314,11 @@ func digestNotebookReview(item *digestItem, name string, jobs []restjobs.Snapsho
 	}
 }
 
-// digestNotebooksFor is the operator's notebook view. It asks each notebook that has a hand-off finished
+// digestNotebooksFor is the caller's notebook view. It asks each notebook that has a hand-off finished
 // in the window which of its results still wait for review. A notebook whose Worker does not answer has no
 // waiting results in the view, and its hand-offs are labelled without a review link.
 func (h *Handler) digestNotebooksFor(r *http.Request, caller restserver.Principal, summaries []restjobs.ThreadSummary, window digestWindow) *digestNotebooks {
-	if caller.Role != "operator" {
+	if caller.Role != "operator" && !isDashboardSubmitter(r) {
 		return nil
 	}
 	names := h.readyNotebookNames()

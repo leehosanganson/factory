@@ -585,7 +585,7 @@ func folderDashboardRoute(path, method string) bool {
 	return false
 }
 
-func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request, principal string) {
 	if r.URL.RawQuery != "" || r.URL.ForceQuery {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Query parameters are not supported.")
 		return
@@ -593,7 +593,7 @@ func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
 	switch {
 	case isNotebookPath(path):
-		h.serveNotebook(w, r)
+		h.serveNotebook(w, r, principal)
 	case path == "/v1/folder/projects" && r.Method == http.MethodGet:
 		writeJSON(w, http.StatusOK, h.folderStatus())
 	case path == "/v1/folder/projects/refresh" && r.Method == http.MethodPost:

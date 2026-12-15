@@ -91,7 +91,7 @@ function jobCheckWarning(job: Job | undefined): string | undefined {
   return (job.verification?.checks ?? []).length ? 'check_failed' : 'not_checked';
 }
 // Leads "How it was checked" with what was verified, so an unchecked result never reads as a pass.
-// isNotebookJob is true when the job ran in a notebook. An operator matches the job's project against their notebook
+// isNotebookJob is true when the job ran in a notebook. The dashboard matches the job's project against notebook
 // names, which works while the job runs. The Worker's limitation is the fallback, and it appears once the job has finished.
 const isNotebookJob = (job: Job) => isNotebookRepository(job.specification?.repository ?? '') || !!job.verification?.limitations?.includes(notebookChecksSkippedLimitation);
 function checkVerdict(job: Job): { text: string; tone: string } {
@@ -564,11 +564,10 @@ function App() {
   // It is read again when GitHub settings connect or disconnect, so the setup checklist on the same page shows the change.
   const githubVersion = useIntakeStore().version;
   const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route}|${thread?.id ?? ''}|${githubVersion}`);
-  // An operator's notebook names are read when a request is opened, so a notebook job is labelled while it runs.
-  // Other roles cannot read them and rely on the Worker's limitation once a job has finished.
+  // Read notebook names when a request opens so a notebook job is labelled while it runs.
   const [, setNotebookListVersion] = useState(0);
   useEffect(() => {
-    if (!session.authenticated || session.role !== 'operator' || !thread) return;
+    if (!session.authenticated || !thread) return;
     let active = true;
     void refreshNotebookRepositories().then(() => { if (active) setNotebookListVersion((version) => version + 1); });
     return () => { active = false; };
@@ -1215,11 +1214,11 @@ function App() {
       </>
     );
 
-  const current: Route = session.role === 'submitter' && route !== 'digest' && route !== 'goals' && route !== 'goal' && route !== 'account' ? 'workbench' : route;
+  const current: Route = session.role === 'submitter' && route !== 'digest' && route !== 'goals' && route !== 'goal' && route !== 'account' && route !== 'notebooks' && route !== 'notebook' ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks' : current;
   const pages: ShellPage[] = session.role === 'submitter'
-    ? [['workbench', 'Requests', 'threads-title'], ['inbox', 'Inbox', 'inbox-title'], ['goals', 'Goals'], ['digest', 'This week']]
+    ? [['workbench', 'Requests', 'threads-title'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week']]
     : notebookFirst
     ? [['notebooks', 'Notebooks'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']]
     : [['workbench', 'Requests'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
@@ -1490,7 +1489,6 @@ function App() {
                               name={job.specification.repository}
                               jobID={job.id}
                               csrf={session.csrf || ''}
-                              operator={session.role === 'operator'}
                               level={3}
                               threadID={thread.id}
                             />

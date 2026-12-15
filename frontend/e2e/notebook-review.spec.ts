@@ -25,7 +25,6 @@ const reviewHandOff = { notebook: 'house-plan', job_id: jobID, thread_id: askThr
 const reviewShots = resolve(process.cwd(), '..', '.local', 'notebooks-f1');
 const cantKeepShots = resolve(process.cwd(), '..', '.local', 'review', 'notebook-cant-keep');
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
-const submitterWords = 'An operator reviews and keeps notebook changes.';
 const keptNotice = 'Kept. These changes are now in your notebook.';
 const keptStateNotice = 'These changes are in your notebook.';
 const discardedNotice = "Discarded. These changes are not in your notebook.";
@@ -459,23 +458,14 @@ test('a result that is no longer saved says so in plain words', async ({ page })
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
 });
 
-test('a submitter sees the review wording on the request, with no review, Keep, Discard or Restore actions', async ({ page }) => {
-  const mock = freshMock();
+test('a submitter can review their own hand-off and choose Keep or Discard', async ({ page }) => {
+  const mock = keepableMock();
   const runtime = await fixture();
   await openThread(page, runtime.submitterToken, mock);
   const review = page.locator('.thread-result');
   await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
-  await expect(review.getByText(submitterWords, { exact: true })).toBeVisible();
-  await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: 'Restore the version before this', exact: true })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: 'Keep mine', exact: true })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: "Use Factory's", exact: true })).toHaveCount(0);
-  await expect(review.getByRole('button', { name: 'Keep both', exact: true })).toHaveCount(0);
-  await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
-  await expect(review.getByRole('alert')).toHaveCount(0);
-  expect(mock.calls).toEqual([]);
+  await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
   await checkScreen(page, 'submitter-view', { tap: false, scope: '.thread-result', dir: reviewShots });
 });
 
@@ -762,7 +752,7 @@ test('a result that is kept no longer offers Ask for changes', async ({ page }) 
   expect(mock.asks).toHaveLength(0);
 });
 
-test('the review on a request offers Ask for changes to the operator, and a submitter gets none', async ({ page }) => {
+test('the review on a request offers Ask for changes to the operator', async ({ page }) => {
   const mock = freshMock();
   const runtime = await fixture();
   await askRoutes(page, mock);
@@ -775,14 +765,17 @@ test('the review on a request offers Ask for changes to the operator, and a subm
   expect(mock.asks[0].body).toEqual({ repository: 'house-plan', task: askInstruction });
 });
 
-test('a submitter does not see Ask for changes on a request review', async ({ page }) => {
+test('a submitter can ask for changes on their own request review', async ({ page }) => {
   const mock = freshMock();
   mock.handOffs = [reviewHandOff];
   const runtime = await fixture();
   await askRoutes(page, mock);
   await openThread(page, runtime.submitterToken, mock);
-  await expect(page.locator('.thread-result').getByRole('button', { name: 'Ask for changes', exact: true })).toHaveCount(0);
-  expect(mock.asks).toHaveLength(0);
+  await page.locator('.thread-result').getByRole('button', { name: 'Ask for changes', exact: true }).click();
+  await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  expect(mock.asks[0].body).toEqual({ repository: 'house-plan', task: askInstruction });
 });
 
 test('a follow-up refused because the request is finished says so in plain words and keeps the text', async ({ page }) => {

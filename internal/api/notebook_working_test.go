@@ -97,7 +97,7 @@ func TestWorkingListShowsActiveAndWaitingHandOffsForTheOperator(t *testing.T) {
 	}
 }
 
-func TestWorkingListIsOperatorOnlyAndGetOnly(t *testing.T) {
+func TestWorkingListIsGetOnly(t *testing.T) {
 	clock := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
 	handler := notebookTestHandler(t, &clock)
 	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{
@@ -105,8 +105,8 @@ func TestWorkingListIsOperatorOnlyAndGetOnly(t *testing.T) {
 	}})
 	submitter := httptest.NewRecorder()
 	handler.ServeAsDashboardSubmitter(submitter, httptest.NewRequest(http.MethodGet, "/v1/folder/notebooks/working", nil), restserver.Principal{ID: "alice", Role: "submitter"})
-	if submitter.Code != http.StatusNotFound {
-		t.Fatalf("submitter GET working = %d %s, want 404", submitter.Code, submitter.Body.String())
+	if submitter.Code != http.StatusOK {
+		t.Fatalf("submitter GET working = %d %s, want 200", submitter.Code, submitter.Body.String())
 	}
 	post := operatorRequest(handler, http.MethodPost, "/v1/folder/notebooks/working", "{}")
 	if post.Code == http.StatusOK || strings.Contains(post.Body.String(), `"hand_offs"`) {

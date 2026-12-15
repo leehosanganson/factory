@@ -321,6 +321,9 @@ func isDashboardSubmitter(r *http.Request) bool {
 }
 
 func dashboardSubmitterRoute(path, method string) bool {
+	if isNotebookPath(path) {
+		return notebookRouteAllowed(path, method)
+	}
 	if isTemplatesPath(path) {
 		return templateRouteAllowed(path, method)
 	}
@@ -504,11 +507,11 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		}
 		h.serveGitLinks(w, r)
 	case isFolderPath(path):
-		if !isDashboardOperator(r) {
+		if !isDashboardOperator(r) && !(isDashboardSubmitter(r) && isNotebookPath(path)) {
 			writeError(w, 404, "not_found", "Resource not found.")
 			return
 		}
-		h.serveFolder(w, r)
+		h.serveFolder(w, r, caller.ID)
 	case isProjectChecksPath(path):
 		alias, ok := projectChecksAlias(path)
 		if !ok || !isDashboardOperator(r) {
@@ -802,6 +805,9 @@ func isScheduleRunPath(path string) bool {
 }
 
 func submitterRoute(path, method string) bool {
+	if isNotebookPath(path) {
+		return notebookRouteAllowed(path, method)
+	}
 	if isTemplatesPath(path) {
 		return templateRouteAllowed(path, method)
 	}

@@ -122,7 +122,7 @@ func TestFolderProjectActionsCheckStateAndInput(t *testing.T) {
 	}
 }
 
-// Folder routes are operator-only: a submitter, or a caller with no dashboard
+// Non-notebook folder routes are operator-only: a submitter, or a caller with no dashboard
 // operator, gets the same not-found answer as an unknown path.
 func TestFolderRoutesAreHiddenFromSubmittersAndUnconfiguredOperators(t *testing.T) {
 	clock := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
@@ -133,6 +133,7 @@ func TestFolderRoutesAreHiddenFromSubmittersAndUnconfiguredOperators(t *testing.
 		{http.MethodPost, "/v1/folder/projects/refresh"},
 		{http.MethodPost, "/v1/folder/projects/new"},
 		{http.MethodPost, "/v1/folder/projects/site/undo"},
+		{http.MethodGet, "/v1/folder/actions/" + strings.Repeat("a", 32)},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(`{"name":"x","job_id":"`+folderTestJobID+`"}`))
 		response := httptest.NewRecorder()

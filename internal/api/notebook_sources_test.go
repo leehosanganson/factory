@@ -12,7 +12,6 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
-	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // sourcesTestHandler is a notebook handler whose folder report holds the notebook plan and the plain project site.
@@ -307,21 +306,6 @@ func TestAddSourceAnswersTheWorkersRefusalsPlainly(t *testing.T) {
 		if tc.code == "worker_outdated" && !strings.Contains(answer.Error.Message, "Update") {
 			t.Errorf("outdated message = %q", answer.Error.Message)
 		}
-	}
-}
-
-func TestAddSourceIsForTheOperatorOnly(t *testing.T) {
-	handler := sourcesTestHandler(t)
-	notebookWorkerSync(handler)
-	req := httptest.NewRequest(http.MethodPost, "/v1/folder/notebooks/plan/sources", strings.NewReader(uploadBody("a.txt", 0, []byte("hi"), true)))
-	req.Header.Set("Content-Type", "application/json")
-	response := httptest.NewRecorder()
-	handler.ServeAsDashboardSubmitter(response, req, restserver.Principal{ID: "alice", Role: "submitter"})
-	if response.Code != http.StatusNotFound {
-		t.Fatalf("teammate add status = %d, want 404", response.Code)
-	}
-	if pending := notebookWorkerSync(handler); len(pending.Ops) != 0 {
-		t.Fatalf("a teammate's piece reached the Worker: %+v", pending.Ops)
 	}
 }
 

@@ -20,7 +20,7 @@ func digestFindItem(t *testing.T, items []digestItem, id string) digestItem {
 	return digestItem{}
 }
 
-func TestDigestShowsNotebookHandOffsWithReviewStateToTheOperatorOnly(t *testing.T) {
+func TestDigestShowsNotebookHandOffsWithReviewStateOnlyToTheSender(t *testing.T) {
 	window := digestTestWindow(t)
 	inWeek := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
 	completed := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
@@ -67,15 +67,14 @@ func TestDigestShowsNotebookHandOffsWithReviewStateToTheOperatorOnly(t *testing.
 		t.Errorf("another person's thread = %+v, want only the public fields", other)
 	}
 
-	submitter, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, window, summaries, nil, (&Handler{}).threadOwner, digestSnapshotFor(jobs))
+	submitter, err := buildDigest(restserver.Principal{ID: "alice", Role: "submitter"}, window, summaries, notebooks, (&Handler{}).threadOwner, digestSnapshotFor(jobs))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, group := range [][]digestItem{submitter.Finished, submitter.NeedsAttention, submitter.InProgress, submitter.Waiting} {
-		for _, item := range group {
-			if item.Notebook != "" || item.ReviewJobID != "" {
-				t.Errorf("submitter sees notebook fields on %+v", item)
-			}
-		}
+	if own := digestFindItem(t, submitter.Finished, "alice-thread"); own.Notebook != "plan" {
+		t.Errorf("submitter's own hand-off = %+v", own)
+	}
+	if other := digestFindItem(t, submitter.Finished, "nb-waiting"); other.Notebook != "" || other.ReviewJobID != "" || other.Title != "" {
+		t.Errorf("another person's hand-off shown to submitter = %+v", other)
 	}
 }
