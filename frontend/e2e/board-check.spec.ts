@@ -14,7 +14,9 @@ const passedID = 'board-check-passed';
 const teammateID = 'board-check-teammate';
 const own = { id: ownID, title: 'Add a greeting to hello.txt', status: 'done', check: 'not_checked', created_at: created, updated_at: created, mine: true, project: 'fixture' };
 const failed = { id: failedID, title: 'Fix the footer link', status: 'done', check: 'check_failed', created_at: created, updated_at: created, mine: true, project: 'fixture' };
-const passed = { id: passedID, title: 'Rename the sample heading', status: 'done', created_at: created, updated_at: created, mine: true, project: 'fixture' };
+const passed = { id: passedID, title: 'Rename the sample heading', status: 'done', check: 'passed', check_count: 2, created_at: created, updated_at: created, mine: true, project: 'fixture' };
+const passedOne = { ...passed, id: 'board-check-passed-one', title: 'Fix the README typo', check_count: 1 };
+const plain = { id: 'board-check-plain', title: 'Tidy the sample page', status: 'done', created_at: created, updated_at: created, mine: true, project: 'fixture' };
 const teammate = { id: teammateID, title: 'Tighten the README wording', status: 'done', check: 'not_checked', created_at: created, updated_at: created, mine: false, project: 'fixture' };
 const detail = (thread: typeof own) => ({
   thread,
@@ -107,4 +109,29 @@ test('a teammate card that was not checked has no check button', async ({ page }
   await expect(card(page, teammateID).locator('.ticket-state').first()).toHaveText('Finished, not checked');
   await expect(card(page, teammateID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
   await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toBeVisible();
+});
+
+test('a finished card whose checks all passed says how many passed in the calm tone, with no check button', async ({ page }, testInfo) => {
+  await mockBoard(page, () => [passed, passedOne, plain, own]);
+  await signIn(page, testInfo);
+
+  const passedState = card(page, passedID).locator('.ticket-state').first();
+  await expect(passedState).toHaveText('Finished, all 2 checks passed');
+  await expect(passedState).toHaveClass(/ticket-badge-passed/);
+  await expect(passedState).not.toHaveClass(/ticket-badge-check/);
+  await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
+  await expect(card(page, passedOne.id).locator('.ticket-state').first()).toHaveText('Finished, 1 check passed');
+  await expect(card(page, passedOne.id).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
+  const plainState = card(page, plain.id).locator('.ticket-state').first();
+  await expect(plainState).toHaveText('Finished');
+  await expect(plainState).not.toHaveClass(/ticket-badge/);
+  const ownState = card(page, ownID).locator('.ticket-state').first();
+  await expect(ownState).toHaveText('Finished, not checked');
+  await expect(ownState).toHaveClass(/ticket-badge-check/);
+  await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toBeVisible();
+
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(passedState).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
 });

@@ -12,7 +12,7 @@ import { DueLine, compareDue, matchesDueFilter, type DueFilter } from './thread-
 import { PhoneFold, useNarrowScreen } from './phone-fold';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
-export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
+export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string; error?: string };
@@ -31,11 +31,17 @@ const statusNames: Record<string, string> = { in_progress: 'Working', need_atten
 // statusWords turns a server status code into words; unknown codes stay as sent.
 export const statusWords = (status: string) => statusNames[status] ?? status;
 // finishedCheckWords names a finished request whose check is not a clean pass, keyed by the server's check value.
-export const finishedCheckWords: Record<string, string> = { not_checked: 'Finished, not checked', check_failed: 'Finished, a check failed' };
-// threadWords is the request's status in words. A stop being applied reads Stopping, and a request whose latest Job still waits for a Worker reads Waiting to start, never Working. A finished request with a check warning reads Finished, not checked or Finished, a check failed.
-export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued' | 'check'>) => thread.stopping ? 'Stopping' : thread.queued && thread.status === 'in_progress' ? 'Waiting to start' : thread.status === 'done' && thread.check ? finishedCheckWords[thread.check] ?? statusWords(thread.status) : statusWords(thread.status);
-// checkWarned marks a finished request whose check warning the board shows in the warning tone.
-const checkWarned = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && !!thread.check;
+const finishedCheckWords: Record<string, string> = { not_checked: 'Finished, not checked', check_failed: 'Finished, a check failed' };
+// passedCheck is the server's check value for a finished request whose checks all passed.
+const passedCheck = 'passed';
+// finishedPassedWords names a clean pass with its number of checks, like the request page's check line.
+const finishedPassedWords = (count?: number) => !count ? 'Finished, checks passed' : count === 1 ? 'Finished, 1 check passed' : `Finished, all ${count} checks passed`;
+// threadWords is the request's status in words. A stop being applied reads Stopping, and a request whose latest Job still waits for a Worker reads Waiting to start, never Working. A finished request with a check warning reads Finished, not checked or Finished, a check failed, and one whose checks all passed says how many passed.
+export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued' | 'check' | 'check_count'>) => thread.stopping ? 'Stopping' : thread.queued && thread.status === 'in_progress' ? 'Waiting to start' : thread.status === 'done' && thread.check === passedCheck ? finishedPassedWords(thread.check_count) : thread.status === 'done' && thread.check ? finishedCheckWords[thread.check] ?? statusWords(thread.status) : statusWords(thread.status);
+// checkWarned marks a finished request whose check warning the board shows in the warning tone. A clean pass is not a warning.
+const checkWarned = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && !!thread.check && thread.check !== passedCheck;
+// checkPassed marks a finished request whose checks all passed; the board shows it in the calm success tone.
+const checkPassed = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && thread.check === passedCheck;
 // canAskCheck matches the request page's check button: the owner's own open request whose finished work was not checked or did not pass.
 const canAskCheck = (thread: Thread) => checkWarned(thread) && thread.mine !== false && !thread.completed_at;
 
@@ -277,7 +283,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
       </div>}
       <div className="ticket-stack">
         {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}${thread.mine === false ? ' is-teammate' : ''}`} key={thread.id}>
-          <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : checkWarned(thread) ? ' ticket-badge-check' : ''}`}>{threadWords(thread)}</span></div>
+          <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : checkWarned(thread) ? ' ticket-badge-check' : checkPassed(thread) ? ' ticket-badge-passed' : ''}`}>{threadWords(thread)}</span></div>
           <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
           {thread.status === 'done' && <CardDelivery thread={thread}/>}
           {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {repositoryLabel(thread.project, folders)}</span>}</span>}

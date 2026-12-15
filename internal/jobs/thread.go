@@ -73,43 +73,48 @@ type ThreadSummary struct {
 	// Result is the newest succeeded Job that published a pull request or changed files: the result
 	// the request page's delivery line names. Owner-scoped projection input.
 	Result *Snapshot `json:"-"`
-	// Check is the check warning of a finished Thread, see ThreadCheck. Empty means no warning.
+	// Check is the check state of a finished Thread, see ThreadCheck. Empty means none to show.
 	Check string `json:"-"`
+	// CheckCount is the number of checks that passed when Check is ThreadCheckPassed; zero otherwise.
+	CheckCount int `json:"-"`
 }
 
-// Check warnings a finished Thread can carry. A clean pass carries none.
+// Check states a finished Thread can carry. ThreadCheckNotChecked and ThreadCheckFailed
+// are warnings; ThreadCheckPassed is a clean pass.
 const (
 	ThreadCheckNotChecked = "not_checked"
 	ThreadCheckFailed     = "check_failed"
+	ThreadCheckPassed     = "passed"
 )
 
-// ThreadCheck names the check warning of a finished Thread from its latest Job. It is
-// ThreadCheckNotChecked when that Job ran no checks, and ThreadCheckFailed when a check
-// did not pass. It is empty for a clean pass, a deliberate choice to check it yourself,
-// a notebook, and a Thread that is not finished.
-func ThreadCheck(jobs []Snapshot, status ThreadStatus) string {
+// ThreadCheck names the check state of a finished Thread from its latest Job. It is
+// ThreadCheckNotChecked when that Job ran no checks, ThreadCheckFailed when a check
+// did not pass, and ThreadCheckPassed with the number of checks when every check passed.
+// It is empty for a deliberate choice to check it yourself, a notebook, and a Thread
+// that is not finished. The count is zero unless the state is ThreadCheckPassed.
+func ThreadCheck(jobs []Snapshot, status ThreadStatus) (string, int) {
 	if status != ThreadStatusDone || len(jobs) == 0 || jobs[len(jobs)-1].Status != StatusSucceeded {
-		return ""
+		return "", 0
 	}
 	var evidence VerificationEvidence
 	if verification := jobs[len(jobs)-1].Verification; verification != nil {
 		evidence = *verification
 	}
 	if slices.Contains(evidence.Limitations, LimitationNotebookChecksSkipped) {
-		return ""
+		return "", 0
 	}
 	if len(evidence.Checks) == 0 {
 		if slices.Contains(evidence.Limitations, LimitationChecksChosenNone) {
-			return ""
+			return "", 0
 		}
-		return ThreadCheckNotChecked
+		return ThreadCheckNotChecked, 0
 	}
 	for _, check := range evidence.Checks {
 		if check.Outcome != VerificationPassed {
-			return ThreadCheckFailed
+			return ThreadCheckFailed, 0
 		}
 	}
-	return ""
+	return ThreadCheckPassed, len(evidence.Checks)
 }
 
 // ThreadPullRequest is the published pull request of a Thread's succeeded Job.
@@ -343,7 +348,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	if len(snapshot.Jobs) > 0 {
 		summary.Repository = snapshot.Jobs[0].Request.Repository
 	}
-	summary.Check = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
+	summary.Check, summary.CheckCount = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
 	for index := len(snapshot.Jobs) - 1; index >= 0; index-- {
 		job := snapshot.Jobs[index]
 		published := job.Provider != nil && job.Provider.URL != ""

@@ -906,10 +906,18 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["thread"], &thread); err != nil {
 				t.Fatalf("decode %s Thread: %v", label, err)
 			}
-			threadFields := assertKeys(label+" Thread", thread, "id", "status", "created_at", "updated_at", "title", "owner_mine")
+			threadKeys := []string{"id", "status", "created_at", "updated_at", "title", "owner_mine"}
+			if terminal {
+				// A finished Thread whose only check passed names that pass and its count, never the check itself.
+				threadKeys = append(threadKeys, "check", "check_count")
+			}
+			threadFields := assertKeys(label+" Thread", thread, threadKeys...)
 			wantThreadStatus := restjobs.ThreadStatusInProgress
 			if terminal {
 				wantThreadStatus = restjobs.ThreadStatusDone
+				if string(threadFields["check"]) != `"passed"` || string(threadFields["check_count"]) != "1" {
+					t.Errorf("%s Thread check=%s count=%s, want passed and 1", label, threadFields["check"], threadFields["check_count"])
+				}
 			}
 			var gotStatus string
 			if err := json.Unmarshal(threadFields["status"], &gotStatus); err != nil || gotStatus != string(wantThreadStatus) {

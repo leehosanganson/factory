@@ -29,14 +29,16 @@ func finishThreadWithEvidence(t *testing.T, manager *restjobs.LocalManager, owne
 	}
 }
 
-// A finished Thread's board warning reaches its owner and every teammate, and
-// carries no check details. Clean results and deliberate choices carry no warning.
+// A finished Thread's board check state reaches its owner and every teammate, and
+// carries no check details. A clean pass carries "passed" with the number of checks;
+// a deliberate choice carries nothing.
 func TestThreadListingCarriesCheckWarningWithoutCheckDetails(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	finishThreadWithEvidence(t, manager, "alice", "unchecked", restjobs.VerificationEvidence{Limitations: []string{restjobs.LimitationNoProjectChecksFound}})
 	finishThreadWithEvidence(t, manager, "alice", "failed", restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationFailed, Detail: "a private detail", Description: "go test ./secret"}}})
 	finishThreadWithEvidence(t, manager, "alice", "clean", restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed}}})
 	finishThreadWithEvidence(t, manager, "alice", "chosen", restjobs.VerificationEvidence{Limitations: []string{restjobs.LimitationChecksChosenNone}})
+	finishThreadWithEvidence(t, manager, "alice", "three", restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed}, {Name: "lint", Outcome: restjobs.VerificationPassed}, {Name: "vet", Outcome: restjobs.VerificationPassed, Description: "go vet ./secret"}}})
 	page, err := manager.ListThreads(context.Background(), 0, 0, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -45,8 +47,8 @@ func TestThreadListingCarriesCheckWarningWithoutCheckDetails(t *testing.T) {
 	for _, thread := range page.Threads {
 		checks[thread.Title] = thread.Check
 	}
-	if len(checks) != 4 {
-		t.Fatalf("listing has %d Threads, want 4: %+v", len(checks), page.Threads)
+	if len(checks) != 5 {
+		t.Fatalf("listing has %d Threads, want 5: %+v", len(checks), page.Threads)
 	}
 
 	ownerBody, err := json.Marshal((&Handler{}).projectDashboardThreadSummaries(page.Threads, "alice"))
@@ -54,21 +56,29 @@ func TestThreadListingCarriesCheckWarningWithoutCheckDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	var owner []struct {
-		Title string `json:"title"`
-		Check string `json:"check"`
+		Title      string `json:"title"`
+		Check      string `json:"check"`
+		CheckCount int    `json:"check_count"`
 	}
 	if err := json.Unmarshal(ownerBody, &owner); err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]string{}
-	for _, row := range owner {
-		got[row.Title] = row.Check
+	type checkState struct {
+		check string
+		count int
 	}
-	want := map[string]string{"unchecked task": restjobs.ThreadCheckNotChecked, "failed task": restjobs.ThreadCheckFailed, "clean task": "", "chosen task": ""}
+	got := map[string]checkState{}
+	for _, row := range owner {
+		got[row.Title] = checkState{row.Check, row.CheckCount}
+	}
+	want := map[string]checkState{"unchecked task": {restjobs.ThreadCheckNotChecked, 0}, "failed task": {restjobs.ThreadCheckFailed, 0}, "clean task": {restjobs.ThreadCheckPassed, 1}, "three task": {restjobs.ThreadCheckPassed, 3}, "chosen task": {"", 0}}
 	for title, check := range want {
 		if got[title] != check {
-			t.Errorf("owner listing check for %q = %q, want %q: %s", title, got[title], check, ownerBody)
+			t.Errorf("owner listing check for %q = %+v, want %+v: %s", title, got[title], check, ownerBody)
 		}
+	}
+	if strings.Count(string(ownerBody), `"check_count"`) != 2 {
+		t.Errorf("owner listing names a check count outside a clean pass: %s", ownerBody)
 	}
 	if strings.Contains(string(ownerBody), "secret") || strings.Contains(string(ownerBody), "private detail") || strings.Contains(string(ownerBody), "description") {
 		t.Errorf("owner listing carries check details: %s", ownerBody)
@@ -83,7 +93,7 @@ func TestThreadListingCarriesCheckWarningWithoutCheckDetails(t *testing.T) {
 		t.Fatalf("teammate list status=%d body=%s", res.Code, res.Body.String())
 	}
 	body := res.Body.String()
-	if !strings.Contains(body, `"check":"not_checked"`) || !strings.Contains(body, `"check":"check_failed"`) {
+	if !strings.Contains(body, `"check":"not_checked"`) || !strings.Contains(body, `"check":"check_failed"`) || !strings.Contains(body, `"check":"passed","check_count":3`) {
 		t.Errorf("teammate listing lacks the check field: %s", body)
 	}
 	if strings.Contains(body, "secret") || strings.Contains(body, "private detail") || strings.Contains(body, "description") || strings.Contains(body, "\"checks\"") {
@@ -110,5 +120,27 @@ func TestThreadDetailCarriesCheckWarning(t *testing.T) {
 	}
 	if got := handler.projectTeammateThreadDetail(snapshot, "bob").Thread.Check; got != restjobs.ThreadCheckNotChecked {
 		t.Errorf("teammate detail check = %q, want %q", got, restjobs.ThreadCheckNotChecked)
+	}
+}
+
+// A Thread detail read names a clean pass and its number of checks, like the listing.
+func TestThreadDetailCarriesPassedCheck(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	finishThreadWithEvidence(t, manager, "alice", "clean", restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed}, {Name: "lint", Outcome: restjobs.VerificationPassed}}})
+	page, err := manager.ListThreads(context.Background(), 0, 0, 10)
+	if err != nil || len(page.Threads) != 1 {
+		t.Fatalf("listing = %+v, %v", page.Threads, err)
+	}
+	snapshot, err := manager.GetThread(page.Threads[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := &Handler{}
+	want := threadCheckFields{Check: restjobs.ThreadCheckPassed, CheckCount: 2}
+	if got := handler.projectDashboardThread(snapshot, "", "alice").threadCheckFields; got != want {
+		t.Errorf("owner detail check = %+v, want %+v", got, want)
+	}
+	if got := handler.projectTeammateThreadDetail(snapshot, "bob").Thread.threadCheckFields; got != want {
+		t.Errorf("teammate detail check = %+v, want %+v", got, want)
 	}
 }
