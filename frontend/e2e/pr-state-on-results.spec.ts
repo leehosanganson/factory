@@ -123,21 +123,46 @@ test.describe('pull request state on results', () => {
     await expect(page.locator('.thread-result .delivery-line')).toHaveCount(0);
   });
 
-  test('a finished card on the board shows a PR badge only when a pull request exists', async ({ page }) => {
+  test('a finished card links to its pull request, or says where the change went', async ({ page }) => {
     const { url, submitterToken } = await fixture();
     const finished = (id: string, title: string, extra: object) => ({ id, title, status: 'done', created_at: now, updated_at: now, completed_at: now, ...extra });
     await page.route(threadsPage, (route: Route) => route.fulfill({ json: { threads: [
-      finished('badge-pr', 'Ship the footer', { pull_request: { url: prLink, number: 3 } }),
-      finished('badge-none', 'Tidy the notes', {}),
+      finished('card-pr', 'Ship the footer', { pull_request: { url: prLink, number: 3 } }),
+      finished('card-zip', 'Fix the header', { delivery: 'download' }),
+      finished('card-folder', 'Tidy the styles', { delivery: 'folder' }),
+      finished('card-unsafe', 'Fix the links', { pull_request: { url: 'javascript:alert(1)', number: 4 } }),
+      finished('card-none', 'Tidy the notes', {}),
     ] } }));
     await page.goto(url);
     await signIn(page, submitterToken);
     const lane = page.locator('section[data-lane="finished"]');
-    const withPR = lane.locator('article.ticket', { has: page.locator('[data-thread-id="badge-pr"]') });
-    await expect(withPR.locator('.ticket-badge-pr')).toHaveText('PR #3');
-    const withoutPR = lane.locator('article.ticket', { has: page.locator('[data-thread-id="badge-none"]') });
-    await expect(withoutPR).toBeVisible();
-    await expect(withoutPR.locator('.ticket-badge-pr')).toHaveCount(0);
+    const card = (id: string) => lane.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
+    const link = card('card-pr').getByRole('link', { name: 'Pull request #3', exact: true });
+    await expect(link).toHaveAttribute('href', prLink);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noreferrer noopener');
+    await expect(card('card-zip').getByText('Ready to download', { exact: true })).toBeVisible();
+    await expect(card('card-zip').getByRole('link')).toHaveCount(0);
+    await expect(card('card-folder').getByText('Saved in your projects folder', { exact: true })).toBeVisible();
+    await expect(card('card-unsafe').getByRole('link')).toHaveCount(0);
+    await expect(card('card-none')).toBeVisible();
+    await expect(card('card-none').getByRole('link')).toHaveCount(0);
+    await expect(card('card-none').locator('.ticket-delivery')).toHaveCount(0);
+  });
+
+  test('on a 360px phone the card pull request link is tall enough to tap', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const { url, submitterToken } = await fixture();
+    await page.route(threadsPage, (route: Route) => route.fulfill({ json: { threads: [
+      { id: 'card-pr', title: 'Ship the footer', status: 'done', created_at: now, updated_at: now, completed_at: now, pull_request: { url: prLink, number: 3 } },
+    ] } }));
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    const link = page.locator('section[data-lane="finished"]').getByRole('link', { name: 'Pull request #3', exact: true });
+    await expect(link).toBeVisible();
+    expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));
+    expect(widths.scroll).toBeLessThanOrEqual(widths.inner);
   });
 
   test('the weekly digest says Pull request #N on a finished request, and Copy as text keeps it', async ({ page }) => {

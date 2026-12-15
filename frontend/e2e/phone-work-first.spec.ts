@@ -119,6 +119,29 @@ test.describe('on a phone', () => {
   });
 });
 
+const laneOrder = (page: Page) => page.locator('.ticket-board > .ticket-lane').evaluateAll((lanes) => lanes.map((lane) => (lane as HTMLElement).dataset.lane));
+const laneOf = (page: Page) => page.evaluate(() => (document.activeElement?.closest('.ticket-lane') as HTMLElement | null)?.dataset.lane);
+
+test.describe('on a 360px phone', () => {
+  test.use({ viewport: { width: 360, height: 740 } });
+
+  test('Needs attention comes first, on screen and in keyboard order', async ({ page }) => {
+    await signIn(page);
+    await expect(page.locator('[data-lane="attention"]')).toBeVisible();
+    expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'drafts']);
+    const tops: number[] = [];
+    for (const lane of ['attention', 'work', 'finished', 'drafts']) tops.push(await top(page.locator(`[data-lane="${lane}"]`)));
+    expect(tops).toEqual([...tops].sort((a, b) => a - b));
+    await expect(card(page, 'ask-thread')).toBeInViewport();
+
+    await card(page, 'ask-thread').locator('.thread-select').focus();
+    expect(await laneOf(page)).toBe('attention');
+    await page.keyboard.press('Tab');
+    expect(await laneOf(page)).toBe('work');
+    await expectNoSidewaysScroll(page);
+  });
+});
+
 test.describe('on a desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -132,6 +155,7 @@ test.describe('on a desktop', () => {
     const work = await page.locator('[data-lane="work"]').boundingBox();
     expect(Math.abs((drafts?.y ?? 0) - (work?.y ?? 100))).toBeLessThanOrEqual(2);
     expect(drafts?.x ?? 0).toBeLessThan(work?.x ?? 0);
+    expect(await laneOrder(page)).toEqual(['drafts', 'work', 'attention', 'finished']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
     await expect(review(page).getByText('Change owner or due date', { exact: true })).toBeHidden();

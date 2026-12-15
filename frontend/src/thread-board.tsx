@@ -12,7 +12,7 @@ import { DueLine, compareDue, matchesDueFilter, type DueFilter } from './thread-
 import { PhoneFold, useNarrowScreen } from './phone-fold';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
-export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
+export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string; error?: string };
@@ -52,12 +52,23 @@ function matchesOwnerFilter(thread: Thread, filter: string) {
 const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
 const laneHolds = (laneStatus: string | null, status: string) => laneStatus === 'need_attention' ? status === 'need_attention' || status === 'needs_answer' : laneStatus === status;
 
+// CardDelivery says where a finished request's newest change went, like the request page's delivery line. The
+// server sends the pull request and the delivery to the owner only, so a teammate's card shows neither.
+function CardDelivery({ thread }: { thread: Thread }) {
+  if (thread.pull_request && /^https:\/\//.test(thread.pull_request.url)) return <a className="ticket-pr-link" href={thread.pull_request.url} target="_blank" rel="noreferrer noopener">Pull request #{thread.pull_request.number}</a>;
+  if (thread.delivery === 'folder') return <span className="ticket-meta ticket-delivery">Saved in your projects folder</span>;
+  if (thread.delivery === 'download') return <span className="ticket-meta ticket-delivery">Ready to download</span>;
+  return null;
+}
+
 const submittedLanes = [
   { id: 'work', title: 'Work', status: 'in_progress', description: 'Being worked on now.' },
   { id: 'attention', title: 'Needs attention', status: 'need_attention', description: 'Needs you: answer a question or check a problem.' },
   { id: 'finished', title: 'Finished', status: 'done', description: 'Finished. Check the result before you use it.' },
   { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
 ] as const;
+// phoneLanes puts Needs attention first, so on a phone the most urgent cards are above the fold.
+const phoneLanes = [...submittedLanes.filter((lane) => lane.id === 'attention'), ...submittedLanes.filter((lane) => lane.id !== 'attention')];
 
 export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
   threads: Thread[];
@@ -241,7 +252,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
       </article>)}
     </div>
   </section>;
-  const statusLanes = submittedLanes.map(({ id, title, status, description }) => {
+  const statusLanes = (narrow ? phoneLanes : submittedLanes).map(({ id, title, status, description }) => {
     // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner. The chosen sort orders the rest, and ties keep the server's order.
     const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, thread.status === 'done', dueFilter) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(answerPending(b)) - Number(answerPending(a)) || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0));
     if (status === null && !rows.length) return null;
@@ -266,8 +277,9 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
       </div>}
       <div className="ticket-stack">
         {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}${thread.mine === false ? ' is-teammate' : ''}`} key={thread.id}>
-          <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : checkWarned(thread) ? ' ticket-badge-check' : ''}`}>{threadWords(thread)}</span>{thread.status === 'done' && thread.pull_request && <span className="ticket-state ticket-badge-pr">PR #{thread.pull_request.number}</span>}</div>
+          <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : checkWarned(thread) ? ' ticket-badge-check' : ''}`}>{threadWords(thread)}</span></div>
           <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
+          {thread.status === 'done' && <CardDelivery thread={thread}/>}
           {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {repositoryLabel(thread.project, folders)}</span>}</span>}
           {ownerWords(thread) && <span className="ticket-meta ticket-owner">Owner: {ownerWords(thread)}</span>}
           <DueLine due={thread.due_date} done={thread.status === 'done'} />
@@ -280,8 +292,9 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
       </div>
     </section>;
   });
-  // On a phone with requests on the board, the Drafts lane and its form follow the request lanes, so the work comes
-  // first; New draft in the toolbar jumps to the form. The lanes are one keyed list, so moving the Drafts lane keeps what was typed.
+  // On a phone, Needs attention leads the request lanes (see phoneLanes), and with requests on the board the Drafts lane
+  // and its form follow them; New draft in the toolbar jumps to the form. The lanes are one keyed list in the order shown,
+  // so keyboard order matches what is seen, and moving the Drafts lane keeps what was typed.
   const draftsLast = narrow && threads.length > 0;
   const orderedLanes = draftsLast ? [...statusLanes, draftsLane] : [draftsLane, ...statusLanes];
   const newDraftJump = draftsLast && scope !== 'project';

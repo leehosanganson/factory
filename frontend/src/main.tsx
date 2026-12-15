@@ -1861,31 +1861,7 @@ function App() {
               {loading}
             </span>
           </div>
-          <div className="job-list" aria-live="polite">
-            {jobs.length ? (
-              jobs.map((job) => (
-                <article className="job-row" key={job.id}>
-                  <a
-                    className="job-link"
-                    href={`#job-${encodeURIComponent(job.id)}`}
-                    title={job.id}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      void inspect(job.id);
-                    }}
-                  >
-                    {jobLabel(job)}
-                  </a>
-                  <span className={`status ${job.status}`}>{workStatus(job.status)}</span>
-                  <span className="job-meta">
-                    {date(job.created_at)} · Updated {date(job.updated_at)}
-                  </span>
-                </article>
-              ))
-            ) : (
-              <p className="empty">No requests yet. Send a task to create the first request.</p>
-            )}
-          </div>
+          <RecentRequests jobs={jobs} onOpen={(id) => void inspect(id)} />
         </section>
       </div>
       <RecoveryCount refresh={recoveryRefresh} csrf={session.csrf || ''} />
@@ -2481,6 +2457,60 @@ function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; histo
       )}
     </section>
   );
+}
+
+// recentRequestsStep is how many requests Recent requests shows at first, and how many more each Show more requests adds.
+const recentRequestsStep = 10;
+
+// RecentRequests lists the loaded requests newest first. It shows the first 10 and adds 10 more each time
+// Show more requests is pressed, so the page stays short. When the last ones are shown the button goes away,
+// so focus moves to the first request it revealed.
+function RecentRequests({ jobs, onOpen }: { jobs: Job[]; onOpen: (id: string) => void }) {
+  const [shown, setShown] = useState(recentRequestsStep);
+  const list = useRef<HTMLDivElement>(null);
+  const focusAt = useRef<number | null>(null);
+  useEffect(() => {
+    const index = focusAt.current;
+    focusAt.current = null;
+    if (index !== null) list.current?.querySelectorAll<HTMLAnchorElement>('.job-link')[index]?.focus();
+  }, [shown]);
+  const newest = [...jobs].reverse();
+  const visible = newest.slice(0, shown);
+  function showMore() {
+    if (shown + recentRequestsStep >= newest.length) focusAt.current = shown;
+    setShown(shown + recentRequestsStep);
+  }
+  return <>
+    <div className="job-list" aria-live="polite" ref={list}>
+      {visible.length ? (
+        visible.map((job) => (
+          <article className="job-row" key={job.id}>
+            <a
+              className="job-link"
+              href={`#job-${encodeURIComponent(job.id)}`}
+              title={job.id}
+              onClick={(e) => {
+                e.preventDefault();
+                onOpen(job.id);
+              }}
+            >
+              {jobLabel(job)}
+            </a>
+            <span className={`status ${job.status}`}>{workStatus(job.status)}</span>
+            <span className="job-meta">
+              {date(job.created_at)} · Updated {date(job.updated_at)}
+            </span>
+          </article>
+        ))
+      ) : (
+        <p className="empty">No requests yet. Send a task to create the first request.</p>
+      )}
+    </div>
+    {newest.length > recentRequestsStep && <div className="job-more">
+      <p className="muted" role="status">Showing {visible.length} of {newest.length} requests.</p>
+      {visible.length < newest.length && <button type="button" className="secondary" onClick={showMore}>Show more requests</button>}
+    </div>}
+  </>;
 }
 
 // jobLabel names a recent request by its task's first line, or by the time it was made when the task has no text.

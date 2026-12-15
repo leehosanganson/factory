@@ -68,8 +68,11 @@ type ThreadSummary struct {
 	// Stopping and Queued are owner-scoped projection inputs, never serialized here.
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
-	// PullRequest is the pull request the latest succeeded Job published, if any. Owner-scoped projection input.
+	// PullRequest is the pull request the Result Job published, if any. Owner-scoped projection input.
 	PullRequest *ThreadPullRequest `json:"-"`
+	// Result is the newest succeeded Job that published a pull request or changed files: the result
+	// the request page's delivery line names. Owner-scoped projection input.
+	Result *Snapshot `json:"-"`
 	// Check is the check warning of a finished Thread, see ThreadCheck. Empty means no warning.
 	Check string `json:"-"`
 }
@@ -335,10 +338,17 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		summary.Repository = snapshot.Jobs[0].Request.Repository
 	}
 	summary.Check = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
-	for _, job := range snapshot.Jobs {
-		if job.Status == StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
+	for index := len(snapshot.Jobs) - 1; index >= 0; index-- {
+		job := snapshot.Jobs[index]
+		published := job.Provider != nil && job.Provider.URL != ""
+		if job.Status != StatusSucceeded || !published && (job.Verification == nil || len(job.Verification.Changes) == 0) {
+			continue
+		}
+		summary.Result = &job
+		if published {
 			summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 		}
+		break
 	}
 	if snapshot.Thread.CompletedAt != nil {
 		completed := *snapshot.Thread.CompletedAt
