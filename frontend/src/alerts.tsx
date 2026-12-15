@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
 import { PhoneAlertsChoices, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
+import { QrCode } from './qr-code';
 import { threadLabel } from './thread-board';
 import type { Thread } from './thread-board';
 
@@ -325,8 +326,11 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
     void navigator.clipboard?.writeText(address).then(() => setCopied(true), () => { /* the address is on screen to copy by hand */ });
   }
 
+  // The code holds only the page address, never a token: the phone signs in on its own.
   return <>
-    <p>Open this page on your phone, sign in, then press <strong>Notify me when work finishes</strong>.</p>
+    <p>Scan this code with your phone's camera to open Factory. Sign in, then press <strong>Notify me when work finishes</strong>.</p>
+    <QrCode text={address} label="QR code that opens Factory on your phone"/>
+    <p>Or open this address on your phone:</p>
     <div className="notify-address"><code>{address}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy address'}</button></div>
     {actions}
   </>;

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import qrcode from 'qrcode-generator';
 import type { Runtime } from './runtime.js';
 
 // Chromium resolves factory.test to the local server, so the page is at a
@@ -33,6 +34,21 @@ async function openRequests(page: Page, address: string, token: string) {
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+}
+
+// qrPath draws the cells of a QR code for text the same way the page does: the same encoder and error
+// correction level, with a four-cell quiet zone. Equal paths mean the page encoded exactly that text.
+function qrPath(text: string) {
+  const code = qrcode(0, 'M');
+  code.addData(text);
+  code.make();
+  let path = '';
+  for (let row = 0; row < code.getModuleCount(); row += 1) {
+    for (let col = 0; col < code.getModuleCount(); col += 1) {
+      if (code.isDark(row, col)) path += `M${col + 4} ${row + 4}h1v1h-1z`;
+    }
+  }
+  return path;
 }
 
 function shotDir(testInfo: TestInfo) {
@@ -162,12 +178,48 @@ test.describe('notifications from a secure address that is not this computer', (
     const fixture = await runtime();
     await openRequests(page, secureAddress(fixture), fixture.token);
     const phoneAddress = `${new URL(page.url()).origin}/ui/`;
-    await expect(page.getByText('Open this page on your phone, sign in, then press Notify me when work finishes.')).toBeVisible();
+    await expect(page.getByText("Scan this code with your phone's camera to open Factory. Sign in, then press Notify me when work finishes.")).toBeVisible();
     await expect(page.getByText(phoneAddress, { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Copy address' })).toBeVisible();
     await expect(page.getByText('This address only works on this computer.', { exact: false })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Use a phone app instead' })).toBeVisible();
     await checkAndShoot(page, testInfo, 'secure-address');
+  });
+
+  test('the phone card shows a QR code of the address alone, with the address and Copy address as the fallback', async ({ page, context }, testInfo) => {
+    const fixture = await runtime();
+    await openRequests(page, secureAddress(fixture), fixture.token);
+    const origin = new URL(page.url()).origin;
+    const phoneAddress = `${origin}/ui/`;
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    const card = page.locator('section.notify-choice', { has: page.getByRole('heading', { name: 'On your phone' }) });
+    await expect(card.getByText("Scan this code with your phone's camera to open Factory. Sign in, then press Notify me when work finishes.", { exact: true })).toBeVisible();
+    const code = card.getByRole('img', { name: 'QR code that opens Factory on your phone' });
+    await expect(code).toBeVisible();
+
+    // The drawn cells match the code for the address and nothing else, so no token or secret is in it.
+    expect(await code.locator('path').getAttribute('d')).toBe(qrPath(phoneAddress));
+    expect(phoneAddress).not.toContain(fixture.token);
+
+    await expect(card.getByText('Or open this address on your phone:', { exact: true })).toBeVisible();
+    await expect(card.getByText(phoneAddress, { exact: true })).toBeVisible();
+    await card.getByRole('button', { name: 'Copy address' }).click();
+    await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(phoneAddress);
+
+    await page.setViewportSize({ width: 360, height: 780 });
+    await checkLayout(page, 'secure-address-qr', 360);
+    const box = await code.boundingBox();
+    expect(box && box.width >= 160 && box.x >= 0 && box.x + box.width <= 360).toBe(true);
+
+    // Two pictures of the card for review: 1280 light and 390 dark.
+    const dir = process.env.PHONE_QR_SHOTS_DIR || join(testInfo.outputDir, 'phone-qr');
+    await mkdir(dir, { recursive: true });
+    for (const [width, colorScheme] of [[1280, 'light'], [390, 'dark']] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width, height: 844 });
+      await card.screenshot({ path: join(dir, `phone-qr-${colorScheme}-${width}.png`) });
+    }
   });
 
   test('a secure address with a browser that has no push says the browser is the cause', async ({ page }, testInfo) => {
