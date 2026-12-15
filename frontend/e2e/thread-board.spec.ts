@@ -16,15 +16,40 @@ async function signIn(page: Page, token: string) {
 }
 
 async function addDraft(page: Page, task: string) {
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill(task);
-  await page.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  if (await page.locator('.drafts-tray:not([open])').count()) await page.locator('.drafts-tray summary').click();
 }
 
 const lane = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 
 const firstPage = '**/ui/api/v1/threads?limit=50';
 const olderPage = '**/ui/api/v1/threads?limit=50&cursor=*';
+
+test('C opens New request outside text fields and Escape restores focus', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  const trigger = page.locator('.board-toolbar').getByRole('button', { name: 'New request' });
+  const dialog = page.getByRole('dialog', { name: 'New request' });
+  const search = page.getByLabel('Search requests');
+  await search.press('c');
+  await expect(search).toHaveValue('c');
+  await expect(dialog).toBeHidden();
+  await trigger.press('c');
+  const task = dialog.getByLabel('Task', { exact: true });
+  await expect(task).toBeFocused();
+  await task.pressSequentially('Check links');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(task).toHaveValue('Check links');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(trigger).toBeFocused();
+});
 
 test('owned pagination opens real older Threads, retains them on polling, and resets on Refresh', async ({ page }) => {
   const { url, submitterToken } = await fixture();
@@ -95,8 +120,8 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
     await expect(ticket).toBeVisible();
     const anotherTab = await context.newPage();
     await anotherTab.goto(url);
-    await expect(lane(anotherTab, 'Drafts')).toBeVisible();
-    await expect(lane(anotherTab, 'Drafts')).not.toContainText(task);
+    await expect(anotherTab.locator('#board-new-request')).toBeVisible();
+    await expect(anotherTab.locator('.drafts-tray')).toHaveCount(0);
     await anotherTab.close();
     await ticket.dragTo(lane(page, 'Finished'));
     await ticket.dragTo(page.getByRole('heading', { name: 'Work', exact: true }));
@@ -121,15 +146,14 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
   expect(writes[1]).toEqual(writes[0]);
   await expect(page.locator('.thread-job')).toHaveCount(1);
   await page.reload();
-  await expect(drafts).toBeVisible();
+  await page.locator('.drafts-tray summary').click();
   // Unsent drafts survive a reload of this tab.
   await expect(drafts).toContainText(otherTask);
   await addDraft(page, 'Clear this draft at sign-out.');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
-  await expect(drafts).toBeVisible();
-  await expect(drafts).not.toContainText('Clear this draft at sign-out.');
-  await expect(drafts).not.toContainText(otherTask);
+  await expect(page.locator('#board-new-request')).toBeVisible();
+  await expect(page.locator('.drafts-tray')).toHaveCount(0);
   expect(writes).toHaveLength(2);
 });
 
@@ -218,16 +242,17 @@ test('a replaced account session does not retain the old tab draft', async ({ pa
   await expect(page.getByText(draftTask)).toHaveCount(0);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
-  await expect(lane(page, 'Drafts')).toBeVisible();
-  await expect(lane(page, 'Drafts')).not.toContainText(draftTask);
+  await expect(page.locator('#board-new-request')).toBeVisible();
+  await expect(page.locator('.drafts-tray')).toHaveCount(0);
 });
 
 test('draft field borders contrast with the field and surrounding form', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   for (const name of ['Project', 'Task']) {
-    const ratio = await lane(page, 'Drafts').getByLabel(name, { exact: true }).evaluate((field) => {
+    const ratio = await page.getByRole('dialog').getByLabel(name, { exact: true }).evaluate((field) => {
       function luminance(color: string) {
         const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
           const value = Number(channel) / 255;
@@ -237,7 +262,7 @@ test('draft field borders contrast with the field and surrounding form', async (
       }
       const style = getComputedStyle(field);
       const border = luminance(style.borderTopColor);
-      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('form')!).backgroundColor];
+      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('dialog')!).backgroundColor];
       return Math.min(...backgrounds.map((color) => {
         const background = luminance(color);
         return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
@@ -312,6 +337,7 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await expect(workTicket).toHaveCount(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   const task = page.getByLabel('Task', { exact: true });
   await task.focus();
   status = 'in_progress';

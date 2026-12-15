@@ -262,7 +262,7 @@
       "post": {
         "operationId": "createRequestTemplate",
         "summary": "Save a request as a template",
-        "description": "Creates a template for a project the caller can submit to. The name is 1 to 80 characters. The task uses the same limit as a request task. An empty agent means Automatic. Only named submitters and named operators can create templates; the legacy shared credential cannot.",
+        "description": "Creates a template for a project the caller can submit to. The name is 1 to 80 characters. The task uses the same limit as a request task. An empty agent means any available agent. Only named submitters and named operators can create templates; the legacy shared credential cannot.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RequestTemplateInput" } } } },
         "responses": {
@@ -1751,11 +1751,11 @@
         "type": "string",
         "maxLength": 64,
         "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$",
-        "description": "Optional name of the agent that should run this request, as listed in the session's agents. Omit the field, or send an empty string, to choose Automatic and let Factory choose. A name the Controller does not know is refused with 400 invalid_request, and the message lists the choices; a server with no agents refuses any name. A known agent that no Worker has ready leaves the request queued with a reason."
+        "description": "Optional name of the agent that should run this request, as listed in the session's agents. Omit the field, or send an empty string, to let Factory choose any available agent. A name the Controller does not know is refused with 400 invalid_request, and the message lists the choices; a server with no agents refuses any name. A known agent that no Worker has ready leaves the request queued with a reason."
       },
       "FollowupAgentName": {
         "allOf": [ { "$ref": "#/components/schemas/AgentName" } ],
-        "description": "Follow-ups only. Omit the field to keep the agent the Thread's latest explicit choice named. Send an empty string to choose Automatic for this follow-up and clear the choice. If the inherited agent is no longer known, the follow-up runs as Automatic. An explicit unknown name is refused with 400 invalid_request."
+        "description": "Follow-ups only. Omit the field to keep the agent the Thread's latest explicit choice named. Send an empty string to allow any available agent for this follow-up and clear the choice. If the inherited agent is no longer known, the follow-up runs on any available agent. An explicit unknown name is refused with 400 invalid_request."
       },
       "AddThreadJobRequest": {
         "type": "object",
@@ -1976,7 +1976,7 @@
           "project": { "type": "string", "maxLength": 64, "description": "Project alias the template belongs to. Fixed after creation." },
           "name": { "type": "string", "minLength": 1, "maxLength": 80, "description": "Name shown in the picker. Trimmed; 1 to 80 characters." },
           "task": { "type": "string", "minLength": 1, "description": "Request wording. Same limit as a request task." },
-          "agent": { "type": "string", "description": "Agent name to use, or an empty string for Automatic." }
+          "agent": { "type": "string", "description": "Agent name to use, or an empty string for any available agent." }
         }
       },
       "RequestTemplateResponse": {
@@ -1987,7 +1987,7 @@
           "project": { "type": "string" },
           "name": { "type": "string" },
           "task": { "type": "string" },
-          "agent": { "type": "string", "description": "Empty means Automatic." },
+          "agent": { "type": "string", "description": "Empty means any available agent." },
           "can_edit": { "type": "boolean", "description": "True for the creator and for operators." },
           "created_by": { "type": "string", "description": "Returned only to the creator and to operators." },
           "created_at": { "type": "string", "format": "date-time" },

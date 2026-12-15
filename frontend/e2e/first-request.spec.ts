@@ -120,10 +120,12 @@ test('a draft card for the practice project names it in plain words', async ({ p
   await mockAISetup(page, { ready: true, repositories: ['local', 'fixture'] });
   await mockRequests(page);
   await signIn(page, token);
-  const form = page.getByRole('form', { name: 'New draft' });
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  const form = page.getByRole('dialog', { name: 'New request' });
   await form.getByLabel('Project', { exact: true }).selectOption('local');
   await form.getByLabel('Task', { exact: true }).fill('Draft for the practice project');
-  await form.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await form.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.locator('.drafts-tray summary').click();
   const card = page.locator('.draft-ticket').filter({ hasText: 'Draft for the practice project' });
   await expect(card.getByText(projectLine, { exact: true })).toBeVisible();
   await expect(card.getByText('Project: local', { exact: true })).toHaveCount(0);
@@ -200,7 +202,7 @@ test('without the practice project there is no offer', async ({ page }) => {
   await mockAISetup(page, { ready: true, repositories: ['fixture'] });
   await mockRequests(page);
   await signIn(page, token);
-  await expect(page.getByRole('region', { name: 'Drafts' })).toBeVisible();
+  await expect(page.locator('#board-new-request')).toBeVisible();
   await expect(page.getByRole('button', { name: sendButton, exact: true })).toHaveCount(0);
   await visitPage(page, 'Settings');
   await expect(page.getByText(/^Factory's helper: connected\./)).toBeVisible();
@@ -212,7 +214,7 @@ test('a teammate is never offered a first request', async ({ page }) => {
   await mockAISetup(page, { ready: true, repositories: ['local'] });
   await mockRequests(page);
   await signIn(page, submitterToken, 'Inbox');
-  await expect(page.getByRole('region', { name: 'Drafts' })).toBeVisible();
+  await expect(page.locator('#board-new-request')).toBeVisible();
   await expect(page.getByRole('button', { name: sendButton, exact: true })).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
 });

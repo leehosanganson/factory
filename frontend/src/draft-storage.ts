@@ -1,10 +1,8 @@
 import type { ThreadRequest } from './thread-board';
 
-// Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
-// project alias, the task text, and the request key that lets a retry reuse one admission
-// are stored; no secret field is ever written here. Storage can be missing (private mode,
-// blocked site data, full quota), so every access is guarded and a failure is silent.
-export type StoredDraft = { key: string; requestKey: string; request: ThreadRequest };
+// Unsent text stays in this tab's sessionStorage so a reload does not lose it. Storage may be
+// unavailable (private mode, blocked site data, full quota), so every access is guarded.
+export type StoredDraft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string };
 
 const draftsKey = 'factory.drafts.v1';
 const composeKey = 'factory.compose.v1';
@@ -24,7 +22,8 @@ function write(key: string, value: string) {
 function isDraft(value: unknown): value is StoredDraft {
   if (!value || typeof value !== 'object') return false;
   const row = value as Partial<StoredDraft>;
-  return typeof row.key === 'string' && typeof row.requestKey === 'string' && !!row.request && typeof row.request.repository === 'string' && typeof row.request.task === 'string';
+  return typeof row.key === 'string' && typeof row.requestKey === 'string' && !!row.request && typeof row.request.repository === 'string' && typeof row.request.task === 'string'
+    && (row.goalID === undefined || typeof row.goalID === 'string');
 }
 
 export function loadDrafts(): StoredDraft[] {
@@ -37,7 +36,7 @@ export function loadDrafts(): StoredDraft[] {
 }
 
 export function saveDrafts(drafts: StoredDraft[]) {
-  write(draftsKey, drafts.length ? JSON.stringify(drafts.map(({ key, requestKey, request }) => ({ key, requestKey, request }))) : '');
+  write(draftsKey, drafts.length ? JSON.stringify(drafts.map(({ key, requestKey, request, goalID }) => ({ key, requestKey, request, goalID }))) : '');
 }
 
 export function loadCompose(): string {
