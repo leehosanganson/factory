@@ -12,6 +12,9 @@ func FuzzValidName(f *testing.F) {
 	for _, name := range []string{"house", "plan-2", "", "..", "../house", "/house", `a\b`, "a\x00b", "a\nb"} {
 		f.Add(name)
 	}
+	if !ValidName("house") {
+		f.Fatal("no seed name is valid, so the fuzz check would pass without checking anything")
+	}
 	f.Fuzz(func(t *testing.T, name string) {
 		if ValidName(name) {
 			checkSafeRelativePath(t, name)
@@ -25,6 +28,9 @@ func FuzzValidPagePath(f *testing.F) {
 		`pages/a\b.md`, "pages/a\x00.md", "pages/a\n.md", "pages//plan.md",
 	} {
 		f.Add(page)
+	}
+	if !ValidPagePath("pages/plan.md") {
+		f.Fatal("no seed page path is valid, so the fuzz check would pass without checking anything")
 	}
 	f.Fuzz(func(t *testing.T, page string) {
 		if ValidPagePath(page) {
