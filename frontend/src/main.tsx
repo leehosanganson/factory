@@ -8,7 +8,7 @@ import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-d
 import { PhoneFold, useNarrowScreen } from './phone-fold';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
-import { GitHubSettings } from './github-settings';
+import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
 import { FirstRunCard } from './first-run-card';
@@ -17,6 +17,7 @@ import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
+import { SetupChecklist, SetupSummary, setupNeeds } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
 import { ChoosePasswordPage } from './choose-password';
@@ -410,13 +411,17 @@ function routeFromHash(hash: string): Route {
   if (hash === '#digest') return 'digest';
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
-  if (hash === '#harness' || hash === '#add-project' || hash === '#github') return 'harness';
+  if (hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github' || hash === '#teammates') return 'harness';
   if (hash === '#notebooks' || hash === '#notebooks/new') return 'notebooks';
   if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations') return 'operations';
   if (hash === '#account') return 'account';
   return 'workbench';
 }
+
+// scrollTargets names the element each setup link scrolls to, in order of preference. GitHub settings without GitHub
+// support have no connection card, so their heading is the fallback.
+const scrollTargets: Record<string, string[]> = { '#setup': ['setup-checklist'], '#ai-model': ['harness-title'], '#add-project': ['add-project'], '#github': ['github-connection', 'github-title'], '#teammates': ['teammates-title'], '#alerts': ['alerts'] };
 
 const landingWaitMs = 1500;
 
@@ -466,10 +471,10 @@ function App() {
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
   }, [refreshReadiness]);
-  // The add-project link opens Settings lower down, so the page scrolls to its project sections once they are drawn.
+  // A link to one setup control opens its page lower down, so the page scrolls to that control once it is drawn.
   useEffect(() => {
-    if (route === 'harness' && window.location.hash === '#add-project') document.getElementById('add-project')?.scrollIntoView({ block: 'start' });
-    if (route === 'harness' && window.location.hash === '#github') document.getElementById('github-connection')?.scrollIntoView({ block: 'start' });
+    const target = (scrollTargets[window.location.hash] ?? []).map((id) => document.getElementById(id)).find(Boolean);
+    target?.scrollIntoView({ block: 'start' });
   }, [route, goalHash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
@@ -517,7 +522,9 @@ function App() {
   const [scheduleRevision, setScheduleRevision] = useState(0);
   const [thread, setThread] = useState<Thread | null>(null);
   // The operator's GitHub, public-link and notebook state decides what an open request's note offers and what the request forms say about where the result goes.
-  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route}|${thread?.id ?? ''}`);
+  // It is read again when GitHub settings connect or disconnect, so the setup checklist on the same page shows the change.
+  const githubVersion = useIntakeStore().version;
+  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route}|${thread?.id ?? ''}|${githubVersion}`);
   // An operator's notebook names are read when a request is opened, so a notebook job is labelled while it runs.
   // Other roles cannot read them and rely on the Worker's limitation once a job has finished.
   const [, setNotebookListVersion] = useState(0);
@@ -1279,6 +1286,7 @@ function App() {
   if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   if (current === 'workbench') return frame(
     <>
+      {session.role === 'operator' && <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])}/>}
       {session.role === 'operator' && readiness}
       {firstRequest}
       {session.role === 'operator' && (
@@ -1763,7 +1771,7 @@ function App() {
         </div>
       </section>
       {/* Notification choices follow the board and the request review, so on a phone the work is not pushed down. */}
-      <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} />
+      <div id="alerts"><NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} /></div>
       <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />
       {session.role === 'submitter' && (
         <section className="panel threads-panel" aria-labelledby="inbox-title">
@@ -1792,6 +1800,7 @@ function App() {
 
   // Each card's key is its own, so React removes every card when the page changes; shared keys left cards behind.
   if (route === 'harness') return frame(<>
+    {session.role === 'operator' && <SetupChecklist key={`setup-${session.csrf}`} csrf={session.csrf || ''} executionReady={session.execution_ready} repositories={session.repositories ?? []} folders={session.folder_projects ?? []} github={projectSource?.github} alertsOn={alerts.enabled}/>}
     <HarnessSettings key={`harness-${session.csrf}`} csrf={session.csrf || ''} onReady={refreshReadiness} />
     {firstRequest && <div className="narrow">{firstRequest}</div>}
     <div id="add-project">
