@@ -260,6 +260,8 @@ type notebookRoute struct {
 	working bool
 	// download is set for the notebook's zip of its pages.
 	download bool
+	// docx is set for one page as a Word file, at download/<page>.docx. file is then the page's .md name.
+	docx bool
 	// sources is set for the list of files in the notebook's sources folder.
 	sources bool
 }
@@ -283,6 +285,8 @@ func parseNotebookRoute(path string) (notebookRoute, bool) {
 		return notebookRoute{name: parts[0]}, true
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "download":
 		return notebookRoute{name: parts[0], download: true}, true
+	case len(parts) == 3 && parts[0] != "" && parts[1] == "download" && strings.HasSuffix(parts[2], ".docx") && parts[2] != ".docx":
+		return notebookRoute{name: parts[0], file: strings.TrimSuffix(parts[2], ".docx") + ".md", docx: true}, true
 	case len(parts) == 2 && parts[0] != "" && parts[1] == "sources":
 		return notebookRoute{name: parts[0], sources: true}, true
 	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
@@ -310,7 +314,7 @@ func notebookRouteAllowed(path, method string) bool {
 		return method == http.MethodGet || method == http.MethodPost
 	case route.working:
 		return method == http.MethodGet
-	case route.download:
+	case route.download || route.docx:
 		return method == http.MethodGet
 	case route.sources:
 		return method == http.MethodGet || method == http.MethodPost
@@ -357,6 +361,14 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 	}
 	if route.download {
 		h.downloadNotebook(w, r, route.name)
+		return
+	}
+	if route.docx {
+		if !projectsfolder.ValidPagePath("pages/" + route.file) {
+			writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrBadPageName.Error())
+			return
+		}
+		h.downloadPageDocx(w, r, route.name, route.file)
 		return
 	}
 	if route.sources && r.Method == http.MethodPost {
