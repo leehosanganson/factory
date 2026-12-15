@@ -1210,11 +1210,12 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		writeError(w, http.StatusBadRequest, "invalid_request", "Web research must be true or false.")
 		return
 	}
-	if request.WebResearch && !h.folders.offersWebResearch(request.Repository) {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Web research is not turned on for any Worker. Ask your administrator.")
-		return
-	}
-	if !h.repositoryAllowed(request.Repository) || (request.WebResearch && h.folderTaken()(request.Repository)) {
+	if request.WebResearch {
+		if message := h.webResearchError(request.Repository); message != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", message)
+			return
+		}
+	} else if !h.repositoryAllowed(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
