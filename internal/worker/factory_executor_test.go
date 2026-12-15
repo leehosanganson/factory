@@ -230,6 +230,26 @@ func TestProviderReconciliationUsesExactGenerationAndLegacyWorkspace(t *testing.
 	})); err != nil {
 		t.Fatalf("legacy reconciliation failed: %v", err)
 	}
+
+	// With a GitLab backend, only a GitLab attempt for the configured project
+	// is looked up.
+	executor.server.Provider.Backend = "gitlab"
+	executor.server.Provider.Repositories = map[string]string{"trusted": "group/sub/widget"}
+	if _, err := executor.ReconcileInterruptedProvider(context.Background(), job, attempt, reconciler); err == nil || calls != 2 {
+		t.Fatalf("GitHub attempt looked up with a GitLab backend: err=%v calls=%d", err, calls)
+	}
+	gitLabAttempt := attempt
+	gitLabAttempt.Provider, gitLabAttempt.Repository = "gitlab", "group/sub/widget"
+	gitLabOutcome := restjobs.ProviderOutcome{Provider: "gitlab", Repository: "group/sub/widget", Number: 4, URL: "https://gitlab.example.com/group/sub/widget/-/merge_requests/4", Branch: attempt.Branch, Commit: commit, State: "open"}
+	outcome, err := executor.ReconcileInterruptedProvider(context.Background(), job, gitLabAttempt, testJobReconciler(func(_ context.Context, request restprovider.PublishRequest) (restprovider.Outcome, error) {
+		if request.Repository != "group/sub/widget" {
+			t.Errorf("GitLab lookup repository = %q", request.Repository)
+		}
+		return restprovider.Outcome{Provider: gitLabOutcome.Provider, Repository: gitLabOutcome.Repository, Number: gitLabOutcome.Number, URL: gitLabOutcome.URL, Branch: gitLabOutcome.Branch, Commit: gitLabOutcome.Commit, State: gitLabOutcome.State}, nil
+	}))
+	if err != nil || outcome != gitLabOutcome {
+		t.Fatalf("GitLab reconciliation = %+v, %v", outcome, err)
+	}
 }
 
 type testJobReconciler func(context.Context, restprovider.PublishRequest) (restprovider.Outcome, error)
