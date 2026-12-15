@@ -1,5 +1,7 @@
 # Embedded REST operator dashboard
 
+On a wider screen, use **Theme** in the top bar to choose **System**, **Light**, or **Dark**. System follows your device’s appearance. The browser remembers your choice on this device. The phone layout does not show Theme yet, so a phone uses System unless a choice was saved earlier in the same browser.
+
 When the server publishes to GitLab, the dashboard shows **Merge request !12** instead of **Pull request #12** and explains that the administrator sets up GitLab publishing in the server configuration.
 
 The REST server can optionally serve an embedded browser dashboard from `/ui/` on the existing API listener; `/` and `/ui` redirect there. It is disabled unless strict server JSON includes `web_ui.enabled: true` and `web_ui.operator_id` naming an enabled named operator. When `web_ui.password_file` is configured, the browser accepts a username and password mapped to that operator or an enabled named submitter; tokens cannot log in through this mode. Existing deployments without this setting retain named-token login for compatibility; the shared legacy key and other named operators cannot log in through the UI.

@@ -32,7 +32,7 @@ async function openTasks(page: Page, width: number) {
 
 test('the Tasks and schedules selects are at least 44px tall on a phone', async ({ page }) => {
   await openTasks(page, 390);
-  const selects = page.locator('select');
+  const selects = page.locator('select:visible');
   expect(await selects.count()).toBeGreaterThan(0);
   for (const select of await selects.all()) {
     const box = await select.boundingBox();
