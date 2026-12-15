@@ -1,0 +1,98 @@
+package restapi
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+type researchClaimStore struct {
+	followupClaimStore
+	notebooks []string
+}
+
+func (s *researchClaimStore) ClaimRemoteAttemptWithWebResearch(_ context.Context, _, _, _ string, _, notebooks []string, _ bool, _ []string, _ []restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
+	s.notebooks = notebooks
+	return s.claim, nil
+}
+
+func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
+	handler, clock := sourcesTestHandlerAt(t, true)
+	const body = `{"repository":"plan","task":"Find examples","web_research":true}`
+	refused := func() {
+		t.Helper()
+		response := postHandOff(handler, body, "unavailable")
+		if response.Code != 400 || !strings.Contains(response.Body.String(), "Web research is not turned on for any Worker. Ask your administrator.") {
+			t.Fatalf("unavailable: %d %s", response.Code, response.Body.String())
+		}
+	}
+	refused()
+	report := folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", WebResearch: true, Projects: []FolderProject{{Name: "plan", State: "ready", Versioned: true, Kind: "notebook"}, {Name: "site", State: "ready", Versioned: true}}}
+	handler.folders.sync(report)
+	other := report
+	other.WorkerID = "worker-two"
+	other.WebResearch = false
+	handler.folders.sync(other)
+	for _, invalid := range []string{strings.Replace(body, "plan", "site", 1), strings.Replace(body, "true", "null", 1), strings.Replace(body, "true", `"yes"`, 1)} {
+		if got := postHandOff(handler, invalid, "bad"); got.Code != 400 {
+			t.Fatalf("%s: %d", invalid, got.Code)
+		}
+	}
+	response := postHandOff(handler, body, "research")
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("submit: %d %s", response.Code, response.Body.String())
+	}
+	manager := handler.manager.(*restjobs.LocalManager)
+	claim, err := manager.ClaimNextAttempt()
+	if err != nil || !claim.Job.Request.WebResearch {
+		t.Fatalf("stored research: %v, %v", claim.Job.Request.WebResearch, err)
+	}
+	claim.Attempt.WorkerID, claim.Attempt.BootID = "worker-one", "boot-one"
+	claim.Attempt.Generation, claim.Attempt.OwnerToken = 1, strings.Repeat("a", 64)
+	other.Projects = []FolderProject{{Name: "other", State: "ready", Versioned: true, Kind: "notebook"}}
+	handler.folders.sync(other)
+	store := &researchClaimStore{followupClaimStore: followupClaimStore{claim: claim}}
+	handler.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store}
+	handler.config.RepositoryAliases = map[string]struct{}{"widget": {}}
+	handler.config.MaxTaskBytes = 4096
+	const claimBody = `{"claim_id":"claim-research","worker_id":"worker-one","boot_id":"boot-one","repositories":["widget"],"thread_sessions":true,"execution_ready":true,"folder_projects":true,"web_research":true}`
+	getClaim := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(claimBody))
+		req.Header.Set("Content-Type", "application/json")
+		result := httptest.NewRecorder()
+		handler.remoteClaim(result, req, store)
+		return result
+	}
+	result := getClaim()
+	if !slices.Equal(store.notebooks, []string{"plan"}) {
+		t.Fatalf("claim research notebooks = %v", store.notebooks)
+	}
+	var got struct {
+		Job remoteJobDTO `json:"job"`
+	}
+	if err := json.Unmarshal(result.Body.Bytes(), &got); err != nil || !got.Job.Request.WebResearch {
+		t.Fatalf("claim: %d %s", result.Code, result.Body.String())
+	}
+	if names := handler.folders.researchNotebooks(report.WorkerID, "another-boot"); len(names) != 0 {
+		t.Fatalf("new boot inherited notebooks: %v", names)
+	}
+	report.WebResearch = false
+	handler.folders.sync(report)
+	refused()
+	if retry := getClaim(); retry.Code != http.StatusOK || retry.Body.String() != result.Body.String() {
+		t.Fatalf("replayed claim changed after readiness loss: %d", retry.Code)
+	}
+	report.WebResearch = true
+	handler.folders.sync(report)
+	*clock = clock.Add(folderReportTTL + time.Second)
+	other.Projects = report.Projects
+	handler.folders.sync(other)
+	refused()
+}

@@ -449,14 +449,14 @@ func (s *PostgresStore) admitAsContext(parent context.Context, key, principalID 
 func (s *PostgresStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return s.claimNextContext(ctx, attemptAware, "", "", "", nil, false, nil, false, nil)
+	return s.claimNextContext(ctx, attemptAware, "", "", "", nil, false, nil, false, nil, nil)
 }
 
 // claimNextContext claims the oldest queued Job this claim may run. A bound claim
 // (harness-aware) passes selections in the Controller's default order and claims
 // only Jobs whose requested agent is among them. The first selection runs Jobs
 // that name no agent. Empty bound selections permit exact replay only.
-func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool, agents []string, bound bool, selections []HarnessSelection) (AttemptClaim, error) {
+func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool, agents []string, bound bool, selections []HarnessSelection, researchNotebooks []string) (AttemptClaim, error) {
 	if ctx == nil {
 		return AttemptClaim{}, ErrInvalidInput
 	}
@@ -477,8 +477,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if threadSessions {
 			capabilities = "\x00thread_sessions\x00" + capabilities
 		}
-		// The agent set is deliberately not part of the capability: a replay returns the saved
-		// assignment, so a ready set that changed since the first claim must not refuse it.
+		// Agent and research readiness filter new jobs only. A retry must recover the saved assignment.
 		repositoryCapabilityHash = fmt.Sprintf("%x", sha256.Sum256([]byte(capabilities)))
 	}
 	var token string
@@ -537,6 +536,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL remote claim")
 		}
 	}
+	if len(researchNotebooks) > 0 && !validRemoteRepositoryAliases(researchNotebooks) {
+		return AttemptClaim{}, ErrInvalidInput
+	}
 	if claimID != "" && bound && len(selections) == 0 {
 		return AttemptClaim{}, ErrNoQueuedJobs
 	}
@@ -578,6 +580,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		// Jobs that name an agent need an agent-aware Worker claim, so the local claim skips them.
 		err = tx.QueryRowContext(ctx, `SELECT j.id, '' FROM factory_jobs j WHERE j.status='queued'
 			AND COALESCE(j.request_json::jsonb->>'agent','')=''
+			AND COALESCE(j.request_json::jsonb->>'web_research','false')='false'
 			AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.thread_sessions)
 			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`).Scan(&id, &requestedAgent)
 	} else {
@@ -585,8 +588,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		err = tx.QueryRowContext(ctx, `SELECT j.id, COALESCE(j.request_json::jsonb->>'agent','') FROM factory_jobs j
 			LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 			LEFT JOIN factory_threads t ON t.id=m.thread_id
-			WHERE j.status='queued' AND j.request_json::jsonb->>'repository'=ANY($1::text[])
-			AND (t.id IS NULL OR t.thread_sessions=$2)
+			WHERE j.status='queued' AND (t.id IS NULL OR t.thread_sessions=$2)
+			AND j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
+				THEN $4::text[] ELSE $1::text[] END)
 			AND (COALESCE(j.request_json::jsonb->>'agent','')='' OR j.request_json::jsonb->>'agent'=ANY($3::text[]))
 			AND NOT EXISTS (
 				SELECT 1 FROM factory_thread_jobs member
@@ -594,7 +598,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 				WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 			)
-			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames)).Scan(&id, &requestedAgent)
+			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(researchNotebooks)).Scan(&id, &requestedAgent)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return AttemptClaim{}, ErrNoQueuedJobs
@@ -720,7 +724,7 @@ func (s *PostgresStore) ClaimNextAttemptForWorker(workerID, bootID string) (Atte
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return s.claimNextContext(ctx, true, workerID, bootID, "", nil, false, nil, false, nil)
+	return s.claimNextContext(ctx, true, workerID, bootID, "", nil, false, nil, false, nil, nil)
 }
 
 // ClaimRemoteAttempt returns the same attempt when claimID is retried while its
@@ -730,12 +734,17 @@ func (s *PostgresStore) ClaimRemoteAttempt(ctx context.Context, claimID, workerI
 	if ctx == nil || !validPostgresOwnerID(claimID) || !validPostgresOwnerID(workerID) || !validPostgresOwnerID(bootID) {
 		return AttemptClaim{}, ErrInvalidInput
 	}
-	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, nil, false, nil)
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, nil, false, nil, nil)
 }
 
 // Empty selections permit exact replay only, never new allocation.
 func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claimID, workerID, bootID string, repositories []string, threadSessions bool, agents []string, selections []HarnessSelection) (AttemptClaim, error) {
-	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, true, selections)
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, true, selections, nil)
+}
+
+// ClaimRemoteAttemptWithWebResearch also allows notebook jobs that need web access before the agent starts.
+func (s *PostgresStore) ClaimRemoteAttemptWithWebResearch(ctx context.Context, claimID, workerID, bootID string, repositories, researchNotebooks []string, threadSessions bool, agents []string, selections []HarnessSelection) (AttemptClaim, error) {
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, true, selections, researchNotebooks)
 }
 
 func (s *PostgresStore) WaitClaim(ctx context.Context) (Snapshot, error) {
@@ -755,7 +764,7 @@ func (s *PostgresStore) waitClaim(ctx context.Context, attempt bool) (AttemptCla
 		if err := ctx.Err(); err != nil {
 			return AttemptClaim{}, err
 		}
-		c, err := s.claimNextContext(ctx, attempt, "", "", "", nil, false, nil, false, nil)
+		c, err := s.claimNextContext(ctx, attempt, "", "", "", nil, false, nil, false, nil, nil)
 		if err == nil {
 			return c, nil
 		}

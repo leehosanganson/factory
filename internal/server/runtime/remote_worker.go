@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -30,6 +31,7 @@ import (
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	"github.com/leehosanganson/factory/internal/webresearch"
 	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkflow "github.com/leehosanganson/factory/internal/workflow"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
@@ -63,7 +65,9 @@ type remoteWorkerClient struct {
 	// gitProjects advertises that this Worker copies public link projects.
 	gitProjects bool
 	// folderProjects advertises that this Worker has the projects folder mounted.
-	folderProjects bool
+	folderProjects      bool
+	research            func(context.Context, string) ([]webresearch.Page, error)
+	webResearchRejected atomic.Bool
 	// folderMu guards folderPublished, results stored in projects for the next folder sync.
 	folderMu        sync.Mutex
 	folderPublished []folderPublished
@@ -97,7 +101,8 @@ type remoteWorkerJob struct {
 			URL              string `json:"url"`
 			Title            string `json:"title"`
 		} `json:"issue_provenance,omitempty"`
-		Sources []string `json:"sources,omitempty"`
+		Sources     []string `json:"sources,omitempty"`
+		WebResearch bool     `json:"web_research,omitempty"`
 	} `json:"request"`
 }
 type remoteWorkerAttempt struct {
@@ -188,7 +193,16 @@ func newRemoteWorkerClient(config restserver.RemoteWorkerConfig, secret []byte) 
 		repositories = append(repositories, alias)
 	}
 	sort.Strings(repositories)
-	return &remoteWorkerClient{baseURL: strings.TrimRight(parsed.String(), "/"), workerID: config.WorkerID, repositories: repositories, threadSessions: threadSessions, harnessRuns: newHarnessRuns(configuredNativeHarnesses(config)), secret: string(secret), client: &http.Client{Timeout: remoteWorkerHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	client := &remoteWorkerClient{baseURL: strings.TrimRight(parsed.String(), "/"), workerID: config.WorkerID, repositories: repositories, threadSessions: threadSessions, harnessRuns: newHarnessRuns(configuredNativeHarnesses(config)), secret: string(secret), client: &http.Client{Timeout: remoteWorkerHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	client.folderProjects = config.ProjectsFolder != ""
+	if client.folderProjects && threadSessions && config.WebResearch.On() {
+		researcher, err := webresearch.New(config.WebResearch, log.Default())
+		if err != nil {
+			return nil, err
+		}
+		client.research = researcher.Research
+	}
+	return client, nil
 }
 
 func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body any, response any) (int, error) {
@@ -281,12 +295,21 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	var claim remoteWorkerClaim
 	sendPresets := !c.checksPresetsRejected.Load()
 	sendSources := c.folderProjects && !c.notebookSourcesRejected.Load()
-	status, err := c.postClaim(ctx, id, sendPresets, sendSources, &claim)
+	sendResearch := c.offersWebResearch()
+	status, err := c.postClaim(ctx, id, sendPresets, sendSources, sendResearch, &claim)
+	if err != nil && sendResearch && status == http.StatusBadRequest {
+		// Keep sources available on Controllers that predate web research.
+		claim = remoteWorkerClaim{}
+		status, err = c.postClaim(ctx, id, sendPresets, sendSources, false, &claim)
+		if err == nil {
+			c.webResearchRejected.Store(true)
+		}
+	}
 	if err != nil && sendSources && status == http.StatusBadRequest {
 		// A Controller from before notebook sources rejects notebook_sources the same way. Retry once
 		// without it; such a Controller never admits a hand-off with sources.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, sendPresets, false, &claim)
+		status, err = c.postClaim(ctx, id, sendPresets, false, false, &claim)
 		if err == nil {
 			c.notebookSourcesRejected.Store(true)
 		}
@@ -295,7 +318,7 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 		// An older Controller decodes claims strictly and rejects checks_presets with a 400 before
 		// it makes any claim. Retry once without the field, and send no presets from now on.
 		claim = remoteWorkerClaim{}
-		status, err = c.postClaim(ctx, id, false, false, &claim)
+		status, err = c.postClaim(ctx, id, false, false, false, &claim)
 		if err == nil {
 			c.checksPresetsRejected.Store(true)
 		}
@@ -312,9 +335,11 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	return c.validateClaim(&claim)
 }
 
-// postClaim sends one claim request. checksPresets and notebookSources control whether the request advertises
-// the checks_presets and notebook_sources capabilities.
-func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources bool, claim *remoteWorkerClaim) (int, error) {
+func (c *remoteWorkerClient) offersWebResearch() bool {
+	return c.folderProjects && c.research != nil && !c.webResearchRejected.Load()
+}
+
+func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPresets, notebookSources, webResearch bool, claim *remoteWorkerClaim) (int, error) {
 	return c.do(ctx, http.MethodPost, "/v1/worker/claims", struct {
 		ClaimID         string    `json:"claim_id"`
 		WorkerID        string    `json:"worker_id"`
@@ -328,7 +353,8 @@ func (c *remoteWorkerClient) postClaim(ctx context.Context, id string, checksPre
 		ReadyAgents     *[]string `json:"ready_agents,omitempty"`
 		ChecksPresets   bool      `json:"checks_presets,omitempty"`
 		NotebookSources bool      `json:"notebook_sources,omitempty"`
-	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources}, claim)
+		WebResearch     bool      `json:"web_research,omitempty"`
+	}{id, c.workerID, c.bootID, c.repositories, c.threadSessions, c.executionReadiness(), c.githubProjects, c.gitProjects, c.folderProjects, c.claimReadyAgents(), checksPresets, notebookSources, webResearch}, claim)
 }
 
 // validateClaim checks a claim the Controller returned.
@@ -648,7 +674,6 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	client.publicationConfig = config.Provider
 	client.githubProjects = servesGitHubProjects(config)
 	client.gitProjects = servesGitHubProjects(config)
-	client.folderProjects = config.ProjectsFolder != ""
 	if config.Provider.Backend == "github" {
 		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
 		if err != nil {
