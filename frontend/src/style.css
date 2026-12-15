@@ -99,6 +99,7 @@ input, progress { accent-color: var(--brand); }
 .menu-drawer .sidebar { height: 100%; padding-top: max(8px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .menu-drawer select.theme { font-size: 1rem; }
 html:has(.menu-drawer[open]) { overflow: hidden; }
+.menu-drawer::backdrop { background: rgb(10 12 16 / .45); }
 html:has(.phone-bar) { scroll-padding-top: calc(60px + env(safe-area-inset-top)); }
 .workbench main { max-width: 1448px; min-width: 0; margin: 32px auto; padding: 0 24px; }
 .workbench .welcome { margin-bottom: 26px; }
