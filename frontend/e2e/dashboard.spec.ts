@@ -984,8 +984,10 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   expect(jobID).toBeTruthy();
   const jobLink = page.locator(`.job-link[title="${jobID}"]`);
   await expect(jobLink).toBeVisible({ timeout: 10_000 });
+  // The real job list names the operator's own request by its task.
+  await expect(jobLink).toHaveText(sourceEditTask);
   await jobLink.click();
-  await expect(page.locator('#detail-title')).toBeVisible();
+  await expect(page.locator('#detail-title')).toHaveText(sourceEditTask);
   await expect(page.getByText('Finished', { exact: true }).last()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByText('Pull request')).toHaveCount(0);
   const detail = page.locator('#detail');
