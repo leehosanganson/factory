@@ -1458,6 +1458,18 @@
       }
     },
     "schemas": {
+      "NotebookSourceListing": {
+        "type": "object",
+        "description": "Dashboard operator only: GET /ui/api/v1/folder/notebooks/{notebook}/sources. Not a bearer-token REST route.",
+        "properties": {
+          "sources": { "type": "array", "items": { "type": "object", "properties": { "file": { "type": "string" }, "size": { "type": "integer" } } } },
+          "skipped": { "type": "array", "items": { "type": "object", "properties": { "file": { "type": "string" }, "problem": { "type": "string" } } } },
+          "truncated": { "type": "boolean" },
+          "folder": { "type": "string" },
+          "uploads": { "type": "boolean" },
+          "web_research": { "type": "boolean", "readOnly": true, "description": "True when a Worker offering web research has a current report listing this notebook as ready. Checked again at Thread admission." }
+        }
+      },
       "HarnessSettings": {
         "type": "object", "additionalProperties": false,
         "required": [ "revision", "provider", "model", "validation", "status", "confirmed" ],
@@ -1723,7 +1735,7 @@
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Operator-configured repository alias; not a URL or filesystem path." },
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
           "agent": { "$ref": "#/components/schemas/AgentName" },
-          "web_research": { "type": "boolean", "description": "Optional for the first hand-off on a ready Projects-folder notebook only. Ask the Worker to search with up to 1024 bytes of the task text. Refused if no Worker offers it. Defaults to false." },
+          "web_research": { "type": "boolean", "description": "Optional for the first hand-off on a ready Projects-folder notebook only. Ask the Worker to search with up to 1024 bytes of the task text. Refused if no Worker offers it. See NotebookSourceListing.web_research for dashboard availability. Defaults to false." },
           "sources": { "type": "array", "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "minLength": 5, "maxLength": 79, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}\\.([Pp][Dd][Ff]|[Tt][Xx][Tt]|[Mm][Dd]|[Cc][Ss][Vv])$" }, "description": "Optional, for a ready notebook in the projects folder only: file names in the notebook's sources/ folder that the agent is given to read and cite. Names that look like secrets are refused. The Worker checks each file again before the agent starts, and a missing or unusable file fails the job." }
         }
       },

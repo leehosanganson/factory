@@ -920,7 +920,7 @@ function SeveralQuestions({ boxText, onUse, onStop }: { boxText: string; onUse: 
 type NotebookSource = { file: string; size: number };
 type SkippedSource = { file: string; problem: string };
 // uploads is set when the Worker that holds the notebook takes files added here.
-type SourceListing = { sources: NotebookSource[]; skipped: SkippedSource[]; truncated: boolean; folder: string; uploads: boolean };
+type SourceListing = { sources: NotebookSource[]; skipped: SkippedSource[]; truncated: boolean; folder: string; uploads: boolean; web_research: boolean };
 // maxSources matches the most sources one hand-off may name, and maxListedSources the most entries a list looks at.
 const maxSources = 10;
 const maxListedSources = 200;
@@ -986,7 +986,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled }: { csrf: string; 
   useEffect(() => {
     let active = true;
     notebookCall<Partial<SourceListing>>(`/${encodeURIComponent(name)}/sources`)
-      .then((value) => { if (active) { setListing({ sources: value.sources ?? [], skipped: value.skipped ?? [], truncated: value.truncated === true, folder: value.folder ?? '', uploads: value.uploads === true }); setFailed(false); } })
+      .then((value) => { if (active) { setListing({ sources: value.sources ?? [], skipped: value.skipped ?? [], truncated: value.truncated === true, folder: value.folder ?? '', uploads: value.uploads === true, web_research: value.web_research === true }); setFailed(false); } })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [name, reload]);
@@ -1062,6 +1062,15 @@ function SourcePicker({ csrf, name, picked, onPick, disabled }: { csrf: string; 
           <p className="muted">{where}</p>
         </details>
       )}
+      {listing?.web_research && (
+        <>
+          <label className="hand-source">
+            <input type="checkbox" name="web_research" disabled={disabled} aria-describedby="web-research-help" />
+            <span className="hand-source-name">Also search the web</span>
+          </label>
+          <p id="web-research-help" className="muted">The Worker searches the web for your request and adds the pages it finds as sources.</p>
+        </>
+      )}
       {full && <p className="muted">You can choose up to {maxSources} sources.</p>}
       {listing && listing.skipped.length > 0 && (
         <div className="hand-sources-skipped">
@@ -1115,10 +1124,14 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
     if (hadHighlight.current && highlight === null) area.current?.focus();
     hadHighlight.current = highlight !== null;
   }, [highlight]);
-  async function submit(event: FormEvent) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const task = highlight ? selectionTask({ instruction, highlight }) : instruction;
-    const body = sources.length ? { repository: name, task, sources } : { repository: name, task };
+    const body = {
+      repository: name, task,
+      ...(sources.length ? { sources } : {}),
+      ...(new FormData(event.currentTarget).has('web_research') ? { web_research: true } : {}),
+    };
     const fingerprint = JSON.stringify(body);
     if (!attempt.current || attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
     const key = attempt.current.key;
@@ -1194,7 +1207,7 @@ const finishedRequestMessage = "This request is finished, so it can't take more 
 // refusalMessage says a refused request in plain words. An invalid request this large is almost always one that is too long.
 function refusalMessage(caught: unknown, task: string): string {
   if (caught instanceof NotebookError && caught.code === 'not_ready') return 'Factory is starting up or busy. Nothing was sent, and your text is kept.';
-  if (caught instanceof NotebookError && caught.code === 'invalid_request' && new TextEncoder().encode(task).length >= tooLongBytes) return tooLongMessage;
+  if (caught instanceof NotebookError && caught.code === 'invalid_request' && caught.message === 'Request is invalid.' && new TextEncoder().encode(task).length >= tooLongBytes) return tooLongMessage;
   if (caught instanceof NotebookError && caught.code === 'thread_closed') return finishedRequestMessage;
   return messageOf(caught);
 }

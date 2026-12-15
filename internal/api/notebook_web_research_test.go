@@ -23,6 +23,32 @@ func (s *researchClaimStore) ClaimRemoteAttemptWithWebResearch(_ context.Context
 	return s.claim, nil
 }
 
+func TestNotebookWebResearchAvailability(t *testing.T) {
+	handler, clock := sourcesTestHandlerAt(t, true)
+	check := func(want bool) {
+		t.Helper()
+		response, _ := historyAnswer(t, handler, http.MethodGet, "/v1/folder/notebooks/plan/sources", "", notebookResultDTO{OK: true, Data: json.RawMessage(`{"sources":[],"web_research":true}`)})
+		var listing struct {
+			WebResearch bool `json:"web_research"`
+		}
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &listing) != nil || listing.WebResearch != want {
+			t.Fatalf("want web_research=%t, got %d %s", want, response.Code, response.Body.String())
+		}
+	}
+	check(false)
+	report := folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two", WebResearch: true, Projects: []FolderProject{{Name: "other", State: "ready", Kind: "notebook"}}}
+	handler.folders.sync(report)
+	check(false)
+	report.Projects[0] = FolderProject{Name: "plan", State: "needs_setup", Kind: "notebook"}
+	handler.folders.sync(report)
+	check(false)
+	report.Projects[0].State = "ready"
+	handler.folders.sync(report)
+	check(true)
+	*clock = clock.Add(folderReportTTL + time.Second)
+	check(false)
+}
+
 func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
 	handler, clock := sourcesTestHandlerAt(t, true)
 	const body = `{"repository":"plan","task":"Find examples","web_research":true}`
