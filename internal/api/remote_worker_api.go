@@ -55,6 +55,7 @@ type remoteClaimRequest struct {
 	// NotebookSources is set by a Worker that copies a hand-off's sources for the agent. A hand-off with
 	// sources is never handed to a Worker without it, which would run the agent without them.
 	NotebookSources bool `json:"notebook_sources,omitempty"`
+	WebResearch     bool `json:"web_research,omitempty"`
 	// ReadyAgents lists the named agents this Worker can run now. Only a
 	// Worker that sends it may claim with an agent selection.
 	ReadyAgents []string `json:"ready_agents,omitempty"`
@@ -165,6 +166,7 @@ type remoteRequestDTO struct {
 	Issue           *int                      `json:"issue,omitempty"`
 	IssueProvenance *remoteIssueProvenanceDTO `json:"issue_provenance,omitempty"`
 	Sources         []string                  `json:"sources,omitempty"`
+	WebResearch     bool                      `json:"web_research,omitempty"`
 }
 
 type remoteIssueProvenanceDTO struct {
@@ -413,7 +415,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var claim restjobs.AttemptClaim
 	var err error
-	if bound, ok := store.(interface {
+	if capable, ok := store.(interface {
+		ClaimRemoteAttemptWithWebResearch(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
+	}); ok && request.FolderProjects && request.WebResearch {
+		claim, err = capable.ClaimRemoteAttemptWithWebResearch(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions, request.ReadyAgents, selections)
+	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
 	}); ok {
 		claim, err = bound.ClaimRemoteAttemptWithHarness(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions, request.ReadyAgents, selections)
@@ -465,7 +471,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
-	if len(claim.Job.Request.Sources) > 0 && !request.NotebookSources {
+	if (len(claim.Job.Request.Sources) > 0 && !request.NotebookSources) || (claim.Job.Request.WebResearch && (!request.WebResearch || folderProject == nil)) {
 		// An older Worker would run the hand-off without its sources, so the job fails here instead.
 		evidence := restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, evidence); err != nil {
@@ -475,7 +481,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	jobRequest := remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: claim.Job.Request.Task, Issue: claim.Job.Request.Issue, Sources: claim.Job.Request.Sources}
+	jobRequest := remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: claim.Job.Request.Task, Issue: claim.Job.Request.Issue, Sources: claim.Job.Request.Sources, WebResearch: claim.Job.Request.WebResearch}
 	if provenance := claim.Job.Request.IssueProvenance; provenance != nil {
 		jobRequest.IssueProvenance = &remoteIssueProvenanceDTO{Tracker: provenance.Tracker, SourceRepository: provenance.SourceRepository, IssueNumber: provenance.IssueNumber, Version: provenance.Version, URL: provenance.URL, Title: provenance.Title}
 	}

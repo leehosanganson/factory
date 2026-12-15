@@ -1,0 +1,64 @@
+package restapi
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
+	handler, clock := sourcesTestHandlerAt(t, true)
+	const body = `{"repository":"plan","task":"Find examples","web_research":true}`
+	refused := func() {
+		t.Helper()
+		response := postHandOff(handler, body, "unavailable")
+		if response.Code != 400 || !strings.Contains(response.Body.String(), "Web research is not turned on for any Worker. Ask your administrator.") {
+			t.Fatalf("unavailable: %d %s", response.Code, response.Body.String())
+		}
+	}
+	refused()
+	report := folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", WebResearch: true, Projects: []FolderProject{{Name: "plan", State: "ready", Versioned: true, Kind: "notebook"}, {Name: "site", State: "ready", Versioned: true}}}
+	handler.folders.sync(report)
+	other := report
+	other.WorkerID = "worker-two"
+	other.WebResearch = false
+	handler.folders.sync(other)
+	for _, invalid := range []string{strings.Replace(body, "plan", "site", 1), strings.Replace(body, "true", "null", 1), strings.Replace(body, "true", `"yes"`, 1)} {
+		if got := postHandOff(handler, invalid, "bad"); got.Code != 400 {
+			t.Fatalf("%s: %d", invalid, got.Code)
+		}
+	}
+	response := postHandOff(handler, body, "research")
+	if response.Code != http.StatusAccepted {
+		t.Fatalf("submit: %d %s", response.Code, response.Body.String())
+	}
+	manager := handler.manager.(*restjobs.LocalManager)
+	claim, err := manager.ClaimNextAttempt()
+	if err != nil || !claim.Job.Request.WebResearch {
+		t.Fatalf("stored research: %v, %v", claim.Job.Request.WebResearch, err)
+	}
+	claim.Attempt.WorkerID, claim.Attempt.BootID = "worker-one", "boot-one"
+	claim.Attempt.Generation, claim.Attempt.OwnerToken = 1, strings.Repeat("a", 64)
+	store := &followupClaimStore{claim: claim}
+	handler.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store}
+	handler.config.RepositoryAliases = map[string]struct{}{"widget": {}}
+	handler.config.MaxTaskBytes = 4096
+	req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim-research","worker_id":"worker-one","boot_id":"boot-one","repositories":["widget"],"thread_sessions":true,"execution_ready":true,"folder_projects":true,"web_research":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	result := httptest.NewRecorder()
+	handler.remoteClaim(result, req, store)
+	var got struct {
+		Job remoteJobDTO `json:"job"`
+	}
+	if err := json.Unmarshal(result.Body.Bytes(), &got); err != nil || !got.Job.Request.WebResearch {
+		t.Fatalf("claim: %d %s", result.Code, result.Body.String())
+	}
+	*clock = clock.Add(folderReportTTL + time.Second)
+	handler.folders.sync(other)
+	refused()
+}

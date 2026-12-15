@@ -79,6 +79,28 @@ type folderRegistry struct {
 	display string
 	// notebookSources is set when the Worker that sent the latest report can give a hand-off its sources.
 	notebookSources bool
+	// Keep each Worker's offer until its next report or expiry, even if another Worker syncs.
+	researchWorkers map[string]researchReport
+}
+
+type researchReport struct {
+	at        time.Time
+	notebooks []string
+}
+
+func (f *folderRegistry) offersWebResearch(name string) bool {
+	if f == nil {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := f.now()
+	for _, report := range f.researchWorkers {
+		if now.Sub(report.at) <= folderReportTTL && slices.Contains(report.notebooks, name) {
+			return true
+		}
+	}
+	return false
 }
 
 var bareFolderName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -203,6 +225,7 @@ type folderSyncRequest struct {
 	Published []folderPublishedDTO `json:"published,omitempty"`
 	// NotebookSources is set by a Worker that copies a hand-off's sources for the agent.
 	NotebookSources bool `json:"notebook_sources,omitempty"`
+	WebResearch     bool `json:"web_research,omitempty"`
 }
 
 // folderPublishedDTO names a job whose result is now a branch in a project.
@@ -242,6 +265,23 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	f.projects = req.Projects
 	f.truncated = req.Truncated
 	f.notebookSources = req.NotebookSources
+	for id, report := range f.researchWorkers {
+		if id == req.WorkerID || now.Sub(report.at) > folderReportTTL {
+			delete(f.researchWorkers, id)
+		}
+	}
+	if req.WebResearch {
+		report := researchReport{at: now}
+		for _, project := range req.Projects {
+			if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) {
+				report.notebooks = append(report.notebooks, project.Name)
+			}
+		}
+		if f.researchWorkers == nil {
+			f.researchWorkers = map[string]researchReport{}
+		}
+		f.researchWorkers[req.WorkerID] = report
+	}
 	for _, published := range req.Published {
 		short := published.JobID[:8]
 		f.recordResultLocked(short, FolderResult{Project: published.Project, Branch: "factory/" + short})

@@ -48,8 +48,7 @@ type RemoteWorkerConfig struct {
 	// only through the model gateway. It is off when nil or not enabled.
 	Sandbox *RemoteSandboxConfig `json:"sandbox,omitempty"`
 	// WebResearch lets the Worker search the web and read result pages
-	// before an agent starts. It is off when nil or not enabled, and it is
-	// not yet used by jobs.
+	// before a notebook agent starts, only when the hand-off asks for it.
 	WebResearch *webresearch.Config `json:"web_research,omitempty"`
 }
 

@@ -63,9 +63,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// Sources are only for the first job of a notebook hand-off; the Controller admits them nowhere else.
 	sources := job.Request.Sources
-	if len(sources) > 0 && (!notebook || combine != nil || followup) {
+	research := job.Request.WebResearch
+	if research && (!config.WebResearch.On() || client.research == nil) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 	}
+	if (len(sources) > 0 || research) && (!notebook || combine != nil || followup) {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
+	}
+	var webSources []string
 	task := job.Request.Task
 	switch {
 	case combine != nil:
@@ -88,10 +93,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			if err := prepareNotebookSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, sources); err != nil {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 			}
+		}
+		if len(sources) > 0 || research {
 			// The copies never outlive the attempt, even when it fails before the agent runs.
 			defer removeNotebookSources(ws.WorktreePath)
 		}
-		task = notebookTaskPrompt(job.ID, task, sources)
+		if research {
+			webSources = client.prepareWebSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, job.ID, task, len(sources) > 0)
+		}
+		task = notebookTaskPrompt(job.ID, task, sources, webSources...)
 	}
 	// A notebook hand-off is a Thread job, but it gets no ask instruction: an answer would have nowhere to go
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
@@ -135,7 +145,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if followup {
 		_ = os.RemoveAll(filepath.Join(ws.WorktreePath, projectsfolder.FollowupDirName))
 	}
-	if len(sources) > 0 {
+	if len(sources) > 0 || research {
 		// The source copies are not part of the result either.
 		removeNotebookSources(ws.WorktreePath)
 	}
@@ -174,6 +184,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
+	}
+	if research && len(webSources) == 0 {
+		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationWebResearchEmpty)
 	}
 	// Changes are computed after checks, so advisory checks have already removed
 	// what they created and the evidence matches the commit.
