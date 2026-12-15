@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -10,7 +11,7 @@ import type { Runtime } from './runtime.js';
 const linkStatus = { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-10T10:00:00Z' };
 const topicPattern = /^https:\/\/ntfy\.sh\/factory-[A-Za-z0-9_-]{22,}$/;
 
-async function openRequests(page: Page, onPost: (body: Record<string, string>) => { status?: number; json: object }, initial = { available: true, configured: false }) {
+async function openNotifications(page: Page, onPost: (body: Record<string, string>) => { status?: number; json: object }, initial = { available: true, configured: false }) {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
@@ -25,7 +26,7 @@ async function openRequests(page: Page, onPost: (body: Record<string, string>) =
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await visitPage(page, 'Notifications');
   return { posted, token: fixture.token };
 }
 
@@ -44,7 +45,7 @@ function acceptSetup(body: Record<string, string>) {
 }
 
 test('one tap saves a random ntfy link, sends a test, and shows the code to scan', async ({ page }) => {
-  const { posted } = await openRequests(page, acceptSetup);
+  const { posted } = await openNotifications(page, acceptSetup);
   const card = phoneCard(page);
   await expect(card.getByRole('button', { name: 'Set up with ntfy.sh' })).toBeVisible();
   await expect(card).toContainText('Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.');
@@ -64,7 +65,7 @@ test('one tap saves a random ntfy link, sends a test, and shows the code to scan
 });
 
 test('each setup gets a new random topic that is not reused', async ({ page }) => {
-  const { posted } = await openRequests(page, acceptSetup);
+  const { posted } = await openNotifications(page, acceptSetup);
   const card = phoneCard(page);
 
   await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
@@ -84,7 +85,7 @@ test('each setup gets a new random topic that is not reused', async ({ page }) =
 
 test('the topic is shown only after setup, not after a reload', async ({ page }) => {
   const status = { available: true, configured: false };
-  const { posted } = await openRequests(page, (body) => {
+  const { posted } = await openNotifications(page, (body) => {
     if (body.action === 'save') Object.assign(status, linkStatus);
     return { json: { ...status } };
   }, status);
@@ -96,7 +97,7 @@ test('the topic is shown only after setup, not after a reload', async ({ page })
   // The session cookie keeps the operator signed in across the reload. The sign-in form
   // shows only until that session is read, so wait for the dashboard rather than typing into it.
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page.getByText('Alerts are on: your phone (ntfy app).', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Change alerts' }).click();
   await expect(phoneCard(page).getByText('Phone alerts are on:', { exact: false })).toBeVisible();
@@ -105,7 +106,7 @@ test('the topic is shown only after setup, not after a reload', async ({ page })
 });
 
 test('the other ways stay reachable: the secure-address note, the paste form, and the how-to button', async ({ page }) => {
-  const { posted } = await openRequests(page, () => ({ json: linkStatus }));
+  const { posted } = await openNotifications(page, () => ({ json: linkStatus }));
   const card = phoneCard(page);
   await expect(card.getByText('This address only works on this computer, so a phone cannot reach it for notifications.', { exact: false })).toBeVisible();
   await expect(card.getByText('Other ways')).toBeVisible();
@@ -121,7 +122,7 @@ test('the other ways stay reachable: the secure-address note, the paste form, an
 });
 
 test('a save that the server refuses says so and shows no code', async ({ page }) => {
-  await openRequests(page, () => ({ status: 500, json: { error: { code: 'phone_alerts_unavailable', message: 'Factory could not save the alert link.' } } }));
+  await openNotifications(page, () => ({ status: 500, json: { error: { code: 'phone_alerts_unavailable', message: 'Factory could not save the alert link.' } } }));
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Factory could not save the alert link.' })).toBeVisible();
@@ -132,7 +133,7 @@ test('a save that the server refuses says so and shows no code', async ({ page }
 test('the one-tap card before and after setup, at both widths and both colour schemes', async ({ page }, testInfo) => {
   const dir = process.env.PHONE_SHOTS_DIR || join(testInfo.outputDir, 'phone');
   await mkdir(dir, { recursive: true });
-  await openRequests(page, acceptSetup);
+  await openNotifications(page, acceptSetup);
   const card = phoneCard(page);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });

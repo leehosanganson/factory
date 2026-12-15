@@ -9,6 +9,7 @@ const icons = {
   digest: 'M3 5h18v15H3z M3 10h18 M8 3v4 M16 3v4',
   operations: 'M3 5l2 2 3-4 M11 5h10 M3 12h3 M11 12h10 M3 19h3 M11 19h10',
   harness: 'M3 6h4m4 0h10 M3 18h10m4 0h4 M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0 M17 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  notifications: 'M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8 M10 20a2.5 2.5 0 0 0 4 0',
   inbox: 'M3 13l3-9h12l3 9v7H3z M3 13h6l1 3h4l1-3h6',
   menu: 'M4 6h16 M4 12h16 M4 18h16',
   plus: 'M4 12h16 M12 4v16',

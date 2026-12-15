@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -8,7 +9,7 @@ import type { Runtime } from './runtime.js';
 // layout. The mocked status reports the service and host of the link that was saved, as the server does.
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string };
 
-async function openRequests(page: Page) {
+async function openNotifications(page: Page) {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
@@ -30,7 +31,7 @@ async function openRequests(page: Page) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await visitPage(page, 'Notifications');
   return posted;
 }
 
@@ -46,7 +47,7 @@ const discordStep = 'In Discord, open the channel\'s settings, choose Integratio
 const keepPrivate = 'Keep the link private. Anyone who has it can post to that channel. Factory stores it encrypted and does not show it again.';
 
 test('the Slack form opens with its lead, its step, the privacy line, and focus on the field', async ({ page }) => {
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Slack', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Slack' });
@@ -58,7 +59,7 @@ test('the Slack form opens with its lead, its step, the privacy line, and focus 
 });
 
 test('the Discord form opens with its own step and label', async ({ page }) => {
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Discord', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Discord' });
@@ -69,7 +70,7 @@ test('the Discord form opens with its own step and label', async ({ page }) => {
 });
 
 test('Cancel closes the form and returns focus to the choice that opened it', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   const button = card.getByRole('button', { name: 'Discord', exact: true });
   await button.click();
@@ -82,17 +83,18 @@ test('Cancel closes the form and returns focus to the choice that opened it', as
 });
 
 test('only one form is open at a time', async ({ page }) => {
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Slack', exact: true }).click();
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await expect(card.getByRole('form', { name: 'Send alerts to Slack' })).toHaveCount(0);
   await expect(card.getByRole('form', { name: 'Use my own ntfy server' })).toBeVisible();
   await expect(card.locator('form')).toHaveCount(1);
+  await expect(card.getByText('Quick setup through the public ntfy.sh service')).toHaveCount(0);
 });
 
 test('an empty webhook field gets a plain message and nothing is saved', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Slack', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Slack' });
@@ -103,7 +105,7 @@ test('an empty webhook field gets a plain message and nothing is saved', async (
 });
 
 test('a Slack webhook link is saved through the same endpoint, then a test is sent, and the panel names Slack', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Slack', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Slack' });
@@ -117,7 +119,7 @@ test('a Slack webhook link is saved through the same endpoint, then a test is se
 });
 
 test('a Discord webhook link is saved through the same endpoint and the panel names Discord', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Discord', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Discord' });
@@ -131,7 +133,7 @@ test('a Discord webhook link is saved through the same endpoint and the panel na
 });
 
 test('a link that is neither a Slack nor a Discord webhook gets the hint, and the hint clears when a webhook is pasted', async ({ page }) => {
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Discord', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Discord' });
@@ -144,7 +146,7 @@ test('a link that is neither a Slack nor a Discord webhook gets the hint, and th
 test('the Slack form, open and with the hint, at both widths and both colour schemes', async ({ page }) => {
   const dir = process.env.PHONE_SHOTS_DIR || join(process.cwd(), '..', '.local', 'alerts-chat-shots');
   await mkdir(dir, { recursive: true });
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });

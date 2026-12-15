@@ -1,9 +1,10 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
 
-// Alerts that already work fold into one line under the board, and Change alerts opens the full choices.
+// Alerts that already work fold into one line on Notifications, and Change alerts opens the full choices.
 // When nothing is set up, or a saved alert has a problem, the full choices show as before. The server's
 // phone alert and browser push routes are mocked, so no message is sent anywhere.
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
@@ -24,7 +25,7 @@ async function browserOn(page: Page) {
   });
 }
 
-async function openRequests(page: Page, initial: Status) {
+async function openNotifications(page: Page, initial: Status) {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
@@ -41,7 +42,7 @@ async function openRequests(page: Page, initial: Status) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await visitPage(page, 'Notifications');
   await loaded;
 }
 
@@ -59,7 +60,7 @@ async function noSidewaysScroll(page: Page) {
 }
 
 test('with nothing set up, the full choices show and stay open after a setup', async ({ page }) => {
-  await openRequests(page, off);
+  await openNotifications(page, off);
   await expect(page.getByRole('heading', { name: 'On this device' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'On your phone' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
@@ -72,7 +73,7 @@ test('with nothing set up, the full choices show and stay open after a setup', a
 });
 
 test('a saved phone link shows one line, and Change alerts opens every control', async ({ page }) => {
-  await openRequests(page, { available: true, configured: true, service: 'slack', host: 'hooks.slack.com', saved_at: '2026-12-15T10:00:00Z' });
+  await openNotifications(page, { available: true, configured: true, service: 'slack', host: 'hooks.slack.com', saved_at: '2026-12-15T10:00:00Z' });
   const line = page.getByText('Alerts are on: your phone (Slack).', { exact: true });
   await expect(line).toBeVisible();
   await expect(page.getByRole('heading', { name: 'On this device' })).toHaveCount(0);
@@ -101,7 +102,7 @@ test('a saved phone link shows one line, and Change alerts opens every control',
 
 test('this browser and a phone link are both named in the line', async ({ page }) => {
   await browserOn(page);
-  await openRequests(page, { available: true, configured: true, service: 'discord', host: 'discord.com', saved_at: '2026-12-15T10:00:00Z' });
+  await openNotifications(page, { available: true, configured: true, service: 'discord', host: 'discord.com', saved_at: '2026-12-15T10:00:00Z' });
   await expect(page.getByText('Alerts are on: this browser and your phone (Discord).', { exact: true })).toBeVisible();
   await changeAlerts(page).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
@@ -110,7 +111,7 @@ test('this browser and a phone link are both named in the line', async ({ page }
 
 test('this browser alone is named, and turning it off keeps the choices open', async ({ page }) => {
   await browserOn(page);
-  await openRequests(page, off);
+  await openNotifications(page, off);
   await expect(page.getByText('Alerts are on: this browser.', { exact: true })).toBeVisible();
   await expect(changeAlerts(page)).toBeVisible();
   // Turning the browser off from the open choices keeps them open, so the person sees the result.
@@ -121,18 +122,18 @@ test('this browser alone is named, and turning it off keeps the choices open', a
 });
 
 test('a saved link whose last alert failed shows the full choices with the problem', async ({ page }) => {
-  await openRequests(page, { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-15T10:00:00Z', last_failure: 'The alert service did not accept the message (HTTP 404).', last_failure_at: '2026-12-15T11:00:00Z' });
+  await openNotifications(page, { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-15T10:00:00Z', last_failure: 'The alert service did not accept the message (HTTP 404).', last_failure_at: '2026-12-15T11:00:00Z' });
   await expect(phoneCard(page).getByText(/The last alert was not sent/)).toBeVisible();
   await expect(changeAlerts(page)).toHaveCount(0);
 });
 
 test('an ntfy link saved before shows as the ntfy app', async ({ page }) => {
-  await openRequests(page, { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-15T10:00:00Z' });
+  await openNotifications(page, { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-15T10:00:00Z' });
   await expect(page.getByText('Alerts are on: your phone (ntfy app).', { exact: true })).toBeVisible();
 });
 
 test('the link privacy warning sits right above the Alert link field and describes it', async ({ page }) => {
-  await openRequests(page, off);
+  await openNotifications(page, off);
   await page.getByRole('button', { name: 'Use a phone app instead' }).click();
   const form = page.getByRole('form', { name: 'Send alerts to your phone or chat' });
   const field = form.getByLabel('Alert link');
@@ -157,7 +158,7 @@ test('the link privacy warning sits right above the Alert link field and describ
 });
 
 test('the public ntfy.sh warning describes the button that chooses it', async ({ page }) => {
-  await openRequests(page, off);
+  await openNotifications(page, off);
   const quick = phoneCard(page).getByRole('button', { name: 'Set up with ntfy.sh' });
   await expect(quick).toHaveAccessibleDescription(publicWarning);
 });
@@ -166,7 +167,7 @@ test.describe('on a narrow touch screen that is not recognised as a phone', () =
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
   test('the browser block is about this device, not this computer', async ({ page }) => {
-    await openRequests(page, off);
+    await openNotifications(page, off);
     await expect(page.getByRole('heading', { name: 'On this device' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'On this computer' })).toHaveCount(0);
     await noSidewaysScroll(page);

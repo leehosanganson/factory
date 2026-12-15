@@ -274,12 +274,12 @@ export function PhoneAlertsChoices({ s }: { s: PhoneAlertsState }) {
       {(Object.keys(choiceNames) as Choice[]).map((name) => <button key={name} className={choice === name ? undefined : 'secondary'} type="button" ref={(element) => { buttons.current[name] = element; }} aria-expanded={choice === name} disabled={s.busy} onClick={() => setChoice(choice === name ? null : name)}>{choiceNames[name]}</button>)}
     </div>
     {choice === 'own' ? <PhoneAlertsOwnServer s={s} onCancel={cancel}/> : choice ? <PhoneAlertsChat key={choice} s={s} kind={choice} onCancel={cancel}/> : null}
-    <div className="phone-alerts-public">
+    {!choice && <div className="phone-alerts-public">
       <p><strong>Quick setup through the public ntfy.sh service</strong></p>
       <p className="phone-alerts-privacy" id="public-ntfy-privacy">Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.</p>
       <p>Factory makes a hard-to-guess link, saves it, and shows a code to scan with the free ntfy app.</p>
       <div className="notify-actions"><button className="secondary" type="button" disabled={s.busy} aria-describedby="public-ntfy-privacy" onClick={() => void s.oneTap()}>Set up with ntfy.sh</button></div>
-    </div>
+    </div>}
   </>;
 }
 
@@ -340,7 +340,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
   </div>;
 }
 
-// PhoneAlertsSetup is the phone app fallback and its form, shown in the row under the cards.
+// PhoneAlertsSetup is the phone app fallback and its form.
 export function PhoneAlertsSetup({ s }: { s: PhoneAlertsState }) {
   const { status, open, busy, note, error, field, setupButton, save, begin, cancel } = s;
   if (!status?.available) return null;

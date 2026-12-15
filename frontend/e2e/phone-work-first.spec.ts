@@ -3,7 +3,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
 
-// On a phone the work comes first: a chosen request's review and answer box sit above the notification choices,
+// On a phone the work comes first: a chosen request's review and answer box sit above the board,
 // the owner and due date editors fold under one line, and the board's filters fold away so the lanes show early.
 // Requests are mocked so the board is full enough to push things down. Sign-in uses the real fixture server.
 const created = '2026-12-10T09:00:00Z';
@@ -85,7 +85,7 @@ test.describe('on a phone', () => {
     expect((await filters.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect(await top(page.locator('[data-lane="work"]'))).toBeLessThan(844 * 1.5);
     expect(await top(page.locator('[data-lane="drafts"]'))).toBeGreaterThan(await top(page.locator('[data-lane="finished"]')));
-    expect(await top(page.locator('[data-lane="finished"]'))).toBeLessThan(await top(page.locator('.notify').first()));
+    await expect(page.locator('.notify')).toHaveCount(0);
     await expectNoSidewaysScroll(page);
 
     await filters.click();
@@ -100,12 +100,12 @@ test.describe('on a phone', () => {
     await expect(page.getByLabel('Task', { exact: true })).toBeInViewport();
   });
 
-  test('a chosen request shows its answer box before the notification choices, with owner and due date on one line', async ({ page }) => {
+  test('a chosen request shows its answer box before the board, with owner and due date on one line', async ({ page }) => {
     await signIn(page);
     await card(page, 'ask-thread').locator('.thread-select').click();
     const answer = review(page).getByRole('button', { name: 'Send answer' });
     await expect(answer).toBeVisible();
-    expect(await top(answer)).toBeLessThan(await top(page.locator('.notify').first()));
+    await expect(page.locator('.notify')).toHaveCount(0);
     expect(await top(review(page))).toBeLessThan(await top(page.locator('.board-toolbar')));
     await expect(review(page).getByText('Owner: No owner yet · Due date: Wed 16 Dec', { exact: true })).toBeVisible();
     await expect(review(page).getByLabel('Change owner')).toBeHidden();

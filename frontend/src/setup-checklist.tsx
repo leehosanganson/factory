@@ -108,7 +108,7 @@ export function SetupChecklist({ csrf, executionReady, repositories, folders, gi
       : { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...githubStep(github) },
     ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: 'Go to teammate settings', ...teamStep(team) }]),
     {
-      key: 'alerts', name: 'Phone alerts', required: false, href: '#alerts', link: 'Go to alerts on Requests',
+      key: 'alerts', name: 'Phone alerts', required: false, href: '#notifications', link: 'Go to Notifications',
       ...(phone.linked ? { state: 'done', detail: 'On. Alerts go to your phone when work finishes or needs your answer.' }
         : alertsOn ? { state: 'done', detail: 'On in this browser. You can also send alerts to your phone.' }
           : !phone.checked ? { state: 'checking', detail: 'Checking your alerts.' }

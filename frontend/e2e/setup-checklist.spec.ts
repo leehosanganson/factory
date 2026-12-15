@@ -143,10 +143,10 @@ test('each step link scrolls to its own control', async ({ page }) => {
     await expect(target()).toBeInViewport();
   }
   await page.evaluate(() => { window.location.hash = '#setup'; });
-  await checklist(page).getByRole('link', { name: 'Go to alerts on Requests', exact: true }).click();
-  await expect(page).toHaveURL(/#alerts$/);
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await expect(page.locator('#alerts .notify')).toBeInViewport();
+  await checklist(page).getByRole('link', { name: 'Go to Notifications', exact: true }).click();
+  await expect(page).toHaveURL(/#notifications$/);
+  await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
+  await expect(page.locator('.notify')).toBeInViewport();
 });
 
 for (const scheme of ['light', 'dark'] as const) {

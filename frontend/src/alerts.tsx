@@ -328,7 +328,7 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
 
   // The code holds only the page address, never a token: the phone signs in on its own.
   return <>
-    <p>Scan this code with your phone's camera to open Factory. Sign in, then press <strong>Notify me when work finishes</strong>.</p>
+    <p>Scan this code with your phone's camera to open Factory. Sign in, open Notifications, then press <strong>Notify me when work finishes</strong>.</p>
     <QrCode text={address} label="QR code that opens Factory on your phone"/>
     <p>Or open this address on your phone:</p>
     <div className="notify-address"><code>{address}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy address'}</button></div>
@@ -350,8 +350,6 @@ function alertsLine(browser: boolean, phone: string) {
   return `Alerts are on: ${parts.join(' and ')}.`;
 }
 
-// NotificationChoices puts this device's browser and the phone side by side, with
-// the phone app setup in a full-width row below them, on phones and computers alike.
 // When alerts already work and nothing needs a look, it shows one line instead, and
 // Change alerts opens the full choices. Once the full choices are shown, they stay
 // open for this visit, so a setup the person starts is not hidden when it succeeds.
@@ -378,7 +376,7 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
   const row = operator ? <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div> : null;
   if (handheld()) return <div className="notify">
     <section className="notify-choice notify-solo" aria-labelledby="notify-phone-device">
-      <h3 id="notify-phone-device" ref={firstHeading} tabIndex={-1}>Notifications</h3>
+      <h2 id="notify-phone-device" ref={firstHeading} tabIndex={-1}>Browser alerts</h2>
       {handheldBody(alerts, s)}
     </section>
     {row}
@@ -388,14 +386,14 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
   return <div className="notify">
     <div className="notify-choices">
       <section className="notify-choice" aria-labelledby="notify-computer">
-        <h3 id="notify-computer" ref={firstHeading} tabIndex={-1}>On this device</h3>
+        <h2 id="notify-computer" ref={firstHeading} tabIndex={-1}>On this device</h2>
         {computerChoice(alerts)}
       </section>
       <section className="notify-choice" aria-labelledby="notify-phone">
-        <h3 id="notify-phone">On your phone</h3>
-        <PhoneChoice s={s} operator={operator}/>
+        <h2 id="notify-phone">On your phone</h2>
+        {(!s.open || s.linked) && <PhoneChoice s={s} operator={operator}/>}
+        {row}
       </section>
     </div>
-    {row}
   </div>;
 }

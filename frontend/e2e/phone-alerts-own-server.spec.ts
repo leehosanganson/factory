@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -10,7 +11,7 @@ type Status = { available: boolean; configured: boolean; service?: string; host?
 
 // reported replaces the host and service the mock returns after a save, to check how
 // the page words a host the server reports as it was written, not normalised.
-async function openRequests(page: Page, reported?: { service: string; host: string }) {
+async function openNotifications(page: Page, reported?: { service: string; host: string }) {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
@@ -30,7 +31,7 @@ async function openRequests(page: Page, reported?: { service: string; host: stri
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await visitPage(page, 'Notifications');
   return posted;
 }
 
@@ -41,7 +42,7 @@ function phoneCard(page: Page): Locator {
 const ownServerLink = /^https:\/\/ntfy\.example\.com\/factory-[A-Za-z0-9_-]{22,}$/;
 
 test('one tap with the public ntfy.sh default keeps the public warning in the card and the saved panel', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await expect(card.getByText('Anyone with the link can read these alerts, so they never name your request or notebook. They only say that work finished, needs your answer, or a dated note is due.')).toBeVisible();
   await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
@@ -52,7 +53,7 @@ test('one tap with the public ntfy.sh default keeps the public warning in the ca
 });
 
 test('own server saves a random link on that host and says messages go through it', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   const form = card.getByRole('form', { name: 'Use my own ntfy server' });
@@ -71,7 +72,7 @@ test('own server saves a random link on that host and says messages go through i
 });
 
 test('an address that is not a plain server address gets a plain error and nothing is saved', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   const form = card.getByRole('form', { name: 'Use my own ntfy server' });
@@ -113,7 +114,7 @@ const savedPrivacy: [string, { service: string; host: string }, string][] = [
 
 for (const [name, reported, expected] of savedPrivacy) {
   test(`the saved panel words the privacy line for ${name}`, async ({ page }) => {
-    await openRequests(page, reported);
+    await openNotifications(page, reported);
     const card = phoneCard(page);
     await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
     await expect(card.getByText('Phone alerts are on:', { exact: false })).toBeVisible();
@@ -122,7 +123,7 @@ for (const [name, reported, expected] of savedPrivacy) {
 }
 
 test('an upper-case own-server address is accepted and saved in lower case', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('HTTPS://NTFY.Example.COM');
@@ -132,7 +133,7 @@ test('an upper-case own-server address is accepted and saved in lower case', asy
 });
 
 test('a trailing dot on ntfy.sh is the public service, so the public warning applies', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://ntfy.sh./');
@@ -144,7 +145,7 @@ test('a trailing dot on ntfy.sh is the public service, so the public warning app
 test('the own-server form open state, empty and with each error, at both widths and both colour schemes', async ({ page }, testInfo) => {
   const dir = process.env.PHONE_SHOTS_DIR || join(testInfo.outputDir, 'phone');
   await mkdir(dir, { recursive: true });
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   const form = card.getByRole('form', { name: 'Use my own ntfy server' });
@@ -175,7 +176,7 @@ test('the own-server form open state, empty and with each error, at both widths 
 test('the one-tap card and the own-server saved panel, at both widths and both colour schemes', async ({ page }, testInfo) => {
   const dir = process.env.PHONE_SHOTS_DIR || join(testInfo.outputDir, 'phone');
   await mkdir(dir, { recursive: true });
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -202,7 +203,7 @@ test('the one-tap card and the own-server saved panel, at both widths and both c
 const privateNetworkLine = 'Your phone must be on the same network as this server, or reach it another way, to get alerts.';
 
 test('a private-address own server says the phone must be on the same network', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://172.25.0.2');
@@ -213,7 +214,7 @@ test('a private-address own server says the phone must be on the same network', 
 });
 
 test('a private named own server keeps its name and says the phone must be on the same network', async ({ page }) => {
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://ntfy.home.internal');
@@ -223,7 +224,7 @@ test('a private named own server keeps its name and says the phone must be on th
 });
 
 test('a public own-server hostname does not say the phone must be on the same network', async ({ page }) => {
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://ntfy.example.com');
@@ -234,7 +235,7 @@ test('a public own-server hostname does not say the phone must be on the same ne
 });
 
 test('after setup, Send a test is the filled primary button and the others are secondary', async ({ page }) => {
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
@@ -256,7 +257,7 @@ test('after setup, Send a test is the filled primary button and the others are s
 test('the own-server saved state, blurred, at both widths and both colour schemes', async ({ page }) => {
   const dir = process.env.PHONE_SHOTS_DIR || join(process.cwd(), '..', '.local', 'alert-clarity-shots');
   await mkdir(dir, { recursive: true });
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'My own ntfy server', exact: true }).click();
   await card.getByLabel('Server address').fill('https://172.25.0.2');

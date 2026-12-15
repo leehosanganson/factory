@@ -410,9 +410,10 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
   return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
 }
 
-type Route = 'workbench' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
+type Route = 'workbench' | 'notifications' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
 
 function routeFromHash(hash: string): Route {
+  if (hash === '#notifications' || hash === '#alerts') return 'notifications';
   if (hash === '#digest') return 'digest';
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
@@ -426,7 +427,7 @@ function routeFromHash(hash: string): Route {
 
 // scrollTargets names the element each setup link scrolls to, in order of preference. GitHub settings without GitHub
 // support have no connection card, so their heading is the fallback.
-const scrollTargets: Record<string, string[]> = { '#setup': ['setup-checklist'], '#ai-model': ['harness-title'], '#add-project': ['add-project'], '#github': ['github-connection', 'github-title'], '#teammates': ['teammates-title'], '#alerts': ['alerts'] };
+const scrollTargets: Record<string, string[]> = { '#setup': ['setup-checklist'], '#ai-model': ['harness-title'], '#add-project': ['add-project'], '#github': ['github-connection', 'github-title'], '#teammates': ['teammates-title'] };
 
 const landingWaitMs = 1500;
 
@@ -624,7 +625,10 @@ function App() {
   const scheduleGeneration = useRef(0);
   const jobRefreshGeneration = useRef(0);
   const scheduleRefreshGeneration = useRef(0);
-  const alerts = useDoneAlerts(threads, (id) => selectThread(id), session.csrf ?? '');
+  const alerts = useDoneAlerts(threads, (id) => {
+    window.location.hash = 'workbench';
+    selectThread(id);
+  }, session.csrf ?? '');
   // "Sent: …" and "Follow-up sent." describe the moment of sending; drop them once that
   // request has moved on and left Work. `since` is the request's update time when the notice
   // appeared, so a request still showing its old finished state does not clear it at once.
@@ -1214,7 +1218,7 @@ function App() {
       </>
     );
 
-  const current: Route = session.role === 'submitter' && route !== 'digest' && route !== 'goals' && route !== 'goal' && route !== 'account' && route !== 'notebooks' && route !== 'notebook' ? 'workbench' : route;
+  const current: Route = session.role === 'submitter' && (route === 'operations' || route === 'harness') ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks' : current;
   const pages: ShellPage[] = session.role === 'submitter'
@@ -1222,6 +1226,7 @@ function App() {
     : notebookFirst
     ? [['notebooks', 'Notebooks'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']]
     : [['workbench', 'Requests'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
+  pages.push(['notifications', 'Notifications']);
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
   const folderNames = session.folder_projects ?? [];
@@ -1255,6 +1260,12 @@ function App() {
     </ProjectSourceContext.Provider>
     </FolderProjectsContext.Provider>
     </ChangeRequestContext.Provider>
+  );
+  if (current === 'notifications') return frame(
+    <section className="panel notifications-page" aria-labelledby="notifications-title">
+      <h1 id="notifications-title">Notifications</h1>
+      <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} />
+    </section>
   );
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<><TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>);
@@ -1747,8 +1758,6 @@ function App() {
           </section>
         </div>
       </section>
-      {/* Notification choices follow the board and the request review, so on a phone the work is not pushed down. */}
-      <div id="alerts"><NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} /></div>
       <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />
       {session.role === 'submitter' && (
         <section className="panel threads-panel" aria-labelledby="inbox-title">
@@ -1776,7 +1785,7 @@ function App() {
   );
 
   // Each card's key is its own, so React removes every card when the page changes; shared keys left cards behind.
-  if (route === 'harness') return frame(<>
+  if (current === 'harness') return frame(<>
     {session.role === 'operator' && <SetupChecklist key={`setup-${session.csrf}`} csrf={session.csrf || ''} executionReady={session.execution_ready} repositories={session.repositories ?? []} folders={session.folder_projects ?? []} github={projectSource?.github} alertsOn={alerts.enabled}/>}
     <HarnessSettings key={`harness-${session.csrf}`} csrf={session.csrf || ''} onReady={refreshReadiness} />
     {firstRequest && <div className="narrow">{firstRequest}</div>}

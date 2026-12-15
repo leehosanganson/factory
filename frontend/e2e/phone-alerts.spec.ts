@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
 // The server is mocked: this checks the words and the requests the page sends.
-async function openWorkbench(page: Page, initial: Status, onPost: (body: Record<string, string>) => { status?: number; json: object }) {
+async function openNotifications(page: Page, initial: Status, onPost: (body: Record<string, string>) => { status?: number; json: object }) {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
@@ -23,7 +24,7 @@ async function openWorkbench(page: Page, initial: Status, onPost: (body: Record<
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await visitPage(page, 'Notifications');
   await loaded;
   return posted;
 }
@@ -37,7 +38,7 @@ test.use({ timezoneId: 'Australia/Sydney' });
 const on: Status = { available: true, configured: true, service: 'ntfy', host: 'ntfy.sh', saved_at: '2026-12-08T10:00:00Z' };
 
 test('an operator saves a phone alert link, gets a test, and can turn it off', async ({ page }, testInfo) => {
-  const posted = await openWorkbench(page, { available: true, configured: false }, (body) => {
+  const posted = await openNotifications(page, { available: true, configured: false }, (body) => {
     if (body.action === 'remove') return { json: { available: true, configured: false } };
     return { json: on };
   });
@@ -57,7 +58,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
   expect(posted[1]).toEqual({ action: 'test' });
   await page.screenshot({ path: testInfo.outputPath('phone-alerts-on.png'), fullPage: false });
   if (shots) {
-    await checkScreen(page, 'reminder-line', { tap: false, scope: '.threads-panel .section-heading', dir: shots, dark: true });
+    await checkScreen(page, 'reminder-line', { tap: false, scope: '.notify-choice[aria-labelledby="notify-computer"]', dir: shots, dark: true });
     await cropScreen(page, page.locator('.phone-alerts-saved'), 'reminder-line', { dir: shots, dark: true });
   }
 
@@ -67,7 +68,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
 });
 
 test('a link that does not work is explained in plain words', async ({ page }) => {
-  await openWorkbench(page, { ...on, service: 'slack', host: 'hooks.slack.com', last_failure: 'The alert service did not accept the message (HTTP 404).', last_failure_at: '2026-12-08T11:00:00Z' }, (body) => {
+  await openNotifications(page, { ...on, service: 'slack', host: 'hooks.slack.com', last_failure: 'The alert service did not accept the message (HTTP 404).', last_failure_at: '2026-12-08T11:00:00Z' }, (body) => {
     if (body.action === 'test') return { status: 502, json: { error: { code: 'phone_alert_failed', message: 'Factory could not reach the alert service.' } } };
     return { status: 400, json: { error: { code: 'invalid_alert_link', message: 'Paste a full link that starts with https:// or http://.' } } };
   });
@@ -83,6 +84,6 @@ test('a link that does not work is explained in plain words', async ({ page }) =
 });
 
 test('phone alerts stay hidden when the server cannot store a link', async ({ page }) => {
-  await openWorkbench(page, { available: false, configured: false }, () => ({ json: {} }));
+  await openNotifications(page, { available: false, configured: false }, () => ({ json: {} }));
   await expect(page.getByRole('button', { name: 'Use a phone app instead' })).toHaveCount(0);
 });

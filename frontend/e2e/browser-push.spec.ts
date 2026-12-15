@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -18,8 +19,8 @@ async function signIn(page: Page) {
   // Let the initial alert preferences load before enabling notifications. Otherwise the new setting can fold the controls away.
   const preferences = page.waitForResponse('**/ui/api/v1/phone-alerts');
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await visitPage(page, 'Notifications');
   await preferences;
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
 
 // The browser's push service cannot be reached from a test, so the page gets a
