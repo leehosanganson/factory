@@ -128,6 +128,16 @@ func publicationRemoteFor(ctx context.Context, repository, clonedRemote, worktre
 	if !ValidRepository(repository) {
 		return "", errors.New("invalid publication repository")
 	}
+	if clonedRemote == "" {
+		clonedRemote = GitHubWebOrigin + "/" + repository + ".git"
+	}
+	return resolvePublicationRemote(ctx, worktree, clonedRemote, func(remote string) bool { return MatchesGitHubRepository(remote, repository) })
+}
+
+// resolvePublicationRemote returns the worktree's single origin push URL when
+// matches accepts it or it equals fallback, and fallback when the worktree has
+// no origin. It refuses any URL rewrite configuration.
+func resolvePublicationRemote(ctx context.Context, worktree, fallback string, matches func(string) bool) (string, error) {
 	if err := rejectURLRewrites(ctx, worktree); err != nil {
 		return "", err
 	}
@@ -143,21 +153,15 @@ func publicationRemoteFor(ctx context.Context, repository, clonedRemote, worktre
 	}
 	// Private workspaces intentionally do not inherit source repository config.
 	if !hasOrigin {
-		if clonedRemote != "" {
-			return clonedRemote, nil
-		}
-		return GitHubWebOrigin + "/" + repository + ".git", nil
+		return fallback, nil
 	}
 	remote, err := gitOutput(ctx, worktree, "remote", "get-url", "--push", "--all", "origin")
 	if err != nil || strings.Count(remote, "\n") != 1 || !strings.HasSuffix(remote, "\n") {
-		return "", errors.New("GitHub branch push remote is ambiguous")
+		return "", errors.New("branch push remote is ambiguous")
 	}
 	remote = strings.TrimSuffix(remote, "\n")
-	if clonedRemote != "" && remote == clonedRemote {
-		return remote, nil
-	}
-	if !MatchesGitHubRepository(remote, repository) {
-		return "", errors.New("GitHub branch push remote does not match the configured repository")
+	if remote != fallback && !matches(remote) {
+		return "", errors.New("branch push remote does not match the configured repository")
 	}
 	return remote, nil
 }
@@ -197,17 +201,28 @@ func gitOutput(ctx context.Context, worktree string, args ...string) (string, er
 }
 
 func gitOutputWithToken(ctx context.Context, worktree, token string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", worktree}, args...)...)
-	cmd.Env = gitProviderEnvironment(os.Environ())
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	var env []string
 	if token != "" {
-		cmd.Env = append(cmd.Env, "FACTORY_GITHUB_TOKEN="+token)
+		env = []string{"FACTORY_GITHUB_TOKEN=" + token}
 	}
-	output, err := cmd.Output()
+	return gitOutputWithEnv(ctx, worktree, env, args...)
+}
+
+// gitOutputWithEnv runs git with the filtered provider environment plus env.
+func gitOutputWithEnv(ctx context.Context, worktree string, env []string, args ...string) (string, error) {
+	output, err := gitProviderCommand(ctx, worktree, env, args...).Output()
 	if err != nil {
 		return "", errors.New("Git operation failed")
 	}
 	return string(output), nil
+}
+
+func gitProviderCommand(ctx context.Context, worktree string, env []string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", worktree}, args...)...)
+	cmd.Env = gitProviderEnvironment(os.Environ())
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	cmd.Env = append(cmd.Env, env...)
+	return cmd
 }
 
 func gitProviderEnvironment(source []string) []string {

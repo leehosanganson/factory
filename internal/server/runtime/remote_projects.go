@@ -32,17 +32,17 @@ var remoteProjectLocks = struct {
 	byAlias map[string]*sync.Mutex
 }{byAlias: map[string]*sync.Mutex{}}
 
-// servesGitHubProjects reports whether this Worker can clone connected projects
-// and publish their changes: it needs a native coding agent, which is the only
-// kind that publishes. Project commits use the connected person's identity from
-// the claim, so the Worker needs no commit identity of its own.
-func servesGitHubProjects(config restserver.RemoteWorkerConfig) bool {
+func (c *remoteWorkerClient) configureProjects(config restserver.RemoteWorkerConfig) {
+	c.publicationConfig = config.Provider
+	c.folderProjects = config.ProjectsFolder != ""
+	// Public Git links require a native agent but never use the publisher.
 	for _, profile := range config.HarnessProfiles {
 		if isNativeAdapter(profile.Adapter) {
-			return true
+			c.gitProjects = true
+			c.githubProjects = config.Provider.Backend != restserver.ProviderBackendGitLab
+			return
 		}
 	}
-	return false
 }
 
 // remoteWorkerGitHubProject is a connected project the Controller assigned with

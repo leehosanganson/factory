@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -13,6 +14,7 @@ import (
 // RemotePublicationPolicy is Controller-selected, never derived from task text.
 // An empty policy records that publication is disabled for this attempt.
 type RemotePublicationPolicy struct {
+	BaseURL    string `json:"base_url,omitempty"`
 	Provider   string `json:"provider,omitempty"`
 	Repository string `json:"repository,omitempty"`
 	BaseBranch string `json:"base_branch,omitempty"`
@@ -59,7 +61,7 @@ func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHan
 	}
 	if result.Outcome != nil {
 		p := result.Outcome
-		if p.Provider != intent.Provider || p.Repository != intent.Repository || p.Commit != intent.Commit || p.Branch != intent.Branch {
+		if !policy.matchesOutcome(*p) || p.Commit != intent.Commit || p.Branch != intent.Branch {
 			return ErrInvalidInput
 		}
 		data, _ := json.Marshal(p)
@@ -79,13 +81,27 @@ func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHan
 	return nil
 }
 
+func (p RemotePublicationPolicy) matchesOutcome(outcome ProviderOutcome) bool {
+	if outcome.Provider != p.Provider || outcome.Repository != p.Repository {
+		return false
+	}
+	return p.Provider != ProviderGitLab || outcome.URL == p.BaseURL+"/"+p.Repository+"/-/merge_requests/"+strconv.Itoa(outcome.Number)
+}
+
 var remotePublicationBranchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
 
 func (p RemotePublicationPolicy) valid() bool {
 	if p == (RemotePublicationPolicy{}) {
 		return true
 	}
-	return p.Provider == "github" && validRepositoryName(p.Repository) && remotePublicationBranchPattern.MatchString(p.BaseBranch) && !strings.Contains(p.BaseBranch, "..") && !strings.Contains(p.BaseBranch, "//") && !strings.HasSuffix(p.BaseBranch, "/")
+	if p.Provider == ProviderGitLab {
+		if !ValidGitLabOrigin(p.BaseURL) {
+			return false
+		}
+	} else if p.BaseURL != "" {
+		return false
+	}
+	return ValidProviderRepository(p.Provider, p.Repository) && remotePublicationBranchPattern.MatchString(p.BaseBranch) && !strings.Contains(p.BaseBranch, "..") && !strings.Contains(p.BaseBranch, "//") && !strings.HasSuffix(p.BaseBranch, "/")
 }
 
 // RecordRemotePublicationCommit derives the target from the saved policy;

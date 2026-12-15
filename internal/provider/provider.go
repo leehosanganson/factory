@@ -53,7 +53,13 @@ func JobBranch(jobID string) string { return "factory/job/" + jobID }
 func JobIDValid(jobID string) bool  { return jobIDPattern.MatchString(jobID) }
 
 func validateRequest(request PublishRequest) error {
-	if !JobIDValid(request.JobID) || !ValidRepository(request.Repository) || !filepath.IsAbs(request.Worktree) || request.Commit == "" || len(request.Commit) > 64 || !validBranchName(request.BaseBranch) || strings.TrimSpace(request.Title) == "" || len(request.Title) > 256 || len(request.Summary) > maxSummaryBytes {
+	return validateRequestFor(request, ValidRepository(request.Repository))
+}
+
+// validateRequestFor checks every request field except the repository, whose
+// format depends on the provider and is reported by repositoryValid.
+func validateRequestFor(request PublishRequest, repositoryValid bool) error {
+	if !JobIDValid(request.JobID) || !repositoryValid || !filepath.IsAbs(request.Worktree) || request.Commit == "" || len(request.Commit) > 64 || !validBranchName(request.BaseBranch) || strings.TrimSpace(request.Title) == "" || len(request.Title) > 256 || len(request.Summary) > maxSummaryBytes {
 		return errors.New("invalid provider publish request")
 	}
 	if request.Branch != "" && request.Branch != JobBranch(request.JobID) {

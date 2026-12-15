@@ -231,8 +231,13 @@ type WorkerCertificatePrincipal struct {
 }
 
 type ProviderConfig struct {
-	Backend      string            `json:"backend,omitempty"`
-	TokenFile    string            `json:"token_file,omitempty"`
+	Backend   string `json:"backend,omitempty"`
+	TokenFile string `json:"token_file,omitempty"`
+	// BaseURL is the GitLab server's HTTPS origin; empty means https://gitlab.com.
+	BaseURL string `json:"base_url,omitempty"`
+	// CAFile is a PEM bundle for a GitLab server signed by a private
+	// certificate authority.
+	CAFile       string            `json:"ca_file,omitempty"`
 	BaseBranch   string            `json:"base_branch,omitempty"`
 	Repositories map[string]string `json:"repositories,omitempty"`
 }
@@ -426,10 +431,13 @@ func (c Config) Validate() error {
 			}
 		}
 	}
-	if c.Provider.Backend != "" && c.Provider.Backend != "github" {
-		return errors.New("provider.backend must be github when configured")
+	if c.Provider.Backend != "" && c.Provider.Backend != ProviderBackendGitHub && c.Provider.Backend != ProviderBackendGitLab {
+		return errors.New("provider.backend must be github or gitlab when configured")
 	}
-	if c.Provider.Backend == "github" {
+	if err := c.Provider.validateServer(); err != nil {
+		return err
+	}
+	if c.Provider.Backend != "" {
 		if !filepath.IsAbs(c.Provider.TokenFile) || strings.TrimSpace(c.Provider.TokenFile) == "" || strings.ContainsRune(c.Provider.TokenFile, 0) {
 			return errors.New("provider.token_file must be an absolute path")
 		}
@@ -440,12 +448,15 @@ func (c Config) Validate() error {
 			return errors.New("provider.repositories must map every configured repository alias")
 		}
 		for alias, repo := range c.Provider.Repositories {
-			if _, ok := c.Repositories[alias]; !ok || !validGitHubRepository(repo) {
+			if _, ok := c.Repositories[alias]; !ok || !c.Provider.validRepository(repo) {
+				if c.Provider.Backend == ProviderBackendGitLab {
+					return errors.New("provider.repositories must map configured aliases to valid GitLab project paths such as group/subgroup/project")
+				}
 				return errors.New("provider.repositories must map configured aliases to valid owner/repository names")
 			}
 		}
 	} else if c.Provider.TokenFile != "" || c.Provider.BaseBranch != "" || len(c.Provider.Repositories) != 0 {
-		return errors.New("provider settings require provider.backend github")
+		return errors.New("provider settings require provider.backend github or gitlab")
 	}
 	if err := validateListenAddress(c.ListenAddress); err != nil {
 		return err
@@ -888,7 +899,7 @@ func configFieldAllowed(parent, key string) bool {
 	case "certificates":
 		fields = map[string]struct{}{"sha256": {}, "principal_id": {}, "enabled": {}}
 	case "provider":
-		if key == "backend" || key == "token_file" || key == "base_branch" {
+		if key == "backend" || key == "token_file" || key == "base_branch" || key == "base_url" || key == "ca_file" {
 			return true
 		}
 		if key == "repositories" {

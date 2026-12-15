@@ -883,7 +883,7 @@ func (s *SQLiteStore) CloseStore() error {
 }
 
 func validateProviderAttempt(attempt ProviderAttempt) error {
-	if attempt.Generation < 0 || attempt.Provider != "github" || !validRepositoryName(attempt.Repository) || attempt.Branch == "" || attempt.Commit == "" || len(attempt.Commit) > 64 {
+	if attempt.Generation < 0 || !ValidProviderRepository(attempt.Provider, attempt.Repository) || attempt.Branch == "" || attempt.Commit == "" || len(attempt.Commit) > 64 {
 		return ErrInvalidInput
 	}
 	return nil
