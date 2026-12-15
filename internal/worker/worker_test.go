@@ -237,8 +237,9 @@ func TestWorkerRejectsUnexpectedProviderOutcomeBeforePersistence(t *testing.T) {
 
 func waitForStatus(t *testing.T, manager restjobs.Store, id string, want restjobs.Status) restjobs.Snapshot {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	// Provider jobs can spend up to 10 seconds in the executor before completion.
+	deadline := time.Now().Add(15 * time.Second)
+	for {
 		job, err := manager.Get(id)
 		if err != nil {
 			t.Fatal(err)
@@ -246,11 +247,11 @@ func waitForStatus(t *testing.T, manager restjobs.Store, id string, want restjob
 		if job.Status == want {
 			return job
 		}
+		if job.Status.Terminal() || time.Now().After(deadline) {
+			t.Fatalf("job status = %q, want %q", job.Status, want)
+		}
 		time.Sleep(time.Millisecond)
 	}
-	job, _ := manager.Get(id)
-	t.Fatalf("job status = %q, want %q", job.Status, want)
-	return restjobs.Snapshot{}
 }
 
 func TestWorkerCountBoundsConcurrentExecutions(t *testing.T) {
