@@ -49,6 +49,23 @@ func TestNotebookWebResearchAvailability(t *testing.T) {
 	check(false)
 }
 
+func TestNotebookWebResearchConflictingRepository(t *testing.T) {
+	handler, _ := sourcesTestHandlerAt(t, true)
+	handler.config.RepositoryAliases["plan"] = struct{}{}
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", WebResearch: true, Projects: []FolderProject{
+		{Name: "plan", State: "ready", Versioned: true, Kind: "notebook"},
+	}})
+	listing, _ := historyAnswer(t, handler, http.MethodGet, "/v1/folder/notebooks/plan/sources", "", notebookResultDTO{OK: true, Data: json.RawMessage(`{"sources":[]}`)})
+	var fields map[string]json.RawMessage
+	if listing.Code != http.StatusOK || json.Unmarshal(listing.Body.Bytes(), &fields) != nil || string(fields["web_research"]) != "false" {
+		t.Fatalf("want web_research=false, got %d %s", listing.Code, listing.Body.String())
+	}
+	response := postHandOff(handler, `{"repository":"plan","task":"Find examples","web_research":true}`, "conflict")
+	if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "Request is invalid.") {
+		t.Fatalf("conflicting repository: %d %s", response.Code, response.Body.String())
+	}
+}
+
 func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
 	handler, clock := sourcesTestHandlerAt(t, true)
 	const body = `{"repository":"plan","task":"Find examples","web_research":true}`

@@ -14,8 +14,8 @@ async function openHandOff(page: Page, available: boolean) {
   const posted: unknown[] = [];
   await page.route('**/ui/api/v1/folder/notebooks**', (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/notebooks')) return route.fulfill({ json: { notebooks: [{ name: 'house', title: 'House' }] } });
-    if (path.endsWith('/sources')) return route.fulfill({ json: { sources: [], skipped: [], folder: 'projects/house/sources', web_research: available } });
+    if (path.endsWith('/notebooks')) return route.fulfill({ json: { notebooks: [{ name: 'house', title: 'House' }, { name: 'garden', title: 'Garden' }] } });
+    if (path.endsWith('/sources')) return route.fulfill({ json: { sources: [], skipped: [], folder: `projects/${path.split('/').at(-2)}/sources`, web_research: available && path.endsWith('/house/sources') } });
     return route.fulfill({ json: { page: { file: 'plan.md', title: 'Kitchen', hash: 'a'.repeat(64) }, content: '# Kitchen' } });
   });
   await page.route('**/ui/api/v1/threads', (route) => {
@@ -40,6 +40,30 @@ async function openHandOff(page: Page, available: boolean) {
 test('a notebook without a research Worker has no web checkbox', async ({ page }) => {
   const { form } = await openHandOff(page, false);
   await expect(form.getByRole('checkbox', { name: label })).toHaveCount(0);
+});
+
+test('canceling or switching notebooks clears the web research choice', async ({ page }) => {
+  const { form, posted } = await openHandOff(page, true);
+  const box = form.getByRole('checkbox', { name: label });
+  const open = page.getByRole('button', { name: 'Hand to an agent', exact: true });
+  await box.check();
+  page.once('dialog', (dialog) => dialog.accept());
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toBeHidden();
+  await open.click();
+  await expect(box).toBeVisible();
+  await expect(box).not.toBeChecked();
+
+  await box.check();
+  await page.evaluate(() => { window.location.hash = '#notebook/garden/plan.md'; });
+  await expect(form).toBeHidden();
+  await open.click();
+  await expect(form.getByText('No files to choose yet.')).toBeVisible();
+  await expect(box).toHaveCount(0);
+  await form.getByLabel('What should the agent do?').fill(task);
+  await form.getByRole('button', { name: 'Send to the agent' }).click();
+  await expect(page.getByRole('region', { name: 'Sent to the agent' })).toBeVisible();
+  expect(posted).toEqual([{ repository: 'garden', task }]);
 });
 
 for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
