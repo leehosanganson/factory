@@ -1215,7 +1215,9 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 			writeError(w, http.StatusBadRequest, "invalid_request", message)
 			return
 		}
-	} else if !h.repositoryAllowed(request.Repository) {
+	}
+	allowed, folder := h.repositoryAdmission(request.Repository)
+	if !allowed {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -1224,7 +1226,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	admit := threadStore.AdmitThreadAs
-	if h.config.RemoteWorkerAPI != nil && (isDashboardSubmitter(r) || h.config.RequireWorkerReadiness) {
+	if h.config.RemoteWorkerAPI != nil && (folder || isDashboardSubmitter(r) || h.config.RequireWorkerReadiness) {
 		sessionStore, ok := threadStore.(interface {
 			AdmitSessionThreadAs(string, string, restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 		})

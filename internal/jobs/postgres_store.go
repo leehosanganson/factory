@@ -449,14 +449,14 @@ func (s *PostgresStore) admitAsContext(parent context.Context, key, principalID 
 func (s *PostgresStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return s.claimNextContext(ctx, attemptAware, "", "", "", nil, false, nil, false, nil, nil)
+	return s.claimNextContext(ctx, attemptAware, "", "", "", nil, false, nil, false, nil, FolderEligibility{})
 }
 
 // claimNextContext claims the oldest queued Job this claim may run. A bound claim
 // (harness-aware) passes selections in the Controller's default order and claims
 // only Jobs whose requested agent is among them. The first selection runs Jobs
 // that name no agent. Empty bound selections permit exact replay only.
-func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool, agents []string, bound bool, selections []HarnessSelection, researchNotebooks []string) (AttemptClaim, error) {
+func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool, workerID, bootID, claimID string, repositories []string, threadSessions bool, agents []string, bound bool, selections []HarnessSelection, folders FolderEligibility) (AttemptClaim, error) {
 	if ctx == nil {
 		return AttemptClaim{}, ErrInvalidInput
 	}
@@ -477,7 +477,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if threadSessions {
 			capabilities = "\x00thread_sessions\x00" + capabilities
 		}
-		// Agent and research readiness filter new jobs only. A retry must recover the saved assignment.
+		// Agent and folder readiness filter new jobs only. A retry must recover the saved assignment.
 		repositoryCapabilityHash = fmt.Sprintf("%x", sha256.Sum256([]byte(capabilities)))
 	}
 	var token string
@@ -536,7 +536,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL remote claim")
 		}
 	}
-	if len(researchNotebooks) > 0 && !validRemoteRepositoryAliases(researchNotebooks) {
+	if len(folders.Names) > 0 {
+		repositories = append(repositories, folders.Names...)
+		if !validRemoteRepositoryAliases(repositories) {
+			return AttemptClaim{}, ErrInvalidInput
+		}
+	}
+	if len(folders.ResearchNotebooks) > 0 && !validRemoteRepositoryAliases(folders.ResearchNotebooks) {
 		return AttemptClaim{}, ErrInvalidInput
 	}
 	if claimID != "" && bound && len(selections) == 0 {
@@ -598,7 +604,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 				WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 			)
-			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(researchNotebooks)).Scan(&id, &requestedAgent)
+			ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks)).Scan(&id, &requestedAgent)
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return AttemptClaim{}, ErrNoQueuedJobs
@@ -724,7 +730,7 @@ func (s *PostgresStore) ClaimNextAttemptForWorker(workerID, bootID string) (Atte
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return s.claimNextContext(ctx, true, workerID, bootID, "", nil, false, nil, false, nil, nil)
+	return s.claimNextContext(ctx, true, workerID, bootID, "", nil, false, nil, false, nil, FolderEligibility{})
 }
 
 // ClaimRemoteAttempt returns the same attempt when claimID is retried while its
@@ -734,17 +740,23 @@ func (s *PostgresStore) ClaimRemoteAttempt(ctx context.Context, claimID, workerI
 	if ctx == nil || !validPostgresOwnerID(claimID) || !validPostgresOwnerID(workerID) || !validPostgresOwnerID(bootID) {
 		return AttemptClaim{}, ErrInvalidInput
 	}
-	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, nil, false, nil, nil)
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, nil, false, nil, FolderEligibility{})
 }
 
 // Empty selections permit exact replay only, never new allocation.
 func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claimID, workerID, bootID string, repositories []string, threadSessions bool, agents []string, selections []HarnessSelection) (AttemptClaim, error) {
-	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, true, selections, nil)
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, true, selections, FolderEligibility{})
 }
 
-// ClaimRemoteAttemptWithWebResearch also allows notebook jobs that need web access before the agent starts.
-func (s *PostgresStore) ClaimRemoteAttemptWithWebResearch(ctx context.Context, claimID, workerID, bootID string, repositories, researchNotebooks []string, threadSessions bool, agents []string, selections []HarnessSelection) (AttemptClaim, error) {
-	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, true, selections, researchNotebooks)
+// FolderEligibility describes the current folder report, not the Worker's fixed capabilities.
+type FolderEligibility struct {
+	Names             []string
+	ResearchNotebooks []string
+}
+
+// ClaimRemoteAttemptWithFolders applies folder readiness only to new assignments.
+func (s *PostgresStore) ClaimRemoteAttemptWithFolders(ctx context.Context, claimID, workerID, bootID string, repositories []string, folders FolderEligibility, threadSessions bool, agents []string, selections []HarnessSelection) (AttemptClaim, error) {
+	return s.claimNextContext(ctx, true, workerID, bootID, claimID, repositories, threadSessions, agents, true, selections, folders)
 }
 
 func (s *PostgresStore) WaitClaim(ctx context.Context) (Snapshot, error) {
@@ -764,7 +776,7 @@ func (s *PostgresStore) waitClaim(ctx context.Context, attempt bool) (AttemptCla
 		if err := ctx.Err(); err != nil {
 			return AttemptClaim{}, err
 		}
-		c, err := s.claimNextContext(ctx, attempt, "", "", "", nil, false, nil, false, nil, nil)
+		c, err := s.claimNextContext(ctx, attempt, "", "", "", nil, false, nil, false, nil, FolderEligibility{})
 		if err == nil {
 			return c, nil
 		}

@@ -75,17 +75,17 @@ func TestPostgresWebResearchRequestAndClaim(t *testing.T) {
 	repos := []string{"widget"}
 	selections := []HarnessSelection{{}}
 	ctx := context.Background()
-	if _, err := store.ClaimRemoteAttemptWithWebResearch(ctx, "claim-before", "worker-one", "boot-one", repos, repos, true, nil, selections); !errors.Is(err, ErrNoQueuedJobs) {
+	if _, err := store.ClaimRemoteAttemptWithFolders(ctx, "claim-before", "worker-one", "boot-one", repos, FolderEligibility{ResearchNotebooks: repos}, true, nil, selections); !errors.Is(err, ErrNoQueuedJobs) {
 		t.Fatalf("empty queue before capability loss: %v", err)
 	}
 	id := checkWebResearchRequest(t, store, store.AdmitSessionThreadAs)
-	if _, err := store.ClaimRemoteAttemptWithWebResearch(ctx, "claim-other", "worker-three", "boot-three", repos, []string{"other"}, true, nil, selections); !errors.Is(err, ErrNoQueuedJobs) {
+	if _, err := store.ClaimRemoteAttemptWithFolders(ctx, "claim-other", "worker-three", "boot-three", repos, FolderEligibility{ResearchNotebooks: []string{"other"}}, true, nil, selections); !errors.Is(err, ErrNoQueuedJobs) {
 		t.Fatalf("claim for another notebook: %v", err)
 	}
 	if _, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-one", "worker-one", "boot-one", repos, true, nil, selections); !errors.Is(err, ErrNoQueuedJobs) {
 		t.Fatalf("claim after losing research capability: %v", err)
 	}
-	claim, err := store.ClaimRemoteAttemptWithWebResearch(ctx, "claim-two", "worker-two", "boot-two", []string{"other"}, repos, true, nil, selections)
+	claim, err := store.ClaimRemoteAttemptWithFolders(ctx, "claim-two", "worker-two", "boot-two", []string{"other"}, FolderEligibility{ResearchNotebooks: repos}, true, nil, selections)
 	if err != nil || claim.Job.ID != id || !claim.Job.Request.WebResearch {
 		t.Fatalf("research claim: id=%s, err=%v", claim.Job.ID, err)
 	}

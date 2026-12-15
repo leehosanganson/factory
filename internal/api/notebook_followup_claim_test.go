@@ -12,6 +12,25 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
+func TestLocalNotebookAPIHandOff(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			handler := sourcesTestHandler(t)
+			if backend == "sqlite" {
+				handler.manager = openRunNowStore(t)
+			}
+			response := principalRequest(handler, http.MethodPost, "/v1/threads", `{"repository":"plan","task":"Draft"}`, namedPrincipalToken("admin"))
+			if response.Code != http.StatusAccepted {
+				t.Fatalf("hand-off: %d %s", response.Code, response.Body.String())
+			}
+			claim, err := handler.manager.ClaimNextAttempt()
+			if err != nil || claim.Job.Request.Repository != "plan" || claim.Job.Request.Task != "Draft" {
+				t.Fatalf("local claim: %+v, %v", claim.Job.Request, err)
+			}
+		})
+	}
+}
+
 // finishFollowupFirst runs the first hand-off of a notebook Thread, records whether it made changes, and
 // admits a follow-up. It returns the follow-up's claim.
 func finishFollowupFirst(t *testing.T, manager *restjobs.LocalManager, key string, changes []restjobs.ChangedFile) (restjobs.AttemptClaim, restjobs.AttemptClaim) {
