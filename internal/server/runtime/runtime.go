@@ -167,27 +167,21 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		}
 	}
 	publisher := options.Publisher
-	if publisher == nil && config.Provider.Backend == "github" && workersEnabled {
-		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
+	if publisher == nil && config.Provider.Backend != "" && workersEnabled {
+		var err error
+		publisher, err = newProviderPublisher(config.Provider)
 		if err != nil {
 			closeLocalStore(store)
 			return err
 		}
-		publisher = restprovider.NewGitHubPublisherWithTokenPush(token.Value(), &http.Client{Timeout: 20 * time.Second}, restprovider.GitPushBranchWithToken)
+	}
+	if publisher != nil && workersEnabled {
 		probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
 		probeErr := publisher.Ping(probeCtx)
 		cancelProbe()
 		if probeErr != nil {
 			closeLocalStore(store)
-			return errors.New("configured GitHub provider is unavailable")
-		}
-	} else if publisher != nil && workersEnabled {
-		probeCtx, cancelProbe := context.WithTimeout(ctx, 5*time.Second)
-		probeErr := publisher.Ping(probeCtx)
-		cancelProbe()
-		if probeErr != nil {
-			closeLocalStore(store)
-			return errors.New("configured GitHub provider is unavailable")
+			return providerUnavailable(config.Provider.Backend)
 		}
 	}
 	manager, ok := store.(restjobs.Manager)
@@ -452,9 +446,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 			return errors.New("configured remote Worker API secret is unavailable")
 		}
 		policies := make(map[string]restjobs.RemotePublicationPolicy)
-		if config.Provider.Backend == "github" {
+		if config.Provider.Backend != "" {
 			for alias, repository := range config.Provider.Repositories {
-				policies[alias] = restjobs.RemotePublicationPolicy{Provider: "github", Repository: repository, BaseBranch: config.Provider.BaseBranch}
+				policies[alias] = restjobs.RemotePublicationPolicy{Provider: config.Provider.Backend, Repository: repository, BaseBranch: config.Provider.BaseBranch}
 			}
 		}
 		remoteWorkerAPI = &restapi.RemoteWorkerAPIConfig{Authenticate: secret.Authenticate, Store: remoteStore, PublicationPolicies: policies}
@@ -493,18 +487,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		// clone them, so they are offered only when the Worker API is on and no
 		// in-process workers would claim them.
 		GitHubProjectsRemote: remoteWorkerAPI != nil && !config.WorkersEnabledValue(),
-		GitHubTokenFile: func() string {
-			if modelKeysFile != "" {
-				return filepath.Join(config.WebUI.SetupDirectory, "github-token.json")
-			}
-			return ""
-		}(),
-		GitHubProjectsFile: func() string {
-			if modelKeysFile != "" {
-				return filepath.Join(config.WebUI.SetupDirectory, "projects.json")
-			}
-			return ""
-		}(),
+		GitHubTokenFile:      connectedGitHubFile(config, modelKeysFile, "github-token.json"),
+		GitHubProjectsFile:   connectedGitHubFile(config, modelKeysFile, "projects.json"),
 		GitLinkProjectsFile: func() string {
 			if config.WebUI.SetupDirectory != "" {
 				return filepath.Join(config.WebUI.SetupDirectory, "git-projects.json")

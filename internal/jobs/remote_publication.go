@@ -85,7 +85,7 @@ func (p RemotePublicationPolicy) valid() bool {
 	if p == (RemotePublicationPolicy{}) {
 		return true
 	}
-	return p.Provider == "github" && validRepositoryName(p.Repository) && remotePublicationBranchPattern.MatchString(p.BaseBranch) && !strings.Contains(p.BaseBranch, "..") && !strings.Contains(p.BaseBranch, "//") && !strings.HasSuffix(p.BaseBranch, "/")
+	return ValidProviderRepository(p.Provider, p.Repository) && remotePublicationBranchPattern.MatchString(p.BaseBranch) && !strings.Contains(p.BaseBranch, "..") && !strings.Contains(p.BaseBranch, "//") && !strings.HasSuffix(p.BaseBranch, "/")
 }
 
 // RecordRemotePublicationCommit derives the target from the saved policy;

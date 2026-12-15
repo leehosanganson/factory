@@ -217,7 +217,7 @@ func (e *FactoryExecutor) ReconcileProvider(ctx context.Context, job restjobs.Sn
 }
 
 func (e *FactoryExecutor) ReconcileInterruptedProvider(ctx context.Context, job restjobs.Snapshot, attempt restjobs.ProviderAttempt, reconciler restprovider.Reconciler) (restjobs.ProviderOutcome, error) {
-	if ctx == nil || ctx.Err() != nil || job.ID == "" || (job.Status != restjobs.StatusFailed && job.Status != restjobs.StatusRunning) || reconciler == nil || attempt.Provider != "github" || attempt.Repository != e.server.Provider.Repositories[job.Request.Repository] || attempt.Branch != restprovider.JobBranch(job.ID) {
+	if ctx == nil || ctx.Err() != nil || job.ID == "" || (job.Status != restjobs.StatusFailed && job.Status != restjobs.StatusRunning) || reconciler == nil || attempt.Provider != e.providerName() || attempt.Repository != e.server.Provider.Repositories[job.Request.Repository] || attempt.Branch != restprovider.JobBranch(job.ID) {
 		return restjobs.ProviderOutcome{}, errExecutionFailed
 	}
 	workspaceManager := e.workspaces[job.Request.Repository]
@@ -397,7 +397,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	}
 	if e.provider != nil {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, NoChecksReason: noChecksReason}
-		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" {
+		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && e.providerName() == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
 		}
 		if e.changedFiles != nil {
@@ -421,7 +421,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		}
 		branch := restprovider.JobBranch(job.ID)
 		repository := e.server.Provider.Repositories[job.Request.Repository]
-		if e.recordProviderAttempt != nil && e.recordProviderAttempt(attempt, restjobs.ProviderAttempt{Generation: attempt.Generation, Provider: "github", Repository: repository, Branch: branch, Commit: commit}) != nil {
+		if e.recordProviderAttempt != nil && e.recordProviderAttempt(attempt, restjobs.ProviderAttempt{Generation: attempt.Generation, Provider: e.providerName(), Repository: repository, Branch: branch, Commit: commit}) != nil {
 			result.Err = errExecutionFailed
 			return result
 		}
@@ -443,6 +443,15 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 
 func (e *FactoryExecutor) progressRecorder() (func(restjobs.AttemptHandle, restjobs.ProgressSummary) error, bool) {
 	return e.progress, e.progress != nil
+}
+
+// providerName is the provider that job branches are published to. A server
+// with no backend set has no publisher, so GitHub is only the fallback name.
+func (e *FactoryExecutor) providerName() string {
+	if e.server.Provider.Backend == restjobs.ProviderGitLab {
+		return restjobs.ProviderGitLab
+	}
+	return restjobs.ProviderGitHub
 }
 
 func validExecutorAttempt(attempt restjobs.AttemptHandle, jobID string) bool {

@@ -1,0 +1,92 @@
+package restserver
+
+import (
+	"crypto/x509"
+	"errors"
+	"io"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+const (
+	ProviderBackendGitHub = restjobs.ProviderGitHub
+	ProviderBackendGitLab = restjobs.ProviderGitLab
+	DefaultGitLabBaseURL  = "https://gitlab.com"
+	providerCAFileLimit   = 1 << 20
+)
+
+// GitLabBaseURL is the configured GitLab origin without a trailing slash, or
+// https://gitlab.com when none is set.
+func (p ProviderConfig) GitLabBaseURL() string {
+	if p.BaseURL == "" {
+		return DefaultGitLabBaseURL
+	}
+	return strings.TrimSuffix(p.BaseURL, "/")
+}
+
+// validateServer checks base_url and ca_file, which only a GitLab backend uses.
+func (p ProviderConfig) validateServer() error {
+	if p.Backend != ProviderBackendGitLab {
+		if p.BaseURL != "" || p.CAFile != "" {
+			return errors.New("provider.base_url and provider.ca_file require provider.backend gitlab")
+		}
+		return nil
+	}
+	if p.BaseURL != "" && !validGitLabBaseURL(p.BaseURL) {
+		return errors.New("provider.base_url must be an HTTPS origin such as https://gitlab.example.com, with no path")
+	}
+	if p.CAFile != "" && (!filepath.IsAbs(p.CAFile) || strings.TrimSpace(p.CAFile) == "" || strings.ContainsRune(p.CAFile, 0)) {
+		return errors.New("provider.ca_file must be an absolute path")
+	}
+	return nil
+}
+
+func (p ProviderConfig) validRepository(repository string) bool {
+	if p.Backend == ProviderBackendGitLab {
+		return restjobs.ValidGitLabProjectPath(repository)
+	}
+	return validGitHubRepository(repository)
+}
+
+// validGitLabBaseURL accepts an HTTPS origin, with an optional trailing slash,
+// and nothing else: no user, path prefix, query or fragment.
+func validGitLabBaseURL(raw string) bool {
+	trimmed := strings.TrimSuffix(raw, "/")
+	parsed, err := url.Parse(trimmed)
+	return err == nil && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil && parsed.Path == "" && parsed.RawQuery == "" && !parsed.ForceQuery && parsed.Fragment == "" && trimmed == "https://"+parsed.Host && !strings.ContainsAny(raw, "\x00\r\n\t ")
+}
+
+// LoadProviderCA returns the system roots plus the certificates in path, a PEM
+// file that must be a regular file no one but its owner can change.
+func LoadProviderCA(path string) (*x509.CertPool, error) {
+	if !filepath.IsAbs(path) {
+		return nil, errors.New("provider CA file path must be absolute")
+	}
+	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, errors.New("open provider CA file")
+	}
+	file := os.NewFile(uintptr(fd), path)
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 {
+		return nil, errors.New("provider CA file must be a regular file that only its owner can change")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, providerCAFileLimit+1))
+	if err != nil || len(data) > providerCAFileLimit {
+		return nil, errors.New("provider CA file is unreadable or too large")
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(data) {
+		return nil, errors.New("provider CA file has no PEM certificate")
+	}
+	return pool, nil
+}

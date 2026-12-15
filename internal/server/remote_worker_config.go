@@ -284,8 +284,11 @@ func (c RemoteWorkerConfig) Validate() error {
 		if strings.TrimSpace(c.CommitName) == "" || strings.TrimSpace(c.CommitEmail) == "" || strings.ContainsAny(c.CommitName+c.CommitEmail, "\x00\r\n") {
 			return errors.New("remote publication requires a human commit identity")
 		}
-		if c.Provider.Backend != "github" || !filepath.IsAbs(c.Provider.TokenFile) || !validBranchName(c.Provider.BaseBranch) || len(c.Provider.Repositories) == 0 {
+		if (c.Provider.Backend != ProviderBackendGitHub && c.Provider.Backend != ProviderBackendGitLab) || !filepath.IsAbs(c.Provider.TokenFile) || !validBranchName(c.Provider.BaseBranch) || len(c.Provider.Repositories) == 0 {
 			return errors.New("invalid remote Worker provider configuration")
+		}
+		if err := c.Provider.validateServer(); err != nil {
+			return errors.New("invalid remote Worker provider configuration: " + err.Error())
 		}
 		for _, profile := range c.HarnessProfiles {
 			if !isPublishableAdapter(profile.Adapter) {
@@ -293,12 +296,12 @@ func (c RemoteWorkerConfig) Validate() error {
 			}
 		}
 		for alias, repository := range c.Provider.Repositories {
-			if _, ok := c.Repositories[alias]; !ok || !validGitHubRepository(repository) {
+			if _, ok := c.Repositories[alias]; !ok || !c.Provider.validRepository(repository) {
 				return errors.New("invalid remote Worker provider repository")
 			}
 		}
-	} else if c.Provider.TokenFile != "" || c.Provider.BaseBranch != "" || len(c.Provider.Repositories) != 0 {
-		return errors.New("provider settings require github backend")
+	} else if c.Provider.TokenFile != "" || c.Provider.BaseBranch != "" || len(c.Provider.Repositories) != 0 || c.Provider.BaseURL != "" || c.Provider.CAFile != "" {
+		return errors.New("provider settings require github or gitlab backend")
 	}
 	if len(supportedRepositories) > 16 {
 		return errors.New("harness_profiles support more than 16 repository aliases")

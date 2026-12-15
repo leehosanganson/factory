@@ -1597,7 +1597,7 @@ func (h *Handler) getProviderRecovery(w http.ResponseWriter, id string) {
 		return
 	}
 	snapshot, attempt := view.Snapshot, view.Attempt
-	if snapshot.Provider != nil || snapshot.Status != restjobs.StatusRunning && snapshot.Status != restjobs.StatusFailed || attempt.Provider != "github" || !safeProviderRepository(attempt.Repository) || len(attempt.Branch) > 256 || attempt.Branch != "factory/job/"+id || !safeProviderCommit(attempt.Commit) || attempt.Generation < 0 {
+	if snapshot.Provider != nil || snapshot.Status != restjobs.StatusRunning && snapshot.Status != restjobs.StatusFailed || !safeAttemptRepository(attempt.Provider, attempt.Repository) || len(attempt.Branch) > 256 || attempt.Branch != "factory/job/"+id || !safeProviderCommit(attempt.Commit) || attempt.Generation < 0 {
 		writeError(w, http.StatusConflict, "provider_recovery_unavailable", "Provider recovery details are unavailable or inapplicable.")
 		return
 	}
@@ -1611,7 +1611,7 @@ func (h *Handler) getProviderRecovery(w http.ResponseWriter, id string) {
 	}
 	if view.Observation != nil {
 		observation := *view.Observation
-		if observation.Outcome.Provider != attempt.Provider || observation.Outcome.Repository != attempt.Repository || observation.Outcome.Branch != attempt.Branch || observation.Outcome.Commit != attempt.Commit || observation.Outcome.Number <= 0 || observation.Outcome.State != "open" || observation.Outcome.URL != fmt.Sprintf("https://github.com/%s/pull/%d", attempt.Repository, observation.Outcome.Number) || observation.ObservedAt.IsZero() {
+		if observation.Outcome.Provider != attempt.Provider || observation.Outcome.Repository != attempt.Repository || observation.Outcome.Branch != attempt.Branch || observation.Outcome.Commit != attempt.Commit || observation.Outcome.Number <= 0 || observation.Outcome.State != "open" || !safeObservedURL(attempt, observation.Outcome) || observation.ObservedAt.IsZero() {
 			writeError(w, http.StatusConflict, "provider_recovery_unavailable", "Provider recovery details are unavailable or inapplicable.")
 			return
 		}
@@ -1621,6 +1621,25 @@ func (h *Handler) getProviderRecovery(w http.ResponseWriter, id string) {
 		}
 	}
 	writeJSON(w, http.StatusOK, response)
+}
+
+func safeAttemptRepository(provider, repository string) bool {
+	switch provider {
+	case restjobs.ProviderGitHub:
+		return safeProviderRepository(repository)
+	case restjobs.ProviderGitLab:
+		return restjobs.ValidGitLabProjectPath(repository)
+	}
+	return false
+}
+
+// safeObservedURL keeps the exact GitHub pull request check and, for GitLab,
+// accepts only the canonical merge request address of the attempt's project.
+func safeObservedURL(attempt restjobs.ProviderAttempt, outcome restjobs.ProviderOutcome) bool {
+	if attempt.Provider == restjobs.ProviderGitHub {
+		return outcome.URL == fmt.Sprintf("https://github.com/%s/pull/%d", attempt.Repository, outcome.Number)
+	}
+	return restjobs.ProviderOutcomeURLMatches(attempt.Provider, attempt.Repository, outcome.Number, outcome.URL)
 }
 
 func safeProviderRepository(value string) bool {

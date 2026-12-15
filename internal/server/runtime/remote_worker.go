@@ -649,13 +649,11 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	client.githubProjects = servesGitHubProjects(config)
 	client.gitProjects = servesGitHubProjects(config)
 	client.folderProjects = config.ProjectsFolder != ""
-	if config.Provider.Backend == "github" {
-		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
-		if err != nil {
-			return err
-		}
-		client.publisher = restprovider.NewGitHubPublisherWithTokenPush(token.Value(), &http.Client{Timeout: 20 * time.Second}, restprovider.GitPushBranchWithToken)
+	publisher, err := newProviderPublisher(config.Provider)
+	if err != nil {
+		return err
 	}
+	client.publisher = publisher
 	return runRemoteWorkerLoop(ctx, config, client)
 }
 
