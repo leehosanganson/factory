@@ -272,9 +272,10 @@ func TestGitPushBranchToGitLabAlternates(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			leak := filepath.Join(t.TempDir(), "token-leak")
 			log := recordGitArgv(t, `case " $* " in
   *' push --porcelain '*) ;;
-  *) test -z "$FACTORY_GITLAB_TOKEN" || exit 1 ;;
+  *) test -z "$FACTORY_GITLAB_TOKEN" || touch '`+leak+`' ;;
 esac`)
 			err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit)
 			if name == "not a directory" {
@@ -286,6 +287,9 @@ esac`)
 			}
 			if _, err := os.Stat(marker); !os.IsNotExist(err) {
 				t.Fatal("alternate credential helper ran")
+			}
+			if _, err := os.Stat(leak); !os.IsNotExist(err) {
+				t.Fatal("token reached a git command other than the push")
 			}
 			if argv, err := os.ReadFile(log); err != nil || strings.Contains(string(argv), gitLabTestToken) {
 				t.Fatal("cannot verify token-free git arguments")
