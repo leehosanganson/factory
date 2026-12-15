@@ -232,7 +232,7 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
                 {detail.pull_requests.map((pull) => (
                   <li key={pull.thread_id + pull.url}>
                     <a className="goal-link" href={pull.url} target="_blank" rel="noreferrer">{pull.title || cr.label(pull.number)}</a>
-                    {pull.title && <span className="muted">#{pull.number}</span>}
+                    {pull.title && <span className="muted">{cr.prefix}{pull.number}</span>}
                   </li>
                 ))}
               </ul>
