@@ -62,6 +62,7 @@ type folderSyncRequest struct {
 	Published []folderPublished `json:"published,omitempty"`
 	// NotebookSources tells the Controller this Worker copies a hand-off's sources for the agent.
 	NotebookSources bool `json:"notebook_sources,omitempty"`
+	WebResearch     bool `json:"web_research,omitempty"`
 }
 
 // folderPublished names a job whose result was stored in a project.
@@ -252,7 +253,16 @@ func runFolderSync(ctx context.Context, config restserver.RemoteWorkerConfig, cl
 func (c *remoteWorkerClient) folderSync(ctx context.Context, request folderSyncRequest) (folderSyncResponse, error) {
 	var response folderSyncResponse
 	request.NotebookSources = !c.notebookSourcesRejected.Load()
+	request.WebResearch = c.offersWebResearch()
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
+	if err != nil && request.WebResearch && status == http.StatusBadRequest {
+		request.WebResearch = false
+		response = folderSyncResponse{}
+		status, err = c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
+		if err == nil {
+			c.webResearchRejected.Store(true)
+		}
+	}
 	if err != nil && request.NotebookSources && status == http.StatusBadRequest {
 		// A Controller from before notebook sources decodes the sync strictly and rejects the field.
 		// Retry once without it, and leave it out from now on.

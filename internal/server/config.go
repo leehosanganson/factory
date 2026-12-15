@@ -81,9 +81,7 @@ type Config struct {
 	WorkersEnabled     *bool                   `json:"workers_enabled,omitempty"`
 	WorkerID           string                  `json:"worker_id,omitempty"`
 	Limits             Limits                  `json:"limits"`
-	// WebResearch lets this server's own workers search the web and read
-	// result pages before an agent starts. It is off when nil or not enabled,
-	// and it is not yet used by jobs.
+	// WebResearch is validated but inactive: only standalone Workers run notebooks.
 	WebResearch *webresearch.Config `json:"web_research,omitempty"`
 }
 

@@ -15,6 +15,11 @@ import (
 // maxQueryBytes caps the search text sent to the search service.
 const maxQueryBytes = 1024
 
+// RequestQuery fits a notebook request into one search without splitting a character.
+func RequestQuery(task string) string {
+	return strings.TrimSpace(capText(strings.TrimSpace(task), maxQueryBytes))
+}
+
 // Search errors have fixed text, so the query and the search URL never reach a log.
 var (
 	errQuery          = errors.New("the search text is empty or too long")

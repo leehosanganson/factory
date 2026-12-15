@@ -142,7 +142,8 @@ type Request struct {
 	// Sources names files in a notebook's sources folder that the agent is given to read and cite.
 	// The Controller checks each name when a notebook hand-off is admitted, and the Worker checks
 	// each file again before the agent starts.
-	Sources []string `json:"sources,omitempty"`
+	Sources     []string `json:"sources,omitempty"`
+	WebResearch bool     `json:"web_research,omitempty"`
 }
 
 // Combine describes a combine job. Result is the job whose changes the job combines,
@@ -274,6 +275,7 @@ const (
 	LimitationNoWebPagesFound = "Factory found no web pages (.html files) in this project."
 	// LimitationNotebookChecksSkipped means the job worked in a notebook, where no project checks apply.
 	LimitationNotebookChecksSkipped = "Factory did not run checks because this is a notebook."
+	LimitationWebResearchEmpty      = "web research found no pages"
 	// LimitationSandboxUnavailable means a sandboxed Worker's Docker host or model gateway failed the job, not the agent.
 	LimitationSandboxUnavailable = "The sandbox or model gateway on the Worker failed, not the agent."
 )
@@ -434,7 +436,7 @@ func namedVerificationCheck(name string) bool {
 
 func knownVerificationLimitation(limitation string) bool {
 	switch limitation {
-	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationSandboxUnavailable:
+	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationWebResearchEmpty, LimitationSandboxUnavailable:
 		return true
 	}
 	return false
@@ -2070,7 +2072,7 @@ func normalizeSources(sources []string) ([]string, bool) {
 }
 
 func sameRequest(a, b Request) bool {
-	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !slices.Equal(a.Sources, b.Sources) {
+	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || a.WebResearch != b.WebResearch || !slices.Equal(a.Sources, b.Sources) {
 		return false
 	}
 	if a.Issue == nil || b.Issue == nil {
