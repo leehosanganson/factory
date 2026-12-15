@@ -1262,7 +1262,7 @@ function App() {
     </ChangeRequestContext.Provider>
   );
   if (current === 'notifications') return frame(
-    <section className="panel" aria-labelledby="notifications-title">
+    <section className="panel notifications-page" aria-labelledby="notifications-title">
       <h1 id="notifications-title">Notifications</h1>
       <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} />
     </section>
