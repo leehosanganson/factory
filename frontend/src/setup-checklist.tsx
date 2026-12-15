@@ -1,3 +1,4 @@
+import { gitLabSetup, useChangeRequest } from './change-request';
 import { useEffect, useState } from 'react';
 import { practiceProject } from './first-request';
 import { usePhoneAlerts } from './phone-alerts';
@@ -58,7 +59,7 @@ function useTeam(csrf: string): Team {
 }
 
 type StepState = 'done' | 'todo' | 'checking' | 'off';
-type Step = { key: string; name: string; required: boolean; state: StepState; detail: string; href: string; link: string };
+type Step = { key: string; name: string; required: boolean; state: StepState; detail: string; href?: string; link?: string };
 const stateWords: Record<StepState, string> = { done: 'Done', todo: 'Not done', checking: 'Checking', off: 'Not available' };
 
 // projectsLine names up to three of the operator's projects, so the step says what is connected.
@@ -87,6 +88,7 @@ function teamStep(team: Team): Pick<Step, 'state' | 'detail'> {
 // link to its control. While a required step is not done, the list is open. When every required step is done, it folds to
 // one line that opens it again. github is the operator's GitHub state, and alertsOn is true when this browser shows Factory's notifications.
 export function SetupChecklist({ csrf, executionReady, repositories, folders, github, alertsOn }: { csrf: string; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
+  const cr = useChangeRequest();
   const team = useTeam(csrf);
   const phone = usePhoneAlerts(csrf, true);
   const projects = ownProjects(repositories);
@@ -102,7 +104,8 @@ export function SetupChecklist({ csrf, executionReady, repositories, folders, gi
       ...(projects.length ? { state: 'done', detail: projectsLine(projects, folders) }
         : { state: 'todo', detail: 'Only the empty practice project is set up. Add a project to work on your own code.' }),
     },
-    { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...githubStep(github) },
+    cr.gitlab ? { key: 'gitlab', name: 'GitLab', required: false, state: 'done', detail: gitLabSetup }
+      : { key: 'github', name: 'GitHub', required: false, href: '#github', link: 'Go to GitHub settings', ...githubStep(github) },
     ...(team.state === 'hidden' ? [] : [{ key: 'teammates', name: 'Teammates', required: false, href: '#teammates', link: 'Go to teammate settings', ...teamStep(team) }]),
     {
       key: 'alerts', name: 'Phone alerts', required: false, href: '#alerts', link: 'Go to alerts on Requests',
@@ -134,7 +137,7 @@ export function SetupChecklist({ csrf, executionReady, repositories, folders, gi
               <span className="setup-step-status">{stateWords[step.state]}</span>
             </p>
             <p className="muted setup-step-detail">{step.detail}</p>
-            <a className="setup-step-link" href={step.href}>{step.link}</a>
+            {step.href && <a className="setup-step-link" href={step.href}>{step.link}</a>}
           </div>
         </li>)}
       </ol>

@@ -102,7 +102,7 @@ func (h *Handler) mustChangePassword(current session) bool {
 func (h *Handler) sessionReply(current session) map[string]any {
 	reply := map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": true, "must_change_password": true}
 	if !h.mustChangePassword(current) {
-		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()}
+		reply = map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "password_login": h.passwordLoginEnabled(), "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()}
 	}
 	if h.accounts != nil {
 		reply["sign_in_providers"] = h.signInProviderNames()
@@ -128,7 +128,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "must_change_password": false, "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
+		writeJSON(w, http.StatusOK, map[string]any{"authenticated": true, "csrf": current.csrf, "role": current.principal.Role, "sign_in_off": true, "must_change_password": false, "provider": h.api.ProviderBackend(), "execution_ready": h.api.CanExecute(), "repositories": h.api.Repositories(), "folder_projects": h.api.FolderProjectNames(), "agents": h.api.AgentChoices()})
 		return
 	}
 	if h.accounts != nil && !open {

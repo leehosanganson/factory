@@ -25,6 +25,8 @@ func (h *Handler) ExecutionReady() bool {
 
 func (h *Handler) CanExecute() bool { return h.executionReady() }
 
+func (h *Handler) ProviderBackend() string { return h.config.ProviderBackend }
+
 // Repositories returns the operator-approved repository aliases and connected
 // GitHub projects in name order.
 func (h *Handler) Repositories() []string {

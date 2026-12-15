@@ -1,3 +1,4 @@
+import { useChangeRequest } from './change-request';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
@@ -61,7 +62,8 @@ const laneHolds = (laneStatus: string | null, status: string) => laneStatus === 
 // CardDelivery says where a finished request's newest change went, like the request page's delivery line. The
 // server sends the pull request and the delivery to the owner only, so a teammate's card shows neither.
 function CardDelivery({ thread }: { thread: Thread }) {
-  if (thread.pull_request && /^https:\/\//.test(thread.pull_request.url)) return <a className="ticket-pr-link" href={thread.pull_request.url} target="_blank" rel="noreferrer noopener">Pull request #{thread.pull_request.number}</a>;
+  const cr = useChangeRequest();
+  if (thread.pull_request && /^https:\/\//.test(thread.pull_request.url)) return <a className="ticket-pr-link" href={thread.pull_request.url} target="_blank" rel="noreferrer noopener">{cr.label(thread.pull_request.number)}</a>;
   if (thread.delivery === 'folder') return <span className="ticket-meta ticket-delivery">Saved in your projects folder</span>;
   if (thread.delivery === 'download') return <span className="ticket-meta ticket-delivery">Ready to download</span>;
   return null;
