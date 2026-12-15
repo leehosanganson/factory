@@ -26,12 +26,31 @@ type dashboardThreadResponse struct {
 	// Delivery says where a finished Thread's newest change went when it has no pull request:
 	// "folder" or "download". Owners only; see threadDelivery.
 	Delivery string `json:"delivery,omitempty"`
-	// Check is "not_checked" or "check_failed" for a finished Thread whose check is not a clean pass; omitted otherwise.
-	Check string `json:"check,omitempty"`
+	// threadCheckFields is the check state of a finished Thread.
+	threadCheckFields
 	// threadOwnerFields names the person responsible for the request. It is a label only.
 	threadOwnerFields
 	// threadDueDateFields is the calendar due date, omitted while none is set.
 	threadDueDateFields
+}
+
+// threadCheckFields carries a finished Thread's check state without check details. Check is
+// "not_checked" or "check_failed" when the check is not a clean pass, and "passed" with
+// CheckCount, the number of checks, when every check passed. Both are omitted otherwise.
+type threadCheckFields struct {
+	Check      string `json:"check,omitempty"`
+	CheckCount int    `json:"check_count,omitempty"`
+}
+
+// threadCheck derives the check state of a Thread from its Jobs, see restjobs.ThreadCheck.
+func threadCheck(jobs []restjobs.Snapshot, status restjobs.ThreadStatus) threadCheckFields {
+	check, count := restjobs.ThreadCheck(jobs, status)
+	return threadCheckFields{Check: check, CheckCount: count}
+}
+
+// summaryCheck is the check state a Thread listing row already carries.
+func summaryCheck(thread restjobs.ThreadSummary) threadCheckFields {
+	return threadCheckFields{Check: thread.Check, CheckCount: thread.CheckCount}
 }
 
 type dashboardThreadPage struct {
@@ -142,7 +161,7 @@ type dashboardThreadAppendResponse struct {
 func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID string) []dashboardThreadResponse {
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Check: thread.Check, threadOwnerFields: h.threadOwner(thread.Owner, ownerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
+		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, ownerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
 		if ownerID != "" && thread.Submitter == ownerID {
 			row.Title = thread.Title
 			row.Stopping, row.Queued = thread.Stopping, thread.Queued
@@ -194,7 +213,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title
 	thread := snapshot.Thread
 	return dashboardThreadResponse{
 		ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
-		Completed: thread.CompletedAt, Title: title, Check: restjobs.ThreadCheck(snapshot.Jobs, thread.Status),
+		Completed: thread.CompletedAt, Title: title, threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
 		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate},
 	}
