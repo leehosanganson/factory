@@ -100,7 +100,7 @@ func TestPostgresRemoteClaimFiltersRepositoryCapabilities(t *testing.T) {
 	if _, err := store.ClaimRemoteAttempt(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"other", "third", "widget"}, false); !errors.Is(err, ErrRemoteClaimConflict) {
 		t.Fatalf("claim retry with changed capability set=%v, want conflict", err)
 	}
-	replayed, err := store.ClaimRemoteAttemptWithWebResearch(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"widget", "other"}, []string{"widget"}, false, nil, []HarnessSelection{selection})
+	replayed, err := store.ClaimRemoteAttemptWithFolders(ctx, "claim-capability", "worker-capability", "boot-capability", []string{"widget", "other"}, FolderEligibility{ResearchNotebooks: []string{"widget"}}, false, nil, []HarnessSelection{selection})
 	if err != nil || replayed.Attempt != claim.Attempt || replayed.Job.ID != claim.Job.ID {
 		t.Fatalf("ordinary claim changed after research became ready: job=%s, err=%v", replayed.Job.ID, err)
 	}
