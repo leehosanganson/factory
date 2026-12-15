@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -58,7 +59,7 @@ async function mockLinks(page: Page) {
 
 // openSettings opens the Settings page, where the link, folder and AI model cards live.
 async function openSettings(page: Page) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('link', { name: 'Settings', exact: true })).first().click();
+  await visitPage(page, 'Settings');
   await expect(page.getByRole("heading", { name: "AI model settings", exact: true })).toBeVisible();
 }
 
@@ -242,10 +243,10 @@ for (const width of [1280, 390]) {
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       // The review screen shows only the request board and its review, never the Settings page.
       await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toHaveCount(0);
-      await expect(page.locator('.workspace-rail')).toHaveCount(1);
+      await expect(page.getByRole('complementary', { name: 'Workspace navigation', includeHidden: true })).toHaveCount(1);
       await review.screenshot({ path: `${dir}/request-review-${width}-${scheme}.png` });
 
-      await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+      await visitPage(page, 'Tasks and schedules');
       const form = page.locator('section.admission');
       await expect(form.getByRole('button', { name: 'Send request', exact: true })).toBeVisible();
       await form.screenshot({ path: `${dir}/request-form-${width}-${scheme}.png` });

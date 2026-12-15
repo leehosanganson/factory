@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -76,9 +77,9 @@ for (const width of [1280, 390]) {
       await page.route('**/ui/api/v1/folder/notebooks**', serveFolder);
       await signIn(page, fixture);
 
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+      await visitPage(page, 'Tasks and schedules');
       await expect(page.getByRole('region', { name: 'Helper sessions' }).locator('summary')).toBeVisible();
-      await page.locator('header.topbar').screenshot({ path: `${dir}/nav-${width}-${scheme}.png` });
+      await page.getByRole(width < 941 ? 'banner' : 'complementary').screenshot({ path: `${dir}/nav-${width}-${scheme}.png` });
       await page.screenshot({ path: `${dir}/tasks-${width}-${scheme}.png` });
 
       // The fixture has a schedule and many helper sessions, both below the first screen. Shoot them as one full-page crop.
@@ -98,7 +99,7 @@ for (const width of [1280, 390]) {
         await page.screenshot({ path: `${dir}/tasks-helpers-open-bottom-${width}-${scheme}.png`, fullPage: true, clip: bottomClip });
       }
 
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       const list = page.locator('section.working-on');
       await expect(list.getByRole('list', { name: 'Working on', exact: true })).toBeVisible();
       await list.screenshot({ path: `${dir}/working-on-${width}-${scheme}.png` });

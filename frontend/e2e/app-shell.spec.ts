@@ -1,0 +1,67 @@
+import { expect, test, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import type { Runtime } from './runtime';
+
+async function signIn(page: Page, role: 'operator' | 'submitter') {
+  const fixture: Runtime = JSON.parse(await readFile(test.info().config.metadata.dashboardRuntimeFile, 'utf8'));
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+}
+
+for (const role of ['operator', 'submitter'] as const) {
+  test(`${role} sees only their pages in the desktop sidebar`, async ({ page }) => {
+    await signIn(page, role);
+    const sidebar = page.getByRole('complementary', { name: 'Workspace navigation' });
+    const pages = sidebar.getByRole('navigation', { name: 'Pages' });
+    await expect(pages.getByRole('link')).toHaveText(role === 'operator'
+      ? ['Requests', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings']
+      : ['Requests', 'Inbox', 'Goals', 'This week']);
+    await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
+    await expect(pages.getByRole('link', { name: 'Requests' })).toHaveAttribute('aria-current', 'page');
+    await pages.getByRole('link', { name: 'Goals' }).click();
+    await expect(pages.getByRole('link', { name: 'Goals' })).toHaveAttribute('aria-current', 'page');
+    await sidebar.getByRole('button', { name: 'New request' }).click();
+    await expect(page.getByRole('form', { name: 'New draft' }).getByLabel('Task', { exact: true })).toBeFocused();
+  });
+}
+
+test('a password teammate has submitter pages and an Account link', async ({ page }) => {
+  await signIn(page, 'submitter');
+  await page.route('**/ui/session', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), password_login: true } });
+  });
+  await page.reload();
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Requests', 'Inbox', 'Goals', 'This week']);
+  await expect(page.getByRole('link', { name: 'Account' })).toHaveAttribute('href', '#account');
+});
+
+test('phone menu restores focus, dismisses on backdrop taps and navigates without overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, 'operator');
+  const bar = page.getByRole('banner');
+  const menu = bar.getByRole('button', { name: 'Menu' });
+  const drawer = page.getByRole('dialog', { name: 'Menu' });
+  await expect(bar).toContainText('Requests');
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await menu.click();
+  await expect(drawer.getByRole('link', { name: 'Factory home' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Menu', exact: true, includeHidden: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(drawer.getByRole('combobox', { name: 'Theme' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await page.mouse.click(380, 400);
+  await expect(menu).toBeFocused();
+  await menu.click();
+  await drawer.getByRole('link', { name: 'Settings' }).click();
+  await expect(drawer).toBeHidden();
+  await expect(bar).toContainText('Settings');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await bar.getByRole('button', { name: 'New request' }).click();
+  await expect(page.getByRole('form', { name: 'New draft' }).getByLabel('Task', { exact: true })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

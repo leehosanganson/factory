@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -29,7 +30,7 @@ async function openTasks(page: Page) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await visitPage(page, 'Tasks and schedules');
   await expect(page.getByRole('heading', { name: 'Recent requests', exact: true })).toBeVisible();
 }
 
@@ -75,7 +76,7 @@ test('a short history shows every request and no Show more requests button', asy
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await visitPage(page, 'Tasks and schedules');
   await expect(titles(page)).toHaveCount(4);
   await expect(titles(page).first()).toHaveText(label(4));
   await expect(panel(page).getByRole('button', { name: 'Show more requests' })).toHaveCount(0);
@@ -90,7 +91,7 @@ test('a request someone else sent is named by who sent it and when, not by its p
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await visitPage(page, 'Tasks and schedules');
   await expect(titles(page)).toHaveCount(2);
   await expect(titles(page).first()).toHaveText(label(1));
   const shown = await page.evaluate((value) => new Date(value).toLocaleString(), at);

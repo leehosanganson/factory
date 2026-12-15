@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
@@ -74,7 +75,7 @@ async function openDigest(page: Page, respond: (weekStart: string | null) => obj
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('link', { name: 'This week', exact: true }).click();
+  await visitPage(page, 'This week');
   await expect(page.getByRole('heading', { name: 'What got done' })).toBeVisible();
 }
 

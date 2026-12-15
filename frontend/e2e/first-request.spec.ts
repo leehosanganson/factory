@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -171,11 +172,11 @@ test('an operator who already has a request is not offered a first request', asy
   await signIn(page, token);
   await expect(page.getByRole('button', { name: 'Fix the footer link', exact: true })).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
-  await page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true }).click();
+  await visitPage(page, 'Settings');
   await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
   await expect(page.getByText(/^Factory's helper: connected\./)).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
-  await page.getByRole('banner').getByRole('link', { name: 'Requests', exact: true }).click();
+  await visitPage(page, 'Requests');
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Teammate accounts' })).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toHaveCount(0);
@@ -201,7 +202,7 @@ test('without the practice project there is no offer', async ({ page }) => {
   await signIn(page, token);
   await expect(page.getByRole('region', { name: 'Drafts' })).toBeVisible();
   await expect(page.getByRole('button', { name: sendButton, exact: true })).toHaveCount(0);
-  await page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true }).click();
+  await visitPage(page, 'Settings');
   await expect(page.getByText(/^Factory's helper: connected\./)).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
 });

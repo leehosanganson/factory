@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -41,7 +42,7 @@ const step = (page: Page, name: string) => checklist(page).getByRole('listitem')
 const summaryLine = (page: Page) => page.locator('.setup-summary');
 
 async function openSettings(page: Page) {
-  await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Settings', exact: true }).click();
+  await visitPage(page, 'Settings');
   await expect(checklist(page)).toBeVisible();
 }
 

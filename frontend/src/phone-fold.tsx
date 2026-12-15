@@ -5,15 +5,15 @@ import type { ReactNode } from 'react';
 const phoneQuery = '(max-width: 760px)';
 
 // useNarrowScreen is true while the window is phone width, and follows the window as it is resized or turned.
-export function useNarrowScreen() {
-  const [narrow, setNarrow] = useState(() => window.matchMedia(phoneQuery).matches);
+export function useNarrowScreen(media = phoneQuery) {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(media).matches);
   useEffect(() => {
-    const query = window.matchMedia(phoneQuery);
+    const query = window.matchMedia(media);
     const update = () => setNarrow(query.matches);
     update();
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
-  }, []);
+  }, [media]);
   return narrow;
 }
 

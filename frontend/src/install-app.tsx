@@ -38,9 +38,9 @@ const homeScreenLine = 'To install, tap Share, then Add to Home Screen.';
 
 // InstallApp offers to install Factory where the browser can, and on an iPhone or
 // iPad says how to add it to the Home Screen. It shows nothing in the installed app.
-// The sign-in screen shows the line itself; the signed-in header keeps it behind
+// The sign-in screen shows the line itself; the signed-in sidebar keeps it behind
 // the same "Install Factory" label so the bar stays short.
-export function InstallApp({ place }: { place: 'sign-in' | 'header' }) {
+export function InstallApp({ place }: { place: 'sign-in' | 'sidebar' }) {
   const current = useSyncExternalStore(subscribe, () => offer);
   const [asking, setAsking] = useState(false);
   if (openedAsApp()) return null;
@@ -58,20 +58,25 @@ export function InstallApp({ place }: { place: 'sign-in' | 'header' }) {
         if (offer === current) setOffer(null);
       }
     };
-    return <button className={place === 'header' ? 'quiet install-app' : 'secondary install-app'} type="button" disabled={asking} onClick={() => void install()}>Install Factory</button>;
+    return <button className={place === 'sidebar' ? 'quiet install-app' : 'secondary install-app'} type="button" disabled={asking} onClick={() => void install()}>Install Factory</button>;
   }
   if (!addsToHomeScreen()) return null;
   if (place === 'sign-in') return <p className="install-app-line muted">{homeScreenLine}</p>;
   return <HomeScreenMenu />;
 }
 
-// HomeScreenMenu keeps the Home Screen line under "Install Factory" in the header.
+// HomeScreenMenu keeps the Home Screen line above "Install Factory" in the sidebar.
 // "Got it" and Escape close it and return focus to the label; a tap elsewhere
 // closes it and leaves focus where the person tapped.
 function HomeScreenMenu() {
   const menu = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && menu.current?.open) closeMenu(menu.current, true); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && menu.current?.open) {
+        event.preventDefault(); // Keep the surrounding drawer open.
+        closeMenu(menu.current, true);
+      }
+    };
     const onPointer = (event: PointerEvent) => { if (menu.current?.open && !menu.current.contains(event.target as Node)) closeMenu(menu.current, false); };
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointer);

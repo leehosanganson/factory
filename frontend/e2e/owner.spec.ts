@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -240,7 +241,7 @@ test.describe('owner digest', () => {
   async function openDigest(page: Page) {
     await page.route('**/ui/api/v1/digest**', (route) => route.fulfill({ json: thisWeek }));
     await signIn(page);
-    await page.getByRole('link', { name: 'This week', exact: true }).click();
+    await visitPage(page, 'This week');
     await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
   }
 

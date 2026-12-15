@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -60,7 +61,7 @@ for (const width of [1280, 390]) {
         const top = (await heading.boundingBox())!;
         const bottom = (await line.boundingBox())!;
         await page.screenshot({ path: join(shotDir!, `result-header-${suffix}.png`), clip: { x: 0, y: top.y - 8, width, height: bottom.y + bottom.height - top.y + 16 } });
-        await page.getByRole('link', { name: 'This week', exact: true }).click();
+        await visitPage(page, 'This week');
         await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
         await shoot(page.locator('#digest-finished').locator('..'), `digest-finished-${suffix}.png`);
       });
@@ -180,7 +181,7 @@ test.describe('pull request state on results', () => {
     await page.route('**/ui/api/v1/digest**', (route: Route) => route.fulfill({ json: week }));
     await page.goto(url);
     await signIn(page, submitterToken);
-    await page.getByRole('link', { name: 'This week', exact: true }).click();
+    await visitPage(page, 'This week');
     await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
     const finished = page.locator('#digest-finished').locator('..');
     await expect(finished.getByRole('link', { name: 'Pull request #3' })).toHaveAttribute('href', prLink);

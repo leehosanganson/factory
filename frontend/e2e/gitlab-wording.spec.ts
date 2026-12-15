@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
@@ -38,7 +39,7 @@ for (const provider of ['gitlab', 'github']) {
       await result.locator('.delivery-line').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${path}-result.png` });
       if (gitlab) {
-        await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Settings', exact: true }).click();
+        await visitPage(page, 'Settings');
         const checklist = page.locator('#setup-checklist');
         await expect(checklist).toBeVisible();
         if (!await checklist.locator('details').evaluate(node => node.hasAttribute('open'))) await checklist.locator('summary').click();

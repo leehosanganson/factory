@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
@@ -44,7 +45,7 @@ async function signInAsOperator(page: Page, fixture: Runtime) {
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   // Wait for the signed-in dashboard, or a later reload can land on the sign-in form before the session cookie is set.
-  await expect(page.locator('nav[aria-label="Pages"]').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New request', exact: true })).toBeVisible();
 }
 
 // withRepositories answers the session with these project names, after sign-in, as the feature specs do.
@@ -160,7 +161,7 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     const fixture = await runtime(testInfo);
     await page.route(linkPath, (route: Route) => route.fulfill({ json: { available: true, projects: [] } }));
     await signInAsOperator(page, fixture);
-    await page.locator('a[href="#harness"]').first().click();
+    await visitPage(page, 'Settings');
     const form = page.locator('form.git-link-form');
     const add = form.getByRole('button', { name: 'Add link', exact: true });
     const reason = form.locator('.disabled-reason');
@@ -175,9 +176,7 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     const fixture = await runtime(testInfo);
     await signInAsOperator(page, fixture);
     await withRepositories(page, ['fixture', 'local']);
-    const goalsLink = page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Goals', exact: true });
-    await expect(goalsLink).toBeVisible();
-    await goalsLink.click();
+    await visitPage(page, 'Goals');
     await page.getByRole('button', { name: 'New goal', exact: true }).first().click();
     const form = page.getByRole('form', { name: 'New goal' });
     const create = form.getByRole('button', { name: 'Create goal', exact: true });
@@ -193,7 +192,7 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     const fixture = await runtime(testInfo);
     await page.route('**/ui/api/v1/folder/projects', (route: Route) => route.fulfill({ json: { path: '~/.factory/projects', available: true, projects: [], truncated: false, refresh_pending: false } }));
     await signInAsOperator(page, fixture);
-    await page.locator('a[href="#harness"]').first().click();
+    await visitPage(page, 'Settings');
     const form = page.locator('form.github-form').filter({ has: page.locator('#folder-new-name') });
     const create = form.getByRole('button', { name: 'Create empty project', exact: true });
     const reason = form.locator('.disabled-reason');
@@ -215,7 +214,7 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     await page.route(/\/ui\/api\/v1\/intake(\/.*)?$/, (route: Route) => route.fulfill({ json: { sources: [{ alias: 'fixture', repository: 'fixture', label: 'factory', enabled: false, last_error: '' }] } }));
     await page.route(/\/ui\/api\/v1\/github(\/.*)?$/, (route: Route) => route.fulfill({ json: { available: true, connected: true, login: 'octo-user', token_last_four: '1234', projects: [{ alias: 'fixture', repository: 'fixture', base_branch: 'main' }] } }));
     await signInAsOperator(page, fixture);
-    await page.locator('a[href="#harness"]').first().click();
+    await visitPage(page, 'Settings');
     const label = page.locator('#issue-label-fixture');
     const form = label.locator('xpath=ancestor::form');
     const save = form.getByRole('button', { name: 'Save label', exact: true });

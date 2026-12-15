@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -75,7 +76,7 @@ test.describe('notebook hand-offs in This week', () => {
 
   test('names the notebook, marks the waiting changes, and links to their review', async ({ page }) => {
     await signIn(page);
-    await page.getByRole('link', { name: 'This week', exact: true }).click();
+    await visitPage(page, 'This week');
     await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
     const finished = page.locator('#digest-finished').locator('..');
     const waiting = finished.locator('li[data-digest-id="nb-review"]');
@@ -93,7 +94,7 @@ test.describe('notebook hand-offs in This week', () => {
 
   test('following the review link opens the notebook review on its own page', async ({ page }) => {
     await signIn(page);
-    await page.getByRole('link', { name: 'This week', exact: true }).click();
+    await visitPage(page, 'This week');
     await page.locator('li[data-digest-id="nb-review"]').getByRole('link', { name: 'Review changes' }).click();
     await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
     await expect(page.getByRole('status').filter({ hasText: /^Loading/ })).toHaveCount(0);
@@ -116,7 +117,7 @@ test.describe('notebook hand-offs in This week on a phone', () => {
 
   test('the review link is a full-size tap target and the digest does not scroll sideways', async ({ page }) => {
     await signIn(page);
-    await page.getByRole('link', { name: 'This week', exact: true }).click();
+    await visitPage(page, 'This week');
     const link = page.locator('li[data-digest-id="nb-review"]').getByRole('link', { name: 'Review changes' });
     expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

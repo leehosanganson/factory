@@ -1,3 +1,4 @@
+import { visitPage } from './navigation';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -125,7 +126,7 @@ const freshMock = (): Mock => ({
 test('the projects folder card shows the path, each state, and the picker label', async ({ page }) => {
   const mock = freshMock();
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock });
-  await page.locator('a[href="#harness"]').first().click();
+  await visitPage(page, 'Settings');
   await expect(page.getByText('~/.factory/projects', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy', exact: true })).toBeVisible();
   await expect(page.getByText('Ready', { exact: true }).first()).toBeVisible();
@@ -135,11 +136,11 @@ test('the projects folder card shows the path, each state, and the picker label'
     await expectNoHorizontalScroll(page);
     await shot(page, `folder-card-${size.name}`);
   }
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await visitPage(page, 'Tasks and schedules');
   await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
   await expect(page.locator('option', { hasText: 'site (projects folder)' }).first()).toHaveCount(1);
   // A draft card names the folder project the same way the picker does.
-  await page.getByRole('banner').getByRole('link', { name: 'Requests', exact: true }).click();
+  await visitPage(page, 'Requests');
   const draft = page.getByRole('form', { name: 'New draft' });
   await draft.getByLabel('Project', { exact: true }).selectOption('site');
   await draft.getByLabel('Task', { exact: true }).fill('Tidy the site footer');
@@ -173,7 +174,7 @@ test('the projects folder card shows every state Factory reports', async ({ page
     { name: 'tangled', versioned: true, state: 'unsafe_git_config', reason: "This project's Git settings ask Factory to run other programs, so Factory won't touch it. Remove those settings to use it." },
   ];
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock });
-  await page.locator('a[href="#harness"]').first().click();
+  await visitPage(page, 'Settings');
   for (const label of ['Ready', 'Not tracking changes yet', 'Too large', 'Rename this folder', 'Secrets to remove', 'Unsafe settings to remove']) {
     await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
   }
