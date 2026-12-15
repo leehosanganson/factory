@@ -82,7 +82,7 @@ test('with the required steps done, the checklist folds to one line that opens a
 
   await openSettings(page);
   const summary = checklist(page).locator('summary');
-  await expect(summary).toContainText('2 of 5 done');
+  await expect(summary).toContainText('2 of 5 done. Required steps done');
   await expect(summary).toContainText('Show steps');
   await expect(checklist(page).locator('details')).not.toHaveAttribute('open', '');
   await expect(step(page, 'AI model')).toBeHidden();

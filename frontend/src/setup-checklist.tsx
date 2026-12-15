@@ -120,12 +120,12 @@ export function SetupChecklist({ csrf, executionReady, repositories, folders, gi
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <span id="setup-checklist-title" className="setup-checklist-title">Set up Factory</span>
-        <span className="setup-checklist-count">{done} of {steps.length} done</span>
+        <span className="setup-checklist-count">{done} of {steps.length} done{requiredDone && done < steps.length ? '. Required steps done' : ''}</span>
         <span className="setup-checklist-toggle" aria-hidden="true">{open ? 'Hide steps' : 'Show steps'}</span>
       </summary>
       {!requiredDone && <p className="muted setup-checklist-note">Finish the required steps first. The optional steps can wait.</p>}
       <ol className="setup-steps">
-        {steps.map((step) => <li key={step.key} className={`setup-step is-${step.state}`}>
+        {steps.map((step) => <li key={step.key} className={`setup-step is-${step.state} ${step.required ? 'is-required' : 'is-optional'}`}>
           <span className="setup-step-mark" aria-hidden="true">{step.state === 'done' ? '✓' : ''}</span>
           <div className="setup-step-body">
             <p className="setup-step-head">
