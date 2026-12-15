@@ -18,8 +18,8 @@ type researchClaimStore struct {
 	notebooks []string
 }
 
-func (s *researchClaimStore) ClaimRemoteAttemptWithWebResearch(_ context.Context, _, _, _ string, _, notebooks []string, _ bool, _ []string, _ []restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
-	s.notebooks = notebooks
+func (s *researchClaimStore) ClaimRemoteAttemptWithFolders(_ context.Context, _, _, _ string, _ []string, folders restjobs.FolderEligibility, _ bool, _ []string, _ []restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
+	s.notebooks = folders.ResearchNotebooks
 	return s.claim, nil
 }
 

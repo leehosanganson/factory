@@ -1214,7 +1214,8 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		writeError(w, http.StatusBadRequest, "invalid_request", "Web research is not turned on for any Worker. Ask your administrator.")
 		return
 	}
-	if !h.repositoryAllowed(request.Repository) || (request.WebResearch && h.folderTaken()(request.Repository)) {
+	allowed, notebook := h.repositoryAdmission(request.Repository)
+	if !allowed || (request.WebResearch && h.folderTaken()(request.Repository)) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -1223,7 +1224,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	admit := threadStore.AdmitThreadAs
-	if h.config.RemoteWorkerAPI != nil && (isDashboardSubmitter(r) || h.config.RequireWorkerReadiness) {
+	if h.config.RemoteWorkerAPI != nil && (notebook || isDashboardSubmitter(r) || h.config.RequireWorkerReadiness) {
 		sessionStore, ok := threadStore.(interface {
 			AdmitSessionThreadAs(string, string, restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 		})

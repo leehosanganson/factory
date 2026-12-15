@@ -86,6 +86,56 @@ func newPostgresRemoteWorkerHTTPFixture(t *testing.T) (*restjobs.PostgresStore, 
 	return store, handler
 }
 
+func claimFolderJob(handler *Handler, id string) *httptest.ResponseRecorder {
+	body := fmt.Sprintf(`{"claim_id":%q,"worker_id":"worker-one","boot_id":"boot-one","repositories":["widget"],"thread_sessions":true,"folder_projects":true,"execution_ready":true}`, id)
+	return remoteRequest(handler, "/v1/worker/claims", body, remoteTestSecret)
+}
+
+func TestPostgresNotebookAPIHandOff(t *testing.T) {
+	_, handler := newPostgresRemoteWorkerHTTPFixture(t)
+	handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "plan", State: "ready", Kind: "notebook", Versioned: true}}})
+	created := principalRequest(handler, http.MethodPost, "/v1/threads", `{"repository":"plan","task":"Draft"}`, namedPrincipalToken("admin"))
+	var admitted struct {
+		Thread restjobs.Thread   `json:"thread"`
+		Job    restjobs.Snapshot `json:"job"`
+	}
+	if created.Code != http.StatusAccepted || json.Unmarshal(created.Body.Bytes(), &admitted) != nil || admitted.Job.ID == "" || admitted.Thread.ID == "" {
+		t.Fatalf("hand-off: %d %s", created.Code, created.Body.String())
+	}
+	response := claimFolderJob(handler, "claim-notebook")
+	var claim remoteClaimResponse
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &claim) != nil || claim.Job.ID != admitted.Job.ID || claim.Job.ThreadID != admitted.Thread.ID || claim.Job.ThreadPosition != 1 {
+		t.Fatalf("session claim: %d %s", response.Code, response.Body.String())
+	}
+}
+
+func TestPostgresFolderClaimReplay(t *testing.T) {
+	store, handler := newPostgresRemoteWorkerHTTPFixture(t)
+	report := folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}}
+	handler.folders.sync(report)
+	for _, key := range []string{"first", "second"} {
+		if _, _, err := store.AdmitAs(key, "admin", restjobs.Request{Repository: "site", Task: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := claimFolderJob(handler, "claim-first")
+	var claim remoteClaimResponse
+	if first.Code != http.StatusOK || json.Unmarshal(first.Body.Bytes(), &claim) != nil || claim.FolderProject == nil || claim.FolderProject.Alias != "site" || claim.Job.Request.Task != "first" {
+		t.Fatalf("first claim: %d %s", first.Code, first.Body.String())
+	}
+	handler.folders.sync(folderSyncRequest{WorkerID: report.WorkerID, BootID: report.BootID})
+	if retry := claimFolderJob(handler, "claim-first"); retry.Code != http.StatusOK || retry.Body.String() != first.Body.String() {
+		t.Errorf("assignment changed after report lost site: %d %s", retry.Code, retry.Body.String())
+	}
+	if next := claimFolderJob(handler, "claim-second"); next.Code != http.StatusNoContent {
+		t.Fatalf("claimed unavailable site: %d %s", next.Code, next.Body.String())
+	}
+	handler.folders.sync(report)
+	if next := claimFolderJob(handler, "claim-ready"); next.Code != http.StatusOK || json.Unmarshal(next.Body.Bytes(), &claim) != nil || claim.Job.Request.Task != "second" {
+		t.Fatalf("ready site: %d %s", next.Code, next.Body.String())
+	}
+}
+
 func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *testing.T) {
 	store, handler := newPostgresRemoteWorkerHTTPFixture(t)
 

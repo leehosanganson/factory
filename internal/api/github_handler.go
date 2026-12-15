@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"slices"
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -43,23 +42,27 @@ func (h *Handler) githubProject(alias string) (GitHubProject, string, bool) {
 	return h.github.project(alias)
 }
 
-// repositoryAllowed reports whether a submission may name this alias: a
-// configured repository or a connected GitHub project.
 func (h *Handler) repositoryAllowed(alias string) bool {
+	allowed, _ := h.repositoryAdmission(alias)
+	return allowed
+}
+
+// Use one folder report for both admission and the choice of Thread type.
+func (h *Handler) repositoryAdmission(alias string) (allowed, notebook bool) {
 	if _, ok := h.config.RepositoryAliases[alias]; ok {
-		return true
+		return true, false
 	}
-	if h.folders != nil && slices.Contains(h.claimableFolderNames(), alias) {
-		return true
+	if h.folders != nil && !h.folderTaken()(alias) {
+		return h.folders.readyProject(alias)
 	}
 	if !h.config.GitHubProjectsRemote {
-		return false
+		return false, false
 	}
 	if _, ok := h.gitLinks.project(alias); ok {
-		return true
+		return true, false
 	}
 	_, _, ok := h.githubProject(alias)
-	return ok
+	return ok, false
 }
 
 func (h *Handler) githubStatus() GitHubStatus {

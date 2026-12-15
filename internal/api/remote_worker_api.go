@@ -413,15 +413,13 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if gitProjectsClaimable {
 		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
 	}
-	if len(folderNames) > 0 {
-		repositories = append(append([]string(nil), repositories...), folderNames...)
-	}
 	var claim restjobs.AttemptClaim
 	var err error
 	if capable, ok := store.(interface {
-		ClaimRemoteAttemptWithWebResearch(context.Context, string, string, string, []string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && len(researchNotebooks) > 0 {
-		claim, err = capable.ClaimRemoteAttemptWithWebResearch(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, researchNotebooks, request.ThreadSessions, request.ReadyAgents, selections)
+		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
+	}); ok && request.FolderProjects {
+		folders := restjobs.FolderEligibility{Names: folderNames, ResearchNotebooks: researchNotebooks}
+		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
 	}); ok {
@@ -447,9 +445,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var folderProject *remoteFolderProjectDTO
 	var notebookCombine *remoteNotebookCombineDTO
-	// The store already checked research eligibility when it assigned the notebook.
-	// Its readiness report may have expired by the time the Worker retries.
-	if err == nil && (slices.Contains(folderNames, claim.Job.Request.Repository) || (claim.Job.Request.WebResearch && request.FolderProjects)) {
+	// Only folder jobs can be assigned outside the repository set. The report
+	// that made the job eligible may have expired before this retry.
+	if err == nil && request.FolderProjects && !slices.Contains(repositories, claim.Job.Request.Repository) {
 		folderProject = &remoteFolderProjectDTO{Alias: claim.Job.Request.Repository}
 		if combine := claim.Job.Request.Combine; combine != nil {
 			notebookCombine = &remoteNotebookCombineDTO{Result: combine.Result, Request: combine.Request}

@@ -209,6 +209,20 @@ func (f *folderRegistry) freshLocked() bool {
 	return !f.reportedAt.IsZero() && f.now().Sub(f.reportedAt) <= folderReportTTL
 }
 
+func (f *folderRegistry) readyProject(name string) (ready, notebook bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.freshLocked() {
+		return false, false
+	}
+	for _, project := range f.projects {
+		if project.Name == name && project.State == string(projectsfolder.StateReady) {
+			return true, project.Kind == projectsfolder.NotebookKind
+		}
+	}
+	return false, false
+}
+
 // readyNames returns the names of ready projects from a fresh report.
 func (f *folderRegistry) readyNames() []string {
 	f.mu.Lock()
