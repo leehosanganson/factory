@@ -500,7 +500,7 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await page.getByLabel('Task', { exact: true }).first().fill('No Job is created by this intercepted request.');
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect(page.locator('.notice')).toHaveText('Fixture admission unavailable.');
-  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(150, 48, 34)');
+  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(179, 56, 64)');
   await page.waitForTimeout(500);
   expect(requests.filter((request) => request.path.endsWith('/runs')).length).toBe(runReads);
   await page.unroute('**/ui/api/v1/jobs');
@@ -518,7 +518,7 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await row.getByRole('button', { name: 'Pause' }).click();
   await expect(row.locator('.status')).toHaveText('Paused');
   await expect(page.locator('.notice')).toHaveText('Schedule paused.');
-  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(43, 98, 68)');
+  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(9, 116, 82)');
   await row.getByRole('button', { name: 'Resume' }).click();
   await expect(row.locator('.status')).toHaveText('Active');
   page.once('dialog', (dialog) => dialog.accept());
@@ -978,8 +978,8 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect(page.locator('.notice')).toContainText('Request sent.');
   await expect(page.locator('.notice')).toHaveClass(/success/);
-  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(43, 98, 68)');
-  await expect(page.locator('a[href="#harness"]').first()).toHaveCSS('color', 'rgb(60, 53, 44)');
+  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(9, 116, 82)');
+  await expect(page.locator('a[href="#harness"]').first()).toHaveCSS('color', 'rgb(57, 67, 82)');
   const jobID = (await (await admission).json() as { job: { id: string } }).job.id;
   expect(jobID).toBeTruthy();
   const jobLink = page.locator(`.job-link[title="${jobID}"]`);

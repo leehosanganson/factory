@@ -429,6 +429,38 @@ const scrollTargets: Record<string, string[]> = { '#setup': ['setup-checklist'],
 
 const landingWaitMs = 1500;
 
+const themeKey = 'factory.theme';
+
+function applyTheme(theme: string | null) {
+  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+
+try {
+  applyTheme(localStorage.getItem(themeKey));
+} catch {
+  // Storage may be blocked. Keep following the system preference.
+}
+
+function ThemeSwitch() {
+  function choose(theme: string) {
+    applyTheme(theme);
+    try {
+      localStorage.setItem(themeKey, theme);
+    } catch {
+      // The selection still applies to this page.
+    }
+  }
+
+  return (
+    <select className="theme" aria-label="Theme" title="Theme" defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={event => choose(event.currentTarget.value)}>
+      <option value="system">System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  );
+}
+
 function App() {
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
   // goalHash keeps the #goal/<id> link so moving between two Goals re-renders the page.
@@ -1247,6 +1279,7 @@ function App() {
             </nav>
           )}
           <div className="topbar-account">
+            <ThemeSwitch />
             <InstallApp place="header" />
             {session.sign_in_off ? (
               <span className="sign-in-off" title="Factory can be opened only from this computer, so it does not ask for a password.">

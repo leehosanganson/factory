@@ -12,12 +12,12 @@ type Seen = { followups: { thread: string; task: string }[] };
 
 const baseTime = '2026-12-09T10:00:00Z';
 const question = 'Keep the old grammar, or switch to the new one?';
-const amber = 'rgb(116, 74, 14)';
-const redTint = 'rgb(244, 220, 213)';
-const neutralGrey = 'rgb(227, 218, 198)';
-const waitingBlue = 'rgb(31, 63, 115)';
-const primaryGreen = 'rgb(31, 63, 115)';
-const stopRed = 'rgb(150, 48, 34)';
+const amber = 'rgb(144, 86, 8)';
+const redTint = 'rgb(254, 240, 240)';
+const neutralGrey = 'rgb(231, 235, 240)';
+const waitingBlue = 'rgb(23, 97, 203)';
+const primaryBlue = 'rgb(23, 97, 203)';
+const stopRed = 'rgb(179, 56, 64)';
 
 function freshThreads(): ThreadState[] {
   return [
@@ -156,8 +156,8 @@ for (const [label, viewport] of viewports) {
       const sendAnswer = page.getByRole('button', { name: 'Send answer', exact: true });
       await capture(page, label, 'answer-box-disabled');
       await page.getByLabel('Your answer', { exact: true }).fill('Switch to the new grammar.');
-      await expect(sendAnswer).toHaveCSS('background-color', primaryGreen);
-      await expect(sendAnswer).toHaveCSS('color', 'rgb(251, 248, 241)');
+      await expect(sendAnswer).toHaveCSS('background-color', primaryBlue);
+      await expect(sendAnswer).toHaveCSS('color', 'rgb(255, 255, 255)');
       const card = await page.locator('.answer-request').boundingBox();
       const field = await page.getByLabel('Your answer', { exact: true }).boundingBox();
       const send = await sendAnswer.boundingBox();
@@ -282,7 +282,7 @@ for (const [label, viewport] of viewports) {
       await expect(queuedCard).toHaveCSS('color', waitingBlue);
       await expect(page.locator('.thread-result p.status', { hasText: 'Waiting to start' })).toHaveCSS('color', waitingBlue);
       await expect(page.locator('p.status', { hasText: 'Request status' })).toHaveCSS('color', waitingBlue);
-      await expect(page.locator('.thread-result p.status', { hasText: 'Waiting to start' })).toHaveCSS('background-color', 'rgb(225, 231, 241)');
+      await expect(page.locator('.thread-result p.status', { hasText: 'Waiting to start' })).toHaveCSS('background-color', 'rgb(237, 244, 255)');
       await expect(page.locator('[role="status"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
       await expect(page.locator('[role="status"]', { hasText: 'Worker' })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
