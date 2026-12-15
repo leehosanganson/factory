@@ -888,7 +888,7 @@ func (s *PostgresStore) listJobs(ctx context.Context, principal string, after, s
 			return JobPage{}, errors.New("read PostgreSQL listing snapshot")
 		}
 	}
-	q := `SELECT id,status,created_at,updated_at,queue_sequence FROM factory_jobs WHERE queue_sequence>$1 AND queue_sequence<=$2`
+	q := `SELECT id,status,created_at,updated_at,queue_sequence,submitter,request_json FROM factory_jobs WHERE queue_sequence>$1 AND queue_sequence<=$2`
 	args := []any{after, snapshot}
 	if principal != "" {
 		q += ` AND submitter=$3`
@@ -906,14 +906,19 @@ func (s *PostgresStore) listJobs(ctx context.Context, principal string, after, s
 		var summary JobSummary
 		var status string
 		var sequence uint64
-		if err := rows.Scan(&summary.ID, &status, &summary.CreatedAt, &summary.UpdatedAt, &sequence); err != nil {
+		var raw string
+		if err := rows.Scan(&summary.ID, &status, &summary.CreatedAt, &summary.UpdatedAt, &sequence, &summary.Submitter, &raw); err != nil {
 			return JobPage{}, errors.New("decode PostgreSQL job listing")
 		}
 		if len(page.Jobs) == limit {
 			page.HasMore = true
 			break
 		}
-		summary.Status = Status(status)
+		var request Request
+		if err := json.Unmarshal([]byte(raw), &request); err != nil {
+			return JobPage{}, errors.New("decode PostgreSQL job listing")
+		}
+		summary.Status, summary.Title = Status(status), TaskTitle(request.Task)
 		page.Jobs = append(page.Jobs, summary)
 		page.NextSequence = sequence
 	}

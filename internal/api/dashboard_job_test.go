@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -170,6 +171,64 @@ func TestDashboardJobRecoveryUnavailable(t *testing.T) {
 		body := response.Body.String()
 		if response.Code != http.StatusOK || !strings.Contains(body, `"recovery_state":"unavailable"`) || strings.Contains(body, "private database diagnostic") {
 			t.Fatalf("dashboard status=%d body=%s", response.Code, body)
+		}
+	}
+}
+
+// Recent requests names the operator's own requests by the task's first line. A request
+// someone else sent keeps its task private and is named by who sent it.
+func TestDashboardJobListNamesOwnRequestsByTask(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	own, _, err := manager.AdmitAs("own-request", "ops", restjobs.Request{Repository: "widget", Task: "\n  Fix the login page  \nprivate operator detail"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := manager.AdmitThreadAs("other-request", "alice", restjobs.Request{Repository: "widget", Task: "alice private title\nalice private detail"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := newPrincipalTestHandlerWithPeople(t, manager, ownerTestPeople,
+		restserver.PrincipalConfig{ID: "ops", Role: "operator", Enabled: true},
+		restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
+	handler.config.DashboardOperatorID = "ops"
+	dashboard := func(path string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		handler.ServeAsDashboardOperator(response, httptest.NewRequest(http.MethodGet, path, nil))
+		return response
+	}
+
+	list := dashboard("/v1/jobs?limit=100")
+	var page struct {
+		Jobs []map[string]any `json:"jobs"`
+	}
+	if err := json.Unmarshal(list.Body.Bytes(), &page); list.Code != http.StatusOK || err != nil || len(page.Jobs) != 2 {
+		t.Fatalf("list status=%d err=%v body=%s", list.Code, err, list.Body.String())
+	}
+	if row := page.Jobs[0]; row["id"] != own.ID || row["title"] != "Fix the login page" || row["submitter_name"] != "Ops Lead" {
+		t.Fatalf("own row = %v", row)
+	}
+	if row := page.Jobs[1]; row["id"] != other.Jobs[0].ID || row["title"] != nil || row["submitter_name"] != "Alice" {
+		t.Fatalf("other row = %v", row)
+	}
+	for _, forbidden := range []string{"alice private", "private operator detail", "specification", `"request"`} {
+		if strings.Contains(list.Body.String(), forbidden) {
+			t.Fatalf("list exposed %q: %s", forbidden, list.Body.String())
+		}
+	}
+
+	if detail := dashboard("/v1/jobs/" + own.ID); detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), `"title":"Fix the login page"`) || strings.Contains(detail.Body.String(), "private operator detail") {
+		t.Fatalf("own detail status=%d body=%s", detail.Code, detail.Body.String())
+	}
+	detail := dashboard("/v1/jobs/" + other.Jobs[0].ID)
+	if detail.Code != http.StatusOK || strings.Contains(detail.Body.String(), `"title"`) || strings.Contains(detail.Body.String(), "alice private") || !strings.Contains(detail.Body.String(), `"submitter_name":"Alice"`) {
+		t.Fatalf("other detail status=%d body=%s", detail.Code, detail.Body.String())
+	}
+
+	// The REST list keeps its contract: no title and no submitter name for any caller.
+	for _, token := range []string{namedPrincipalToken("ops"), namedPrincipalToken("alice")} {
+		response := principalRequest(handler, http.MethodGet, "/v1/jobs", "", token)
+		if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "title") || strings.Contains(response.Body.String(), "submitter_name") || strings.Contains(response.Body.String(), "private") {
+			t.Fatalf("REST list status=%d body=%s", response.Code, response.Body.String())
 		}
 	}
 }
