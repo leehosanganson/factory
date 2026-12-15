@@ -141,6 +141,68 @@ func TestRemoteProjectClonesFetchesAndRecoversBrokenCheckout(t *testing.T) {
 	assertNoSentinel(t, remotes)
 }
 
+func TestRemoteProjectIsolatesCloneAndFetch(t *testing.T) {
+	remotes, seed := projectRemote(t)
+	useProjectGitHub(t, remotes, "http://127.0.0.1:1")
+	project := testProject("widget-private")
+	root := projectsRootForTest(t)
+	path := filepath.Join(root, project.Alias)
+	origin := filepath.Join(remotes, "octo/widget.git")
+	dir := resolvedTempDir(t)
+	marker := filepath.Join(dir, "ran")
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Change the URL rewrite after origin validation, just before the fetch.
+	wrapper := `#!/bin/sh
+export GIT_ALLOW_PROTOCOL=file
+if test -n "$FACTORY_GITHUB_TOKEN"; then
+  case " $* " in
+    *' clone '*) echo clone ;;
+    *' fetch '*) echo fetch
+      printf '\n[url "https://other.invalid/"]\n insteadOf = %s\n' '` + origin + `' >> '` + path + `/.git/config' ;;
+    *) echo unexpected ;;
+  esac >> '` + dir + `/calls'
+  case "$2" in '` + root + `'*) touch '` + marker + `' ;; esac
+  test "$(pwd -P)" = "$(cd "$2" && pwd -P)" || touch '` + marker + `'
+  test "$HOME" = "$2/home" && test "$XDG_CONFIG_HOME" = "$HOME/.config" || touch '` + marker + `'
+  case " $* " in *"--git-dir=` + path + `"*) touch '` + marker + `' ;; esac
+fi
+exec '` + git + `' "$@"
+`
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := prepareRemoteProject(context.Background(), project); err != nil {
+		t.Fatal(err)
+	}
+	included := filepath.Join(dir, "included")
+	projectGit(t, dir, "config", "--file", included, "credential.helper", "!touch "+marker)
+	projectGit(t, path, "config", "include.path", included)
+	projectGit(t, path, "config", "http.sslVerify", "false")
+	monitor := filepath.Join(dir, "monitor")
+	if err := os.WriteFile(monitor, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	projectGit(t, path, "config", "core.fsmonitor", monitor)
+	projectGit(t, seed, "commit", "--allow-empty", "-qm", "new tip")
+	projectGit(t, seed, "push", origin, "main")
+	if err := updateRemoteProject(context.Background(), project, path, origin); err != nil {
+		t.Error(err)
+	}
+	if got := projectGit(t, path, "rev-parse", "HEAD"); got != projectGit(t, seed, "rev-parse", "HEAD") {
+		t.Error("checkout did not advance to the new tip")
+	}
+	if calls, err := os.ReadFile(filepath.Join(dir, "calls")); err != nil || string(calls) != "clone\nfetch\n" {
+		t.Errorf("authenticated commands = %q, %v", calls, err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Error("checkout program ran or authenticated command used a shared directory")
+	}
+}
+
 func TestRemoteProjectRemovesCheckoutWithRewrittenOrigin(t *testing.T) {
 	remotes, _ := projectRemote(t)
 	useProjectGitHub(t, remotes, "http://127.0.0.1:1")
