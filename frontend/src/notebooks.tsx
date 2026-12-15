@@ -1068,7 +1068,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled }: { csrf: string; 
             <input type="checkbox" name="web_research" disabled={disabled} aria-describedby="web-research-help" />
             <span className="hand-source-name">Also search the web</span>
           </label>
-          <p id="web-research-help" className="muted">The Worker searches the web for your request and adds the pages it finds as sources.</p>
+          <p id="web-research-help" className="muted">Factory searches the web for your request and adds the pages it finds as sources. Your request text is sent to the search service.</p>
         </>
       )}
       {full && <p className="muted">You can choose up to {maxSources} sources.</p>}

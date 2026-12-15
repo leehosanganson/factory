@@ -55,7 +55,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     };
     await expect(box).toBeVisible();
     await expect(box).not.toBeChecked();
-    await expect(box).toHaveAccessibleDescription('The Worker searches the web for your request and adds the pages it finds as sources.');
+    await expect(box).toHaveAccessibleDescription('Factory searches the web for your request and adds the pages it finds as sources. Your request text is sent to the search service.');
     expect(await box.evaluate((element) => element.closest('label')!.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     await shot('form');
     await form.getByText(label, { exact: true }).click();
