@@ -506,3 +506,17 @@ func TestNotebookPageDocxHasTheZipsAccessRules(t *testing.T) {
 		t.Fatalf("refused requests queued %d calls", pending)
 	}
 }
+
+func TestDocxDispositionBoundsALongTitle(t *testing.T) {
+	got := docxDisposition(strings.Repeat("é", 200_000)+" plan", "plan.md")
+	if len(got) > 1200 {
+		t.Fatalf("Content-Disposition is %d bytes, want at most 1200", len(got))
+	}
+	want := "filename*=UTF-8''" + strings.Repeat("%C3%A9", docxMaxNameRunes) + ".docx"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("Content-Disposition = %.120s…, want the first %d characters of the title", got, docxMaxNameRunes)
+	}
+	if got := docxDisposition(strings.Repeat("a", 5000), "plan.md"); !strings.Contains(got, `filename="`+strings.Repeat("a", docxMaxNameRunes)+`.docx"`) {
+		t.Fatalf("plain name not bounded: %.200s", got)
+	}
+}

@@ -77,11 +77,19 @@ func (h *Handler) downloadPageDocx(w http.ResponseWriter, r *http.Request, name,
 	_, _ = w.Write(document)
 }
 
+// docxMaxNameRunes bounds the title part of the downloaded file name.
+const docxMaxNameRunes = 100
+
 // docxDisposition names the download after the page title. The plain name keeps ASCII letters, numbers, spaces, dots,
-// dashes, underscores and brackets, and the UTF-8 name keeps the whole title without characters a file name can't hold.
-// A title with nothing left uses the page's file name.
+// dashes, underscores and parentheses, and the UTF-8 name keeps the title's first 100 characters without characters a
+// file name can't hold. A title with nothing left uses the page's file name.
 func docxDisposition(title, file string) string {
 	stem := strings.TrimSuffix(file, ".md")
+	// A page title has no length limit of its own, so the name keeps its first runes; a header this long would otherwise
+	// be refused by browsers and proxies.
+	if runes := []rune(title); len(runes) > docxMaxNameRunes {
+		title = string(runes[:docxMaxNameRunes])
+	}
 	var plain, full strings.Builder
 	for _, r := range title {
 		switch {
