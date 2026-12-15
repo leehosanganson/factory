@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/jobs"
@@ -1351,25 +1352,36 @@ func (a *cancelingExecutorTestAgent) RunWithContext(ctx context.Context, stage, 
 }
 
 func TestFactoryExecutorUsesOneDeadlineForWorkspaceAndAllStages(t *testing.T) {
+	const timeout = 100 * time.Millisecond
+	checkTimeout := func(t *testing.T, executor *FactoryExecutor) {
+		// Keep Git outside the fake clock. Validation consumes part of the same job budget.
+		executor.validateRepositoryRoot = func(context.Context, string) error {
+			time.Sleep(timeout / 2)
+			return nil
+		}
+		synctest.Test(t, func(t *testing.T) {
+			started := time.Now()
+			err := executeFactoryForTest(executor, context.Background(), executorJob("wait"), restjobs.AttemptHandle{})
+			if !errors.Is(err, errExecutionFailed) || time.Since(started) != timeout {
+				t.Fatalf("Execute() error = %v after %s, want sanitized timeout after %s", err, time.Since(started), timeout)
+			}
+		})
+	}
 	t.Run("workspace creation", func(t *testing.T) {
-		agent := &executorTestAgent{}
-		executor, manager, _ := newExecutorFixture(t, "20ms", 128, agent)
+		executor, manager, _ := newExecutorFixture(t, timeout.String(), 128, &executorTestAgent{})
 		manager.createFn = func(ctx context.Context) (restworkspace.Workspace, error) {
 			<-ctx.Done()
 			return restworkspace.Workspace{}, ctx.Err()
 		}
-		started := time.Now()
-		err := executeFactoryForTest(executor, context.Background(), executorJob("wait"), restjobs.AttemptHandle{})
-		if !errors.Is(err, errExecutionFailed) || time.Since(started) < 15*time.Millisecond || manager.markedID != "" {
-			t.Fatalf("workspace timeout result=%v elapsed=%s marked=%q", err, time.Since(started), manager.markedID)
+		checkTimeout(t, executor)
+		if manager.createdID != executorJobID || manager.markedID != "" {
+			t.Fatalf("workspace timeout created=%q marked=%q", manager.createdID, manager.markedID)
 		}
 	})
 	t.Run("stage execution", func(t *testing.T) {
 		agent := &executorTestAgent{block: true}
-		executor, manager, _ := newExecutorFixture(t, "100ms", restJobOutputLimit, agent)
-		if err := executeFactoryForTest(executor, context.Background(), executorJob("wait"), restjobs.AttemptHandle{}); !errors.Is(err, errExecutionFailed) {
-			t.Fatalf("Execute() error = %v, want sanitized timeout", err)
-		}
+		executor, manager, _ := newExecutorFixture(t, timeout.String(), restJobOutputLimit, agent)
+		checkTimeout(t, executor)
 		if manager.markedID != "" || len(agent.calls) != 1 {
 			t.Fatalf("timed-out workflow marked=%q stages=%v", manager.markedID, agent.calls)
 		}
@@ -1638,7 +1650,7 @@ func TestFactoryExecutorPullRequestBodyListsWhatChangedWhenPublishing(t *testing
 
 func TestFactoryExecutorSuccessDoesNotDependOnAttemptCleanupMarker(t *testing.T) {
 	agent := &executorTestAgent{}
-	executor, manager, _ := newExecutorFixture(t, "1s", restJobOutputLimit, agent)
+	executor, manager, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent)
 	manager.markErr = errors.New("marker filesystem detail")
 	if err := executeFactoryForTest(executor, context.Background(), executorJob("complete work"), executorAttempt()); err != nil {
 		t.Fatalf("attempt execution failed due to cleanup marker: %v", err)
