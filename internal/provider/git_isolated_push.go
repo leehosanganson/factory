@@ -35,10 +35,16 @@ func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote st
 	if err := os.WriteFile(filepath.Join(dir, "objects", "info", "alternates"), []byte(objects+"\n"), 0o600); err != nil {
 		return err
 	}
-	if _, err := gitOutput(ctx, dir, "cat-file", "-e", commit+"^{commit}"); err != nil {
+	kind, err := gitOutput(ctx, dir, "cat-file", "-t", commit)
+	if err != nil || kind != "commit\n" {
+		return errors.New("invalid publication commit")
+	}
+	home := filepath.Join(dir, "home")
+	if err := os.Mkdir(home, 0o700); err != nil {
 		return err
 	}
-	args := append([]string{"--git-dir=."}, options...)
+	env = append(env, "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"))
+	args := append([]string{"--git-dir=.", "-c", "core.attributesFile=/dev/null"}, options...)
 	args = append(args, "push", "--porcelain", "--no-follow-tags", remote, commit+":refs/heads/"+branch)
 	_, err = gitOutputWithEnv(ctx, dir, env, args...)
 	return err

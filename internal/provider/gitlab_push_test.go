@@ -183,9 +183,11 @@ func TestGitPushBranchToGitLabRequiresRecordedCommit(t *testing.T) {
 	fake := newFakeGitLabGit(t)
 	worktree, commit := gitLabPushWorktree(t)
 	blob := strings.TrimSpace(string(gitOutputForTest(t, worktree, "rev-parse", "HEAD:file")))
+	runGit(t, worktree, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "tag", "-a", "release", "-m", "release")
+	tag := strings.TrimSpace(string(gitOutputForTest(t, worktree, "rev-parse", "refs/tags/release")))
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
-	for _, invalid := range []string{"HEAD", commit[:12], strings.Repeat("a", len(commit)), blob} {
+	for _, invalid := range []string{"HEAD", commit[:12], strings.Repeat("a", len(commit)), blob, tag} {
 		if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), invalid); err == nil {
 			t.Fatalf("accepted invalid commit %q", invalid)
 		}
@@ -195,6 +197,100 @@ func TestGitPushBranchToGitLabRequiresRecordedCommit(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
 		t.Fatalf("temporary push repositories left behind: %v, %v", entries, err)
+	}
+}
+
+func TestGitPushBranchToGitLabIgnoresHostileHome(t *testing.T) {
+	fake := newFakeGitLabGit(t)
+	worktree, commit := gitLabPushWorktree(t)
+	home := t.TempDir()
+	marker := filepath.Join(home, "ran")
+	config := filepath.Join(home, ".gitconfig")
+	runGit(t, home, "config", "--file", config, "http.proxy", "http://127.0.0.1:1")
+	runGit(t, home, "config", "--file", config, "filter.hostile.clean", "touch '"+marker+"'")
+	attrs := filepath.Join(home, ".config", "git", "attributes")
+	if err := os.MkdirAll(filepath.Dir(attrs), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(attrs, []byte("* filter=hostile\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	// Git need not invoke a clean filter during push. Check the boundary too.
+	recordGitArgv(t, `if test -n "$FACTORY_GITLAB_TOKEN"; then
+  test -d "$HOME" && test "$(dirname "$HOME")" = "$2" || exit 1
+  case "$XDG_CONFIG_HOME" in "$HOME"/*) ;; *) exit 1 ;; esac
+  case " $* " in *' -c core.attributesFile=/dev/null '*) ;; *) exit 1 ;; esac
+fi`)
+	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit); err != nil {
+		t.Fatal(err)
+	}
+	if remoteBranch(t, fake.bare) != commit {
+		t.Fatal("commit was not pushed")
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("home filter ran during publication")
+	}
+}
+
+func TestGitPushBranchToGitLabAlternates(t *testing.T) {
+	for _, name := range []string{"chained", "relative", "not a directory"} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeGitLabGit(t)
+			worktree, commit := gitLabPushWorktree(t)
+			objects := filepath.Join(worktree, ".git", "objects")
+			donor := filepath.Join(worktree, "donor.git")
+			alternate := filepath.Join(donor, "objects")
+			if err := os.Mkdir(donor, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(objects, alternate); err != nil {
+				t.Fatal(err)
+			}
+			marker := filepath.Join(worktree, "ran")
+			runGit(t, worktree, "config", "--file", filepath.Join(donor, "config"), "credential.helper", "!touch '"+marker+"'")
+			link := func(from, to string) {
+				t.Helper()
+				info := filepath.Join(from, "info")
+				if err := os.MkdirAll(info, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(info, "alternates"), []byte(to+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch name {
+			case "chained":
+				middle := filepath.Join(worktree, "middle")
+				link(objects, middle)
+				link(middle, alternate)
+			case "relative":
+				link(objects, "../../donor.git/objects")
+			case "not a directory":
+				if err := os.WriteFile(objects, []byte(alternate), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			log := recordGitArgv(t, `case " $* " in
+  *' push --porcelain '*) ;;
+  *) test -z "$FACTORY_GITLAB_TOKEN" || exit 1 ;;
+esac`)
+			err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit)
+			if name == "not a directory" {
+				if requests, _ := fake.seen(); err == nil || strings.Contains(err.Error(), gitLabTestToken) || len(requests) != 0 {
+					t.Fatal("invalid object store did not fail closed")
+				}
+			} else if err != nil || remoteBranch(t, fake.bare) != commit {
+				t.Fatal("alternate commit was not pushed")
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatal("alternate credential helper ran")
+			}
+			if argv, err := os.ReadFile(log); err != nil || strings.Contains(string(argv), gitLabTestToken) {
+				t.Fatal("cannot verify token-free git arguments")
+			}
+		})
 	}
 }
 
