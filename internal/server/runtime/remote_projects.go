@@ -133,16 +133,7 @@ func lockRemoteProject(alias string) func() {
 }
 
 func updateRemoteProject(ctx context.Context, project remoteWorkerGitHubProject, path, origin string) error {
-	if err := restprovider.VerifyCloneOrigin(ctx, path, origin); err != nil {
-		return err
-	}
-	if err := restprovider.GitRunWithToken(ctx, project.Token, path, "fetch", "--no-tags", "origin", project.BaseBranch); err != nil {
-		return err
-	}
-	if err := restprovider.GitRunWithToken(ctx, "", path, "checkout", "--force", "-B", project.BaseBranch, "origin/"+project.BaseBranch); err != nil {
-		return err
-	}
-	return restprovider.GitRunWithToken(ctx, "", path, "clean", "-ffdx")
+	return restprovider.GitUpdateBranch(ctx, project.Token, origin, project.BaseBranch, path)
 }
 
 // cloneRemoteProject clones into a temporary directory in the projects root and
@@ -154,7 +145,7 @@ func cloneRemoteProject(ctx context.Context, project remoteWorkerGitHubProject, 
 		return errors.New("project clone could not start")
 	}
 	defer os.RemoveAll(temp)
-	if err := restprovider.GitRunWithToken(ctx, project.Token, root, "clone", "--single-branch", "--branch", project.BaseBranch, origin, temp); err != nil {
+	if err := restprovider.GitCloneBranch(ctx, project.Token, origin, project.BaseBranch, temp, false); err != nil {
 		return errors.New("project clone failed")
 	}
 	if err := os.Rename(temp, path); err != nil {
@@ -168,8 +159,8 @@ func cloneRemoteProject(ctx context.Context, project remoteWorkerGitHubProject, 
 // stored in the checkout.
 func projectPublisher(project remoteWorkerGitHubProject) *restprovider.GitHubPublisher {
 	origin := githubProjectGitBase + "/" + project.Repository + ".git"
-	push := func(ctx context.Context, token, repository, worktree, branch string) error {
-		return restprovider.GitPushBranchToClone(ctx, token, origin, repository, worktree, branch)
+	push := func(ctx context.Context, token, repository, worktree, branch, commit string) error {
+		return restprovider.GitPushBranchToClone(ctx, token, origin, repository, worktree, branch, commit)
 	}
 	return restprovider.NewGitHubPublisherWithTokenPushAt(githubProjectAPIBase, project.Token, &http.Client{Timeout: 20 * time.Second}, push)
 }

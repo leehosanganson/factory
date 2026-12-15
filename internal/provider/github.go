@@ -17,7 +17,7 @@ type GitHubPublisher struct {
 	client        *http.Client
 	apiURL        string
 	push          func(context.Context, string, string, string) error
-	pushWithToken func(context.Context, string, string, string, string) error
+	pushWithToken func(context.Context, string, string, string, string, string) error
 }
 
 type PullRequest struct {
@@ -50,14 +50,14 @@ func NewGitHubPublisher(token string, client *http.Client, push func(context.Con
 	return newGitHubPublisher(token, client, GitHubAPIOrigin, push)
 }
 
-func NewGitHubPublisherWithTokenPush(token string, client *http.Client, push func(context.Context, string, string, string, string) error) *GitHubPublisher {
+func NewGitHubPublisherWithTokenPush(token string, client *http.Client, push func(context.Context, string, string, string, string, string) error) *GitHubPublisher {
 	return NewGitHubPublisherWithTokenPushAt(GitHubAPIOrigin, token, client, push)
 }
 
 // NewGitHubPublisherWithTokenPushAt is NewGitHubPublisherWithTokenPush for a
 // given API origin. Production passes api.github.com; the origin must still
 // pass the provider URL check.
-func NewGitHubPublisherWithTokenPushAt(apiURL, token string, client *http.Client, push func(context.Context, string, string, string, string) error) *GitHubPublisher {
+func NewGitHubPublisherWithTokenPushAt(apiURL, token string, client *http.Client, push func(context.Context, string, string, string, string, string) error) *GitHubPublisher {
 	publisher := newGitHubPublisher(token, client, apiURL, nil)
 	publisher.pushWithToken = push
 	return publisher
@@ -94,7 +94,7 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 	branch := JobBranch(request.JobID)
 	var pushErr error
 	if g.pushWithToken != nil {
-		pushErr = g.pushWithToken(ctx, g.token, request.Repository, request.Worktree, branch)
+		pushErr = g.pushWithToken(ctx, g.token, request.Repository, request.Worktree, branch, request.Commit)
 	} else {
 		pushErr = g.push(ctx, request.Repository, request.Worktree, branch)
 	}

@@ -85,11 +85,14 @@ func TestGitPushBranchRejectsForeignAndMultiplePushRemotes(t *testing.T) {
 	runGit(t, root, "remote", "add", "origin", GitHubWebOrigin+"/other/repo.git")
 	worktree := filepath.Join(t.TempDir(), "worktree")
 	runGit(t, root, "worktree", "add", "--detach", "-q", worktree, "HEAD")
-	if err := GitPushBranch(context.Background(), "acme/widget", worktree, JobBranch("2c9131bb-2cde-4c9d-aaf3-bcc675e482bb")); err == nil {
+	commit := strings.TrimSpace(string(gitOutputForTest(t, worktree, "rev-parse", "HEAD")))
+	localGitHubPush(t, "")
+	if err := pushGitHubForTest(worktree, commit); err == nil {
 		t.Fatal("foreign remote was accepted")
 	}
 	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", GitHubWebOrigin+"/acme/widget.git")
-	if err := GitPushBranch(context.Background(), "acme/widget", worktree, JobBranch("2c9131bb-2cde-4c9d-aaf3-bcc675e482bb")); err == nil {
+	runGit(t, root, "remote", "set-url", "--add", "--push", "origin", GitHubWebOrigin+"/other/repo.git")
+	if err := pushGitHubForTest(worktree, commit); err == nil {
 		t.Fatal("multiple push remotes were accepted")
 	}
 }
@@ -128,11 +131,107 @@ func TestProviderGitEnvironmentExcludesCredentials(t *testing.T) {
 	}
 }
 
+func pushGitHubForTest(worktree, commit string) error {
+	return GitPushBranchWithToken(context.Background(), "sensitive-token", "acme/widget", worktree, JobBranch(testJobID), commit)
+}
+
+// Route only the canonical GitHub URL to a local repository, never the network.
+func localGitHubPush(t *testing.T, beforePush string) (bare, log string) {
+	t.Helper()
+	bare = t.TempDir()
+	runGit(t, bare, "init", "--bare", "-q")
+	log = recordGitArgv(t, `export GIT_ALLOW_PROTOCOL=file
+case " $* " in
+  *' push --porcelain '*)
+    test "$FACTORY_GITHUB_TOKEN" = sensitive-token || exit 1
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.`+bare+`.insteadOf' GIT_CONFIG_VALUE_0='`+GitHubWebOrigin+`/acme/widget.git'
+    bare='`+bare+`'
+    `+beforePush+` ;;
+  *) test -z "$FACTORY_GITHUB_TOKEN" || exit 1 ;;
+esac`)
+	return bare, log
+}
+
+func TestGitHubPushRecordedCommit(t *testing.T) {
+	worktree, commit := gitLabPushWorktree(t)
+	runGit(t, worktree, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--allow-empty", "-qm", "later HEAD")
+	bare, log := localGitHubPush(t, "")
+	if err := pushGitHubForTest(worktree, commit); err != nil {
+		t.Fatal(err)
+	}
+	if got := remoteBranch(t, bare); got != commit {
+		t.Fatalf("remote branch = %q, want recorded commit %q", got, commit)
+	}
+	argv, err := os.ReadFile(log)
+	if err != nil || strings.Contains(string(argv), "sensitive-token") || !strings.Contains(string(argv), "credential.helper=") {
+		t.Fatal("expected credential helper and token-free git arguments")
+	}
+}
+
+func TestGitHubPushRejectsAnnotatedTag(t *testing.T) {
+	worktree, _ := gitLabPushWorktree(t)
+	runGit(t, worktree, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "tag", "-a", "release", "-m", "release")
+	tag := strings.TrimSpace(string(gitOutputForTest(t, worktree, "rev-parse", "refs/tags/release")))
+	_, log := localGitHubPush(t, "")
+	if err := pushGitHubForTest(worktree, tag); err == nil {
+		t.Fatal("accepted annotated tag")
+	}
+	if argv, err := os.ReadFile(log); err != nil || strings.Contains(string(argv), " push --porcelain ") {
+		t.Fatal("expected rejection before push")
+	}
+}
+
+func TestGitHubPushIgnoresWorktreeSettings(t *testing.T) {
+	root, commit := gitLabPushWorktree(t)
+	worktree := filepath.Join(t.TempDir(), "linked")
+	runGit(t, root, "worktree", "add", "--detach", worktree, commit)
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran")
+	script := filepath.Join(dir, "pre-push")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	included := filepath.Join(dir, "included")
+	runGit(t, dir, "config", "--file", included, "protocol.file.allow", "never")
+	runGit(t, worktree, "config", "include.path", included)
+	runGit(t, worktree, "config", "http.sslVerify", "false")
+	runGit(t, worktree, "config", "push.gpgSign", "true")
+	runGit(t, worktree, "config", "gpg.program", script)
+	runGit(t, worktree, "config", "core.hooksPath", dir)
+	runGit(t, worktree, "config", "extensions.worktreeConfig", "true")
+	runGit(t, worktree, "config", "--worktree", "core.fsmonitor", script)
+	bare, log := localGitHubPush(t, "")
+	if err := pushGitHubForTest(worktree, commit); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) || remoteBranch(t, bare) != commit {
+		t.Fatal("worktree program ran or commit was not pushed")
+	}
+	argv, err := os.ReadFile(log)
+	if err != nil || !strings.Contains(string(argv), "http.sslVerify=true") || !strings.Contains(string(argv), "http.followRedirects=false") {
+		t.Fatal("push must verify TLS and refuse redirects")
+	}
+}
+
+func TestGitHubPushIgnoresHostileHome(t *testing.T) {
+	worktree, commit := gitLabPushWorktree(t)
+	runGit(t, worktree, "remote", "add", "origin", "git@"+githubWebHost+":acme/widget.git")
+	home := t.TempDir()
+	runGit(t, home, "config", "--file", filepath.Join(home, ".gitconfig"), "push.gpgSign", "true")
+	bare, _ := localGitHubPush(t, `test -d "$HOME" && test "$(dirname "$HOME")" = "$2" || exit 1
+    case "$XDG_CONFIG_HOME" in "$HOME"/*) ;; *) exit 1 ;; esac
+    case " $* " in *' -c core.attributesFile=/dev/null '*) ;; *) exit 1 ;; esac`)
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	if err := pushGitHubForTest(worktree, commit); err != nil || remoteBranch(t, bare) != commit {
+		t.Fatalf("push with SSH origin and hostile HOME failed: %v", err)
+	}
+}
+
 func TestTokenCredentialPushDoesNotReturnTokenInError(t *testing.T) {
-	root := t.TempDir()
-	runGit(t, root, "init", "-q")
-	runGit(t, root, "config", "protocol.https.allow", "never")
-	if err := GitPushBranchWithToken(context.Background(), "sensitive-token", "acme/widget", root, "factory/job/2c9131bb-2cde-4c9d-aaf3-bcc675e482bb"); err == nil || strings.Contains(err.Error(), "sensitive-token") {
+	root, commit := gitLabPushWorktree(t)
+	localGitHubPush(t, `echo "$FACTORY_GITHUB_TOKEN" >&2; exit 1`)
+	if err := pushGitHubForTest(root, commit); err == nil || strings.Contains(err.Error(), "sensitive-token") {
 		t.Fatalf("unexpected push error: %v", err)
 	}
 }
@@ -141,6 +240,8 @@ func TestGitDeleteBranchWithTokenUsesLeaseCAS(t *testing.T) {
 	for _, race := range []bool{false, true} {
 		t.Run(map[bool]string{false: "expected SHA deletes branch", true: "replacement survives stale lease"}[race], func(t *testing.T) {
 			repository, worktree, bare, expectedSHA, replacementSHA := setupDeleteBranchRemote(t, race)
+			runGit(t, worktree, "config", "push.gpgSign", "true")
+			runGit(t, worktree, "config", "core.sshCommand", "false")
 			if err := GitDeleteBranchWithToken(context.Background(), "sensitive-token", repository, worktree, "factory/job/2c9131bb-2cde-4c9d-aaf3-bcc675e482bb", expectedSHA); (err != nil) != race {
 				t.Fatalf("delete error=%v, race=%t", err, race)
 			}
@@ -159,23 +260,27 @@ func TestGitDeleteBranchWithTokenUsesLeaseCAS(t *testing.T) {
 func TestGitDeleteBranchRejectsInvalidIdentity(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
-	runGit(t, root, "config", "protocol.https.allow", "never")
 	runGit(t, root, "remote", "add", "origin", GitHubWebOrigin+"/acme/widget.git")
+	_, log := localGitHubPush(t, "exit 1")
 	for _, tc := range []struct{ repository, branch, sha string }{
 		{"other/repo", "factory/job/2c9131bb-2cde-4c9d-aaf3-bcc675e482bb", strings.Repeat("a", 40)},
 		{"acme/widget", "main", strings.Repeat("a", 40)},
 		{"acme/widget", "factory/job/2c9131bb-2cde-4c9d-aaf3-bcc675e482bb", "not-a-sha"},
+		{"acme/widget", "factory/job/2c9131bb-2cde-4c9d-aaf3-bcc675e482bb", "abcdef0"},
 	} {
 		if err := GitDeleteBranchWithToken(context.Background(), "sensitive-token", tc.repository, root, tc.branch, tc.sha); err == nil {
 			t.Errorf("accepted repository=%q branch=%q sha=%q", tc.repository, tc.branch, tc.sha)
 		}
+	}
+	if argv, err := os.ReadFile(log); err != nil || strings.Contains(string(argv), " push --porcelain ") {
+		t.Fatal("expected rejection before push")
 	}
 }
 
 func TestGitDeleteBranchErrorDoesNotLeakToken(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
-	runGit(t, root, "config", "protocol.https.allow", "never")
+	localGitHubPush(t, `echo "$FACTORY_GITHUB_TOKEN" >&2; exit 1`)
 	err := GitDeleteBranchWithToken(context.Background(), "sensitive-token", "acme/widget", root, "factory/job/2c9131bb-2cde-4c9d-aaf3-bcc675e482bb", strings.Repeat("a", 40))
 	if err == nil || strings.Contains(err.Error(), "sensitive-token") {
 		t.Fatalf("unsafe delete error: %v", err)
@@ -202,8 +307,6 @@ var testGitExecutable, _ = exec.LookPath("git")
 func setupDeleteBranchRemote(t *testing.T, race bool) (repository, worktree, bare, expectedSHA, replacementSHA string) {
 	t.Helper()
 	root := t.TempDir()
-	bare = filepath.Join(root, "remote.git")
-	runGit(t, root, "init", "--bare", "-q", bare)
 	seed := filepath.Join(root, "seed")
 	runGit(t, root, "init", "-q", seed)
 	runGit(t, seed, "config", "user.name", "Factory")
@@ -220,24 +323,16 @@ func setupDeleteBranchRemote(t *testing.T, race bool) (repository, worktree, bar
 	runGit(t, seed, "commit", "-qam", "replacement")
 	replacementSHA = strings.TrimSpace(string(gitOutputForTest(t, seed, "rev-parse", "HEAD")))
 	branch := "factory/job/2c9131bb-2cde-4c9d-aaf3-bcc675e482bb"
-	runGit(t, seed, "push", bare, expectedSHA+":refs/heads/seed", replacementSHA+":refs/heads/replacement")
-	runGit(t, bare, "update-ref", "refs/heads/"+branch, expectedSHA)
 	worktree = filepath.Join(root, "worktree")
 	runGit(t, seed, "worktree", "add", "--detach", "-q", worktree, expectedSHA)
 	runGit(t, worktree, "remote", "add", "origin", "git@"+githubWebHost+":acme/widget.git")
-	sshPath := filepath.Join(root, "ssh")
-	beforeReceive := ":"
+	beforePush := `test -d "$2/objects" && test ! -e "$2/objects/info/alternates" && test "$HOME" = "$2/home" || exit 1`
 	if race {
-		beforeReceive = testGitExecutable + " --git-dir=" + bare + " update-ref refs/heads/" + branch + " " + replacementSHA
+		beforePush += "\n    " + testGitExecutable + ` --git-dir="$bare" update-ref refs/heads/` + branch + " " + replacementSHA + " || exit 1"
 	}
-	ssh := "#!/bin/sh\n" + beforeReceive + "\nexec git-receive-pack " + bare + "\n"
-	if err := os.WriteFile(sshPath, []byte(ssh), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(sshPath, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	runGit(t, worktree, "config", "core.sshCommand", sshPath)
+	bare, _ = localGitHubPush(t, beforePush)
+	runGit(t, seed, "push", bare, expectedSHA+":refs/heads/seed", replacementSHA+":refs/heads/replacement")
+	runGit(t, bare, "update-ref", "refs/heads/"+branch, expectedSHA)
 	return "acme/widget", worktree, bare, expectedSHA, replacementSHA
 }
 
