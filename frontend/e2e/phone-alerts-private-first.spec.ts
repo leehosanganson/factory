@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -12,7 +13,7 @@ type Status = { available: boolean; configured: boolean; service?: string; host?
 
 const shots = process.env.PHONE_SHOTS_DIR || join(process.cwd(), '..', '.local', 'private-alerts-shots');
 
-async function openRequests(page: Page) {
+async function openNotifications(page: Page) {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
   if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
@@ -28,7 +29,7 @@ async function openRequests(page: Page) {
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await visitPage(page, 'Notifications');
   return posted;
 }
 
@@ -42,7 +43,7 @@ const publicWarning = 'Anyone with the link can read these alerts, so they never
 const publicHow = 'Factory makes a hard-to-guess link, saves it, and shows a code to scan with the free ntfy app.';
 
 test('the private choices come first and the public ntfy.sh setup comes after its warning', async ({ page }) => {
-  const posted = await openRequests(page);
+  const posted = await openNotifications(page);
   const card = phoneCard(page);
   await expect(card.getByText(lead, { exact: true })).toBeVisible();
   const names = await card.getByRole('button').allTextContents();
@@ -72,9 +73,9 @@ test('the private choices come first and the public ntfy.sh setup comes after it
 
 test('the card closed and with each choice open, at 1280 light and 390 dark', async ({ page }) => {
   test.setTimeout(90_000);
-  await openRequests(page);
+  await openNotifications(page);
   const card = phoneCard(page);
-  const scope = '.requests-welcome';
+  const scope = '.notify-choice[aria-labelledby="notify-computer"]';
   await checkScreen(page, 'alerts-closed', { tap: false, scope, dir: shots, dark: true });
   await cropScreen(page, card, 'alerts-closed', { dir: shots, dark: true });
   for (const [name, form, state] of [['Slack', 'Send alerts to Slack', 'alerts-slack'], ['Discord', 'Send alerts to Discord', 'alerts-discord'], ['My own ntfy server', 'Use my own ntfy server', 'alerts-own-server']] as const) {

@@ -754,7 +754,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .notify .phone-alerts, .notify .phone-alerts-form { max-width: none; }
 .notify-choice { min-width: 0; color: var(--ink-soft); font-size: .875rem; }
 .notify-choice .alerts-panel { background: transparent; }
-.notify-choice h3 { margin: 0 0 2px; font-size: .95rem; }
+.notify-choice > h2, .notify-choice h3 { margin: 0 0 2px; font-size: .95rem; }
 .notify-choice p { margin: 4px 0 0; }
 .notify-choice .alerts-control { margin-top: 6px; max-width: none; }
 .notify-choice .alerts-panel { margin-top: 0; max-width: none; padding: 0; border: 0; }

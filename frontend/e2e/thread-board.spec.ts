@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -666,6 +667,9 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.route(firstPage, (route) => route.fulfill({ json: {
     threads: [{ id: 'alert-ticket', title: 'Fix the opening hours', status, created_at: now, updated_at: now }],
   } }));
+  await page.route('**/ui/api/v1/threads/alert-ticket', route => route.fulfill({ json: {
+    thread: { id: 'alert-ticket', title: 'Fix the opening hours', status, created_at: now, updated_at: now },
+  } }));
   // This test is about notifications in an open tab; browser push has its own spec.
   await page.route('**/ui/api/v1/browser-push', (route) => route.fulfill({ json: { available: false } }));
   await page.addInitScript(() => {
@@ -678,7 +682,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
       static permission = (sessionStorage.getItem('fake-permission') ?? 'default') as NotificationPermission;
       static async requestPermission() { FakeNotification.permission = 'granted'; sessionStorage.setItem('fake-permission', 'granted'); return FakeNotification.permission; }
       onclick: (() => void) | null = null;
-      constructor(title: string, options?: NotificationOptions) { shown.push({ title, body: options?.body }); }
+      constructor(title: string, options?: NotificationOptions) { shown.push({ title, body: options?.body }); Object.assign(window, { clickAlert: () => this.onclick?.() }); }
       close() {}
     }
     Object.defineProperty(window, 'Notification', { configurable: true, value: FakeNotification });
@@ -687,19 +691,24 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.goto(url);
   await signIn(page, submitterToken);
   await expect(lane(page, 'Work').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
+  await visitPage(page, 'Notifications');
   await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
 
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(true));
   status = 'done';
   await page.clock.runFor(5000);
-  await expect(lane(page, 'Finished').locator('[data-thread-id="alert-ticket"]')).toHaveCount(1);
+
   await expect(page).toHaveTitle(/^\(1\) /);
   const shown = await page.evaluate(() => (window as unknown as { shown: { title: string; body?: string }[] }).shown);
   expect(shown).toEqual([{ title: '"Fix the opening hours" is finished', body: 'Check the result before you use it.' }]);
 
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(false));
   await expect(page).not.toHaveTitle(/^\(/);
+  await page.evaluate(() => (window as unknown as { clickAlert: () => void }).clickAlert());
+  await expect(lane(page, 'Finished').locator('[data-thread-id="alert-ticket"]')).toHaveCount(1);
+  await expect(page.locator('.thread-result h2[data-current-thread="alert-ticket"]')).toBeFocused();
+  await visitPage(page, 'Notifications');
   await page.reload();
   // Alerts that already work fold into one line; Change alerts opens the full choices.
   await expect(page.getByText('Alerts are on: this browser.', { exact: true })).toBeVisible();
@@ -720,6 +729,7 @@ test('a browser that blocks notifications is explained only after the owner asks
   });
   await page.goto(url);
   await signIn(page, submitterToken);
+  await visitPage(page, 'Notifications');
   const blocked = page.getByText('This browser blocks notifications from Factory.');
   await expect(page.getByRole('button', { name: 'Notify me when work finishes' })).toBeVisible();
   await expect(blocked).toHaveCount(0);

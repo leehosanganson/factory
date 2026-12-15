@@ -197,11 +197,12 @@ test('a failed saved requests load says so, and Try again loads them', async ({ 
     ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'Failed.' } } })
     : route.fallback()));
   await openWorkbench(page);
+  await expect(page.locator('.request-templates-panel summary')).toHaveText('Saved requests');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByText('Saved requests', { exact: true }).click();
   const panel = page.locator('.request-templates-panel');
   await expect(panel.getByRole('status').filter({ hasText: 'Factory could not load your saved requests.' })).toBeVisible();
-  await expect(panel.getByText('Not loaded', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not loaded', { exact: true })).toHaveCount(0);
   failing = false;
   await panel.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(panel.getByText('Save a finished request to reuse its wording.', { exact: true })).toBeVisible();
