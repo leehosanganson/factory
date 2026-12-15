@@ -1,4 +1,4 @@
-import { visitPage } from './navigation';
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';

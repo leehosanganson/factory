@@ -1,4 +1,4 @@
-import { visitPage } from './navigation';
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';

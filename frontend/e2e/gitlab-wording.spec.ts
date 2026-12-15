@@ -1,4 +1,4 @@
-import { visitPage } from './navigation';
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
