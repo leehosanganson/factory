@@ -1467,7 +1467,7 @@
           "truncated": { "type": "boolean" },
           "folder": { "type": "string" },
           "uploads": { "type": "boolean" },
-          "web_research": { "type": "boolean", "readOnly": true, "description": "True when a Worker offering web research has a current report listing this notebook as ready. Checked again at Thread admission." }
+          "web_research": { "type": "boolean", "readOnly": true, "description": "True when a Worker offering web research has a current report listing this notebook as ready and the notebook name does not match a configured repository. Checked again at Thread admission." }
         }
       },
       "HarnessSettings": {
