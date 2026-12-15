@@ -49,9 +49,9 @@ func TestCreateResponseLossTransportLeavesProductionPublishUncertainForExplicitR
 	defer server.Close()
 	seam := newCreateResponseLossTransport(rewriteGitHubToTestServer(server.URL), "sandbox-token", request)
 	client := &http.Client{Transport: seam}
-	publisher := restprovider.NewGitHubPublisherWithTokenPush("sandbox-token", client, func(_ context.Context, token, repository, _ string, branch string) error {
-		if token != "sandbox-token" || repository != sandboxRepo || branch != restprovider.JobBranch(jobID) {
-			t.Errorf("push mapping token/repository/branch = %q/%q/%q", token, repository, branch)
+	publisher := restprovider.NewGitHubPublisherWithTokenPush("sandbox-token", client, func(_ context.Context, token, repository, _, branch, commit string) error {
+		if token != "sandbox-token" || repository != sandboxRepo || branch != restprovider.JobBranch(jobID) || commit != request.Commit {
+			t.Errorf("push mapping repository/branch/commit = %q/%q/%q", repository, branch, commit)
 		}
 		return nil
 	})

@@ -183,11 +183,21 @@ func testCleanupWorktree(t *testing.T, repository, jobID string) (string, string
 	worktree := filepath.Join(root, "worktree")
 	gitTest(t, context.Background(), seed, "worktree", "add", "--detach", "-q", worktree, commit)
 	gitTest(t, context.Background(), worktree, "remote", "add", "origin", "git@github.com:"+repository+".git")
-	sshPath := filepath.Join(root, "ssh")
-	if err := os.WriteFile(sshPath, []byte("#!/bin/sh\nexec git-receive-pack "+bare+"\n"), 0o700); err != nil {
+	git, err := exec.LookPath("git")
+	if err != nil {
 		t.Fatal(err)
 	}
-	gitTest(t, context.Background(), worktree, "config", "core.sshCommand", sshPath)
+	wrapper := `#!/bin/sh
+export GIT_ALLOW_PROTOCOL=file
+if test -n "$FACTORY_GITHUB_TOKEN"; then
+  set -- -c 'url.` + bare + `.insteadOf=https://github.com/` + repository + `.git' "$@"
+fi
+exec '` + git + `' "$@"
+`
+	if err := os.WriteFile(filepath.Join(root, "git"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", root+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return worktree, bare
 }
 
@@ -347,10 +357,9 @@ func newTestServer(handler http.HandlerFunc) *httptest.Server {
 func prepareWorktree(t *testing.T, repository, token string) string {
 	t.Helper()
 	root := t.TempDir()
-	gitTest(t, context.Background(), root, "init", "-b", "main")
-	gitTest(t, context.Background(), root, "remote", "add", "origin", "https://github.com/"+repository+".git")
-	gitWithToken(t, root, token, "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "credential.helper=!f() { printf 'username=x-access-token\\npassword=%s\\n' \"$FACTORY_GITHUB_TOKEN\"; }; f", "fetch", "--depth=1", "origin", "refs/heads/main")
-	gitTest(t, context.Background(), root, "checkout", "-B", "main", "FETCH_HEAD")
+	if err := restprovider.GitCloneBranch(context.Background(), token, "https://github.com/"+repository+".git", "main", root, true); err != nil {
+		t.Fatal(err)
+	}
 	gitTest(t, context.Background(), root, "config", "user.name", "Factory live test")
 	gitTest(t, context.Background(), root, "config", "user.email", "factory-live-test@localhost")
 	if err := os.WriteFile(filepath.Join(root, "factory-live-test.txt"), []byte("disposable live provider verification\n"), 0o600); err != nil {
@@ -364,7 +373,7 @@ func prepareWorktree(t *testing.T, repository, token string) string {
 func gitTest(t *testing.T, ctx context.Context, dir string, args ...string) string {
 	t.Helper()
 	command := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	command.Env = safeGitEnvironment("")
+	command.Env = safeGitEnvironment()
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git operation failed (%s)", strings.Join(args, " "))
@@ -372,16 +381,7 @@ func gitTest(t *testing.T, ctx context.Context, dir string, args ...string) stri
 	return strings.TrimSpace(string(output))
 }
 
-func gitWithToken(t *testing.T, dir, token string, args ...string) {
-	t.Helper()
-	command := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	command.Env = safeGitEnvironment(token)
-	if _, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("authenticated Git fetch failed: %v", err)
-	}
-}
-
-func safeGitEnvironment(token string) []string {
+func safeGitEnvironment() []string {
 	allowed := map[string]string{}
 	for _, value := range os.Environ() {
 		name, content, ok := strings.Cut(value, "=")
@@ -394,9 +394,6 @@ func safeGitEnvironment(token string) []string {
 		if value, ok := allowed[name]; ok {
 			result = append(result, name+"="+value)
 		}
-	}
-	if token != "" {
-		result = append(result, "FACTORY_GITHUB_TOKEN="+token)
 	}
 	return result
 }
