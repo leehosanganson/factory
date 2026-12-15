@@ -1,0 +1,45 @@
+package restprovider
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// pushIsolatedCommit shares only objects with the job. Even if the worktree's
+// config changes after origin validation, the authenticated push never reads it.
+func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote string, options, env []string) error {
+	if !isGitObjectID(commit) {
+		return errors.New("invalid publication commit")
+	}
+	// Ask Git without credentials so linked worktrees resolve their shared store.
+	output, err := gitOutput(ctx, worktree, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	objects := strings.TrimSuffix(output, "\n")
+	if err != nil || !filepath.IsAbs(objects) || strings.ContainsAny(objects, "\r\n") {
+		return errors.New("publication objects unavailable")
+	}
+	dir, err := os.MkdirTemp("", "factory-push-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	format := "sha1"
+	if len(commit) == 64 {
+		format = "sha256"
+	}
+	if _, err := gitOutput(ctx, dir, "init", "--bare", "--template=", "--object-format="+format); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "objects", "info", "alternates"), []byte(objects+"\n"), 0o600); err != nil {
+		return err
+	}
+	if _, err := gitOutput(ctx, dir, "cat-file", "-e", commit+"^{commit}"); err != nil {
+		return err
+	}
+	args := append([]string{"--git-dir=."}, options...)
+	args = append(args, "push", "--porcelain", "--no-follow-tags", remote, commit+":refs/heads/"+branch)
+	_, err = gitOutputWithEnv(ctx, dir, env, args...)
+	return err
+}

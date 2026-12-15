@@ -39,7 +39,7 @@ type GitLabPublisher struct {
 	host    string
 	token   string
 	client  *http.Client
-	push    func(ctx context.Context, token, repository, worktree, branch string) error
+	push    func(ctx context.Context, token, repository, worktree, branch, commit string) error
 }
 
 type gitLabMergeRequest struct {
@@ -64,13 +64,13 @@ func NewGitLabPublisher(config GitLabConfig) (*GitLabPublisher, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: config.RootCAs}
 	remote := GitLabRemote{BaseURL: config.BaseURL, CAFile: config.CAFile}
-	push := func(ctx context.Context, token, repository, worktree, branch string) error {
-		return GitPushBranchToGitLab(ctx, remote, token, repository, worktree, branch)
+	push := func(ctx context.Context, token, repository, worktree, branch, commit string) error {
+		return GitPushBranchToGitLab(ctx, remote, token, repository, worktree, branch, commit)
 	}
 	return newGitLabPublisher(config.BaseURL, config.Token, &http.Client{Timeout: config.Timeout, Transport: transport}, push), nil
 }
 
-func newGitLabPublisher(baseURL, token string, client *http.Client, push func(context.Context, string, string, string, string) error) *GitLabPublisher {
+func newGitLabPublisher(baseURL, token string, client *http.Client, push func(context.Context, string, string, string, string, string) error) *GitLabPublisher {
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -99,7 +99,7 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 		return Outcome{}, errors.New("GitLab provider is not configured")
 	}
 	branch := JobBranch(request.JobID)
-	if err := g.push(ctx, g.token, request.Repository, request.Worktree, branch); err != nil {
+	if err := g.push(ctx, g.token, request.Repository, request.Worktree, branch, request.Commit); err != nil {
 		return Outcome{}, fmt.Errorf("%w: push job branch", ErrUncertain)
 	}
 	// The branch may now exist on GitLab, so every later failure is uncertain.

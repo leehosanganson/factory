@@ -115,7 +115,7 @@ func (f *fakeGitLab) rootCAs(t *testing.T) *x509.CertPool {
 
 // publisher builds the production publisher against the fake with the given
 // push function in place of git.
-func (f *fakeGitLab) publisher(t *testing.T, push func(context.Context, string, string, string, string) error) *GitLabPublisher {
+func (f *fakeGitLab) publisher(t *testing.T, push func(context.Context, string, string, string, string, string) error) *GitLabPublisher {
 	t.Helper()
 	publisher, err := NewGitLabPublisher(GitLabConfig{BaseURL: f.server.URL, Token: gitLabTestToken, RootCAs: f.rootCAs(t), CAFile: f.caFile, Timeout: 5 * time.Second})
 	if err != nil {
@@ -143,7 +143,7 @@ func gitLabTestRequest() PublishRequest {
 	return PublishRequest{JobID: testJobID, Repository: gitLabTestProject, Worktree: "/private/worktree", Commit: "commit-sha", Title: "Improve widget", Summary: "Verified", BaseBranch: "main"}
 }
 
-func noPush(context.Context, string, string, string, string) error { return nil }
+func noPush(context.Context, string, string, string, string, string) error { return nil }
 
 func TestGitLabPublisherCreatesMergeRequestWithEncodedProjectPath(t *testing.T) {
 	fake := newFakeGitLab(t)
@@ -153,8 +153,8 @@ func TestGitLabPublisherCreatesMergeRequestWithEncodedProjectPath(t *testing.T) 
 		return http.StatusCreated, fake.mergeRequest(12, nil)
 	}
 	var pushed []string
-	publisher := fake.publisher(t, func(_ context.Context, token, repository, worktree, branch string) error {
-		pushed = []string{token, repository, worktree, branch}
+	publisher := fake.publisher(t, func(_ context.Context, token, repository, worktree, branch, commit string) error {
+		pushed = []string{token, repository, worktree, branch, commit}
 		return nil
 	})
 	outcome, err := publisher.Publish(context.Background(), gitLabTestRequest())
@@ -165,7 +165,7 @@ func TestGitLabPublisherCreatesMergeRequestWithEncodedProjectPath(t *testing.T) 
 	if outcome != want {
 		t.Fatalf("outcome = %+v, want %+v", outcome, want)
 	}
-	if strings.Join(pushed, " ") != strings.Join([]string{gitLabTestToken, gitLabTestProject, "/private/worktree", JobBranch(testJobID)}, " ") {
+	if strings.Join(pushed, " ") != strings.Join([]string{gitLabTestToken, gitLabTestProject, "/private/worktree", JobBranch(testJobID), "commit-sha"}, " ") {
 		t.Fatalf("push = %q", pushed)
 	}
 	if created["source_branch"] != JobBranch(testJobID) || created["target_branch"] != "main" || created["title"] != "Improve widget" || !strings.HasSuffix(created["description"], "<!-- factory-job:"+testJobID+" -->") {
@@ -335,7 +335,7 @@ func TestGitLabPublisherDoesNotFollowRedirects(t *testing.T) {
 
 func TestGitLabPublisherDoesNotCallAPIAfterPushFailure(t *testing.T) {
 	fake := newFakeGitLab(t)
-	publisher := fake.publisher(t, func(context.Context, string, string, string, string) error {
+	publisher := fake.publisher(t, func(context.Context, string, string, string, string, string) error {
 		return errors.New("simulated push failure")
 	})
 	if _, err := publisher.Publish(context.Background(), gitLabTestRequest()); !errors.Is(err, ErrUncertain) {
@@ -352,7 +352,7 @@ func TestGitLabPublisherRejectsInvalidRequestBeforePush(t *testing.T) {
 		pushed := false
 		request := gitLabTestRequest()
 		request.Repository = repository
-		_, err := fake.publisher(t, func(context.Context, string, string, string, string) error { pushed = true; return nil }).Publish(context.Background(), request)
+		_, err := fake.publisher(t, func(context.Context, string, string, string, string, string) error { pushed = true; return nil }).Publish(context.Background(), request)
 		if err == nil || errors.Is(err, ErrUncertain) || pushed {
 			t.Errorf("repository %q: error=%v pushed=%v", repository, err, pushed)
 		}
@@ -459,8 +459,8 @@ func TestGitLabPublisherReconcile(t *testing.T) {
 	})
 }
 
-func failPushForTest(t *testing.T) func(context.Context, string, string, string, string) error {
-	return func(context.Context, string, string, string, string) error {
+func failPushForTest(t *testing.T) func(context.Context, string, string, string, string, string) error {
+	return func(context.Context, string, string, string, string, string) error {
 		t.Error("Reconcile pushed")
 		return errors.New("unexpected push")
 	}

@@ -25,27 +25,14 @@ const (
 	gitLabHostEnv  = "FACTORY_GITLAB_HOST"
 )
 
-// GitPushBranchToGitLab pushes HEAD to branch on the configured GitLab project
+// GitPushBranchToGitLab pushes the recorded commit to branch on the configured GitLab project
 // over HTTPS with the token as user oauth2. The worktree's origin, if any,
 // must be that project on that server; redirects are not followed and hooks do
 // not run.
-func GitPushBranchToGitLab(ctx context.Context, remote GitLabRemote, token, repository, worktree, branch string) error {
+func GitPushBranchToGitLab(ctx context.Context, remote GitLabRemote, token, repository, worktree, branch, commit string) error {
 	host, err := gitLabHost(remote.BaseURL)
 	if ctx == nil || ctx.Err() != nil || err != nil || token == "" || !restjobs.ValidGitLabProjectPath(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) || (remote.CAFile != "" && !filepath.IsAbs(remote.CAFile)) {
 		return errors.New("invalid GitLab branch push request")
-	}
-	// Check both agent-controlled scopes without the token, before Git can
-	// launch any configured programs with the push environment.
-	for _, scope := range []string{"--local", "--worktree"} {
-		keys, err := gitOutput(ctx, worktree, "config", scope, "--no-includes", "--null", "--name-only", "--list")
-		if err != nil {
-			return errors.New("GitLab push configuration refused")
-		}
-		for key := range strings.SplitSeq(keys, "\x00") {
-			if key != "" && !allowedGitLabPushKey(key) {
-				return errors.New("GitLab push configuration refused")
-			}
-		}
 	}
 	pushURL := remote.BaseURL + "/" + repository + ".git"
 	_, err = resolvePublicationRemote(ctx, worktree, pushURL, func(raw string) bool {
@@ -54,29 +41,10 @@ func GitPushBranchToGitLab(ctx context.Context, remote GitLabRemote, token, repo
 	if err != nil {
 		return err
 	}
-	args := append(gitLabCredentialArgs(), "push", "--porcelain", "--no-follow-tags", pushURL, "HEAD:refs/heads/"+branch)
-	if _, err := gitOutputWithEnv(ctx, worktree, gitLabEnvironment(host, token, remote.CAFile), args...); err != nil {
+	if err := pushIsolatedCommit(ctx, worktree, commit, branch, pushURL, gitLabCredentialArgs(), gitLabEnvironment(host, token, remote.CAFile)); err != nil {
 		return errors.New("GitLab branch push failed")
 	}
 	return nil
-}
-
-func allowedGitLabPushKey(key string) bool {
-	switch key {
-	case "core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates",
-		"core.ignorecase", "core.precomposeunicode", "core.symlinks", "core.autocrlf", "core.eol",
-		"extensions.objectformat", "extensions.worktreeconfig", "remote.origin.url", "remote.origin.fetch",
-		"user.name", "user.email", "gc.auto", "maintenance.auto":
-		return true
-	}
-	if strings.HasPrefix(key, "branch.") {
-		for _, suffix := range []string{".remote", ".merge"} {
-			if strings.HasSuffix(key, suffix) && len(key) > len("branch.")+len(suffix) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // gitLabCredentialArgs disables hooks and redirects, keeps TLS verification on,

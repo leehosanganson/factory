@@ -108,7 +108,7 @@ func remoteBranch(t *testing.T, bare string) string {
 
 // recordGitArgv puts a git wrapper first on PATH that logs each argv and then
 // runs the real git.
-func recordGitArgv(t *testing.T) string {
+func recordGitArgv(t *testing.T, beforeExec string) string {
 	t.Helper()
 	real, err := exec.LookPath("git")
 	if err != nil {
@@ -116,7 +116,7 @@ func recordGitArgv(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	logPath := filepath.Join(t.TempDir(), "argv.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + logPath + "'\nexec '" + real + "' \"$@\"\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + logPath + "'\n" + beforeExec + "\nexec '" + real + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -132,8 +132,12 @@ func TestGitPushBranchToGitLabPushesWithTokenOnlyThroughCredentialHelper(t *test
 	if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch '"+hookMarker+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	argvLog := recordGitArgv(t)
-	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err != nil {
+	runGit(t, worktree, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--allow-empty", "-qm", "later HEAD")
+	argvLog := recordGitArgv(t, `case " $* " in
+  *' push --porcelain '*) ;;
+  *) test -z "$FACTORY_GITLAB_TOKEN" || exit 1 ;;
+esac`)
+	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit); err != nil {
 		t.Fatalf("GitPushBranchToGitLab() error = %v", err)
 	}
 	if got := remoteBranch(t, fake.bare); got != commit {
@@ -166,7 +170,7 @@ func TestGitPushBranchToGitLabPushesWithTokenOnlyThroughCredentialHelper(t *test
 	if strings.Contains(string(argv), gitLabTestToken) {
 		t.Fatalf("token appeared in git argv: %s", argv)
 	}
-	if !strings.Contains(string(argv), " "+fake.server.URL+"/group/sub/project.git HEAD:refs/heads/"+JobBranch(testJobID)) {
+	if !strings.Contains(string(argv), " "+fake.server.URL+"/group/sub/project.git "+commit+":refs/heads/"+JobBranch(testJobID)) {
 		t.Fatalf("push did not use the plain configured project URL: %s", argv)
 	}
 	config, err := os.ReadFile(filepath.Join(worktree, ".git", "config"))
@@ -175,11 +179,30 @@ func TestGitPushBranchToGitLabPushesWithTokenOnlyThroughCredentialHelper(t *test
 	}
 }
 
+func TestGitPushBranchToGitLabRequiresRecordedCommit(t *testing.T) {
+	fake := newFakeGitLabGit(t)
+	worktree, commit := gitLabPushWorktree(t)
+	blob := strings.TrimSpace(string(gitOutputForTest(t, worktree, "rev-parse", "HEAD:file")))
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	for _, invalid := range []string{"HEAD", commit[:12], strings.Repeat("a", len(commit)), blob} {
+		if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), invalid); err == nil {
+			t.Fatalf("accepted invalid commit %q", invalid)
+		}
+	}
+	if requests, _ := fake.seen(); len(requests) != 0 {
+		t.Fatal("invalid commit reached the server")
+	}
+	if entries, err := os.ReadDir(tmp); err != nil || len(entries) != 0 {
+		t.Fatalf("temporary push repositories left behind: %v, %v", entries, err)
+	}
+}
+
 func TestGitPushBranchToGitLabUsesHTTPSForSSHOrigin(t *testing.T) {
 	fake := newFakeGitLabGit(t)
 	worktree, commit := gitLabPushWorktree(t)
 	runGit(t, worktree, "remote", "add", "origin", "git@127.0.0.1:"+gitLabTestProject+".git")
-	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err != nil {
+	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit); err != nil {
 		t.Fatal(err)
 	}
 	if remoteBranch(t, fake.bare) != commit {
@@ -187,75 +210,64 @@ func TestGitPushBranchToGitLabUsesHTTPSForSSHOrigin(t *testing.T) {
 	}
 }
 
-func TestGitPushBranchToGitLabRefusesLocalTransportSettings(t *testing.T) {
+func TestGitPushBranchToGitLabIgnoresWorktreeSettings(t *testing.T) {
 	fake := newFakeGitLabGit(t)
-	for key, value := range map[string]string{
-		"http." + fake.server.URL + "/.sslVerify":       "false",
-		"http." + fake.server.URL + "/.followRedirects": "true",
-		"HTTP.sslCAInfo": fake.caFile,
-		"http.proxy":     "",
-		"credential." + fake.server.URL + ".helper": "",
-		"remote.origin.proxy":                       "",
-		"core.sshCommand":                           "false",
-		"core.gitProxy":                             "false",
-	} {
-		t.Run(key, func(t *testing.T) {
-			worktree, _ := gitLabPushWorktree(t)
-			runGit(t, worktree, "config", key, value)
-			if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err == nil || err.Error() != "GitLab push configuration refused" {
-				t.Errorf("expected configuration refusal, got %v", err)
-			}
-		})
-	}
-	if requests, _ := fake.seen(); len(requests) != 0 {
-		t.Fatal("refused pushes reached the server")
-	}
-}
-
-func TestGitPushBranchToGitLabRefusesSigningAndIncludes(t *testing.T) {
-	fake := newFakeGitLabGit(t)
+	root, commit := gitLabPushWorktree(t)
+	worktree := filepath.Join(t.TempDir(), "linked")
+	runGit(t, root, "worktree", "add", "--detach", worktree, commit)
 	dir := t.TempDir()
-	marker := filepath.Join(dir, "signer-ran")
-	signer := filepath.Join(dir, "signer")
-	if err := os.WriteFile(signer, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o700); err != nil {
+	marker := filepath.Join(dir, "ran")
+	script := filepath.Join(dir, "pre-push")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	included := filepath.Join(dir, "included")
-	runGit(t, dir, "config", "--file", included, "http.sslVerify", "false")
-	for name, setup := range map[string]func(string){
-		"signing": func(w string) {
-			runGit(t, w, "config", "push.gpgSign", "true")
-			runGit(t, w, "config", "gpg.program", signer)
-		},
-		"include":          func(w string) { runGit(t, w, "config", "include.path", included) },
-		"inactive include": func(w string) { runGit(t, w, "config", "includeIf.onbranch:unused.path", included) },
-		"worktree signer": func(w string) {
-			runGit(t, w, "config", "extensions.worktreeConfig", "true")
-			runGit(t, w, "config", "--worktree", "gpg.program", signer)
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			worktree, _ := gitLabPushWorktree(t)
-			setup(worktree)
-			err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID))
-			if err == nil || err.Error() != "GitLab push configuration refused" {
-				t.Errorf("expected configuration refusal, got %v", err)
-			}
-		})
+	runGit(t, dir, "config", "--file", included, "http."+fake.server.URL+"/.sslCAInfo", filepath.Join(dir, "missing"))
+	runGit(t, worktree, "config", "include.path", included)
+	runGit(t, worktree, "config", "http."+fake.server.URL+"/.sslVerify", "false")
+	runGit(t, worktree, "config", "push.gpgSign", "true")
+	runGit(t, worktree, "config", "gpg.program", script)
+	runGit(t, worktree, "config", "core.hooksPath", dir)
+	runGit(t, worktree, "config", "extensions.worktreeConfig", "true")
+	runGit(t, worktree, "config", "--worktree", "core.fsmonitor", script)
+	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatal("signer ran during publication")
+		t.Fatal("worktree program ran during publication")
 	}
-	if requests, _ := fake.seen(); len(requests) != 0 {
-		t.Fatal("refused pushes reached the server")
+	if remoteBranch(t, fake.bare) != commit {
+		t.Fatal("linked worktree commit was not pushed")
+	}
+}
+
+func TestGitPushBranchToGitLabIgnoresLateConfigChange(t *testing.T) {
+	fake, other := newFakeGitLabGit(t), newFakeGitLabGit(t)
+	worktree, commit := gitLabPushWorktree(t)
+	config := filepath.Join(worktree, ".git", "config")
+	// Change the URL after validation, immediately before the real git push.
+	recordGitArgv(t, `case " $* " in
+  *' push --porcelain '*)
+    printf '%s\n' '[url "`+other.server.URL+`/"]' 'insteadOf = `+fake.server.URL+`/' >> '`+config+`' ;;
+esac`)
+	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(config)
+	if err != nil || !strings.Contains(string(data), other.server.URL) {
+		t.Fatal("test did not change the worktree config")
+	}
+	if requests, _ := other.seen(); len(requests) != 0 || remoteBranch(t, fake.bare) != commit {
+		t.Fatal("late config change redirected publication")
 	}
 }
 
 func TestGitPushBranchToGitLabNeedsCAFileForPrivateCA(t *testing.T) {
 	t.Setenv("GIT_SSL_NO_VERIFY", "1")
 	fake := newFakeGitLabGit(t)
-	worktree, _ := gitLabPushWorktree(t)
-	if err := GitPushBranchToGitLab(context.Background(), fake.remote(""), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err == nil {
+	worktree, commit := gitLabPushWorktree(t)
+	runGit(t, worktree, "config", "http."+fake.server.URL+"/.sslVerify", "false")
+	if err := GitPushBranchToGitLab(context.Background(), fake.remote(""), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit); err == nil || strings.Contains(err.Error(), gitLabTestToken) {
 		t.Fatal("push trusted a private CA without ca_file")
 	}
 	if requests, _ := fake.seen(); len(requests) != 0 || remoteBranch(t, fake.bare) != "" {
@@ -275,8 +287,8 @@ func TestGitPushBranchToGitLabDoesNotFollowRedirects(t *testing.T) {
 	fake.mu.Lock()
 	fake.redirect = other.server.URL
 	fake.mu.Unlock()
-	worktree, _ := gitLabPushWorktree(t)
-	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err == nil {
+	worktree, commit := gitLabPushWorktree(t)
+	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit); err == nil {
 		t.Fatal("push followed a redirect")
 	}
 	if requests, auth := other.seen(); len(requests) != 0 || len(auth) != 0 {
@@ -313,9 +325,9 @@ func TestGitPushBranchToGitLabRefusesForeignRemotesAndRewrites(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			worktree, _ := gitLabPushWorktree(t)
+			worktree, commit := gitLabPushWorktree(t)
 			setup(worktree)
-			if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err == nil {
+			if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit); err == nil {
 				t.Fatal("push accepted")
 			}
 		})
@@ -325,7 +337,7 @@ func TestGitPushBranchToGitLabRefusesForeignRemotesAndRewrites(t *testing.T) {
 	}
 	worktree, commit := gitLabPushWorktree(t)
 	runGit(t, worktree, "remote", "add", "origin", fake.server.URL+"/group/sub/project")
-	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err != nil {
+	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID), commit); err != nil {
 		t.Fatalf("matching origin refused: %v", err)
 	}
 	if remoteBranch(t, fake.bare) != commit {
@@ -334,29 +346,29 @@ func TestGitPushBranchToGitLabRefusesForeignRemotesAndRewrites(t *testing.T) {
 }
 
 func TestGitPushBranchToGitLabRejectsInvalidRequests(t *testing.T) {
-	worktree, _ := gitLabPushWorktree(t)
+	worktree, commit := gitLabPushWorktree(t)
 	valid := GitLabRemote{BaseURL: "https://gitlab.example.com"}
 	for name, call := range map[string]func() error{
 		"http base": func() error {
-			return GitPushBranchToGitLab(context.Background(), GitLabRemote{BaseURL: "http://gitlab.example.com"}, "t", gitLabTestProject, worktree, JobBranch(testJobID))
+			return GitPushBranchToGitLab(context.Background(), GitLabRemote{BaseURL: "http://gitlab.example.com"}, "t", gitLabTestProject, worktree, JobBranch(testJobID), commit)
 		},
 		"path base": func() error {
-			return GitPushBranchToGitLab(context.Background(), GitLabRemote{BaseURL: "https://gitlab.example.com/gitlab"}, "t", gitLabTestProject, worktree, JobBranch(testJobID))
+			return GitPushBranchToGitLab(context.Background(), GitLabRemote{BaseURL: "https://gitlab.example.com/gitlab"}, "t", gitLabTestProject, worktree, JobBranch(testJobID), commit)
 		},
 		"relative CA": func() error {
-			return GitPushBranchToGitLab(context.Background(), GitLabRemote{BaseURL: valid.BaseURL, CAFile: "ca.pem"}, "t", gitLabTestProject, worktree, JobBranch(testJobID))
+			return GitPushBranchToGitLab(context.Background(), GitLabRemote{BaseURL: valid.BaseURL, CAFile: "ca.pem"}, "t", gitLabTestProject, worktree, JobBranch(testJobID), commit)
 		},
 		"no token": func() error {
-			return GitPushBranchToGitLab(context.Background(), valid, "", gitLabTestProject, worktree, JobBranch(testJobID))
+			return GitPushBranchToGitLab(context.Background(), valid, "", gitLabTestProject, worktree, JobBranch(testJobID), commit)
 		},
 		"bad project": func() error {
-			return GitPushBranchToGitLab(context.Background(), valid, "t", "group/../x", worktree, JobBranch(testJobID))
+			return GitPushBranchToGitLab(context.Background(), valid, "t", "group/../x", worktree, JobBranch(testJobID), commit)
 		},
 		"other branch": func() error {
-			return GitPushBranchToGitLab(context.Background(), valid, "t", gitLabTestProject, worktree, "main")
+			return GitPushBranchToGitLab(context.Background(), valid, "t", gitLabTestProject, worktree, "main", commit)
 		},
 		"relative tree": func() error {
-			return GitPushBranchToGitLab(context.Background(), valid, "t", gitLabTestProject, "worktree", JobBranch(testJobID))
+			return GitPushBranchToGitLab(context.Background(), valid, "t", gitLabTestProject, "worktree", JobBranch(testJobID), commit)
 		},
 	} {
 		if err := call(); err == nil {
