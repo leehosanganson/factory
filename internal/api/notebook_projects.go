@@ -380,6 +380,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		data = withReviewField(data, "web_research", h.webResearchError(route.name) == "")
 		// The folder is named as the launcher shows it, so the page can say where to put source files.
 		writeNotebookAnswer(w, withReviewField(data, "folder", path.Join(h.folders.display, route.name, projectsfolder.SourcesDir)))
 		return
