@@ -11,7 +11,7 @@ import (
 func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher, claim remoteWorkerClaim, worktree, commit string, change restprovider.Change, recordIntent func(context.Context, string) error) (restjobs.RemotePublicationResult, error) {
 	result := restjobs.RemotePublicationResult{}
 	policy := claim.Publication
-	if ctx == nil || publisher == nil || policy == nil || policy.Provider != "github" || recordIntent == nil {
+	if ctx == nil || publisher == nil || policy == nil || (policy.Provider != restjobs.ProviderGitHub && policy.Provider != restjobs.ProviderGitLab) || recordIntent == nil {
 		return result, errors.New("remote publication is unavailable")
 	}
 	if err := recordIntent(ctx, commit); err != nil {

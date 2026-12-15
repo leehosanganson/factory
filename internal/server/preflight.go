@@ -66,9 +66,14 @@ func CheckLocalPrerequisites(config Config) []string {
 		}
 	}
 	if config.WorkersEnabledValue() {
-		if config.Provider.Backend == "github" {
+		if config.Provider.Backend != "" {
 			if _, err := LoadProviderToken(config.Provider.TokenFile); err != nil {
 				issues = append(issues, "provider.token_file: unavailable or invalid")
+			}
+		}
+		if config.Provider.CAFile != "" {
+			if _, err := LoadProviderCA(config.Provider.CAFile); err != nil {
+				issues = append(issues, "provider.ca_file: unavailable or invalid")
 			}
 		}
 		if err := config.ValidateRepositoryRoots(); err != nil {

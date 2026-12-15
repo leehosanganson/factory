@@ -6,14 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/jobs"
-	"github.com/leehosanganson/factory/internal/provider"
 	"github.com/leehosanganson/factory/internal/server"
 	"github.com/leehosanganson/factory/internal/worker"
 	"github.com/leehosanganson/factory/internal/workflow"
@@ -67,18 +65,16 @@ func runWorker(ctx context.Context, config restserver.Config, bootIDReader io.Re
 	if err := store.Ping(ctx); err != nil {
 		return errors.New("PostgreSQL worker store is unavailable")
 	}
-	var publisher restprovider.Publisher
-	if config.Provider.Backend == "github" {
-		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
-		if err != nil {
-			return err
-		}
-		publisher = restprovider.NewGitHubPublisherWithTokenPush(token.Value(), &http.Client{Timeout: 20 * time.Second}, restprovider.GitPushBranchWithToken)
+	publisher, err := newProviderPublisher(config.Provider)
+	if err != nil {
+		return err
+	}
+	if publisher != nil {
 		probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err = publisher.Ping(probeCtx)
 		cancel()
 		if err != nil {
-			return errors.New("configured GitHub provider is unavailable")
+			return providerUnavailable(config.Provider.Backend)
 		}
 	}
 	resultsBase, err := serverResultsBase()
