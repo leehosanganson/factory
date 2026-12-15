@@ -10,8 +10,36 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leehosanganson/factory/internal/api"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
+
+func TestNotebookProxyMatchesAPI(t *testing.T) {
+	const root = "/v1/folder/notebooks"
+	const history = "/house/pages/plan.md/history"
+	const result = "/house/results/job-1"
+	paths := []string{
+		"", "/working", "/house/pages", "/house/pages/plan.md",
+		history, history + "/v1", history + "/v1/restore",
+		"/house/download", "/house/download/plan.docx", "/house/sources", result,
+		"/unknown", "//pages", "/house/download/.docx", "/house/download/plan.md",
+		history + "//restore", "/house/results//keep",
+	}
+	for _, action := range restapi.NotebookResultActions() {
+		paths = append(paths, result+"/"+action)
+	}
+	for _, suffix := range paths {
+		for _, extra := range []string{"", "/", "/junk"} {
+			path := root + suffix + extra
+			for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+				want := restapi.NotebookRouteAllowed(path, method)
+				if got := notebookProxyAllowed("/ui/api"+path, method); got != want {
+					t.Errorf("%s %s: proxy allowed = %t, API allowed = %t", method, path, got, want)
+				}
+			}
+		}
+	}
+}
 
 func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 	cases := []struct {

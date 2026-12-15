@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime';
+import type { Runtime } from './runtime.js';
 
 async function signIn(page: Page, role: 'operator' | 'submitter') {
   const fixture: Runtime = JSON.parse(await readFile(test.info().config.metadata.dashboardRuntimeFile, 'utf8'));

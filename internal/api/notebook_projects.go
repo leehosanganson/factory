@@ -305,6 +305,16 @@ func parseNotebookRoute(path string) (notebookRoute, bool) {
 	return notebookRoute{}, false
 }
 
+// NotebookRouteAllowed exposes the API's route check for comparison with the dashboard proxy.
+func NotebookRouteAllowed(path, method string) bool {
+	return isNotebookPath(path) && notebookRouteAllowed(path, method)
+}
+
+// NotebookResultActions returns a copy so the proxy contract test covers new actions automatically.
+func NotebookResultActions() []string {
+	return slices.Clone(notebookResultActions)
+}
+
 func notebookRouteAllowed(path, method string) bool {
 	route, ok := parseNotebookRoute(path)
 	switch {
