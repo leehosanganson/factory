@@ -1785,7 +1785,7 @@ function App() {
   );
 
   // Each card's key is its own, so React removes every card when the page changes; shared keys left cards behind.
-  if (route === 'harness') return frame(<>
+  if (current === 'harness') return frame(<>
     {session.role === 'operator' && <SetupChecklist key={`setup-${session.csrf}`} csrf={session.csrf || ''} executionReady={session.execution_ready} repositories={session.repositories ?? []} folders={session.folder_projects ?? []} github={projectSource?.github} alertsOn={alerts.enabled}/>}
     <HarnessSettings key={`harness-${session.csrf}`} csrf={session.csrf || ''} onReady={refreshReadiness} />
     {firstRequest && <div className="narrow">{firstRequest}</div>}
