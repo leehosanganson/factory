@@ -755,10 +755,12 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   .github-settings .issue-intake-actions > button { width: 100%; }
   .github-settings #github-title { line-height: 1.2; }
 }
-/* Notifications on the Requests board: "On this computer" and "On your phone" side by side. */
+/* Notifications on the Requests board: "On this device" and "On your phone" side by side. */
 .notify { max-width: none; width: 100%; margin-top: 20px; }
 .notify-choices { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 24px; align-items: start; border-top: 1px solid var(--line); padding-block: 24px; }
 .notify-fallback { margin-top: 10px; }
+.notify-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; border-top: 1px solid var(--line); padding-block: 16px; color: var(--ink-soft); font-size: .875rem; }
+.notify-status p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .notify .phone-alerts, .notify .phone-alerts-form { max-width: none; }
 .notify-choice { min-width: 0; color: var(--ink-soft); font-size: .875rem; }
 .notify-choice .alerts-panel { background: transparent; }

@@ -332,22 +332,59 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
   </>;
 }
 
-// NotificationChoices puts this computer's browser and the phone side by side, with
+// phoneName names where a saved phone alert link sends messages, for the one-line status.
+function phoneName(service?: string) {
+  if (service === 'slack') return 'your phone (Slack)';
+  if (service === 'discord') return 'your phone (Discord)';
+  if (service === 'ntfy') return 'your phone (ntfy app)';
+  return 'your phone';
+}
+
+// alertsLine names only what is set up: this browser, the saved phone link, or both.
+function alertsLine(browser: boolean, phone: string) {
+  const parts = [browser ? 'this browser' : '', phone].filter(Boolean);
+  return `Alerts are on: ${parts.join(' and ')}.`;
+}
+
+// NotificationChoices puts this device's browser and the phone side by side, with
 // the phone app setup in a full-width row below them, on phones and computers alike.
+// When alerts already work and nothing needs a look, it shows one line instead, and
+// Change alerts opens the full choices. Once the full choices are shown, they stay
+// open for this visit, so a setup the person starts is not hidden when it succeeds.
 export function NotificationChoices({ alerts, csrf, operator }: { alerts: ReturnType<typeof useDoneAlerts>; csrf: string; operator: boolean }) {
   const s = usePhoneAlerts(csrf, operator);
+  const [expanded, setExpanded] = useState(false);
+  const firstHeading = useRef<HTMLHeadingElement | null>(null);
+  const moveFocus = useRef(false);
+  const problem = Boolean(s.status?.last_failure) || alerts.push === 'failed';
+  const calm = (alerts.enabled || s.linked) && !problem;
+  useEffect(() => { if (s.checked && !calm) setExpanded(true); }, [s.checked, calm]);
+  useEffect(() => {
+    if (!expanded || !moveFocus.current) return;
+    moveFocus.current = false;
+    firstHeading.current?.focus();
+  }, [expanded]);
+
+  if (calm && !expanded) return <div className="notify">
+    <section className="notify-status" aria-label="Alerts">
+      <p>{alertsLine(alerts.enabled, s.linked ? phoneName(s.status?.service) : '')}</p>
+      <button className="secondary" type="button" onClick={() => { moveFocus.current = true; setExpanded(true); }}>Change alerts</button>
+    </section>
+  </div>;
   const row = operator ? <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div> : null;
   if (handheld()) return <div className="notify">
     <section className="notify-choice notify-solo" aria-labelledby="notify-phone-device">
-      <h3 id="notify-phone-device">Notifications</h3>
+      <h3 id="notify-phone-device" ref={firstHeading} tabIndex={-1}>Notifications</h3>
       {handheldBody(alerts, s)}
     </section>
     {row}
   </div>;
+  // The browser card says "this device", since a narrow touch screen that is not
+  // recognised as a phone still shows both cards.
   return <div className="notify">
     <div className="notify-choices">
       <section className="notify-choice" aria-labelledby="notify-computer">
-        <h3 id="notify-computer">On this computer</h3>
+        <h3 id="notify-computer" ref={firstHeading} tabIndex={-1}>On this device</h3>
         {computerChoice(alerts)}
       </section>
       <section className="notify-choice" aria-labelledby="notify-phone">
