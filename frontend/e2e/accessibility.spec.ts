@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page, Route, TestInfo } from '@playwright/test';
@@ -91,7 +92,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     name: 'settings',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Settings', exact: true }).click();
+      await visitPage(page, 'Settings');
       await expect(page.getByRole('heading', { name: 'AI model settings', exact: true, level: 1 })).toBeVisible();
     },
   },
@@ -99,7 +100,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     name: 'goals',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Goals', exact: true }).click();
+      await visitPage(page, 'Goals');
       await expect(page.getByRole('heading', { name: 'Goals', exact: true, level: 1 })).toBeVisible();
     },
   },
@@ -107,7 +108,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     name: 'tasks',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+      await visitPage(page, 'Tasks and schedules');
       await expect(page.getByRole('heading', { name: 'Tasks and schedules', exact: true, level: 1 })).toBeVisible();
     },
   },
@@ -115,7 +116,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     name: 'this week',
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'This week', exact: true }).click();
+      await visitPage(page, 'This week');
       await expect(page.locator('h1').first()).toBeVisible();
     },
   },
@@ -124,7 +125,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
     },
   },
@@ -133,7 +134,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await page.getByRole('button', { name: 'New notebook', exact: true }).click();
       await expect(page.getByRole('form', { name: 'New notebook', exact: true })).toBeVisible();
     },
@@ -143,7 +144,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await expect(page.getByRole('list', { name: 'Skipped files' })).toBeVisible();
     },
@@ -153,7 +154,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
@@ -164,7 +165,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await page.getByRole('button', { name: 'Edit page', exact: true }).click();
@@ -176,7 +177,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await page.getByRole('button', { name: 'Edit page', exact: true }).click();
@@ -190,7 +191,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'History', exact: true }).click();
@@ -202,7 +203,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'History', exact: true }).click();
@@ -215,7 +216,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
@@ -227,7 +228,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await mockNotebooks(page);
       await signIn(page, fixture, fixture.token);
-      await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+      await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await page.locator('.page-body p').first().evaluate((paragraph) => {

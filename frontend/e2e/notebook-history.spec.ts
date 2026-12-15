@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -81,7 +82,7 @@ async function open(page: Page, mock: Mock) {
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await visitPage(page, 'Notebooks');
   await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
@@ -132,7 +133,7 @@ test('an old version opens read-only, labelled as an old version', async ({ page
   await expect(page.getByRole('region', { name: 'Old version notice' })).toContainText('This is not the current page.');
   await expect(page.getByLabel('Page text')).toHaveCount(0);
   await page.emulateMedia({ media: 'print' });
-  await expect(page.locator('.topbar')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Old version notice' })).toBeVisible();
   await page.emulateMedia({ media: 'screen' });
   await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toHaveCount(0);

@@ -113,7 +113,7 @@ test('a link to Notebooks still opens Notebooks for an operator with a code proj
 
 const onlyNotebooks = { repositories: ['local', 'home-reno'], folders: ['home-reno'], notebooks: renovation };
 const pageLinks = (page: Page) => page.getByRole('navigation', { name: 'Pages' }).getByRole('link');
-const usualOrder = ['Requests', 'Goals', 'Notebooks', 'This week', 'Tasks and schedules', 'Settings'];
+const usualOrder = ['Requests', 'Notebooks', 'Goals', 'This week', 'Tasks and schedules', 'Settings'];
 const notebookOrder = ['Notebooks', 'This week', 'Requests', 'Goals', 'Tasks and schedules', 'Settings'];
 
 test('a notebook-only operator sees Notebooks first in the page links, and every page is still there', async ({ page }) => {
@@ -123,7 +123,7 @@ test('a notebook-only operator sees Notebooks first in the page links, and every
   for (const name of notebookOrder) {
     await pageLink(page, name).click();
     await expect(pageLink(page, name)).toHaveAttribute('aria-current', 'page');
-    await expect(page.locator('.brand-group > span')).toHaveText(name);
+    await expect(page.getByRole('navigation', { name: 'Pages' }).locator('[aria-current="page"]')).toHaveCount(1);
   }
   await expect(pageLinks(page)).toHaveText(notebookOrder);
 });

@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -17,7 +18,7 @@ const shotDir = process.env.INTAKE_UI_SHOT_DIR;
 const viewports = [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const;
 const intakeRegion = (page: Page) => page.getByRole('region', { name: 'Start work from GitHub issues', exact: true });
 const projectSwitch = (region: Locator, repository: string) => region.getByRole('switch', { name: `Start work from issues in ${repository}`, exact: true });
-const openSettings = (page: Page) => page.locator('a[href="#harness"]').first().click();
+const openSettings = (page: Page) => visitPage(page, 'Settings');
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const githubConnected: GitHubStatus = { available: true, connected: true, login: 'octo-user', token_last_four: '1234', projects: [{ alias: 'widgets', repository: 'octo/widgets', base_branch: 'main' }] };

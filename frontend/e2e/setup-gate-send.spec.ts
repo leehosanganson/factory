@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
@@ -58,7 +59,7 @@ async function signIn(page: Page, url: string, token: string) {
 async function openHandOff(page: Page, url: string, token: string) {
   await page.route('**/ui/api/v1/folder/notebooks**', serveFolder);
   await signIn(page, url, token);
-  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
@@ -67,7 +68,7 @@ async function openHandOff(page: Page, url: string, token: string) {
 
 async function openTasks(page: Page, url: string, token: string) {
   await signIn(page, url, token);
-  await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
+  await visitPage(page, 'Tasks and schedules');
   await expect(page.getByRole('heading', { name: 'Send a request', exact: true })).toBeVisible();
 }
 

@@ -3,7 +3,7 @@ import { addDraft, shot, signIn } from "./helpers";
 
 async function openAiModelSettings(page: Page) {
   await signIn(page);
-  await page.getByRole("banner").getByRole("link", { name: "Settings", exact: true }).click();
+  await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
 }
 
 // Claude Code offers its tier aliases; Pi lists e2e/pi/models.json; Codex lists
@@ -89,7 +89,7 @@ test("the operator picks an installed model and one press saves, tests and uses 
   await expect(readiness(page)).toHaveText(/^Ready\. New tasks use .+ \/ .+\.$/, { timeout: 30_000 });
   await shot(page, "06-model-confirmed");
 
-  await page.getByRole("banner").getByRole("link", { name: /Factory/ }).click();
+  await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: /Factory/ }).click();
   await expect(page.getByRole("heading", { name: "Next step: choose an AI model" })).toHaveCount(0);
   const draft = await addDraft(page, "a task written after setup");
   await expect(draft.getByRole("button", { name: "Send", exact: true })).toBeEnabled();

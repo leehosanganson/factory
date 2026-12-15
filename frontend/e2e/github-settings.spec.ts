@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import type { Runtime } from './runtime.js';
 
 // The Settings link is found by its target so the test does not depend on the nav label.
-const openSettings = (page: Page) => page.locator('a[href="#harness"]').first().click();
+const openSettings = (page: Page) => visitPage(page, 'Settings');
 const githubPath = /\/ui\/api\/v1\/github(\/.*)?$/;
 const secret = 'github_pat_TEST_ONLY_SECRET_0001';
 // The exact link the card should produce; the page must match it, parameter by parameter.

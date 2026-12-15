@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import type { Runtime } from './runtime.js';
 
 // Public link projects: the Settings card, the first-run card on Requests, and the picker label.
-const openSettings = (page: Page) => page.locator('a[href="#harness"]').first().click();
+const openSettings = (page: Page) => visitPage(page, 'Settings');
 const linkPath = /\/ui\/api\/v1\/git\/projects(\/.*)?$/;
 const screenshotDir = process.env.GIT_LINK_UI_SHOT_DIR;
 const linkRegion = (page: Page) => page.getByRole('region', { name: 'Add a project from a link', exact: true });

@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -97,7 +98,7 @@ async function signIn(page: Page, token: string) {
 }
 
 async function openGoals(page: Page) {
-  await page.getByRole('link', { name: 'Goals', exact: true }).click();
+  await visitPage(page, 'Goals');
   await expect(page.getByRole('heading', { name: 'Goals', exact: true })).toBeVisible();
 }
 

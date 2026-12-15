@@ -1,3 +1,4 @@
+import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -43,7 +44,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.getByLabel('Access token').fill(fixture.token);
       await page.getByRole('button', { name: 'Sign in' }).click();
       await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('link', { name: 'Settings', exact: true })).first().click();
+      await visitPage(page, 'Settings');
       await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
       await page.getByLabel('Public link').fill('https://example.com/notes.git');
       await page.getByRole('button', { name: 'Add link', exact: true }).click();
