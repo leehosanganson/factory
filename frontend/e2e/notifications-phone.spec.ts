@@ -73,7 +73,7 @@ test.describe('notifications on this computer (localhost)', () => {
   test('the default address says it only works on this computer and offers the phone app', async ({ page }, testInfo) => {
     const fixture = await runtime();
     await openRequests(page, fixture.url, fixture.token);
-    await expect(page.getByRole('heading', { name: 'On this computer' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'On this device' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'On your phone' })).toBeVisible();
     await expect(page.getByText('This address only works on this computer, so a phone cannot reach it for notifications.', { exact: false }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'How to set this up' })).toBeVisible();
@@ -191,7 +191,7 @@ test.describe('notifications from a secure address that is not this computer', (
       const fixture = await runtime();
       await openRequests(page, secureAddress(fixture), fixture.token);
       await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'On this computer' })).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'On this device' })).toHaveCount(0);
       await expect(page.getByRole('heading', { name: 'On your phone' })).toHaveCount(0);
       await expect(page.getByText(homeScreenHint, { exact: false })).toHaveCount(1);
       await expect(page.getByRole('button', { name: 'Copy address' })).toHaveCount(0);
