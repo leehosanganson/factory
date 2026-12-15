@@ -210,15 +210,19 @@ func gitOutputWithToken(ctx context.Context, worktree, token string, args ...str
 
 // gitOutputWithEnv runs git with the filtered provider environment plus env.
 func gitOutputWithEnv(ctx context.Context, worktree string, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", worktree}, args...)...)
-	cmd.Env = gitProviderEnvironment(os.Environ())
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
-	cmd.Env = append(cmd.Env, env...)
-	output, err := cmd.Output()
+	output, err := gitProviderCommand(ctx, worktree, env, args...).Output()
 	if err != nil {
 		return "", errors.New("Git operation failed")
 	}
 	return string(output), nil
+}
+
+func gitProviderCommand(ctx context.Context, worktree string, env []string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", worktree}, args...)...)
+	cmd.Env = gitProviderEnvironment(os.Environ())
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	cmd.Env = append(cmd.Env, env...)
+	return cmd
 }
 
 func gitProviderEnvironment(source []string) []string {

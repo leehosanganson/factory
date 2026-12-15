@@ -66,14 +66,34 @@ func TestProviderOutcomeAcceptsOnlyCanonicalGitLabMergeRequestURL(t *testing.T) 
 }
 
 func TestRemotePublicationPolicyAcceptsGitLabProjectPaths(t *testing.T) {
-	for _, policy := range []RemotePublicationPolicy{{}, {Provider: ProviderGitHub, Repository: "acme/widget", BaseBranch: "main"}, {Provider: ProviderGitLab, Repository: "group/sub/project", BaseBranch: "main"}} {
+	for _, policy := range []RemotePublicationPolicy{{}, {Provider: ProviderGitHub, Repository: "acme/widget", BaseBranch: "main"}, {Provider: ProviderGitLab, BaseURL: "https://gitlab.com", Repository: "group/sub/project", BaseBranch: "main"}} {
 		if !policy.valid() {
 			t.Errorf("policy %+v rejected", policy)
 		}
 	}
-	for _, policy := range []RemotePublicationPolicy{{Provider: ProviderGitHub, Repository: "group/sub/project", BaseBranch: "main"}, {Provider: ProviderGitLab, Repository: "group/project.git", BaseBranch: "main"}, {Provider: "bitbucket", Repository: "group/project", BaseBranch: "main"}} {
+	for _, policy := range []RemotePublicationPolicy{{Provider: ProviderGitHub, Repository: "group/sub/project", BaseBranch: "main"}, {Provider: ProviderGitLab, BaseURL: "https://gitlab.com", Repository: "group/project.git", BaseBranch: "main"}, {Provider: "bitbucket", Repository: "group/project", BaseBranch: "main"}} {
 		if policy.valid() {
 			t.Errorf("policy %+v accepted", policy)
+		}
+	}
+}
+
+func TestRemotePublicationPolicyBindsGitLabServer(t *testing.T) {
+	policy := RemotePublicationPolicy{Provider: ProviderGitLab, BaseURL: "https://one.example:8443", Repository: "group/project", BaseBranch: "main"}
+	outcome := ProviderOutcome{Provider: policy.Provider, Repository: policy.Repository, Number: 7, URL: policy.BaseURL + "/group/project/-/merge_requests/7"}
+	if !policy.valid() || !policy.matchesOutcome(outcome) {
+		t.Fatal("matching GitLab server refused")
+	}
+	for _, origin := range []string{"https://two.example:8443", "https://one.example"} {
+		outcome.URL = origin + "/group/project/-/merge_requests/7"
+		if policy.matchesOutcome(outcome) {
+			t.Errorf("accepted outcome from %s", origin)
+		}
+	}
+	for _, origin := range []string{"", "http://one.example", "https://one.example/path"} {
+		policy.BaseURL = origin
+		if policy.valid() {
+			t.Errorf("accepted origin %q", origin)
 		}
 	}
 }

@@ -89,7 +89,7 @@ func (p *gitLabRemotePublisherFake) Publish(_ context.Context, request restprovi
 
 func TestRemotePublicationAcceptsGitLabPolicyAndOutcome(t *testing.T) {
 	publisher := &gitLabRemotePublisherFake{}
-	policy := restjobs.RemotePublicationPolicy{Provider: "gitlab", Repository: "group/sub/project", BaseBranch: "main"}
+	policy := restjobs.RemotePublicationPolicy{Provider: "gitlab", BaseURL: "https://gitlab.example.com", Repository: "group/sub/project", BaseBranch: "main"}
 	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
 	result, err := publishRemoteChanges(context.Background(), publisher, claim, "/worktree", strings.Repeat("a", 40), restprovider.Change{JobID: claim.Job.ID, Task: "add a widget"}, func(context.Context, string) error { return nil })
 	if err != nil || result.Uncertain || result.Outcome == nil || result.Outcome.Provider != "gitlab" || result.Outcome.Repository != policy.Repository {
@@ -108,10 +108,11 @@ func TestRemoteWorkerRefusesPolicyForAnotherProviderBackend(t *testing.T) {
 		policy restjobs.RemotePublicationPolicy
 		valid  bool
 	}{
-		{restjobs.RemotePublicationPolicy{Provider: "gitlab", Repository: "group/sub/project", BaseBranch: "main"}, true},
+		{restjobs.RemotePublicationPolicy{Provider: "gitlab", BaseURL: "https://gitlab.example.com", Repository: "group/sub/project", BaseBranch: "main"}, true},
+		{restjobs.RemotePublicationPolicy{Provider: "gitlab", BaseURL: "https://other.example.com", Repository: "group/sub/project", BaseBranch: "main"}, false},
 		{restjobs.RemotePublicationPolicy{Provider: "github", Repository: "group/sub/project", BaseBranch: "main"}, false},
-		{restjobs.RemotePublicationPolicy{Provider: "gitlab", Repository: "group/other/project", BaseBranch: "main"}, false},
-		{restjobs.RemotePublicationPolicy{Provider: "gitlab", Repository: "group/sub/project", BaseBranch: "develop"}, false},
+		{restjobs.RemotePublicationPolicy{Provider: "gitlab", BaseURL: "https://gitlab.example.com", Repository: "group/other/project", BaseBranch: "main"}, false},
+		{restjobs.RemotePublicationPolicy{Provider: "gitlab", BaseURL: "https://gitlab.example.com", Repository: "group/sub/project", BaseBranch: "develop"}, false},
 	} {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			policy := tc.policy
@@ -122,7 +123,7 @@ func TestRemoteWorkerRefusesPolicyForAnotherProviderBackend(t *testing.T) {
 				t.Error(err)
 			}
 		}))
-		client := &remoteWorkerClient{baseURL: server.URL, workerID: "worker-a", bootID: "boot-a", repositories: []string{"widget"}, client: server.Client(), secret: "test-secret", publisher: &gitLabRemotePublisherFake{}, publicationConfig: restserver.ProviderConfig{Backend: "gitlab", BaseBranch: "main", Repositories: map[string]string{"widget": "group/sub/project"}}}
+		client := &remoteWorkerClient{baseURL: server.URL, workerID: "worker-a", bootID: "boot-a", repositories: []string{"widget"}, client: server.Client(), secret: "test-secret", publisher: &gitLabRemotePublisherFake{}, publicationConfig: restserver.ProviderConfig{Backend: "gitlab", BaseURL: "https://gitlab.example.com/", BaseBranch: "main", Repositories: map[string]string{"widget": "group/sub/project"}}}
 		claim, err := client.claim(context.Background(), "claim-a")
 		server.Close()
 		if (err == nil && claim != nil) != tc.valid {

@@ -355,7 +355,7 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 		// A connected project is cloned and published with the claim's own token,
 		// so the startup provider and its policy do not apply.
 		project, policy := claim.GitHubProject, claim.Publication
-		if !c.githubProjects || !validRemoteWorkerGitHubProject(*project) || project.Alias != claim.Job.Request.Repository || policy == nil || policy.Provider != "github" || policy.Repository != project.Repository || policy.BaseBranch != project.BaseBranch {
+		if c.publicationConfig.Backend == restserver.ProviderBackendGitLab || !c.githubProjects || !validRemoteWorkerGitHubProject(*project) || project.Alias != claim.Job.Request.Repository || policy == nil || policy.Provider != "github" || policy.Repository != project.Repository || policy.BaseBranch != project.BaseBranch {
 			return nil, errors.New("remote Worker project claim is invalid; attempt requires operator inspection")
 		}
 	} else if claim.GitProject != nil {
@@ -363,7 +363,7 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 		if !c.gitProjects || !validRemoteWorkerGitLinkProject(*claim.GitProject) || claim.GitProject.Alias != claim.Job.Request.Repository || claim.Publication != nil && claim.Publication.Provider != "" {
 			return nil, errors.New("remote Worker link project claim is invalid; attempt requires operator inspection")
 		}
-	} else if claim.Publication != nil && claim.Publication.Provider != "" && (c.publisher == nil || c.publicationConfig.Backend != claim.Publication.Provider || c.publicationConfig.BaseBranch != claim.Publication.BaseBranch || c.publicationConfig.Repositories[claim.Job.Request.Repository] != claim.Publication.Repository) {
+	} else if claim.Publication != nil && claim.Publication.Provider != "" && (c.publisher == nil || c.publicationConfig.RemotePublicationPolicy(claim.Job.Request.Repository) != *claim.Publication) {
 		return nil, errors.New("remote Worker publication policy is unavailable or mismatched; attempt requires operator inspection")
 	}
 	return claim, nil
@@ -645,10 +645,7 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	if executor != nil {
 		client.useSandbox(executor)
 	}
-	client.publicationConfig = config.Provider
-	client.githubProjects = servesGitHubProjects(config)
-	client.gitProjects = servesGitHubProjects(config)
-	client.folderProjects = config.ProjectsFolder != ""
+	client.configureProjects(config)
 	publisher, err := newProviderPublisher(config.Provider)
 	if err != nil {
 		return err

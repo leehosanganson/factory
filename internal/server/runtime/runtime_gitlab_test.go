@@ -176,7 +176,10 @@ func TestRESTServerProcessPublishesToGitLabThroughConfiguredProvider(t *testing.
 		t.Fatal(err)
 	}
 	childDone := make(chan error, 1)
-	go func() { childDone <- child.Wait() }()
+	go func() {
+		defer close(childDone)
+		childDone <- child.Wait()
+	}()
 	defer func() {
 		_ = child.Process.Signal(syscall.SIGTERM)
 		select {

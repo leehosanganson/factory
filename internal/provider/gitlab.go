@@ -173,6 +173,9 @@ func (g *GitLabPublisher) findJobMergeRequest(ctx context.Context, request Publi
 		}
 		for index := range listed {
 			mr := listed[index]
+			if mr.IID <= 0 || strings.TrimSpace(mr.SourceBranch) == "" {
+				return gitLabMergeRequest{}, false, errors.New("GitLab merge request lookup is incomplete")
+			}
 			if mr.SourceBranch != branch {
 				continue
 			}

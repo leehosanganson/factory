@@ -172,7 +172,45 @@ func TestGitPushBranchToGitLabPushesWithTokenOnlyThroughCredentialHelper(t *test
 	}
 }
 
+func TestGitPushBranchToGitLabUsesHTTPSForSSHOrigin(t *testing.T) {
+	fake := newFakeGitLabGit(t)
+	worktree, commit := gitLabPushWorktree(t)
+	runGit(t, worktree, "remote", "add", "origin", "git@127.0.0.1:"+gitLabTestProject+".git")
+	if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err != nil {
+		t.Fatal(err)
+	}
+	if remoteBranch(t, fake.bare) != commit {
+		t.Fatal("matching SSH origin was not pushed over HTTPS")
+	}
+}
+
+func TestGitPushBranchToGitLabRefusesLocalTransportSettings(t *testing.T) {
+	fake := newFakeGitLabGit(t)
+	for key, value := range map[string]string{
+		"http." + fake.server.URL + "/.sslVerify":       "false",
+		"http." + fake.server.URL + "/.followRedirects": "true",
+		"HTTP.sslCAInfo": fake.caFile,
+		"http.proxy":     "",
+		"credential." + fake.server.URL + ".helper": "",
+		"remote.origin.proxy":                       "",
+		"core.sshCommand":                           "false",
+		"core.gitProxy":                             "false",
+	} {
+		t.Run(key, func(t *testing.T) {
+			worktree, _ := gitLabPushWorktree(t)
+			runGit(t, worktree, "config", key, value)
+			if err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err == nil || err.Error() != "GitLab push configuration refused" {
+				t.Errorf("expected configuration refusal, got %v", err)
+			}
+		})
+	}
+	if requests, _ := fake.seen(); len(requests) != 0 {
+		t.Fatal("refused pushes reached the server")
+	}
+}
+
 func TestGitPushBranchToGitLabNeedsCAFileForPrivateCA(t *testing.T) {
+	t.Setenv("GIT_SSL_NO_VERIFY", "1")
 	fake := newFakeGitLabGit(t)
 	worktree, _ := gitLabPushWorktree(t)
 	if err := GitPushBranchToGitLab(context.Background(), fake.remote(""), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID)); err == nil {
@@ -210,6 +248,7 @@ func TestGitPushBranchToGitLabDoesNotFollowRedirects(t *testing.T) {
 func TestGitPushBranchToGitLabRefusesForeignRemotesAndRewrites(t *testing.T) {
 	fake := newFakeGitLabGit(t)
 	for name, setup := range map[string]func(worktree string){
+		"other SSH project": func(w string) { runGit(t, w, "remote", "add", "origin", "git@127.0.0.1:group/other.git") },
 		"other host": func(w string) {
 			runGit(t, w, "remote", "add", "origin", "https://gitlab.evil.test/group/sub/project.git")
 		},

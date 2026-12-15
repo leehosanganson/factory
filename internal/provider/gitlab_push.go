@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -34,7 +35,18 @@ func GitPushBranchToGitLab(ctx context.Context, remote GitLabRemote, token, repo
 	if ctx == nil || ctx.Err() != nil || err != nil || token == "" || !restjobs.ValidGitLabProjectPath(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) || (remote.CAFile != "" && !filepath.IsAbs(remote.CAFile)) {
 		return errors.New("invalid GitLab branch push request")
 	}
-	pushURL, err := resolvePublicationRemote(ctx, worktree, remote.BaseURL+"/"+repository+".git", func(raw string) bool {
+	// URL-specific local settings can override even command-line HTTP defaults.
+	const unsafeKeys = `^(http\.|credential\.|remote\..*\.proxy$|core\.(sshcommand|gitproxy)$)`
+	for _, scope := range []string{"--local", "--worktree"} {
+		err := gitProviderCommand(ctx, worktree, nil, "config", scope, "--includes", "--name-only", "--get-regexp", unsafeKeys).Run()
+		var exit *exec.ExitError
+		// Only exit 1 means no matching keys.
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return errors.New("GitLab push configuration refused")
+		}
+	}
+	pushURL := remote.BaseURL + "/" + repository + ".git"
+	_, err = resolvePublicationRemote(ctx, worktree, pushURL, func(raw string) bool {
 		return MatchesGitLabRepository(raw, remote.BaseURL, repository)
 	})
 	if err != nil {

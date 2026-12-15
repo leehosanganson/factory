@@ -52,10 +52,16 @@ func ValidProviderRepository(provider, repository string) bool {
 	return false
 }
 
+// ValidGitLabOrigin accepts only a bare HTTPS origin without a trailing slash.
+func ValidGitLabOrigin(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Hostname() != "" && raw == "https://"+u.Host && !strings.ContainsAny(raw, "\x00\r\n\t ")
+}
+
 // ProviderOutcomeURLMatches reports whether raw is the web address of change
 // number for repository. GitHub addresses are fixed to github.com. GitLab
-// servers are configured by the operator, so any HTTPS host is accepted here;
-// the publisher has already compared it with the configured server.
+// servers are configured by the operator. The publisher and the Controller's
+// saved remote policy separately check the expected origin.
 func ProviderOutcomeURLMatches(provider, repository string, number int, raw string) bool {
 	parsed, err := url.Parse(raw)
 	if err != nil || number <= 0 || parsed.Scheme != "https" || parsed.User != nil || parsed.RawPath != "" || parsed.RawQuery != "" || parsed.Fragment != "" {

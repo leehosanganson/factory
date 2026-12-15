@@ -447,8 +447,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		}
 		policies := make(map[string]restjobs.RemotePublicationPolicy)
 		if config.Provider.Backend != "" {
-			for alias, repository := range config.Provider.Repositories {
-				policies[alias] = restjobs.RemotePublicationPolicy{Provider: config.Provider.Backend, Repository: repository, BaseBranch: config.Provider.BaseBranch}
+			for alias := range config.Provider.Repositories {
+				policies[alias] = config.Provider.RemotePublicationPolicy(alias)
 			}
 		}
 		remoteWorkerAPI = &restapi.RemoteWorkerAPIConfig{Authenticate: secret.Authenticate, Store: remoteStore, PublicationPolicies: policies}

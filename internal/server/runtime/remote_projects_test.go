@@ -290,7 +290,7 @@ func runProjectAttemptScenario(t *testing.T, operatorIdentity bool) {
 	if operatorIdentity {
 		config.CommitName, config.CommitEmail = "Worker Operator", "operator@example.test"
 	}
-	client.githubProjects = servesGitHubProjects(config)
+	client.configureProjects(config)
 	if !client.githubProjects {
 		t.Fatal("Compose-shaped Worker config does not advertise github_projects")
 	}
@@ -338,6 +338,35 @@ func runProjectAttemptScenario(t *testing.T, operatorIdentity bool) {
 	}
 	assertNoSentinel(t, state)
 	assertNoSentinel(t, remotes)
+}
+
+func TestGitLabWorkerServesOnlyPublicGitLinks(t *testing.T) {
+	client := &remoteWorkerClient{workerID: "worker", bootID: "boot"}
+	client.configureProjects(restserver.RemoteWorkerConfig{
+		Provider:        restserver.ProviderConfig{Backend: "gitlab"},
+		HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"agent": {Adapter: "pi"}},
+	})
+	if client.githubProjects || !client.gitProjects {
+		t.Errorf("advertised github_projects=%v git_projects=%v", client.githubProjects, client.gitProjects)
+	}
+	claim := &remoteWorkerClaim{
+		Job:        remoteWorkerJob{ID: projectTestJobID},
+		Attempt:    remoteWorkerAttempt{JobID: projectTestJobID, Generation: 1, WorkerID: client.workerID, BootID: client.bootID, OwnerToken: strings.Repeat("ab", 32)},
+		GitProject: &remoteWorkerGitLinkProject{Alias: "widget", URL: "https://gitlab.com/group/widget"},
+	}
+	claim.Job.Request.Repository = "widget"
+	if _, err := client.validateClaim(claim); err != nil {
+		t.Fatalf("public Git link refused: %v", err)
+	}
+	project := testProject("widget")
+	claim.GitProject = nil
+	claim.GitHubProject = &project
+	claim.Publication = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: project.Repository, BaseBranch: project.BaseBranch}
+	// Reject mixed mode even if the capability was advertised by mistake.
+	client.githubProjects = true
+	if _, err := client.validateClaim(claim); err == nil || !strings.Contains(err.Error(), "attempt requires operator inspection") {
+		t.Fatalf("GitHub project claim error = %v", err)
+	}
 }
 
 func TestRemoteWorkerRejectsProjectClaimsWithoutCapability(t *testing.T) {

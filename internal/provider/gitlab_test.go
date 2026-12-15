@@ -272,17 +272,24 @@ func TestGitLabPublisherRejectsBadResponsesWithoutLeakingToken(t *testing.T) {
 		status int
 		body   string
 	}{
-		"server error": {http.StatusInternalServerError, `{"message":"` + gitLabTestToken + `"}`},
-		"forbidden":    {http.StatusForbidden, gitLabTestToken},
-		"malformed":    {http.StatusOK, `[{`},
-		"trailing":     {http.StatusOK, `[] []`},
-		"null":         {http.StatusOK, `null`},
-		"empty":        {http.StatusOK, ``},
-		"oversize":     {http.StatusOK, oversize},
+		"server error":   {http.StatusInternalServerError, `{"message":"` + gitLabTestToken + `"}`},
+		"forbidden":      {http.StatusForbidden, gitLabTestToken},
+		"null entry":     {http.StatusOK, `[null]`},
+		"empty entry":    {http.StatusOK, `[{}]`},
+		"missing iid":    {http.StatusOK, `[{"source_branch":"other"}]`},
+		"missing branch": {http.StatusOK, `[{"iid":1}]`},
+		"malformed":      {http.StatusOK, `[{`},
+		"trailing":       {http.StatusOK, `[] []`},
+		"null":           {http.StatusOK, `null`},
+		"empty":          {http.StatusOK, ``},
+		"oversize":       {http.StatusOK, oversize},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := newFakeGitLab(t)
 			fake.override = func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					t.Errorf("unexpected %s after invalid lookup", r.Method)
+				}
 				w.WriteHeader(response.status)
 				_, _ = io.WriteString(w, response.body)
 			}
