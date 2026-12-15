@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"slices"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -22,6 +23,9 @@ type dashboardThreadResponse struct {
 	Queued bool `json:"queued,omitempty"`
 	// PullRequest is the pull request a succeeded Job published. Owners only.
 	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
+	// Delivery says where a finished Thread's newest change went when it has no pull request:
+	// "folder" or "download". Owners only; see threadDelivery.
+	Delivery string `json:"delivery,omitempty"`
 	// Check is "not_checked" or "check_failed" for a finished Thread whose check is not a clean pass; omitted otherwise.
 	Check string `json:"check,omitempty"`
 	// threadOwnerFields names the person responsible for the request. It is a label only.
@@ -145,10 +149,37 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 			if thread.PullRequest != nil {
 				row.PullRequest = &ownerPullRequest{URL: thread.PullRequest.URL, Number: thread.PullRequest.Number}
 			}
+			row.Delivery = h.threadDelivery(thread)
 		}
 		result = append(result, row)
 	}
 	return result
+}
+
+// Thread deliveries a finished card names when its newest change has no pull request.
+const (
+	threadDeliveryFolder   = "folder"
+	threadDeliveryDownload = "download"
+)
+
+// threadDelivery follows the request page's delivery line for a finished Thread whose
+// newest change has no pull request: "folder" when the change is saved in the projects
+// folder, "download" when it is a zip to download. It is empty otherwise, and for a notebook.
+func (h *Handler) threadDelivery(thread restjobs.ThreadSummary) string {
+	job := thread.Result
+	if thread.Status != restjobs.ThreadStatusDone || job == nil || thread.PullRequest != nil {
+		return ""
+	}
+	if job.Verification != nil && slices.Contains(job.Verification.Limitations, restjobs.LimitationNotebookChecksSkipped) {
+		return ""
+	}
+	if h.folderResultFor(*job) != nil {
+		return threadDeliveryFolder
+	}
+	if h.jobHasDownload(*job) {
+		return threadDeliveryDownload
+	}
+	return ""
 }
 
 // threadTitleFor returns the Thread title when ownerID submitted the Thread.

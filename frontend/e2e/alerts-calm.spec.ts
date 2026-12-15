@@ -143,13 +143,15 @@ test('the link privacy warning sits right above the Alert link field and describ
   await expect(warning).toContainText('except on ntfy.sh, where messages only say that work finished');
   for (const width of [1280, 360]) {
     await page.setViewportSize({ width, height: 844 });
-    const label = (await form.locator('label[for="phone-alert-link"]').boundingBox())!;
-    const box = (await warning.boundingBox())!;
-    const input = (await field.boundingBox())!;
-    // Label, then the warning, then the field, with no other content between them.
-    expect(label.y + label.height, `label above warning at ${width}px`).toBeLessThanOrEqual(box.y);
-    expect(box.y + box.height, `warning above field at ${width}px`).toBeLessThanOrEqual(input.y);
-    expect(input.y - (box.y + box.height), `warning next to field at ${width}px`).toBeLessThanOrEqual(16);
+    // The page lays out again for the new width, so the three boxes are read together once it has settled.
+    await expect(async () => {
+      const [label, box, input] = await page.evaluate(() => ['label[for="phone-alert-link"]', '#phone-alert-link-privacy', '#phone-alert-link']
+        .map((selector) => { const r = document.querySelector(selector)!.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; }));
+      // Label, then the warning, then the field, with no other content between them.
+      expect(label!.bottom, `label above warning at ${width}px`).toBeLessThanOrEqual(box!.top);
+      expect(box!.bottom, `warning above field at ${width}px`).toBeLessThanOrEqual(input!.top);
+      expect(input!.top - box!.bottom, `warning next to field at ${width}px`).toBeLessThanOrEqual(16);
+    }).toPass();
     await noSidewaysScroll(page);
   }
 });
