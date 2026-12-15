@@ -77,6 +77,7 @@ type Config struct {
 	ResolveInterrupted     func(context.Context, string, restjobs.InterruptedDisposition) error
 	CancelJob              func(context.Context, string) (restjobs.Snapshot, error)
 	DashboardOperatorID    string
+	ProviderBackend        string
 	GitHubWebhook          GitHubWebhookConfig
 	RemoteWorkerAPI        *RemoteWorkerAPIConfig
 	WorkerMappingStatus    func() restserver.WorkerMappingStatus

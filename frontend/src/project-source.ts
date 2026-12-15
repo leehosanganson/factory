@@ -4,9 +4,10 @@ import { createContext, useEffect, useState } from 'react';
 export type GitHubReady = 'connected' | 'not_connected' | 'unavailable';
 // ProjectSource tells the operator's finished-request note where a project comes from.
 // linkURLs maps each public-link project's alias to its link; any other project is a configured or GitHub one.
+// linksKnown is false when the public-link projects could not be read.
 // githubAliases are the projects added in GitHub settings. notebooks names the operator's notebooks, and is
 // undefined when they could not be read.
-export type ProjectSource = { github: GitHubReady; linkURLs: Record<string, string>; githubAliases: string[]; notebooks?: string[] };
+export type ProjectSource = { github: GitHubReady; linkURLs: Record<string, string>; linksKnown: boolean; githubAliases: string[]; notebooks?: string[] };
 
 // ProjectSourceContext carries the operator's project sources to the request forms. It is undefined for other roles.
 export const ProjectSourceContext = createContext<ProjectSource | undefined>(undefined);
@@ -32,7 +33,7 @@ async function loadProjectSource(signal: AbortSignal): Promise<ProjectSource> {
   let state: GitHubReady = 'unavailable';
   if (github?.available) state = github.connected ? 'connected' : 'not_connected';
   const githubAliases = (github?.projects ?? []).flatMap((project) => (project.alias ? [project.alias] : []));
-  return { github: state, linkURLs, githubAliases, notebooks: notebooks?.notebooks?.map((notebook) => notebook.name) };
+  return { github: state, linkURLs, linksKnown: links !== undefined, githubAliases, notebooks: notebooks?.notebooks?.map((notebook) => notebook.name) };
 }
 
 // useProjectSource reads the operator's project sources once the operator is signed in. It reads again when the

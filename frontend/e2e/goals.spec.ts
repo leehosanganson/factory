@@ -116,6 +116,25 @@ test('the creator reads progress and pull requests and can edit the goal', async
   await shot(page, 'goal-creator-desktop');
 });
 
+test('a GitLab server names the goal results as merge requests', async ({ page }) => {
+  const gitlab: Detail = { ...launch, pull_requests: [{ ...launch.pull_requests[0], url: 'https://gitlab.example.com/example/fixture/-/merge_requests/7' }] };
+  await mockGoals(page, [gitlab]);
+  await page.route(/\/ui\/(login|session)$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), agents, provider: 'gitlab' } });
+  });
+  const runtime = await fixture();
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await openGoals(page);
+  await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
+  const pulls = page.locator('.goal-pulls li');
+  await expect(page.getByRole('heading', { name: 'Merge requests', exact: true })).toBeVisible();
+  await expect(pulls).toContainText('Check the prices!7');
+  await expect(pulls).not.toContainText('#7');
+});
+
 test('a teammate reads the goal without edit controls and sees their own request in progress', async ({ page }) => {
   await mockGoals(page, [readOnly(launch)]);
   await page.setViewportSize({ width: 1280, height: 900 });

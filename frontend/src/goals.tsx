@@ -1,3 +1,4 @@
+import { useChangeRequest } from './change-request';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
@@ -157,6 +158,7 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
 
 // GoalPage shows one Goal with its progress, requests and pull requests. Only the creator and operators see the editor.
 export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
+  const cr = useChangeRequest();
   const [detail, setDetail] = useState<GoalDetail>();
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -223,14 +225,14 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
             )}
           </section>
           <section aria-labelledby="goal-pr-title">
-            <h2 id="goal-pr-title">Pull requests</h2>
-            {detail.pull_requests.length === 0 && <p className="muted">No pull requests yet.</p>}
+            <h2 id="goal-pr-title">{cr.title}s</h2>
+            {detail.pull_requests.length === 0 && <p className="muted">No {cr.noun}s yet.</p>}
             {detail.pull_requests.length > 0 && (
               <ul className="goal-pulls">
                 {detail.pull_requests.map((pull) => (
                   <li key={pull.thread_id + pull.url}>
-                    <a className="goal-link" href={pull.url} target="_blank" rel="noreferrer">{pull.title || `Pull request #${pull.number}`}</a>
-                    {pull.title && <span className="muted">#{pull.number}</span>}
+                    <a className="goal-link" href={pull.url} target="_blank" rel="noreferrer">{pull.title || cr.label(pull.number)}</a>
+                    {pull.title && <span className="muted">{cr.prefix}{pull.number}</span>}
                   </li>
                 ))}
               </ul>

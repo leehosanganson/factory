@@ -32,6 +32,11 @@ func testWebHandler(t *testing.T) http.Handler {
 
 func testWebHandlerWithManager(t *testing.T, manager restjobs.Manager) http.Handler {
 	t.Helper()
+	return testWebHandlerWithProvider(t, manager, "")
+}
+
+func testWebHandlerWithProvider(t *testing.T, manager restjobs.Manager, provider string) http.Handler {
+	t.Helper()
 	keyPath := t.TempDir() + "/key"
 	if err := os.WriteFile(keyPath, []byte("legacy-web-test-token"), 0o600); err != nil {
 		t.Fatal(err)
@@ -51,7 +56,7 @@ func testWebHandlerWithManager(t *testing.T, manager restjobs.Manager) http.Hand
 		t.Fatal(err)
 	}
 	key := resolver.APIKey()
-	api, err := restapi.New(manager, key, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, DashboardOperatorID: "admin", Ready: func() bool { return true }})
+	api, err := restapi.New(manager, key, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, DashboardOperatorID: "admin", ProviderBackend: provider, Ready: func() bool { return true }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -826,6 +831,25 @@ func TestDashboardRequiresConfiguredNamedOperatorAndScopesProxy(t *testing.T) {
 		handler.ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusUnauthorized && recorder.Code != http.StatusNotFound {
 			t.Errorf("restricted proxy route %s %s status=%d", tc.method, tc.path, recorder.Code)
+		}
+	}
+}
+
+func TestDashboardSessionProvider(t *testing.T) {
+	for _, backend := range []string{"github", "gitlab", ""} {
+		manager, err := restjobs.NewManager(restjobs.Config{QueueCapacity: 4, MaxConcurrentJobs: 1, MaxRecords: 4, MaxEventsPerJob: 8})
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler := testWebHandlerWithProvider(t, manager, backend)
+		cookie, _ := templateProxySession(t, handler)
+		request := httptest.NewRequest(http.MethodGet, "/ui/session", nil)
+		request.AddCookie(cookie)
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		var session map[string]any
+		if err := json.Unmarshal(response.Body.Bytes(), &session); err != nil || session["provider"] != backend {
+			t.Fatalf("session provider = %v, want %q (err=%v)", session["provider"], backend, err)
 		}
 	}
 }

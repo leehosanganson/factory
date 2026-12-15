@@ -1,0 +1,22 @@
+import { createContext, useContext } from 'react';
+
+export type PublishingProvider = 'github' | 'gitlab' | '';
+
+export const gitLabSetup = 'Your administrator set up GitLab publishing in the server configuration.';
+
+function wording(gitlab: boolean) {
+  const title = gitlab ? 'Merge request' : 'Pull request';
+  const noun = title.toLowerCase();
+  const prefix = gitlab ? '!' : '#';
+  return {
+    gitlab, title, noun, prefix,
+    label: (number: number) => `${title} ${prefix}${number}`,
+    open: (number: number) => `Open ${noun} ${prefix}${number}`,
+  };
+}
+
+const pull = wording(false);
+const merge = wording(true);
+export const ChangeRequestContext = createContext(pull);
+export const changeRequest = (provider?: PublishingProvider) => provider === 'gitlab' ? merge : pull;
+export const useChangeRequest = () => useContext(ChangeRequestContext);

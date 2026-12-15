@@ -1,3 +1,4 @@
+import { useChangeRequest } from './change-request';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { threadLabel } from './thread-board';
@@ -91,7 +92,7 @@ function ownerSuffix(item: DigestItem) {
 }
 
 // digestText is the plain-text summary for "Copy as text", with titles and pull request links, for chat or email.
-export function digestText(digest: Digest) {
+export function digestText(digest: Digest, cr: ReturnType<typeof useChangeRequest>) {
   const phrase = weekPhrase(digest);
   const lines = [`Factory: what got done, ${weekLabel(digest)}`, countSentence(digest.counts), ''];
   if (digest.truncated) lines.push(truncatedNote, '');
@@ -116,7 +117,7 @@ export function digestText(digest: Digest) {
     else if (item.project) parts.push(`project ${item.project}`);
     if (item.review_job_id) parts.push('waiting for your review');
     if (item.finished_at) parts.push(`finished ${finishedWords(item.finished_at)}`);
-    if (item.pull_request) parts.push(`Pull request #${item.pull_request.number} ${item.pull_request.url}`);
+    if (item.pull_request) parts.push(`${cr.label(item.pull_request.number)} ${item.pull_request.url}`);
     return parts.join(' · ') + ownerSuffix(item);
   });
   section('Needs attention', digest.needs_attention, (item) => `${threadLabel(item)}${item.notebook ? ` · notebook ${item.notebook}` : ''} · ${item.needs_answer ? 'needs your answer' : 'needs your attention'}${ownerSuffix(item)}`);
@@ -163,6 +164,7 @@ function DigestRows({ items, heading, empty, describe }: { items: DigestItem[]; 
 }
 
 export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }: { timeZone?: string }) {
+  const cr = useChangeRequest();
   // weekStart is null for the current week; otherwise the YYYY-MM-DD the viewer picked with the week controls.
   const [weekStart, setWeekStart] = useState<string | null>(null);
   const [digest, setDigest] = useState<Digest | null>(null);
@@ -195,7 +197,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   async function copyText() {
     if (!digest) return;
     try {
-      await navigator.clipboard.writeText(digestText(digest));
+      await navigator.clipboard.writeText(digestText(digest, cr));
       setCopied('Copied. Paste it into chat or email.');
     } catch {
       setCopied('Copy did not work here. Select the text in the list and copy it.');
@@ -252,7 +254,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
           !item.notebook && item.project && `Project ${item.project}`,
           item.review_job_id && item.notebook && <>Waiting for your review: <a href={notebookResultHref(item.notebook, item.review_job_id)}>Review changes</a></>,
           item.finished_at && <span className="digest-date">Finished {finishedWords(item.finished_at)}</span>,
-          item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">Pull request #{item.pull_request.number}</a>,
+          item.pull_request && <a href={item.pull_request.url} target="_blank" rel="noopener noreferrer">{cr.label(item.pull_request.number)}</a>,
         ]} />}/>
         <DigestRows items={digest.needs_attention} heading="Needs attention" empty={`Nothing needs you ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, item.needs_answer ? 'Needs your answer' : 'Needs your attention']} />}/>
         <DigestRows items={digest.in_progress} heading="In progress" empty={`Nothing was being worked on ${weekPhrase(digest)}.`} describe={(item) => <Line title={threadLabel(item)} meta={[item.notebook && `Notebook ${item.notebook}`, 'Working']} />}/>
