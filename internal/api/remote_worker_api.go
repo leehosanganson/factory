@@ -388,11 +388,15 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		workerReady = func(name string) bool { return slices.Contains(request.ReadyAgents, name) }
 	}
 	// Folder names are read before any lock: they consult the GitHub and link registries.
-	var folderNames, researchNotebooks []string
+	var folders restjobs.FolderEligibility
 	if request.FolderProjects && h.folders != nil {
-		folderNames = h.claimableFolderNames()
+		taken := h.folderTaken()
+		folders = h.folders.workerFolders(request.WorkerID, request.BootID)
+		folders.Names = slices.DeleteFunc(folders.Names, taken)
 		if request.WebResearch {
-			researchNotebooks = slices.DeleteFunc(h.folders.researchNotebooks(request.WorkerID, request.BootID), h.folderTaken())
+			folders.ResearchNotebooks = slices.DeleteFunc(folders.ResearchNotebooks, taken)
+		} else {
+			folders.ResearchNotebooks = nil
 		}
 	}
 	h.harness.mu.Lock()
@@ -418,7 +422,6 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
 	}); ok && request.FolderProjects {
-		folders := restjobs.FolderEligibility{Names: folderNames, ResearchNotebooks: researchNotebooks}
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)

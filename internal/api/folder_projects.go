@@ -80,23 +80,23 @@ type folderRegistry struct {
 	// notebookSources is set when the Worker that sent the latest report can give a hand-off its sources.
 	notebookSources bool
 	// Keep each Worker's offer until its next report or expiry, even if another Worker syncs.
-	researchWorkers map[string]researchReport
+	workers map[string]workerFolderReport
 }
 
-type researchReport struct {
-	bootID    string
-	at        time.Time
-	notebooks []string
+type workerFolderReport struct {
+	bootID string
+	at     time.Time
+	ready  restjobs.FolderEligibility
 }
 
-func (f *folderRegistry) researchNotebooks(workerID, bootID string) []string {
+func (f *folderRegistry) workerFolders(workerID, bootID string) restjobs.FolderEligibility {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	report, ok := f.researchWorkers[workerID]
+	report, ok := f.workers[workerID]
 	if !ok || report.bootID != bootID || f.now().Sub(report.at) > folderReportTTL {
-		return nil
+		return restjobs.FolderEligibility{}
 	}
-	return slices.Clone(report.notebooks)
+	return restjobs.FolderEligibility{Names: slices.Clone(report.ready.Names), ResearchNotebooks: slices.Clone(report.ready.ResearchNotebooks)}
 }
 
 func (f *folderRegistry) offersWebResearch(name string) bool {
@@ -106,8 +106,8 @@ func (f *folderRegistry) offersWebResearch(name string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := f.now()
-	for _, report := range f.researchWorkers {
-		if now.Sub(report.at) <= folderReportTTL && slices.Contains(report.notebooks, name) {
+	for _, report := range f.workers {
+		if now.Sub(report.at) <= folderReportTTL && slices.Contains(report.ready.ResearchNotebooks, name) {
 			return true
 		}
 	}
@@ -147,7 +147,7 @@ func newFolderRegistry(now func() time.Time) *folderRegistry {
 		// Without a launcher-shortened path, show only the folder's name in the container.
 		display = "projects"
 	}
-	return &folderRegistry{now: now, results: map[string]*FolderResult{}, display: display}
+	return &folderRegistry{now: now, workers: map[string]workerFolderReport{}, results: map[string]*FolderResult{}, display: display}
 }
 
 // takesSources reports whether the Worker behind the latest folder report can give a hand-off its sources.
@@ -209,18 +209,18 @@ func (f *folderRegistry) freshLocked() bool {
 	return !f.reportedAt.IsZero() && f.now().Sub(f.reportedAt) <= folderReportTTL
 }
 
-func (f *folderRegistry) readyProject(name string) (ready, notebook bool) {
+func (f *folderRegistry) readyProject(name string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.freshLocked() {
-		return false, false
+		return false
 	}
 	for _, project := range f.projects {
 		if project.Name == name && project.State == string(projectsfolder.StateReady) {
-			return true, project.Kind == projectsfolder.NotebookKind
+			return true
 		}
 	}
-	return false, false
+	return false
 }
 
 // readyNames returns the names of ready projects from a fresh report.
@@ -290,23 +290,22 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	f.projects = req.Projects
 	f.truncated = req.Truncated
 	f.notebookSources = req.NotebookSources
-	for id, report := range f.researchWorkers {
-		if id == req.WorkerID || now.Sub(report.at) > folderReportTTL {
-			delete(f.researchWorkers, id)
+	for id, report := range f.workers {
+		if now.Sub(report.at) > folderReportTTL {
+			delete(f.workers, id)
 		}
 	}
-	if req.WebResearch {
-		report := researchReport{at: now, bootID: req.BootID}
-		for _, project := range req.Projects {
-			if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) {
-				report.notebooks = append(report.notebooks, project.Name)
-			}
+	report := workerFolderReport{at: now, bootID: req.BootID}
+	for _, project := range req.Projects {
+		if project.State != string(projectsfolder.StateReady) {
+			continue
 		}
-		if f.researchWorkers == nil {
-			f.researchWorkers = map[string]researchReport{}
+		report.ready.Names = append(report.ready.Names, project.Name)
+		if req.WebResearch && project.Kind == projectsfolder.NotebookKind {
+			report.ready.ResearchNotebooks = append(report.ready.ResearchNotebooks, project.Name)
 		}
-		f.researchWorkers[req.WorkerID] = report
 	}
+	f.workers[req.WorkerID] = report
 	for _, published := range req.Published {
 		short := published.JobID[:8]
 		f.recordResultLocked(short, FolderResult{Project: published.Project, Branch: "factory/" + short})

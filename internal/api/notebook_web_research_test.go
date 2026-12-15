@@ -80,7 +80,7 @@ func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
 	if err := json.Unmarshal(result.Body.Bytes(), &got); err != nil || !got.Job.Request.WebResearch {
 		t.Fatalf("claim: %d %s", result.Code, result.Body.String())
 	}
-	if names := handler.folders.researchNotebooks(report.WorkerID, "another-boot"); len(names) != 0 {
+	if names := handler.folders.workerFolders(report.WorkerID, "another-boot").ResearchNotebooks; len(names) != 0 {
 		t.Fatalf("new boot inherited notebooks: %v", names)
 	}
 	report.WebResearch = false

@@ -48,12 +48,13 @@ func (h *Handler) repositoryAllowed(alias string) bool {
 }
 
 // Use one folder report for both admission and the choice of Thread type.
-func (h *Handler) repositoryAdmission(alias string) (allowed, notebook bool) {
+func (h *Handler) repositoryAdmission(alias string) (allowed, folder bool) {
 	if _, ok := h.config.RepositoryAliases[alias]; ok {
 		return true, false
 	}
 	if h.folders != nil && !h.folderTaken()(alias) {
-		return h.folders.readyProject(alias)
+		ready := h.folders.readyProject(alias)
+		return ready, ready
 	}
 	if !h.config.GitHubProjectsRemote {
 		return false, false
