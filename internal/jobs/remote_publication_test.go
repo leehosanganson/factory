@@ -80,6 +80,37 @@ func TestPostgresRemotePublicationPolicyIsStable(t *testing.T) {
 	if err != nil || gotJob.Status != StatusSucceeded || gotJob.Provider == nil || gotJob.Provider.Number != 7 {
 		t.Fatalf("outcome not atomic: %+v %v", gotJob, err)
 	}
+	t.Run("wrong GitLab server", func(t *testing.T) {
+		job, _, err := store.Admit("publication-gitlab", Request{Repository: "widget", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := store.ClaimRemoteAttempt(context.Background(), "gitlab-claim", "remote-worker", "remote-boot", []string{"widget"}, false)
+		if err != nil || claim.Job.ID != job.ID {
+			t.Fatalf("claim: %+v %v", claim, err)
+		}
+		policy := RemotePublicationPolicy{Provider: ProviderGitLab, BaseURL: "https://one.example", Repository: "group/project", BaseBranch: "main"}
+		if _, err := store.BindRemotePublicationPolicy(claim.Attempt, policy); err != nil {
+			t.Fatal(err)
+		}
+		commit := strings.Repeat("d", 40)
+		if err := store.RecordRemotePublicationCommit(claim.Attempt, commit); err != nil {
+			t.Fatal(err)
+		}
+		outcome := ProviderOutcome{Provider: ProviderGitLab, Repository: policy.Repository, Branch: "factory/job/" + job.ID, Commit: commit, Number: 7, URL: "https://two.example/group/project/-/merge_requests/7", State: "open"}
+		result := RemotePublicationResult{Outcome: &outcome}
+		if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{}, result); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("wrong GitLab server: %v", err)
+		}
+		got, err := store.Get(job.ID)
+		if err != nil || got.Status != StatusRunning || got.Provider != nil {
+			t.Fatalf("wrong-server finish changed job: %+v %v", got, err)
+		}
+		outcome.URL = policy.BaseURL + "/group/project/-/merge_requests/7"
+		if err := store.FinishRemotePublicationAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{}, result); err != nil {
+			t.Fatalf("matching GitLab server: %v", err)
+		}
+	})
 	t.Run("cancellation after recorded intent", func(t *testing.T) {
 		job, _, err := store.Admit("publication-cancel", Request{Repository: "widget", Task: "task"})
 		if err != nil {

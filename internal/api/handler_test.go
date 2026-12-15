@@ -1940,6 +1940,49 @@ func TestProviderRecoveryViewFailsClosedOnMalformedAttemptOrObservation(t *testi
 	}
 }
 
+func TestProviderRecoveryViewAcceptsGitLabAttemptAndCanonicalObservation(t *testing.T) {
+	manager := newTestManager(t, managerConfig(2, 2, 8))
+	job, _, err := manager.Admit("gitlab-provider-view", restjobs.Request{Repository: "widget", Task: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.ClaimNext(); err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Finish(job.ID, restjobs.StatusFailed); err != nil {
+		t.Fatal(err)
+	}
+	attempt := restjobs.ProviderAttempt{Provider: "gitlab", Repository: "group/sub/project", Branch: "factory/job/" + job.ID, Commit: "abc1234"}
+	observed := func(url string) *restjobs.ProviderObservation {
+		return &restjobs.ProviderObservation{Outcome: restjobs.ProviderOutcome{Provider: "gitlab", Repository: attempt.Repository, Number: 9, URL: url, Branch: attempt.Branch, Commit: attempt.Commit, State: "open"}, ObservedAt: time.Now()}
+	}
+	snapshot := restjobs.Snapshot{ID: job.ID, Status: restjobs.StatusFailed}
+	for _, tc := range []struct {
+		name string
+		view restjobs.ProviderRecoveryRead
+		want int
+	}{
+		{"attempt only", restjobs.ProviderRecoveryRead{Snapshot: snapshot, Attempt: attempt}, http.StatusOK},
+		{"canonical observation", restjobs.ProviderRecoveryRead{Snapshot: snapshot, Attempt: attempt, Observation: observed("https://gitlab.example.com/group/sub/project/-/merge_requests/9")}, http.StatusOK},
+		{"pull request URL", restjobs.ProviderRecoveryRead{Snapshot: snapshot, Attempt: attempt, Observation: observed("https://gitlab.example.com/group/sub/project/pull/9")}, http.StatusConflict},
+		{"other project URL", restjobs.ProviderRecoveryRead{Snapshot: snapshot, Attempt: attempt, Observation: observed("https://gitlab.example.com/group/other/-/merge_requests/9")}, http.StatusConflict},
+		{"GitHub name for a nested path", restjobs.ProviderRecoveryRead{Snapshot: snapshot, Attempt: restjobs.ProviderAttempt{Provider: "github", Repository: attempt.Repository, Branch: attempt.Branch, Commit: attempt.Commit}}, http.StatusConflict},
+		{"invalid GitLab path", restjobs.ProviderRecoveryRead{Snapshot: snapshot, Attempt: restjobs.ProviderAttempt{Provider: "gitlab", Repository: "group/project.git", Branch: attempt.Branch, Commit: attempt.Commit}}, http.StatusConflict},
+		{"unknown provider", restjobs.ProviderRecoveryRead{Snapshot: snapshot, Attempt: restjobs.ProviderAttempt{Provider: "bitbucket", Repository: "group/project", Branch: attempt.Branch, Commit: attempt.Commit}}, http.StatusConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := newTestHandler(t, malformedProviderRecoveryStore{Manager: manager, view: tc.view}, func() bool { return true })
+			response := request(handler, http.MethodGet, "/v1/jobs/"+job.ID+"/provider-recovery", "", true)
+			if response.Code != tc.want {
+				t.Fatalf("status=%d body=%s, want %d", response.Code, response.Body.String(), tc.want)
+			}
+			if tc.want == http.StatusOK && (!strings.Contains(response.Body.String(), `"provider":"gitlab"`) || !strings.Contains(response.Body.String(), `"repository":"group/sub/project"`)) {
+				t.Fatalf("GitLab recovery view = %s", response.Body.String())
+			}
+		})
+	}
+}
+
 func TestJobEventStreamReplaysFromCursorForSQLiteStore(t *testing.T) {
 	databaseDir := t.TempDir()
 	if err := os.Chmod(databaseDir, 0o700); err != nil {
