@@ -1181,7 +1181,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" && name != "sources" {
+		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -1206,7 +1206,15 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if !h.repositoryAllowed(request.Repository) {
+	if string(fields["web_research"]) == "null" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Web research must be true or false.")
+		return
+	}
+	if request.WebResearch && !h.folders.offersWebResearch(request.Repository) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Web research is not turned on for any Worker. Ask your administrator.")
+		return
+	}
+	if !h.repositoryAllowed(request.Repository) || (request.WebResearch && h.folderTaken()(request.Repository)) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
