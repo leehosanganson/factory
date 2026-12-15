@@ -31,14 +31,22 @@ export function ownerWords(fields: OwnerFields) {
   return fields.owner_mine ? 'you' : fields.owner_name || fields.owner;
 }
 
+// ownerLabel is the request page's owner text: the name, marked "(you)" for the signed-in owner, or "No owner yet".
+export function ownerLabel(fields: OwnerFields) {
+  if (!fields.owner) return 'No owner yet';
+  return fields.owner_mine ? `${fields.owner_name || fields.owner} (you)` : fields.owner_name || fields.owner;
+}
+
 // ThreadOwnerControl shows a request's owner. Its submitter, the owner or an operator may change it; everyone else sees the label only.
-export function ThreadOwnerControl({ threadID, fields, people, canChange, csrf, changed }: {
+// showLabel false leaves out the "Owner:" line, for a page that already shows it in a summary line.
+export function ThreadOwnerControl({ threadID, fields, people, canChange, csrf, changed, showLabel = true }: {
   threadID: string;
   fields: OwnerFields;
   people: Person[];
   canChange: boolean;
   csrf: string;
   changed: (fields: OwnerFields) => void;
+  showLabel?: boolean;
 }) {
   const current = fields.owner ?? '';
   const [choice, setChoice] = useState(current);
@@ -49,10 +57,10 @@ export function ThreadOwnerControl({ threadID, fields, people, canChange, csrf, 
   const showReason = unchanged && !pending && !notice;
   useEffect(() => { setChoice(current); }, [current]);
   useEffect(() => { setNotice(''); }, [threadID]);
-  const label = fields.owner ? (fields.owner_mine ? `${fields.owner_name || fields.owner} (you)` : fields.owner_name || fields.owner) : 'No owner yet';
+  const label = ownerLabel(fields);
   if (!canChange) {
     // The notice stays visible after a save hands the request to someone else and the picker goes away.
-    return <><p className="thread-owner">Owner: {label}</p>{notice && <p className="muted" role="status">{notice}</p>}</>;
+    return <>{showLabel && <p className="thread-owner">Owner: {label}</p>}{notice && <p className="muted" role="status">{notice}</p>}</>;
   }
   // A choice that is no longer among the people, such as a disabled owner, is still offered so the current value shows.
   const options = people.some((person) => person.id === current) || !current ? people : [...people, { id: current, name: fields.owner_name || current }];
@@ -81,7 +89,7 @@ export function ThreadOwnerControl({ threadID, fields, people, canChange, csrf, 
   }
   return (
     <form className="thread-owner thread-owner-form" onSubmit={save} aria-label="Request owner">
-      <p>Owner: {label}</p>
+      {showLabel && <p>Owner: {label}</p>}
       <label htmlFor="thread-owner-select">Change owner</label>
       <select id="thread-owner-select" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setNotice(''); }}>
         <option value="">No owner</option>

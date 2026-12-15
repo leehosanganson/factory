@@ -74,7 +74,10 @@ async function signIn(page: Page) {
 }
 
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
-const ownerRow = (page: Page) => page.getByRole('region', { name: 'Request review', exact: true }).locator('.thread-owner').first();
+// On a phone the owner shows on one line with the due date, and its editor folds away under that line.
+const ownerRow = (page: Page) => page.getByRole('region', { name: 'Request review', exact: true }).locator('.thread-meta-line, .thread-owner').first();
+const showOwnerEditor = async (page: Page, phone: boolean) => { if (phone) await page.getByText('Change owner or due date', { exact: true }).click(); };
+const showFilters = async (page: Page, phone: boolean) => { if (phone) await page.getByText('Filter and sort', { exact: true }).click(); };
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`owner labels on ${name}`, () => {
@@ -98,6 +101,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('the owner filter narrows the loaded cards and the note shows only when older requests exist', async ({ page }) => {
       await mockOwners(page, { more: true });
       await signIn(page);
+      await showFilters(page, name === 'phone');
       const toolbarHeight = async () => (await page.locator('.board-toolbar').boundingBox())?.height ?? 0;
       const unfiltered = await toolbarHeight();
       const filter = page.getByLabel('Owner', { exact: true });
@@ -126,6 +130,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('the filter note is left out when every request is loaded', async ({ page }) => {
       await mockOwners(page, { more: false });
       await signIn(page);
+      await showFilters(page, name === 'phone');
       await page.getByLabel('Owner', { exact: true }).selectOption('me');
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
       await expect(page.getByText('Filters only the requests loaded so far.')).toHaveCount(0);
@@ -136,6 +141,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await signIn(page);
       await card(page, noneRow.id).locator('.thread-select').click();
       await expect(ownerRow(page)).toContainText('No owner yet');
+      await showOwnerEditor(page, name === 'phone');
       await expect(page.getByRole('button', { name: 'Save owner', exact: true })).toBeDisabled();
       await page.getByLabel('Change owner', { exact: true }).selectOption('bob');
       await expect(page.getByRole('button', { name: 'Save owner', exact: true })).toBeEnabled();
@@ -163,6 +169,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await mockOwners(page, { failSave: true });
       await signIn(page);
       await card(page, bobRow.id).locator('.thread-select').click();
+      await showOwnerEditor(page, name === 'phone');
       await page.getByLabel('Change owner', { exact: true }).selectOption('carol');
       await page.getByRole('button', { name: 'Save owner', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'The owner was not saved. Try again.' })).toBeVisible();
@@ -186,6 +193,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       await card(page, teammateOwnedByMeRow.id).locator('.thread-select').click();
       await expect(ownerRow(page)).toContainText('Alice Ray (you)');
+      await showOwnerEditor(page, name === 'phone');
       await page.getByLabel('Change owner', { exact: true }).selectOption('bob');
       await page.getByRole('button', { name: 'Save owner', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Owner saved.' })).toBeVisible();
@@ -204,9 +212,11 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('the owner picker and filter tap targets are at least 44px tall', async ({ page }) => {
       await mockOwners(page);
       await signIn(page);
+      await showFilters(page, name === 'phone');
       const filterHeight = (await page.getByLabel('Owner', { exact: true }).boundingBox())?.height ?? 0;
       expect(filterHeight).toBeGreaterThanOrEqual(44);
       await card(page, noneRow.id).locator('.thread-select').click();
+      await showOwnerEditor(page, name === 'phone');
       for (const control of [page.getByLabel('Change owner', { exact: true }), page.getByRole('button', { name: 'Save owner', exact: true })]) {
         expect((await control.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       }
@@ -292,6 +302,7 @@ test.describe('owner picker in the dark theme on a phone', () => {
     await signIn(page);
     await card(page, noneRow.id).locator('.thread-select').click();
     await expect(ownerRow(page)).toContainText('No owner yet');
+    await showOwnerEditor(page, true);
     await shoot(page, 'request-owner-picker-dark-phone.png');
   });
 });

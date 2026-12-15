@@ -56,20 +56,22 @@ export function DueLine({ due, done }: { due?: string; done: boolean }) {
 }
 
 // DueSummary is the request page's due line: the day, with an overdue warning on an open request past it.
-function DueSummary({ due, done }: { due?: string; done: boolean }) {
+export function DueSummary({ due, done }: { due?: string; done: boolean }) {
   if (!due) return <>None set</>;
   const words = dueWords(due, done);
   return <>{dueDayWords(due)}{words?.overdue && <strong className="ticket-due is-overdue"> · Overdue</strong>}</>;
 }
 
 // ThreadDueDateControl sets or clears a request's due date. Only its submitter, the owner or an operator may change it; everyone else sees the date read-only.
-export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, changed }: {
+// showLabel false leaves out the "Due date:" line, for a page that already shows it in a summary line.
+export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, changed, showLabel = true }: {
   threadID: string;
   due?: string;
   done: boolean;
   canChange: boolean;
   csrf: string;
   changed: (fields: DueFields) => void;
+  showLabel?: boolean;
 }) {
   const current = due ?? '';
   const [choice, setChoice] = useState(current);
@@ -81,7 +83,7 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
   useEffect(() => { setChoice(current); }, [current]);
   useEffect(() => { setNotice(''); }, [threadID]);
   if (!canChange) {
-    return due ? <p className="thread-due">Due date: <DueSummary due={due} done={done} /></p> : null;
+    return due && showLabel ? <p className="thread-due">Due date: <DueSummary due={due} done={done} /></p> : null;
   }
   async function send(next: string) {
     setPending(true);
@@ -111,7 +113,7 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
   }
   return (
    <form className="thread-owner thread-owner-form thread-due" onSubmit={save}>
-      <p>Due date: <DueSummary due={due} done={done} /></p>
+      {showLabel && <p>Due date: <DueSummary due={due} done={done} /></p>}
       <label htmlFor="thread-due-input">Due date</label>
       <input id="thread-due-input" type="date" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setNotice(''); }} />
       <div className="thread-owner-actions">

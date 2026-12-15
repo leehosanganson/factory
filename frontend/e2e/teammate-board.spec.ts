@@ -95,7 +95,10 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
 
     test('a teammate request opens read-only, and a question the owner is answering never shows', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
-      await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByText('Select a card on the board to see its outcome', { exact: false })).toBeVisible();
+      // On a phone the empty review is left out, so the lanes come first.
+      const emptyReview = page.getByRole('region', { name: 'Request review', exact: true }).getByText('Select a card on the board to see its outcome', { exact: false });
+      if (name === 'phone') await expect(emptyReview).toBeHidden();
+      else await expect(emptyReview).toBeVisible();
       await expect(page.getByText('send a follow-up', { exact: false })).toHaveCount(0);
       const waitingCard = page.locator(`[data-thread-id="${waitingThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(waitingCard.getByText('Needs your answer', { exact: false })).toHaveCount(0);
