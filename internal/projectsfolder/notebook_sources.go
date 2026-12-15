@@ -113,6 +113,15 @@ func (f *Folder) ListSources(ctx context.Context, name string) (SourceList, erro
 // Every name is checked again here, because the request that names them is not trusted. A failure
 // removes whatever was copied, so an agent never starts with part of its sources.
 func (f *Folder) PrepareSources(ctx context.Context, name, dest string, files []string) error {
+	return f.prepareSources(ctx, name, dest, files, true)
+}
+
+// PrepareResearchSources requires a fresh directory for the uploaded files and fetched pages.
+func (f *Folder) PrepareResearchSources(ctx context.Context, name, dest string, files []string) error {
+	return f.prepareSources(ctx, name, dest, files, false)
+}
+
+func (f *Folder) prepareSources(ctx context.Context, name, dest string, files []string, replace bool) error {
 	if len(files) == 0 || len(files) > MaxHandOffSources {
 		return ErrBadInput
 	}
@@ -141,7 +150,14 @@ func (f *Folder) PrepareSources(ctx context.Context, name, dest string, files []
 	}
 	defer sourcesDir.Close()
 	target := filepath.Join(dest, SourcesWorkDirName)
-	if err := os.Mkdir(target, 0o700); err != nil {
+	if replace {
+		if err := os.RemoveAll(target); err != nil {
+			return ErrUnsupportedLayout
+		}
+		if err := os.MkdirAll(target, 0o700); err != nil {
+			return ErrUnsupportedLayout
+		}
+	} else if err := os.Mkdir(target, 0o700); err != nil {
 		return ErrUnsupportedLayout
 	}
 	for _, file := range files {

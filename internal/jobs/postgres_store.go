@@ -477,16 +477,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if threadSessions {
 			capabilities = "\x00thread_sessions\x00" + capabilities
 		}
-		if len(researchNotebooks) > 0 {
-			if !validRemoteRepositoryAliases(researchNotebooks) {
-				return AttemptClaim{}, ErrInvalidInput
-			}
-			researchNotebooks = append([]string(nil), researchNotebooks...)
-			sort.Strings(researchNotebooks)
-			capabilities = "\x00web_research\x00" + strings.Join(researchNotebooks, "\x00") + "\x00\x00" + capabilities
-		}
-		// The agent set is deliberately not part of the capability: a replay returns the saved
-		// assignment, so a ready set that changed since the first claim must not refuse it.
+		// Agent and research readiness filter new jobs only. A retry must recover the saved assignment.
 		repositoryCapabilityHash = fmt.Sprintf("%x", sha256.Sum256([]byte(capabilities)))
 	}
 	var token string
@@ -544,6 +535,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if !errors.Is(lookupErr, sql.ErrNoRows) {
 			return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL remote claim")
 		}
+	}
+	if len(researchNotebooks) > 0 && !validRemoteRepositoryAliases(researchNotebooks) {
+		return AttemptClaim{}, ErrInvalidInput
 	}
 	if claimID != "" && bound && len(selections) == 0 {
 		return AttemptClaim{}, ErrNoQueuedJobs

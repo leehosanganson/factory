@@ -89,4 +89,8 @@ func TestPostgresWebResearchRequestAndClaim(t *testing.T) {
 	if err != nil || claim.Job.ID != id || !claim.Job.Request.WebResearch {
 		t.Fatalf("research claim: id=%s, err=%v", claim.Job.ID, err)
 	}
+	replayed, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-two", "worker-two", "boot-two", []string{"other"}, true, nil, selections)
+	if err != nil || replayed.Attempt != claim.Attempt || replayed.Job.ID != id || !replayed.Job.Request.WebResearch {
+		t.Fatalf("research claim changed after readiness loss: job=%s, err=%v", replayed.Job.ID, err)
+	}
 }

@@ -91,7 +91,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	case notebook:
 		if len(sources) > 0 {
-			if err := prepareNotebookSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, sources); err != nil {
+			if err := prepareNotebookSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, sources, research); err != nil {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 			}
 		}

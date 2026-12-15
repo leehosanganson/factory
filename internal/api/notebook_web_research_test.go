@@ -62,10 +62,15 @@ func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
 	handler.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store}
 	handler.config.RepositoryAliases = map[string]struct{}{"widget": {}}
 	handler.config.MaxTaskBytes = 4096
-	req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim-research","worker_id":"worker-one","boot_id":"boot-one","repositories":["widget"],"thread_sessions":true,"execution_ready":true,"folder_projects":true,"web_research":true}`))
-	req.Header.Set("Content-Type", "application/json")
-	result := httptest.NewRecorder()
-	handler.remoteClaim(result, req, store)
+	const claimBody = `{"claim_id":"claim-research","worker_id":"worker-one","boot_id":"boot-one","repositories":["widget"],"thread_sessions":true,"execution_ready":true,"folder_projects":true,"web_research":true}`
+	getClaim := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(claimBody))
+		req.Header.Set("Content-Type", "application/json")
+		result := httptest.NewRecorder()
+		handler.remoteClaim(result, req, store)
+		return result
+	}
+	result := getClaim()
 	if !slices.Equal(store.notebooks, []string{"plan"}) {
 		t.Fatalf("claim research notebooks = %v", store.notebooks)
 	}
@@ -81,6 +86,9 @@ func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
 	report.WebResearch = false
 	handler.folders.sync(report)
 	refused()
+	if retry := getClaim(); retry.Code != http.StatusOK || retry.Body.String() != result.Body.String() {
+		t.Fatalf("replayed claim changed after readiness loss: %d", retry.Code)
+	}
 	report.WebResearch = true
 	handler.folders.sync(report)
 	*clock = clock.Add(folderReportTTL + time.Second)

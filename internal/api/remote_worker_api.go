@@ -447,10 +447,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var folderProject *remoteFolderProjectDTO
 	var notebookCombine *remoteNotebookCombineDTO
-	if claim.Job.Request.WebResearch {
-		folderNames = researchNotebooks
-	}
-	if err == nil && slices.Contains(folderNames, claim.Job.Request.Repository) {
+	// The store already checked research eligibility when it assigned the notebook.
+	// Its readiness report may have expired by the time the Worker retries.
+	if err == nil && (slices.Contains(folderNames, claim.Job.Request.Repository) || (claim.Job.Request.WebResearch && request.FolderProjects)) {
 		folderProject = &remoteFolderProjectDTO{Alias: claim.Job.Request.Repository}
 		if combine := claim.Job.Request.Combine; combine != nil {
 			notebookCombine = &remoteNotebookCombineDTO{Result: combine.Result, Request: combine.Request}

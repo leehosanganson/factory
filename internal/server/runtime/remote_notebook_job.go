@@ -65,10 +65,13 @@ func notebookSourcesNote(sources []string) string {
 
 // prepareNotebookSources copies the sources the person picked into the job's workspace. A failure
 // removes whatever was copied, so the agent never starts with part of its sources.
-func prepareNotebookSources(ctx context.Context, root, alias, workdir string, sources []string) error {
+func prepareNotebookSources(ctx context.Context, root, alias, workdir string, sources []string, research bool) error {
 	folder, err := openProjectsFolder(root)
 	if err != nil {
 		return err
+	}
+	if research {
+		return folder.PrepareResearchSources(ctx, alias, workdir, sources)
 	}
 	return folder.PrepareSources(ctx, alias, workdir, sources)
 }
