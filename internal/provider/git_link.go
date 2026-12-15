@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/netguard"
 )
 
 // Git link projects are public repositories a person pastes as an https link.
@@ -86,38 +88,10 @@ func GitLinkName(normalized string) string {
 	return strings.TrimSuffix(path.Base(parsed.Path), ".git")
 }
 
-// gitLinkAddressAllowed reports whether a resolved address is public. Loopback,
-// private, link-local, shared (CGNAT), documentation, benchmark, reserved and
-// NAT64 or 6to4 forms are refused, because each can reach a machine inside the
-// operator's network.
+// gitLinkAddressAllowed reports whether a resolved address is public. See
+// netguard.PublicAddress for the ranges it refuses.
 func gitLinkAddressAllowed(addr netip.Addr) bool {
-	addr = addr.Unmap()
-	if !addr.IsValid() || addr.IsLoopback() || addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
-		return false
-	}
-	for _, prefix := range gitLinkReservedPrefixes {
-		if prefix.Contains(addr) {
-			return false
-		}
-	}
-	return true
-}
-
-// gitLinkReservedPrefixes are ranges that are not public: IPv4 "this network",
-// shared CGNAT, IETF protocol assignments, documentation, benchmarking,
-// reserved, and the NAT64 and 6to4 forms that embed an IPv4 address.
-var gitLinkReservedPrefixes = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("2002::/16"),
-	netip.MustParsePrefix("100::/64"),
+	return netguard.PublicAddress(addr)
 }
 
 // checkGitLinkHost resolves the link's host and refuses it when any address is not public.
