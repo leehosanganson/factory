@@ -1649,7 +1649,7 @@ func (s *SQLiteStore) listJobs(ctx context.Context, principalID string, afterSeq
 			return JobPage{}, errors.New("read SQLite job listing snapshot")
 		}
 	}
-	query := `SELECT id,status,created_at,updated_at,queue_sequence FROM factory_jobs WHERE queue_sequence>? AND queue_sequence<=?`
+	query := `SELECT id,status,created_at,updated_at,queue_sequence,submitter,request_json FROM factory_jobs WHERE queue_sequence>? AND queue_sequence<=?`
 	args := []any{afterSequence, snapshotSequence}
 	if principalID != "" {
 		query += ` AND submitter=?`
@@ -1667,11 +1667,15 @@ func (s *SQLiteStore) listJobs(ctx context.Context, principalID string, afterSeq
 		var summary JobSummary
 		var sequence uint64
 		var status string
-		var createdAt, updatedAt string
-		if err := rows.Scan(&summary.ID, &status, &createdAt, &updatedAt, &sequence); err != nil {
+		var createdAt, updatedAt, raw string
+		if err := rows.Scan(&summary.ID, &status, &createdAt, &updatedAt, &sequence, &summary.Submitter, &raw); err != nil {
 			return JobPage{}, errors.New("decode SQLite job listing")
 		}
-		summary.Status = Status(status)
+		var request Request
+		if err := json.Unmarshal([]byte(raw), &request); err != nil {
+			return JobPage{}, errors.New("decode SQLite job listing")
+		}
+		summary.Status, summary.Title = Status(status), TaskTitle(request.Task)
 		if summary.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt); err != nil {
 			return JobPage{}, errors.New("decode SQLite job listing")
 		}
