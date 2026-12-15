@@ -15,6 +15,9 @@ const printShotDir = process.env.PRINT_SHOTS ?? resolve(process.cwd(), '..', '.l
 const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.\n\n| Item | Contractor | Cost |\n| --- | --- | --- |\n| Cabinets | Lee Joinery | $8,400 |\n';
 const created = '2026-12-10T09:00:00Z';
 const pageControl = 'Download this page (.md)';
+const wordControl = 'Download as Word (.docx)';
+const wordType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const wordBody = Buffer.from('PK\u0003\u0004 word/document.xml');
 const notebookControl = 'Download the whole notebook (.zip)';
 const printControl = 'Print or save as PDF';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
@@ -29,7 +32,7 @@ function pageInfo() {
   return { file: 'plan.md', title: 'Renovation plan', hash: sha(pageText), size: Buffer.byteLength(pageText), updated_at: created };
 }
 
-// serveFolder answers the notebook list, the page list, one page and the notebook's zip.
+// serveFolder answers the notebook list, the page list, one page, the page as a Word file and the notebook's zip.
 async function serveFolder(route: Route) {
   const path = new URL(route.request().url()).pathname.replace(/^\/ui\/api\/v1\/folder\/notebooks/, '');
   if (path === '') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
@@ -39,6 +42,13 @@ async function serveFolder(route: Route) {
       status: 200,
       headers: { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="house-plan.zip"' },
       body: Buffer.from('PK\u0003\u0004 pages'),
+    });
+  }
+  if (path === '/house-plan/download/plan.docx') {
+    return route.fulfill({
+      status: 200,
+      headers: { 'content-type': wordType, 'content-disposition': `attachment; filename="Renovation plan.docx"; filename*=UTF-8''Renovation%20plan.docx` },
+      body: wordBody,
     });
   }
   return route.fulfill({ json: { page: pageInfo(), content: pageText } });
@@ -80,6 +90,43 @@ test('a page downloads as its saved Markdown file', async ({ page }) => {
   if (shotDir) {
     await cropScreen(page, page.locator('.page-tools'), 'export-page', { dir: shotDir, dark: true });
   }
+});
+
+test('a page downloads as a Word file named after its title, and the button is hidden while editing', async ({ page }) => {
+  await openPage(page);
+  await checkScreen(page, 'export-word', { shoot: false });
+  const control = page.getByRole('button', { name: wordControl, exact: true });
+  const [request, download] = await Promise.all([
+    page.waitForRequest((req) => new URL(req.url()).pathname === '/ui/api/v1/folder/notebooks/house-plan/download/plan.docx'),
+    page.waitForEvent('download'),
+    control.click(),
+  ]);
+  expect(request.method()).toBe('GET');
+  expect(download.suggestedFilename()).toBe('Renovation plan.docx');
+  expect(await readFile(await download.path())).toEqual(wordBody);
+  await expect(control).toBeEnabled();
+  const box = await control.boundingBox();
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await expect(page.getByLabel('Page text')).toBeVisible();
+  await expect(page.getByRole('button', { name: wordControl, exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('button', { name: wordControl, exact: true })).toBeVisible();
+});
+
+test('a Word file that cannot be made shows the Factory message and saves nothing', async ({ page }) => {
+  await openPage(page);
+  await page.route('**/ui/api/v1/folder/notebooks/house-plan/download/plan.docx', (route) => route.fulfill({
+    status: 413,
+    json: { error: { code: 'page_too_large', message: 'This page is too large to download as a Word file. Download it as Markdown (.md) instead.' } },
+  }));
+  let saved = false;
+  page.on('download', () => { saved = true; });
+  await page.getByRole('button', { name: wordControl, exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('This page is too large to download as a Word file.');
+  await expect(page.getByRole('button', { name: wordControl, exact: true })).toBeEnabled();
+  expect(saved).toBe(false);
 });
 
 test('a notebook downloads as one zip of its pages, and a refusal says why', async ({ page }) => {

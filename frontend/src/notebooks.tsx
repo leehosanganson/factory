@@ -252,6 +252,26 @@ async function notebookZip(name: string): Promise<Blob> {
   return response.blob();
 }
 
+// wordFileName reads the file name from a Word download's Content-Disposition: the UTF-8 name when it is there, then the
+// plain name, then the page's own name.
+function wordFileName(disposition: string | null, file: string): string {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '');
+  const name = encoded ? decodePart(encoded[1]) : /filename="([^"]+)"/.exec(disposition ?? '')?.[1] ?? '';
+  return name.endsWith('.docx') && !/[\\/]/.test(name) ? name : `${file.replace(/\.md$/, '')}.docx`;
+}
+
+// notebookWord fetches one saved page as a Word file, made by Factory from the page's Markdown. A refusal carries its
+// message, as other notebook calls do.
+async function notebookWord(name: string, file: string): Promise<{ blob: Blob; fileName: string }> {
+  const stem = file.replace(/\.md$/, '');
+  const response = await fetch(`${base}/${encodeURIComponent(name)}/download/${encodeURIComponent(stem)}.docx`, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) {
+    const value = await response.json().catch(() => ({}));
+    throw new NotebookError(value.error?.code ?? '', value.error?.message || downloadFailure);
+  }
+  return { blob: await response.blob(), fileName: wordFileName(response.headers.get('Content-Disposition'), file) };
+}
+
 function decodePart(part: string): string {
   try {
     return decodeURIComponent(part);
@@ -1276,6 +1296,8 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   // pendingSelection is a selection to restore after the draft changes without the browser's undo, such as in a fallback.
   const pendingSelection = useRef<[number, number] | null>(null);
   const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [wordBusy, setWordBusy] = useState(false);
+  const [wordError, setWordError] = useState('');
   // The preview renders the draft at a lower priority, so typing stays responsive on a long page.
   const previewSource = useDeferredValue(draft);
   // announcement is read out once when a new selection shows the action; it is cleared first so a repeat is heard too.
@@ -1463,6 +1485,20 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     setDraft(next);
   }
 
+  // downloadWord saves the saved page as a Word file, which Factory makes from the page's Markdown.
+  async function downloadWord() {
+    setWordBusy(true);
+    setWordError('');
+    try {
+      const { blob, fileName } = await notebookWord(name, file);
+      saveFile(blob, fileName);
+    } catch (caught) {
+      setWordError(caught instanceof NotebookError && caught.message ? caught.message : downloadFailure);
+    } finally {
+      setWordBusy(false);
+    }
+  }
+
   // copyPage puts the rendered page on the clipboard as HTML, with plain text as the fallback, so Word and
   // Google Docs keep the headings, bold text, lists and tables.
   async function copyPage() {
@@ -1579,10 +1615,12 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
             <button type="button" className="page-tool primary-tool" onClick={startEditing} disabled={handing}>Edit page</button>
             <a className="page-tool" href={historyHref(name, file)}>History</a>
             <button type="button" className="page-tool" onClick={() => { if (loaded) saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file); }}>Download this page (.md)</button>
+            <button type="button" className="page-tool" disabled={wordBusy} onClick={() => void downloadWord()}>{wordBusy ? 'Preparing the Word file…' : 'Download as Word (.docx)'}</button>
             <button type="button" className="page-tool" onClick={() => void copyPage()}>Copy formatted text</button>
             <button type="button" className="page-tool" onClick={() => window.print()}>Print or save as PDF</button>
             <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
           </div>
+          {wordError && <p role="alert" className="notebook-error">{wordError}</p>}
           {copyNote && <p role={copyNote.ok ? 'status' : 'alert'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
           <p className="muted print-help">To make a PDF, choose Save as PDF as the destination in the print dialog.</p>
           {highlight && !handing && (
