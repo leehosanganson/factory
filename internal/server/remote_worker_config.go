@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/sandbox"
+	"github.com/leehosanganson/factory/internal/webresearch"
 )
 
 // RemoteWorkerConfig contains only local execution choices and Controller
@@ -46,6 +47,10 @@ type RemoteWorkerConfig struct {
 	// Sandbox runs each attempt in a locked-down container that reaches models
 	// only through the model gateway. It is off when nil or not enabled.
 	Sandbox *RemoteSandboxConfig `json:"sandbox,omitempty"`
+	// WebResearch lets the Worker search the web and read result pages
+	// before an agent starts. It is off when nil or not enabled, and it is
+	// not yet used by jobs.
+	WebResearch *webresearch.Config `json:"web_research,omitempty"`
 }
 
 // RemoteSandboxConfig is the Worker's Docker sandbox. See
@@ -318,6 +323,11 @@ func (c RemoteWorkerConfig) Validate() error {
 	if c.Sandbox != nil && c.Sandbox.Enabled {
 		if err := c.validateSandbox(timeout); err != nil {
 			return fmt.Errorf("sandbox: %w", err)
+		}
+	}
+	if c.WebResearch != nil {
+		if err := c.WebResearch.Validate(); err != nil {
+			return err
 		}
 	}
 	return nil

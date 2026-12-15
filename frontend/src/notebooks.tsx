@@ -1772,22 +1772,31 @@ const reviewStatusWords: Record<string, string> = { added: 'New page', changed: 
 const reviewCannotKeep = "Can't keep";
 const reviewLeftOut = 'Left out';
 const reviewWillBeLeftOut = 'Will be left out';
-// cannotKeepWords summarises the pages Factory cannot keep, above Discard. The server keeps a result only when
-// every page in it can be kept, so Keep is not offered while any page is listed here.
-const cannotKeepWords = (count: number) => `${count === 1 ? '1 page' : `${count} pages`} can't be kept. Factory keeps a result only when every page in it can be kept, so this result can't be kept. Discard these changes, then hand the work to an agent again.`;
-// cannotKeepSomeWords is the summary when some pages can be kept: it names the pages that will be left out.
-const cannotKeepSomeWords = (left: ReviewPage[], keepable: number) => `${pageCount(left.length)} can't be kept (${nameList(left.map(pageTitleOf))}), so ${left.length === 1 ? 'it will' : 'they will'} be left out if you keep the rest. The other ${pageCount(keepable)} can be kept.`;
+// cannotKeepWords summarises the changes Factory cannot keep, above Discard, when no page of the result can be kept.
+// The server would refuse any Keep, so Keep is not offered.
+const cannotKeepWords = (left: ReviewPage[]) => `${changeCount(left)} can't be kept, so this result can't be kept. Discard these changes, then hand the work to an agent again.`;
+// cannotKeepSomeWords is the summary when some pages can be kept: it names the pages and files that will be left out.
+const cannotKeepSomeWords = (left: ReviewPage[], keepable: number) => `${changeCount(left)} can't be kept (${nameList(left.map(pageTitleOf))}), so ${left.length === 1 ? 'it will' : 'they will'} be left out if you keep the rest. The other ${pageCount(keepable)} can be kept.`;
 // keepSomeAsk is the question before Keep of the pages that can be kept, and what happens to the rest.
 const keepSomeAsk = (keepable: number, left: ReviewPage[]) => `Keep the ${pageCount(keepable)} that can be kept? ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "can't be kept, so it is" : "can't be kept, so they are"} left out and not changed. You can restore the version before this from History.`;
 // keptSomeWords says what a partial Keep kept and what it left out.
 const keptSomeWords = (keepable: number, left: ReviewPage[]) => `Kept ${pageCount(keepable)}. ${nameList(left.map(pageTitleOf))} ${left.length === 1 ? "was" : "were"} left out, so ${left.length === 1 ? "it is" : "they are"} not in your notebook.`;
-const pageTitleOf = (page: ReviewPage) => page.title || pageFile(page.path);
-// skippablePagePath mirrors the server's rule for a page Factory can leave out when it keeps the rest: a flat page
-// file under pages/ with a name the server accepts. Any other changed file refuses the whole Keep.
-const skippablePagePath = /^pages\/(?!id_)[a-z0-9][a-z0-9._-]{0,79}\.md$/;
-const isSkippablePage = (page: ReviewPage) => skippablePagePath.test(page.path) && !/\.env|\.pem|\.npmrc/.test(page.path);
-// leftOutWords turns a page's server problem into the sentence shown when the rest can be kept: the reason, then what happens.
-const leftOutWords = (problem: string) => `${problem.split('. Discard these changes')[0]}. It will be left out if you keep the rest.`;
+// notebookPagePath mirrors the server's page rule: a flat page file under pages/ with a name the server accepts. Any
+// other changed file is outside the notebook's pages, so it is named by its path rather than a page title.
+const notebookPagePath = /^pages\/(?!id_)[a-z0-9][a-z0-9._-]{0,79}\.md$/;
+const isOutsidePages = (page: ReviewPage) => !notebookPagePath.test(page.path) || /\.env|\.pem|\.npmrc/.test(page.path);
+const pageTitleOf = (page: ReviewPage) => (isOutsidePages(page) ? page.path : page.title || pageFile(page.path));
+// changeCount counts changed pages and files outside the pages apart, such as "2 pages and 1 file".
+function changeCount(changes: ReviewPage[]): string {
+  const files = changes.filter(isOutsidePages).length;
+  const pages = changes.length - files;
+  const fileWords = files === 1 ? '1 file' : `${files} files`;
+  return files === 0 ? pageCount(pages) : pages === 0 ? fileWords : `${pageCount(pages)} and ${fileWords}`;
+}
+const outsideLeftOutWords = "This file is outside the notebook's pages, so Factory can't keep it. It will be left out if you keep the rest.";
+// leftOutWords is the sentence shown for a change that will be left out when the rest can be kept: the reason, then
+// what happens. A page's reason is the server's problem without its next step.
+const leftOutWords = (page: ReviewPage) => (isOutsidePages(page) ? outsideLeftOutWords : `${(page.problem ?? '').split('. Discard these changes')[0]}. It will be left out if you keep the rest.`);
 // reviewSummaryWords says in one sentence what the result would do to the notebook, so the person knows what
 // Keep means before reading each page's Before and After text. Long name lists end with "and N more".
 const summaryVerbs: [string, string][] = [['added', 'adds'], ['changed', 'changes'], ['removed', 'removes']];
@@ -1800,8 +1809,8 @@ function nameList(names: string[]): string {
 }
 function reviewSummaryWords(pages: ReviewPage[]): string {
   const parts = summaryVerbs.flatMap(([status, verb]) => {
-    const names = pages.filter((page) => (reviewStatusWords[page.status] ? page.status : 'changed') === status).map((page) => page.title || pageFile(page.path));
-    return names.length ? [`${verb} ${pageCount(names.length)} (${nameList(names)})`] : [];
+    const group = pages.filter((page) => (reviewStatusWords[page.status] ? page.status : 'changed') === status);
+    return group.length ? [`${verb} ${changeCount(group)} (${nameList(group.map(pageTitleOf))})`] : [];
   });
   return `This result ${nameList(parts)}.`;
 }
@@ -2079,9 +2088,9 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
   const linkedPages = keepablePages.filter((page) => page.status !== 'removed');
   const noticeText = notice || (kept ? keptStateWords : '');
   const cannotKeep = cannotKeepPages.length;
-  // Some pages can be kept and the rest are pages Factory can leave out: Keep offers the pages that can be kept, and the
-  // whole-result Keep is not offered. A problem outside pages/ still refuses the whole result, so the old summary stays.
-  const keepSome = cannotKeep > 0 && keepablePages.length > 0 && cannotKeepPages.every(isSkippablePage);
+  // Some pages can be kept: Keep offers those pages and leaves out the rest, including files outside the notebook's
+  // pages, and the whole-result Keep is not offered. When no page can be kept, the whole-result summary stays.
+  const keepSome = cannotKeep > 0 && keepablePages.length > 0;
   // keepNone: the server would refuse the whole result, so Keep is not offered and Discard becomes the main action.
   const keepNone = cannotKeep > 0 && !keepSome;
   const combining = combineJob !== undefined && (combineJob.status === 'queued' || combineJob.status === 'running' || combineJob.status === 'succeeded');
@@ -2256,17 +2265,14 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
       {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
       {review.pages.length > 0 && !combining && (
         <ul className="review-pages" aria-label="Changed pages">
-          {review.pages.map((page) => {
-            const file = pageFile(page.path);
-            return (
-              <li className="review-page" key={page.path}>
-                <Subheading>{page.title || file}</Subheading>
-                <p className="review-status">{page.problem ? (kept ? reviewLeftOut : keepSome ? reviewWillBeLeftOut : reviewCannotKeep) : reviewStatusWords[page.status] ?? 'Changed'}</p>
-                {page.problem && !kept && <p className="review-problem">{keepSome ? leftOutWords(page.problem) : page.problem}</p>}
-                {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} />)}
-              </li>
-            );
-          })}
+          {review.pages.map((page) => (
+            <li className="review-page" key={page.path}>
+              <Subheading>{pageTitleOf(page)}</Subheading>
+              <p className="review-status">{page.problem ? (kept ? reviewLeftOut : keepSome ? reviewWillBeLeftOut : reviewCannotKeep) : reviewStatusWords[page.status] ?? 'Changed'}</p>
+              {page.problem && !kept && <p className="review-problem">{keepSome ? leftOutWords(page) : page.problem}</p>}
+              {page.regions.map((region, index) => <ReviewRegionBlocks key={index} region={region} />)}
+            </li>
+          ))}
         </ul>
       )}
       {kept && linkedPages.length > 0 && (
@@ -2305,7 +2311,7 @@ export function NotebookReview({ name, jobID, csrf, operator, level, standalone 
       )}
       {error && <p role="alert" tabIndex={-1} data-outcome className="notebook-error">{error}</p>}
       {cannotKeep > 0 && !closed && !kept && !released && !elsewhere && !combining && !handChoices && (!pending || pending === 'keep' || pending === 'keep-rest') && (
-        <p className="review-cannot-keep">{keepSome ? cannotKeepSomeWords(cannotKeepPages, keepablePages.length) : cannotKeepWords(cannotKeep)}</p>
+        <p className="review-cannot-keep">{keepSome ? cannotKeepSomeWords(cannotKeepPages, keepablePages.length) : cannotKeepWords(cannotKeepPages)}</p>
       )}
       {pending && !closed && (
         <div className="review-confirm">
