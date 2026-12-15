@@ -717,6 +717,37 @@ func TestLoadConfigReadsAutoChecks(t *testing.T) {
 	}
 }
 
+func TestLoadConfigReadsWebResearch(t *testing.T) {
+	base := `"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"api_key_file":"/run/key","principals":[{"id":"admin","role":"operator","token_file":"/run/admin-verifier.json","enabled":true}]`
+	config, err := LoadConfig(writeConfig(t, `{`+base+`}`))
+	if err != nil || config.WebResearch.On() {
+		t.Fatalf("absent web_research: on=%t err=%v, want off", config.WebResearch.On(), err)
+	}
+	config, err = LoadConfig(writeConfig(t, `{`+base+`,"web_research":{"enabled":true,"kind":"searxng","search_url":"http://127.0.0.1:8888/search","max_pages":3}}`))
+	if err != nil || !config.WebResearch.On() || config.WebResearch.MaxPages != 3 || config.WebResearch.MaxSearches != 5 {
+		t.Fatalf("enabled web_research = %+v, err = %v", config.WebResearch, err)
+	}
+	config, err = LoadConfig(writeConfig(t, `{`+base+`,"web_research":{"enabled":false}}`))
+	if err != nil || config.WebResearch.On() {
+		t.Fatalf("disabled web_research: on=%t err=%v, want off", config.WebResearch.On(), err)
+	}
+	for _, block := range []string{
+		`{"enabled":true,"kind":"searxng","search_url":"http://searxng/search","api_key_file":"/run/key"}`,
+		`{"kind":"searxng","search_url":"http://searxng/search"}`,
+		`{"enabled":true,"kind":"brave","search_url":"http://searxng/search"}`,
+		`{"enabled":true,"kind":"searxng","search_url":"http://user:pw@searxng/search"}`,
+		`{"enabled":true,"kind":"searxng","search_url":"http://searxng/search","max_pages":0}`,
+		`{"enabled":true,"kind":"searxng","search_url":"http://searxng/search","max_searches":6}`,
+		`{"enabled":true,"kind":"searxng","search_url":null}`,
+		`{"enabled":"yes"}`,
+		`true`,
+	} {
+		if _, err := LoadConfig(writeConfig(t, `{`+base+`,"web_research":`+block+`}`)); err == nil {
+			t.Errorf("LoadConfig accepted web_research %s", block)
+		}
+	}
+}
+
 func TestSignInProvidersAreStrictAndNeedTheSetupDirectory(t *testing.T) {
 	base := `"mode":"local_process","repositories":{"widget":"/srv/widget","github":"/srv/github"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"api_key_file":"/run/key","principals":[{"id":"admin","role":"operator","token_file":"/run/admin.json","enabled":true}]`
 	setup := `"enabled":true,"operator_id":"admin","setup_directory":"/srv/factory-setup"`

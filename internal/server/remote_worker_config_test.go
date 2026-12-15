@@ -175,6 +175,51 @@ func TestRemoteWorkerAutoChecksConfig(t *testing.T) {
 	}
 }
 
+func TestRemoteWorkerWebResearchConfig(t *testing.T) {
+	const valid = `{"controller_base_url":"https://controller.example","shared_secret_file":"/run/secrets/worker","worker_id":"worker-a","repositories":{"widget":"/srv/widget"},"harness_profiles":{"fast":{"executable":"pi","args":["{system_prompt}","{task}"],"repositories":["widget"]}},"limits":{"job_timeout":"2m","harness_output_bytes":4096}%s}`
+	path := filepath.Join(t.TempDir(), "worker.json")
+	for _, test := range []struct {
+		name     string
+		field    string
+		on       bool
+		maxPages int
+		valid    bool
+	}{
+		{"absent is off", "", false, 0, true},
+		{"disabled is off", `,"web_research":{"enabled":false}`, false, 8, true},
+		{"enabled takes defaults", `,"web_research":{"enabled":true,"kind":"searxng","search_url":"http://searxng:8080/search"}`, true, 8, true},
+		{"enabled with limits", `,"web_research":{"enabled":true,"kind":"searxng","search_url":"https://search.example","max_searches":2,"max_pages":10}`, true, 10, true},
+		{"unknown field is rejected", `,"web_research":{"enabled":true,"kind":"searxng","search_url":"http://searxng/search","api_key":"x"}`, false, 0, false},
+		{"missing enabled is rejected", `,"web_research":{"kind":"searxng","search_url":"http://searxng/search"}`, false, 0, false},
+		{"unknown kind is rejected", `,"web_research":{"enabled":true,"kind":"google","search_url":"http://searxng/search"}`, false, 0, false},
+		{"missing search URL is rejected", `,"web_research":{"enabled":true,"kind":"searxng"}`, false, 0, false},
+		{"search URL with query is rejected", `,"web_research":{"enabled":true,"kind":"searxng","search_url":"http://searxng/search?q=x"}`, false, 0, false},
+		{"too many pages is rejected", `,"web_research":{"enabled":true,"kind":"searxng","search_url":"http://searxng/search","max_pages":11}`, false, 0, false},
+		{"zero searches is rejected", `,"web_research":{"enabled":true,"kind":"searxng","search_url":"http://searxng/search","max_searches":0}`, false, 0, false},
+		{"null limit is rejected", `,"web_research":{"enabled":true,"kind":"searxng","search_url":"http://searxng/search","max_pages":null}`, false, 0, false},
+		{"duplicate key is rejected", `,"web_research":{"enabled":true,"enabled":false}`, false, 0, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(fmt.Sprintf(valid, test.field)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			config, err := LoadRemoteWorkerConfig(path)
+			if (err == nil) != test.valid {
+				t.Fatalf("load error = %v, want valid=%t", err, test.valid)
+			}
+			if err != nil {
+				return
+			}
+			if config.WebResearch.On() != test.on {
+				t.Fatalf("web research on = %t, want %t", config.WebResearch.On(), test.on)
+			}
+			if config.WebResearch != nil && config.WebResearch.MaxPages != test.maxPages {
+				t.Fatalf("max_pages = %d, want %d", config.WebResearch.MaxPages, test.maxPages)
+			}
+		})
+	}
+}
+
 func TestRemoteWorkerConfigAcceptsSeveralNativeAgentsOnePerFamily(t *testing.T) {
 	native := func(adapter, executable string, repository string) RemoteHarnessConfig {
 		return RemoteHarnessConfig{Adapter: adapter, Executable: executable, Repositories: []string{repository}}
