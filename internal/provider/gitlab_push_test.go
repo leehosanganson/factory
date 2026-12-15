@@ -160,6 +160,9 @@ func TestGitPushBranchToGitLabPushesWithTokenOnlyThroughCredentialHelper(t *test
 	if err != nil || len(argv) == 0 {
 		t.Fatalf("git argv not recorded: %v", err)
 	}
+	if !strings.Contains(string(argv), "-c push.gpgSign=false") {
+		t.Error("push signing not explicitly disabled")
+	}
 	if strings.Contains(string(argv), gitLabTestToken) {
 		t.Fatalf("token appeared in git argv: %s", argv)
 	}
@@ -203,6 +206,45 @@ func TestGitPushBranchToGitLabRefusesLocalTransportSettings(t *testing.T) {
 				t.Errorf("expected configuration refusal, got %v", err)
 			}
 		})
+	}
+	if requests, _ := fake.seen(); len(requests) != 0 {
+		t.Fatal("refused pushes reached the server")
+	}
+}
+
+func TestGitPushBranchToGitLabRefusesSigningAndIncludes(t *testing.T) {
+	fake := newFakeGitLabGit(t)
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "signer-ran")
+	signer := filepath.Join(dir, "signer")
+	if err := os.WriteFile(signer, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	included := filepath.Join(dir, "included")
+	runGit(t, dir, "config", "--file", included, "http.sslVerify", "false")
+	for name, setup := range map[string]func(string){
+		"signing": func(w string) {
+			runGit(t, w, "config", "push.gpgSign", "true")
+			runGit(t, w, "config", "gpg.program", signer)
+		},
+		"include":          func(w string) { runGit(t, w, "config", "include.path", included) },
+		"inactive include": func(w string) { runGit(t, w, "config", "includeIf.onbranch:unused.path", included) },
+		"worktree signer": func(w string) {
+			runGit(t, w, "config", "extensions.worktreeConfig", "true")
+			runGit(t, w, "config", "--worktree", "gpg.program", signer)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			worktree, _ := gitLabPushWorktree(t)
+			setup(worktree)
+			err := GitPushBranchToGitLab(context.Background(), fake.remote(fake.caFile), gitLabTestToken, gitLabTestProject, worktree, JobBranch(testJobID))
+			if err == nil || err.Error() != "GitLab push configuration refused" {
+				t.Errorf("expected configuration refusal, got %v", err)
+			}
+		})
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("signer ran during publication")
 	}
 	if requests, _ := fake.seen(); len(requests) != 0 {
 		t.Fatal("refused pushes reached the server")

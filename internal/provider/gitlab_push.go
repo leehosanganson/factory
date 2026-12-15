@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/url"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -35,14 +34,17 @@ func GitPushBranchToGitLab(ctx context.Context, remote GitLabRemote, token, repo
 	if ctx == nil || ctx.Err() != nil || err != nil || token == "" || !restjobs.ValidGitLabProjectPath(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) || (remote.CAFile != "" && !filepath.IsAbs(remote.CAFile)) {
 		return errors.New("invalid GitLab branch push request")
 	}
-	// URL-specific local settings can override even command-line HTTP defaults.
-	const unsafeKeys = `^(http\.|credential\.|remote\..*\.proxy$|core\.(sshcommand|gitproxy)$)`
+	// Check both agent-controlled scopes without the token, before Git can
+	// launch any configured programs with the push environment.
 	for _, scope := range []string{"--local", "--worktree"} {
-		err := gitProviderCommand(ctx, worktree, nil, "config", scope, "--includes", "--name-only", "--get-regexp", unsafeKeys).Run()
-		var exit *exec.ExitError
-		// Only exit 1 means no matching keys.
-		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		keys, err := gitOutput(ctx, worktree, "config", scope, "--no-includes", "--null", "--name-only", "--list")
+		if err != nil {
 			return errors.New("GitLab push configuration refused")
+		}
+		for key := range strings.SplitSeq(keys, "\x00") {
+			if key != "" && !allowedGitLabPushKey(key) {
+				return errors.New("GitLab push configuration refused")
+			}
 		}
 	}
 	pushURL := remote.BaseURL + "/" + repository + ".git"
@@ -59,12 +61,30 @@ func GitPushBranchToGitLab(ctx context.Context, remote GitLabRemote, token, repo
 	return nil
 }
 
+func allowedGitLabPushKey(key string) bool {
+	switch key {
+	case "core.repositoryformatversion", "core.filemode", "core.bare", "core.logallrefupdates",
+		"core.ignorecase", "core.precomposeunicode", "core.symlinks", "core.autocrlf", "core.eol",
+		"extensions.objectformat", "extensions.worktreeconfig", "remote.origin.url", "remote.origin.fetch",
+		"user.name", "user.email", "gc.auto", "maintenance.auto":
+		return true
+	}
+	if strings.HasPrefix(key, "branch.") {
+		for _, suffix := range []string{".remote", ".merge"} {
+			if strings.HasSuffix(key, suffix) && len(key) > len("branch.")+len(suffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // gitLabCredentialArgs disables hooks and redirects, keeps TLS verification on,
 // and installs a helper that gives the token only to the HTTPS host named in
 // FACTORY_GITLAB_HOST. Git sends host with its port, as configured.
 func gitLabCredentialArgs() []string {
 	helper := `!f() { p=; h=; while IFS='=' read -r k v; do case $k in protocol) p=$v;; host) h=$v;; esac; done; [ "$p" = 'https' ] && [ -n "$` + gitLabHostEnv + `" ] && [ "$h" = "$` + gitLabHostEnv + `" ] || exit 0; printf 'username=oauth2\npassword=%s\n' "$` + gitLabTokenEnv + `"; }; f`
-	return []string{"-c", "core.hooksPath=/dev/null", "-c", "http.followRedirects=false", "-c", "http.sslVerify=true", "-c", "credential.helper=", "-c", "credential.helper=" + helper}
+	return []string{"-c", "core.hooksPath=/dev/null", "-c", "push.gpgSign=false", "-c", "http.followRedirects=false", "-c", "http.sslVerify=true", "-c", "credential.helper=", "-c", "credential.helper=" + helper}
 }
 
 func gitLabEnvironment(host, token, caFile string) []string {
