@@ -17,6 +17,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/leehosanganson/factory/internal/webresearch"
 )
 
 const configFileLimit = 1 << 20
@@ -79,6 +81,10 @@ type Config struct {
 	WorkersEnabled     *bool                   `json:"workers_enabled,omitempty"`
 	WorkerID           string                  `json:"worker_id,omitempty"`
 	Limits             Limits                  `json:"limits"`
+	// WebResearch lets this server's own workers search the web and read
+	// result pages before an agent starts. It is off when nil or not enabled,
+	// and it is not yet used by jobs.
+	WebResearch *webresearch.Config `json:"web_research,omitempty"`
 }
 
 // ExecutionConfig selects the operator-owned REST job execution mode.
@@ -653,6 +659,11 @@ func (c Config) Validate() error {
 	if err := c.Limits.validate(); err != nil {
 		return err
 	}
+	if c.WebResearch != nil {
+		if err := c.WebResearch.Validate(); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -860,7 +871,7 @@ func configFieldAllowed(parent, key string) bool {
 	var fields map[string]struct{}
 	switch parent {
 	case "":
-		fields = map[string]struct{}{"mode": {}, "execution": {}, "listen_address": {}, "repositories": {}, "harness": {}, "verification_checks": {}, "auto_checks": {}, "parallel_subtasks": {}, "api_key_file": {}, "principals": {}, "persistence": {}, "provider": {}, "web_ui": {}, "worker_listener": {}, "worker_controller": {}, "remote_worker_api": {}, "github_webhook": {}, "workers_enabled": {}, "worker_id": {}, "limits": {}}
+		fields = map[string]struct{}{"mode": {}, "execution": {}, "listen_address": {}, "repositories": {}, "harness": {}, "verification_checks": {}, "auto_checks": {}, "parallel_subtasks": {}, "api_key_file": {}, "principals": {}, "persistence": {}, "provider": {}, "web_ui": {}, "worker_listener": {}, "worker_controller": {}, "remote_worker_api": {}, "github_webhook": {}, "workers_enabled": {}, "worker_id": {}, "limits": {}, "web_research": {}}
 	case "execution":
 		fields = map[string]struct{}{"mode": {}}
 	case "harness":
@@ -896,6 +907,8 @@ func configFieldAllowed(parent, key string) bool {
 		if key == "repositories" {
 			return true
 		}
+	case "web_research":
+		fields = map[string]struct{}{"enabled": {}, "kind": {}, "search_url": {}, "max_searches": {}, "max_pages": {}}
 	case "limits":
 		fields = map[string]struct{}{"request_body_bytes": {}, "task_bytes": {}, "queue_capacity": {}, "workers": {}, "max_records": {}, "max_events_per_job": {}, "registry_bytes": {}, "job_timeout": {}, "harness_output_bytes": {}}
 	case "repositories":
@@ -1049,7 +1062,7 @@ func validateRequiredConfigFields(data []byte) error {
 
 func configChild(key string) string {
 	switch key {
-	case "harness", "limits", "parallel_subtasks", "principals", "persistence", "provider", "web_ui", "sign_in_providers", "worker_listener", "worker_controller", "remote_worker_api", "github_webhook", "certificates", "repositories", "verification_checks", "execution":
+	case "harness", "limits", "parallel_subtasks", "principals", "persistence", "provider", "web_ui", "sign_in_providers", "worker_listener", "worker_controller", "remote_worker_api", "github_webhook", "certificates", "repositories", "verification_checks", "execution", "web_research":
 		return key
 	case "sources":
 		return "github_webhook_sources"
