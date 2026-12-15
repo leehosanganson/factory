@@ -1284,3 +1284,29 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 @media (max-width: 760px) {
   .markdown th, .markdown td { min-width: 14ch; }
 }
+
+/* Setup checklist: at the top of Settings for the operator. Each step says Done or Not done in words, and the mark repeats it. Folded, it is one line that opens again. */
+.workbench .setup-checklist { margin-bottom: 24px; }
+.setup-checklist > details > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; cursor: pointer; list-style: none; }
+.setup-checklist > details > summary::-webkit-details-marker { display: none; }
+.setup-checklist > details > summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.setup-checklist-title { font-size: 1.2rem; font-weight: 750; }
+.setup-checklist-count { color: var(--ink-soft); font-weight: 650; }
+.setup-checklist-toggle { margin-left: auto; color: var(--accent); font-weight: 650; text-decoration: underline; text-underline-offset: .2em; }
+.setup-checklist-note { margin: 8px 0 0; }
+.setup-steps { list-style: none; padding: 0; margin: 12px 0 0; }
+.setup-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+.setup-step-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line-strong); font-weight: 800; }
+.setup-step.is-done .setup-step-mark { border-color: var(--ok); background: var(--ok-tint); color: var(--ok); }
+.setup-step-body { min-width: 0; }
+.setup-step-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 2px 0 0; }
+.setup-step-name { overflow-wrap: anywhere; }
+.setup-step-need { font-size: .8125rem; color: var(--muted); }
+.setup-step-status { font-size: .8125rem; font-weight: 650; border-radius: 999px; padding: 2px 9px; background: var(--hover); color: var(--ink); }
+.setup-step.is-done .setup-step-status { background: var(--ok-tint); color: var(--ok); }
+.setup-step.is-todo .setup-step-status { background: var(--warn-tint); color: var(--warn); }
+.setup-step.is-todo.is-optional .setup-step-status { background: var(--hover); color: var(--ink); }
+.setup-step.is-required .setup-step-need { color: var(--ink); font-weight: 650; }
+.setup-step-detail { margin: 4px 0 0; overflow-wrap: anywhere; }
+.setup-step-link, .setup-summary a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 650; text-underline-offset: .2em; }
+.setup-summary { margin: 0 0 16px; padding: 4px 16px; border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: var(--radius); background: var(--panel); }
