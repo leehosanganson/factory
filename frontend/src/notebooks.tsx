@@ -4,6 +4,7 @@ import { Markdown } from './markdown';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { formatPage } from './page-format';
 import type { FormatAction } from './page-format';
+import { tableCsv } from './table-csv';
 
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
 // They use the operator's folder routes under /ui/api/v1/folder/notebooks.
@@ -1499,6 +1500,11 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     }
   }
 
+  // downloadTable saves one table of the saved page as <page>-table-<n>.csv, made in the browser from the cells shown.
+  function downloadTable(table: HTMLTableElement, number: number) {
+    saveFile(new Blob([tableCsv(table)], { type: 'text/csv;charset=utf-8' }), `${file.replace(/\.md$/, '')}-table-${number}.csv`);
+  }
+
   // copyPage puts the rendered page on the clipboard as HTML, with plain text as the fallback, so Word and
   // Google Docs keep the headings, bold text, lists and tables.
   async function copyPage() {
@@ -1512,8 +1518,9 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
       heading.textContent = title;
       wrapper.append(heading, ...Array.from(body.childNodes, (node) => node.cloneNode(true)));
       // The sideways-scroll cue under a wide table is screen help, not page text.
-      wrapper.querySelectorAll('.markdown-table-cue').forEach((cue) => cue.remove());
-      const cues = new Set(Array.from(body.querySelectorAll('.markdown-table-cue'), (cue) => cue.textContent ?? ''));
+      // The Download as CSV button under each table is screen help too.
+      wrapper.querySelectorAll('.markdown-table-cue, .markdown-table-tools').forEach((cue) => cue.remove());
+      const cues = new Set(Array.from(body.querySelectorAll('.markdown-table-cue, .markdown-table-tools'), (cue) => cue.textContent ?? ''));
       const text = body.innerText.split('\n').filter((line) => !cues.has(line)).join('\n');
       const html = new Blob([wrapper.innerHTML], { type: 'text/html' });
       const plain = new Blob([`${title}\n\n${text}`], { type: 'text/plain' });
@@ -1655,7 +1662,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           {handJob && <HandStatus key={handJob.id} initial={handJob} quote={handQuote} csrf={csrf} name={name} threadID={handThread} />}
           <article className="page-body" aria-label="Page" ref={bodyRef}>
             <PageBoundary>
-              <Markdown source={loaded.content} shift={1} skipTitle={loaded.page.title} />
+              <Markdown source={loaded.content} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} />
             </PageBoundary>
           </article>
         </>
