@@ -212,7 +212,12 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .request-composer textarea { min-height: 128px; }
 .request-composer :is(.muted, p) { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
 .composer-actions { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px; margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
-.composer-actions button:first-child { margin-right: auto; border-color: transparent; }
+.composer-actions button:first-child { margin-right: auto; border-color: transparent; background: transparent; box-shadow: none; }
+.composer-actions button:first-child:hover { background: var(--hover); }
+.request-composer h2 { margin: 0 0 8px; }
+.agent-single { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+.agent-single-label { font-weight: 600; font-size: .9rem; color: var(--ink); }
+.agent-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--hover); color: var(--ink); font-size: .875rem; }
 .composer-actions button:disabled { cursor: not-allowed; }
 .drafts-tray { --lane-accent: var(--muted); border-bottom: 1px solid var(--line); padding-block: 4px; }
 .drafts-tray summary { min-height: 44px; padding: 11px 0; font-weight: 600; cursor: pointer; }

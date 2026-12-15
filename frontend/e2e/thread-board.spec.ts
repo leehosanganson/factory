@@ -51,6 +51,20 @@ test('C opens New request outside text fields and Escape restores focus', async 
   await expect(trigger).toBeFocused();
 });
 
+test('a task of only spaces is refused with a message and saves nothing', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New request' });
+  const task = dialog.getByLabel('Task', { exact: true });
+  await task.fill('   ');
+  await dialog.getByRole('button', { name: 'Save as draft' }).click();
+  await expect(dialog).toBeVisible();
+  expect(await task.evaluate((field: HTMLTextAreaElement) => field.validationMessage)).toBe('Enter a task.');
+  await expect(page.locator('.drafts-tray')).toHaveCount(0);
+});
+
 test('owned pagination opens real older Threads, retains them on polling, and resets on Refresh', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.clock.install();

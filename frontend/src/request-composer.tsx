@@ -50,7 +50,12 @@ export function RequestComposer({ repositories, agents, queueBlocked, pending, o
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const assign = (event.nativeEvent as SubmitEvent).submitter?.id === 'assign-request';
-    if (!repository.trim() || !task.trim() || (assign && reason)) return;
+    if (!task.trim()) {
+      field.current?.setCustomValidity('Enter a task.');
+      field.current?.reportValidity();
+      return;
+    }
+    if (!repository.trim() || (assign && reason)) return;
     const request = { repository: repository.trim(), task, ...(agent ? { agent } : {}) };
     onCreate({ key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request, goalID: goal || undefined }, assign);
     setTask('');
@@ -70,7 +75,12 @@ export function RequestComposer({ repositories, agents, queueBlocked, pending, o
     }}>New request</button>
     <dialog className="request-composer" ref={dialog} aria-labelledby="composer-title" onClose={() => trigger.current?.focus()}>
       <h2 id="composer-title">New request</h2>
-      <form onSubmit={submit} autoComplete="off">
+      <form onSubmit={submit} autoComplete="off" onKeyDown={(event) => {
+        // Enter in a one-line field assigns, like the primary button; it never saves a draft by surprise.
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)) return;
+        event.preventDefault();
+        if (!reason) event.currentTarget.requestSubmit(event.currentTarget.querySelector<HTMLButtonElement>('#assign-request'));
+      }}>
         <RepositoryField id="draft-repository" label="Project" repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); }}/>
         <ResultDestination/>
         <StartFromTemplate id="draft-template"/>

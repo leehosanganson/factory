@@ -10,7 +10,7 @@ export function AgentField({ id, agents, value, defaultValue, onChange, disabled
   disabled?: boolean;
 }) {
   if (!agents?.length) return null;
-  if (agents.length === 1) return <p>Assign to: {agents[0].label}</p>;
+  if (agents.length === 1) return <p className="agent-single"><span className="agent-single-label">Assign to:</span> <span className="agent-chip">{agents[0].label}</span></p>;
   const known = new Set(agents.map((agent) => agent.name));
   const unknown = [...new Set([value, defaultValue].filter((name): name is string => !!name && !known.has(name)))];
   return <><label htmlFor={id}>Assign to</label><select id={id} name="agent" disabled={disabled} aria-describedby={`${id}-hint`} value={value} defaultValue={value === undefined ? defaultValue ?? '' : undefined} onChange={(event) => onChange?.(event.target.value)}>

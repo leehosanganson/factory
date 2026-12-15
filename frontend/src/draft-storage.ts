@@ -1,7 +1,10 @@
 import type { ThreadRequest } from './thread-board';
 
-// Unsent text stays in this tab's sessionStorage so a reload does not lose it. Storage may be
-// unavailable (private mode, blocked site data, full quota), so every access is guarded.
+// Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
+// project alias, the task text, the chosen agent and goal, and the request key that lets a
+// retry reuse one admission are stored; no secret field is ever written here. Storage can be
+// missing (private mode, blocked site data, full quota), so every access is guarded and a
+// failure is silent.
 export type StoredDraft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string };
 
 const draftsKey = 'factory.drafts.v1';
