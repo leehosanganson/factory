@@ -193,7 +193,16 @@ func newRemoteWorkerClient(config restserver.RemoteWorkerConfig, secret []byte) 
 		repositories = append(repositories, alias)
 	}
 	sort.Strings(repositories)
-	return &remoteWorkerClient{baseURL: strings.TrimRight(parsed.String(), "/"), workerID: config.WorkerID, repositories: repositories, threadSessions: threadSessions, harnessRuns: newHarnessRuns(configuredNativeHarnesses(config)), secret: string(secret), client: &http.Client{Timeout: remoteWorkerHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	client := &remoteWorkerClient{baseURL: strings.TrimRight(parsed.String(), "/"), workerID: config.WorkerID, repositories: repositories, threadSessions: threadSessions, harnessRuns: newHarnessRuns(configuredNativeHarnesses(config)), secret: string(secret), client: &http.Client{Timeout: remoteWorkerHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	client.folderProjects = config.ProjectsFolder != ""
+	if client.folderProjects && threadSessions && config.WebResearch.On() {
+		researcher, err := webresearch.New(config.WebResearch, log.Default())
+		if err != nil {
+			return nil, err
+		}
+		client.research = researcher.Research
+	}
+	return client, nil
 }
 
 func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body any, response any) (int, error) {
@@ -665,14 +674,6 @@ func RunRemoteWorker(ctx context.Context, config restserver.RemoteWorkerConfig) 
 	client.publicationConfig = config.Provider
 	client.githubProjects = servesGitHubProjects(config)
 	client.gitProjects = servesGitHubProjects(config)
-	client.folderProjects = config.ProjectsFolder != ""
-	if client.folderProjects && config.WebResearch.On() {
-		researcher, err := webresearch.New(config.WebResearch, log.Default())
-		if err != nil {
-			return err
-		}
-		client.research = researcher.Research
-	}
 	if config.Provider.Backend == "github" {
 		token, err := restserver.LoadProviderToken(config.Provider.TokenFile)
 		if err != nil {

@@ -84,8 +84,19 @@ type folderRegistry struct {
 }
 
 type researchReport struct {
+	bootID    string
 	at        time.Time
 	notebooks []string
+}
+
+func (f *folderRegistry) researchNotebooks(workerID, bootID string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	report, ok := f.researchWorkers[workerID]
+	if !ok || report.bootID != bootID || f.now().Sub(report.at) > folderReportTTL {
+		return nil
+	}
+	return slices.Clone(report.notebooks)
 }
 
 func (f *folderRegistry) offersWebResearch(name string) bool {
@@ -271,7 +282,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 		}
 	}
 	if req.WebResearch {
-		report := researchReport{at: now}
+		report := researchReport{at: now, bootID: req.BootID}
 		for _, project := range req.Projects {
 			if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) {
 				report.notebooks = append(report.notebooks, project.Name)

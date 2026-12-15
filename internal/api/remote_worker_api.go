@@ -388,9 +388,12 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		workerReady = func(name string) bool { return slices.Contains(request.ReadyAgents, name) }
 	}
 	// Folder names are read before any lock: they consult the GitHub and link registries.
-	var folderNames []string
+	var folderNames, researchNotebooks []string
 	if request.FolderProjects && h.folders != nil {
 		folderNames = h.claimableFolderNames()
+		if request.WebResearch {
+			researchNotebooks = slices.DeleteFunc(h.folders.researchNotebooks(request.WorkerID, request.BootID), h.folderTaken())
+		}
 	}
 	h.harness.mu.Lock()
 	selections := h.claimableHarnessSelectionsLocked(workerReady)
@@ -416,9 +419,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var claim restjobs.AttemptClaim
 	var err error
 	if capable, ok := store.(interface {
-		ClaimRemoteAttemptWithWebResearch(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && request.FolderProjects && request.WebResearch {
-		claim, err = capable.ClaimRemoteAttemptWithWebResearch(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, request.ThreadSessions, request.ReadyAgents, selections)
+		ClaimRemoteAttemptWithWebResearch(context.Context, string, string, string, []string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
+	}); ok && len(researchNotebooks) > 0 {
+		claim, err = capable.ClaimRemoteAttemptWithWebResearch(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, researchNotebooks, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
 	}); ok {
@@ -444,6 +447,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var folderProject *remoteFolderProjectDTO
 	var notebookCombine *remoteNotebookCombineDTO
+	if claim.Job.Request.WebResearch {
+		folderNames = researchNotebooks
+	}
 	if err == nil && slices.Contains(folderNames, claim.Job.Request.Repository) {
 		folderProject = &remoteFolderProjectDTO{Alias: claim.Job.Request.Repository}
 		if combine := claim.Job.Request.Combine; combine != nil {

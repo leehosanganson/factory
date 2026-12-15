@@ -125,6 +125,24 @@ func TestPrepareSourcesCopiesTheNamedFiles(t *testing.T) {
 	}
 }
 
+func TestPrepareSourcesPreservesExistingDirectory(t *testing.T) {
+	folder, name, _ := sourcesFixture(t, map[string]string{"prices.csv": "a,b"})
+	dest := t.TempDir()
+	dir := filepath.Join(dest, SourcesWorkDirName)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.PrepareSources(context.Background(), name, dest, []string{"prices.csv"}); !errors.Is(err, ErrUnsupportedLayout) {
+		t.Fatalf("existing directory: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "keep.txt")); err != nil || string(data) != "mine" {
+		t.Fatalf("existing file: %q, %v", data, err)
+	}
+}
+
 func TestPrepareSourcesRefusesUnsafeOrMissingFiles(t *testing.T) {
 	folder, name, dir := sourcesFixture(t, map[string]string{"paper.pdf": "%PDF-1.7\n", "fake.pdf": "nope"})
 	if err := os.Symlink("/etc/hostname", filepath.Join(dir, "link.txt")); err != nil {

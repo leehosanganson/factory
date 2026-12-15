@@ -67,13 +67,10 @@ func notebookSourcesNote(sources []string) string {
 // removes whatever was copied, so the agent never starts with part of its sources.
 func prepareNotebookSources(ctx context.Context, root, alias, workdir string, sources []string) error {
 	folder, err := openProjectsFolder(root)
-	if err == nil {
-		err = folder.PrepareSources(ctx, alias, workdir, sources)
-	}
 	if err != nil {
-		removeNotebookSources(workdir)
+		return err
 	}
-	return err
+	return folder.PrepareSources(ctx, alias, workdir, sources)
 }
 
 // removeNotebookSources removes the source copies from a job's workspace.

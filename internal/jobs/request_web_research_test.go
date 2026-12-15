@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-func checkWebResearchRequest(t *testing.T, store sourcesStore) string {
+func checkWebResearchRequest(t *testing.T, store sourcesStore, admit func(string, string, Request) (ThreadSnapshot, bool, error)) string {
 	t.Helper()
 	request := Request{Repository: "widget", Task: "Find examples", WebResearch: true}
-	thread, _, err := store.AdmitThreadAs("research", "alice", request)
+	thread, _, err := admit("research", "alice", request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,14 +21,15 @@ func checkWebResearchRequest(t *testing.T, store sourcesStore) string {
 		t.Fatalf("stored research = %t, %v", job.Request.WebResearch, err)
 	}
 	request.WebResearch = false
-	if _, _, err := store.AdmitThreadAs("research", "alice", request); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, _, err := admit("research", "alice", request); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("changed request: %v", err)
 	}
 	return id
 }
 
 func TestMemoryWebResearchRequest(t *testing.T) {
-	checkWebResearchRequest(t, testManager(t, testConfig()))
+	store := testManager(t, testConfig())
+	checkWebResearchRequest(t, store, store.AdmitThreadAs)
 }
 
 func TestSQLiteWebResearchRequest(t *testing.T) {
@@ -41,7 +42,7 @@ func TestSQLiteWebResearchRequest(t *testing.T) {
 		return store
 	}
 	store := open()
-	id := checkWebResearchRequest(t, store)
+	id := checkWebResearchRequest(t, store, store.AdmitThreadAs)
 	if err := store.CloseStore(); err != nil {
 		t.Fatal(err)
 	}
@@ -71,14 +72,20 @@ func TestPostgresWebResearchRequestAndClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.CloseStore()
-	id := checkWebResearchRequest(t, store)
 	repos := []string{"widget"}
 	selections := []HarnessSelection{{}}
 	ctx := context.Background()
-	if _, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-one", "worker-one", "boot-one", repos, false, nil, selections); !errors.Is(err, ErrNoQueuedJobs) {
-		t.Fatalf("incapable claim: %v", err)
+	if _, err := store.ClaimRemoteAttemptWithWebResearch(ctx, "claim-before", "worker-one", "boot-one", repos, repos, true, nil, selections); !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatalf("empty queue before capability loss: %v", err)
 	}
-	claim, err := store.ClaimRemoteAttemptWithWebResearch(ctx, "claim-two", "worker-two", "boot-two", repos, false, nil, selections)
+	id := checkWebResearchRequest(t, store, store.AdmitSessionThreadAs)
+	if _, err := store.ClaimRemoteAttemptWithWebResearch(ctx, "claim-other", "worker-three", "boot-three", repos, []string{"other"}, true, nil, selections); !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatalf("claim for another notebook: %v", err)
+	}
+	if _, err := store.ClaimRemoteAttemptWithHarness(ctx, "claim-one", "worker-one", "boot-one", repos, true, nil, selections); !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatalf("claim after losing research capability: %v", err)
+	}
+	claim, err := store.ClaimRemoteAttemptWithWebResearch(ctx, "claim-two", "worker-two", "boot-two", []string{"other"}, repos, true, nil, selections)
 	if err != nil || claim.Job.ID != id || !claim.Job.Request.WebResearch {
 		t.Fatalf("research claim: id=%s, err=%v", claim.Job.ID, err)
 	}

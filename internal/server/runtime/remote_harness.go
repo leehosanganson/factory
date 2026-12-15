@@ -71,6 +71,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 	}
 	var webSources []string
+	var ownsSources bool
 	task := job.Request.Task
 	switch {
 	case combine != nil:
@@ -94,12 +95,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim)
 			}
 		}
-		if len(sources) > 0 || research {
-			// The copies never outlive the attempt, even when it fails before the agent runs.
-			defer removeNotebookSources(ws.WorktreePath)
-		}
+		ownsSources = len(sources) > 0
 		if research {
-			webSources = client.prepareWebSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, job.ID, task, len(sources) > 0)
+			var created bool
+			webSources, created = client.prepareWebSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, job.ID, task, ownsSources)
+			ownsSources = ownsSources || created
+		}
+		if ownsSources {
+			defer removeNotebookSources(ws.WorktreePath)
 		}
 		task = notebookTaskPrompt(job.ID, task, sources, webSources...)
 	}
@@ -145,7 +148,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if followup {
 		_ = os.RemoveAll(filepath.Join(ws.WorktreePath, projectsfolder.FollowupDirName))
 	}
-	if len(sources) > 0 || research {
+	if ownsSources {
 		// The source copies are not part of the result either.
 		removeNotebookSources(ws.WorktreePath)
 	}

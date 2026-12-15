@@ -15,21 +15,20 @@ import (
 
 // prepareWebSources saves pages as regular notebook sources and gives the agent
 // temporary copies. No error from the search or page data goes into job logs.
-func (c *remoteWorkerClient) prepareWebSources(ctx context.Context, root, alias, workdir, jobID, task string, hasSources bool) []string {
+func (c *remoteWorkerClient) prepareWebSources(ctx context.Context, root, alias, workdir, jobID, task string, hasSources bool) (names []string, created bool) {
 	pages, err := c.research(ctx, webresearch.RequestQuery(task))
 	if err != nil || len(pages) == 0 {
-		return nil
+		return nil, false
 	}
 	folder, err := openProjectsFolder(root)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	dir := filepath.Join(workdir, projectsfolder.SourcesWorkDirName)
 	// Only reuse a directory we just created for the person's own sources.
 	if !hasSources && os.Mkdir(dir, 0o700) != nil {
-		return nil
+		return nil, false
 	}
-	var names []string
 	for i, page := range pages {
 		if ctx.Err() != nil {
 			break
@@ -60,5 +59,5 @@ func (c *remoteWorkerClient) prepareWebSources(ctx context.Context, root, alias,
 		}
 		names = append(names, name)
 	}
-	return names
+	return names, !hasSources
 }

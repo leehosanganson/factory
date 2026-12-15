@@ -1,15 +1,27 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
+
+type researchClaimStore struct {
+	followupClaimStore
+	notebooks []string
+}
+
+func (s *researchClaimStore) ClaimRemoteAttemptWithWebResearch(_ context.Context, _, _, _ string, _, notebooks []string, _ bool, _ []string, _ []restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
+	s.notebooks = notebooks
+	return s.claim, nil
+}
 
 func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
 	handler, clock := sourcesTestHandlerAt(t, true)
@@ -44,7 +56,9 @@ func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
 	}
 	claim.Attempt.WorkerID, claim.Attempt.BootID = "worker-one", "boot-one"
 	claim.Attempt.Generation, claim.Attempt.OwnerToken = 1, strings.Repeat("a", 64)
-	store := &followupClaimStore{claim: claim}
+	other.Projects = []FolderProject{{Name: "other", State: "ready", Versioned: true, Kind: "notebook"}}
+	handler.folders.sync(other)
+	store := &researchClaimStore{followupClaimStore: followupClaimStore{claim: claim}}
 	handler.config.RemoteWorkerAPI = &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: store}
 	handler.config.RepositoryAliases = map[string]struct{}{"widget": {}}
 	handler.config.MaxTaskBytes = 4096
@@ -52,13 +66,25 @@ func TestNotebookWebResearchAdmissionAndClaim(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	result := httptest.NewRecorder()
 	handler.remoteClaim(result, req, store)
+	if !slices.Equal(store.notebooks, []string{"plan"}) {
+		t.Fatalf("claim research notebooks = %v", store.notebooks)
+	}
 	var got struct {
 		Job remoteJobDTO `json:"job"`
 	}
 	if err := json.Unmarshal(result.Body.Bytes(), &got); err != nil || !got.Job.Request.WebResearch {
 		t.Fatalf("claim: %d %s", result.Code, result.Body.String())
 	}
+	if names := handler.folders.researchNotebooks(report.WorkerID, "another-boot"); len(names) != 0 {
+		t.Fatalf("new boot inherited notebooks: %v", names)
+	}
+	report.WebResearch = false
+	handler.folders.sync(report)
+	refused()
+	report.WebResearch = true
+	handler.folders.sync(report)
 	*clock = clock.Add(folderReportTTL + time.Second)
+	other.Projects = report.Projects
 	handler.folders.sync(other)
 	refused()
 }

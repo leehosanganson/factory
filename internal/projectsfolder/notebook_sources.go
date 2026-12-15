@@ -141,10 +141,7 @@ func (f *Folder) PrepareSources(ctx context.Context, name, dest string, files []
 	}
 	defer sourcesDir.Close()
 	target := filepath.Join(dest, SourcesWorkDirName)
-	if err := os.RemoveAll(target); err != nil {
-		return ErrUnsupportedLayout
-	}
-	if err := os.MkdirAll(target, 0o700); err != nil {
+	if err := os.Mkdir(target, 0o700); err != nil {
 		return ErrUnsupportedLayout
 	}
 	for _, file := range files {

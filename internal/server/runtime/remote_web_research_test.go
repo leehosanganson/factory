@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ import (
 func TestNotebookWebResearchBeforeAgent(t *testing.T) {
 	const link = "https://example.org/private-result"
 	const query = "private search"
-	for _, mode := range []string{"pages", "failed", "empty", "off", "disabled", "plain"} {
+	for _, mode := range []string{"pages", "existing", "failed", "empty", "off", "disabled", "plain"} {
 		t.Run(mode, func(t *testing.T) {
 			root, alias, plain := notebookTestFolder(t)
 			if mode == "plain" {
@@ -58,6 +59,17 @@ func TestNotebookWebResearchBeforeAgent(t *testing.T) {
 				writeTestSources(t, filepath.Join(root, alias), map[string]string{"note.txt": "Existing"})
 				claim.Job.Request.Sources = []string{"note.txt"}
 			}
+			if mode == "existing" {
+				dir := filepath.Join(root, alias)
+				if err := os.Mkdir(filepath.Join(dir, ".factory-sources"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, ".factory-sources", "keep.txt"), []byte("mine"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				gitOutput(t, dir, "add", "-f", ".factory-sources/keep.txt")
+				gitOutput(t, dir, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-m", "Existing directory")
+			}
 			runner := &sourceRunner{}
 			finished := runFolderTestClaim(t, root, client, controller, claim, config, runner, resolvedTempDir(t))
 			if strings.Contains(logs.String(), query) || strings.Contains(logs.String(), link) {
@@ -75,8 +87,14 @@ func TestNotebookWebResearchBeforeAgent(t *testing.T) {
 			if calls != 1 && mode != "off" || calls != 0 && mode == "off" {
 				t.Fatalf("search calls=%d", calls)
 			}
-			if containsLimitation(finished.Evidence.Limitations, "web research found no pages") != (mode == "failed" || mode == "empty") {
+			if containsLimitation(finished.Evidence.Limitations, "web research found no pages") != (mode == "failed" || mode == "empty" || mode == "existing") {
 				t.Fatalf("limitations=%v", finished.Evidence.Limitations)
+			}
+			if mode == "existing" {
+				if got := gitOutput(t, filepath.Join(root, alias), "show", "factory/0000000a:.factory-sources/keep.txt"); got != "mine" {
+					t.Fatalf("existing file changed: %q", got)
+				}
+				return
 			}
 			if mode != "pages" {
 				if len(runner.seen) != 0 || strings.Contains(runner.prompts[0], "web pages") {
@@ -110,6 +128,28 @@ func TestNotebookWebResearchBeforeAgent(t *testing.T) {
 				t.Fatal("web source committed")
 			}
 		})
+	}
+}
+
+func TestWebResearchRequiresNativeProfile(t *testing.T) {
+	for _, adapter := range []string{"", "pi"} {
+		profile := restserver.RemoteHarnessConfig{Adapter: adapter, Executable: "/bin/true", Repositories: []string{"widget"}}
+		if adapter == "" {
+			profile.Args = []string{"{system_prompt}", "{task}"}
+		}
+		config := restserver.RemoteWorkerConfig{
+			ControllerBaseURL: "http://127.0.0.1:8080", SharedSecretFile: "/run/worker-secret", WorkerID: "worker-a",
+			Repositories: map[string]string{"widget": "/srv/widget"}, HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"agent": profile},
+			Limits: restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 1024}, ProjectsFolder: t.TempDir(),
+			WebResearch: &webresearch.Config{Enabled: true, Kind: "searxng", SearchURL: "https://example.org/search", MaxPages: 1, MaxSearches: 1},
+		}
+		client, err := newRemoteWorkerClient(config, []byte(strings.Repeat("a", 32)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if client.offersWebResearch() != (adapter == "pi") {
+			t.Errorf("adapter %q: unexpected web research capability", adapter)
+		}
 	}
 }
 
