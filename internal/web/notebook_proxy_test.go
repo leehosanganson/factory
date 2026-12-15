@@ -68,9 +68,9 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		if got := dashboardProxyAllowed(tc.path, tc.method); got != tc.want {
 			t.Fatalf("dashboardProxyAllowed(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
-	}
-	if submitterProxyAllowed("/ui/api/v1/folder/notebooks", http.MethodGet) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/sources", http.MethodPost) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md", http.MethodPut) || submitterProxyAllowed("/ui/api/v1/folder/notebooks/house/pages/plan.md/history", http.MethodGet) {
-		t.Fatal("a submitter may reach notebook routes")
+		if got := submitterProxyAllowed(tc.path, tc.method); got != tc.want {
+			t.Fatalf("submitterProxyAllowed(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
 	}
 }
 
@@ -86,7 +86,14 @@ func TestNotebookWritesThroughProxyNeedCSRFAndSameOrigin(t *testing.T) {
 	defer store.CloseStore()
 	handler := testWebHandlerWithManager(t, store)
 
-	login := httptest.NewRequest(http.MethodPost, "/ui/login", strings.NewReader(url.Values{"token": {"web-test-token"}}.Encode()))
+	for _, token := range []string{"web-test-token", "submitter-test-token"} {
+		testNotebookProxyWrites(t, handler, token)
+	}
+}
+
+func testNotebookProxyWrites(t *testing.T, handler http.Handler, token string) {
+	t.Helper()
+	login := httptest.NewRequest(http.MethodPost, "/ui/login", strings.NewReader(url.Values{"token": {token}}.Encode()))
 	login.Host = "factory.example"
 	login.Header.Set("Origin", "https://factory.example")
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -103,10 +110,10 @@ func TestNotebookWritesThroughProxyNeedCSRFAndSameOrigin(t *testing.T) {
 		t.Fatalf("login response=%s err=%v", loginResponse.Body.String(), err)
 	}
 
-	send := func(method, path, body, csrf string) *httptest.ResponseRecorder {
+	send := func(method, path, body, csrf, origin string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, path, strings.NewReader(body))
 		request.Host = "factory.example"
-		request.Header.Set("Origin", "https://factory.example")
+		request.Header.Set("Origin", origin)
 		request.Header.Set("Content-Type", "application/json")
 		if csrf != "" {
 			request.Header.Set("X-CSRF-Token", csrf)
@@ -121,12 +128,15 @@ func TestNotebookWritesThroughProxyNeedCSRFAndSameOrigin(t *testing.T) {
 		{http.MethodPost, "/ui/api/v1/folder/notebooks/house/sources", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.txt","offset":0,"data":"aGk=","done":true}`},
 	}
 	for _, write := range writes {
-		if rejected := send(write.method, write.path, write.body, ""); rejected.Code != http.StatusForbidden {
+		if rejected := send(write.method, write.path, write.body, "", "https://factory.example"); rejected.Code != http.StatusForbidden {
 			t.Fatalf("%s %s without CSRF status=%d body=%s; want 403", write.method, write.path, rejected.Code, rejected.Body.String())
 		}
-		// With CSRF the request reaches the API, which answers in its own words rather than the proxy's 404.
-		accepted := send(write.method, write.path, write.body, sessionData.CSRF)
-		if accepted.Code == http.StatusForbidden || accepted.Body.String() == "404 page not found\n" {
+		if rejected := send(write.method, write.path, write.body, sessionData.CSRF, "https://other.example"); rejected.Code != http.StatusForbidden {
+			t.Fatalf("%s %s cross-origin status=%d; want 403", write.method, write.path, rejected.Code)
+		}
+		// With CSRF the request reaches the API, where no Worker is connected.
+		accepted := send(write.method, write.path, write.body, sessionData.CSRF, "https://factory.example")
+		if accepted.Code != http.StatusServiceUnavailable {
 			t.Fatalf("%s %s with CSRF was not passed to the API: status=%d body=%s", write.method, write.path, accepted.Code, accepted.Body.String())
 		}
 	}

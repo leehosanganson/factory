@@ -38,7 +38,7 @@ type workingResponse struct {
 	Counts   workingCounts    `json:"counts"`
 }
 
-// workingCounts summarizes the operator's hand-offs to ready notebooks, including settled and failed ones
+// workingCounts summarizes the caller's hand-offs to ready notebooks, including settled and failed ones
 // the list leaves out. Running counts queued and running hand-offs; Failed counts failed and canceled ones.
 // Partial is true when the counts may miss hand-offs: Threads past the page cap were not read, or a
 // notebook's Worker did not say which of its succeeded hand-offs still wait.
@@ -70,11 +70,11 @@ func workingRequestLabel(task string) string {
 	return strings.TrimSpace(string(runes[:workingRequestRunes])) + "…"
 }
 
-// listWorkingHandOffs answers the operator's hand-offs to notebooks that are queued or running, or
-// succeeded with changes that no one has settled. It reads the Threads the operator submitted, so a
-// hand-off is listed only for its own operator, and asks each notebook's Worker which results still wait.
+// listWorkingHandOffs answers the caller's hand-offs to notebooks that are queued or running, or
+// succeeded with changes that no one has settled. It reads the Threads the caller submitted, so a
+// hand-off is listed only for its sender, and asks each notebook's Worker which results still wait.
 // A notebook whose Worker does not answer keeps its queued and running hand-offs; only its waiting changes are left out.
-func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request, principal string) {
 	notebooks := h.readyNotebookNames()
 	if notebooks == nil {
 		writeError(w, http.StatusServiceUnavailable, "folder_unavailable", folderUnavailable)
@@ -85,7 +85,6 @@ func (h *Handler) listWorkingHandOffs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 		return
 	}
-	principal := h.config.DashboardOperatorID
 	ctx, cancel := context.WithTimeout(r.Context(), workingScanTimeout)
 	defer cancel()
 	// Every Thread page is read from one snapshot, so a Thread that moves between pages is not skipped.

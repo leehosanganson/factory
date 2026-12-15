@@ -24,7 +24,7 @@ type chooseReplay struct {
 // It needs one Idempotency-Key. A retry with the same key, result and choice answers the same
 // result again without changing the notebook, and a key reused for another result or choice is
 // refused as a conflict. The Worker does the change under the notebook's lock.
-func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name string, result restjobs.Snapshot, args map[string]string) {
+func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name string, result restjobs.Snapshot, args map[string]string, principal string) {
 	keys := r.Header.Values("Idempotency-Key")
 	if len(keys) != 1 || strings.TrimSpace(keys[0]) == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -42,7 +42,7 @@ func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name stri
 	}
 	h.combineMu.Lock()
 	defer h.combineMu.Unlock()
-	identity := combineKey{principal: h.config.DashboardOperatorID, key: strings.TrimSpace(keys[0])}
+	identity := combineKey{principal: principal, key: strings.TrimSpace(keys[0])}
 	if replay, ok := h.notebooks.chooseReplay(identity); ok {
 		if replay.result != result.ID || replay.choice != input.Choice {
 			writeError(w, http.StatusConflict, "idempotency_conflict", "Idempotency key conflicts with an existing request.")

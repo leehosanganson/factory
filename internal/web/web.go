@@ -646,6 +646,9 @@ func notificationListQueryAllowed(query map[string][]string) bool {
 }
 
 func submitterProxyAllowed(path, method string) bool {
+	if path == "/ui/api/v1/folder/notebooks" || strings.HasPrefix(path, "/ui/api/v1/folder/notebooks/") {
+		return notebookProxyAllowed(path, method)
+	}
 	if path == "/ui/api/v1/templates" || strings.HasPrefix(path, "/ui/api/v1/templates/") {
 		return templateProxyAllowed(path, method)
 	}

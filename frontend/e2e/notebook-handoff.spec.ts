@@ -18,7 +18,6 @@ const helpSentences = [
   "The agent's result comes back for you to review before anything is kept.",
 ];
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
-const submitterWords = 'An operator reviews and keeps notebook changes.';
 const created = '2026-12-10T09:00:00Z';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
 
@@ -58,18 +57,41 @@ async function mockJobs(page: Page, posted: Posted[]) {
   }));
 }
 
-async function openPage(page: Page) {
+async function openPage(page: Page, token?: string) {
   const runtime = await fixture();
   await page.route('**/ui/api/v1/folder/notebooks**', serveFolder);
   await page.goto(runtime.url);
-  await page.getByLabel('Access token').fill(runtime.token);
+  await page.getByLabel('Access token').fill(token ?? runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.locator('nav[aria-label="Pages"]').getByRole('link', { name: 'Notebooks', exact: true }).click();
+  await page.getByRole('link', { name: 'Notebooks', exact: true }).click();
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
 }
+
+test('a teammate can open Notebooks, edit and save a page, then hand it to an agent', async ({ page }) => {
+  const posted: Posted[] = [];
+  await mockJobs(page, posted);
+  await openPage(page, (await fixture()).submitterToken);
+  const content = pageText + ' Measure first.';
+  let saved;
+  await page.route('**/ui/api/v1/folder/notebooks/house-plan/pages/plan.md', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    saved = route.request().postDataJSON();
+    return route.fulfill({ json: { page: { ...pageInfo(), hash: sha(content), size: Buffer.byteLength(content) } } });
+  });
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill(content);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  expect(saved).toEqual({ content, base_hash: sha(pageText) });
+  await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
+  await page.getByLabel('What should the agent do?').fill(task);
+  await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
+  expect(posted.map(({ body }) => body)).toEqual([{ repository: 'house-plan', task }]);
+});
 
 async function openHandOff(page: Page) {
   await cropScreen(page, page.locator('.page-tools'), 'hand-to-agent', { dark: true });
@@ -221,7 +243,7 @@ test('a notebook job shows the review wording and hides the code-check and pull 
   await openNotebookJob(page, (await fixture()).submitterToken);
   const review = page.locator('.thread-result');
   await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
-  await expect(review.getByText(submitterWords, { exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
   await expect(review.getByText('Notebook: house-plan', { exact: true })).toBeVisible();
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
   await expect(review.locator('.check-headline')).toHaveCount(0);
