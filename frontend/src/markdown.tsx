@@ -202,7 +202,16 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
 
 const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
 
-function renderBlock(block: Block, index: number, shift: number): ReactNode {
+// TableDownload saves one rendered table. number counts the tables from 1 in page order.
+export type TableDownload = (table: HTMLTableElement, number: number) => void;
+// TableTools numbers the tables while one Markdown renders: count is how many there are, next the last number given.
+type TableTools = { download: TableDownload; count: number; next: number };
+
+function countTables(blocks: Block[]): number {
+  return blocks.reduce((total, block) => total + (block.kind === 'table' ? 1 : block.kind === 'quote' ? countTables(block.blocks) : 0), 0);
+}
+
+function renderBlock(block: Block, index: number, shift: number, tables?: TableTools): ReactNode {
   const lines = { 'data-line-start': block.start, 'data-line-end': block.end };
   const key = `block-${index}`;
   switch (block.kind) {
@@ -225,13 +234,19 @@ function renderBlock(block: Block, index: number, shift: number): ReactNode {
       );
     }
     case 'quote':
-      return <blockquote key={key} {...lines}>{block.blocks.map((inner, innerIndex) => renderBlock(inner, innerIndex, shift))}</blockquote>;
+      return <blockquote key={key} {...lines}>{block.blocks.map((inner, innerIndex) => renderBlock(inner, innerIndex, shift, tables))}</blockquote>;
     case 'code':
       return <pre key={key} {...lines}><code>{block.text}</code></pre>;
-    case 'table':
+    case 'table': {
       // A wide table scrolls inside its own frame, which a keyboard can focus, so the page never scrolls sideways.
+      let download: TableDownloadButton | undefined;
+      if (tables) {
+        const number = ++tables.next;
+        const save = tables.download;
+        download = { label: tables.count > 1 ? `Download table ${number} as CSV` : 'Download as CSV', save: (table) => save(table, number) };
+      }
       return (
-        <MarkdownTable key={key} lines={lines}>
+        <MarkdownTable key={key} lines={lines} download={download}>
           <table>
             <thead><tr>{block.header.map((cell, column) => <th key={column} scope="col" style={{ textAlign: block.align[column] }}>{renderInline(cell, `${key}-h${column}`)}</th>)}</tr></thead>
             <tbody>{block.rows.map((row, rowIndex) => (
@@ -240,12 +255,16 @@ function renderBlock(block: Block, index: number, shift: number): ReactNode {
           </table>
         </MarkdownTable>
       );
+    }
   }
 }
 
+type TableDownloadButton = { label: string; save: (table: HTMLTableElement) => void };
+
 // MarkdownTable frames a pipe table so a wide one scrolls sideways inside its own frame. When the table is
 // wider than the frame, a muted line under it says so. The frame stays focusable, so a keyboard can scroll it too.
-function MarkdownTable({ lines, children }: { lines: { 'data-line-start': number; 'data-line-end': number }; children: ReactNode }) {
+// With download, a button under the table saves it; it is screen help, so copy and print leave it out.
+function MarkdownTable({ lines, download, children }: { lines: { 'data-line-start': number; 'data-line-end': number }; download?: TableDownloadButton; children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
   const cueID = useId();
   const [overflowing, setOverflowing] = useState(false);
@@ -265,6 +284,20 @@ function MarkdownTable({ lines, children }: { lines: { 'data-line-start': number
         {children}
       </div>
       {overflowing && <div id={cueID} className="markdown-table-cue">Scroll sideways to see more columns</div>}
+      {download && (
+        <div className="markdown-table-tools">
+          <button
+            type="button"
+            className="secondary markdown-table-csv"
+            onClick={() => {
+              const table = frame.current?.querySelector('table');
+              if (table) download.save(table);
+            }}
+          >
+            {download.label}
+          </button>
+        </div>
+      )}
     </Fragment>
   );
 }
@@ -273,10 +306,12 @@ function MarkdownTable({ lines, children }: { lines: { 'data-line-start': number
 // skipTitle hides a first level-1 heading with that text, since the page already shows it as its title.
 // breaks keeps each line break inside a paragraph, for text such as an agent's reply that is often written as
 // short plain lines; without it, lines next to each other join into one paragraph, as Markdown does.
-export function Markdown({ source, shift = 0, skipTitle, breaks = false }: { source: string; shift?: number; skipTitle?: string; breaks?: boolean }) {
+// tableDownload adds a Download as CSV button under each table; only a saved page view passes it.
+export function Markdown({ source, shift = 0, skipTitle, breaks = false, tableDownload }: { source: string; shift?: number; skipTitle?: string; breaks?: boolean; tableDownload?: TableDownload }) {
   const lines = source.split('\n').map((line) => line.replace(/\r$/, ''));
   const blocks = parseBlocks(lines, 1, 0, breaks);
   const first = blocks[0];
   const shown = skipTitle !== undefined && first?.kind === 'heading' && first.level === 1 && first.text === skipTitle.trim() ? blocks.slice(1) : blocks;
-  return <div className="markdown">{shown.map((block, index) => renderBlock(block, index, shift))}</div>;
+  const tables = tableDownload ? { download: tableDownload, count: countTables(shown), next: 0 } : undefined;
+  return <div className="markdown">{shown.map((block, index) => renderBlock(block, index, shift, tables))}</div>;
 }
