@@ -90,7 +90,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const reason = !teammate && thread.failure_reason;
   const lane = threadLane(thread);
   const badge = failed ? 'is-failed' : stopped ? 'is-stopped' : thread.status === 'needs_answer' ? 'ticket-badge-answer' : checkWarned(thread) ? 'ticket-badge-check' : checkPassed(thread) ? 'ticket-badge-passed' : '';
-  return <article className={`ticket${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}`}>
+  return <article aria-label={teammate ? "Teammate's request" : undefined} className={`ticket${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}`}>
     <div className="ticket-context">
       {thread.project && <span>{repositoryLabel(thread.project, folders)}</span>}
       <time className="ticket-when" dateTime={thread.updated_at} title={updated.toLocaleString()}>{updatedAgo(updated)}</time>
@@ -101,7 +101,6 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
         <span className={`ticket-state ${badge}`}>{failed ? (reason ? 'Failed: ' + reason : 'Failed') : stopped ? 'Stopped' : threadWords(thread)}</span>
         {agentLabel && (lane === 'work' || lane === 'finished' || thread.status === 'needs_answer') && <AgentChip name={agentLabel}/>}
       </span>
-      {teammate && <span className="teammate-pill">Teammate</span>}
       {!teammate && thread.status === 'done' && <CardDelivery thread={thread}/>}
     </div>
     <div className="ticket-people">

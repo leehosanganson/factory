@@ -12,7 +12,7 @@ const waitingThreadID = 'teammate-waiting-thread';
 const created = '2026-01-01T12:00:00Z';
 const ownThread = { id: ownThreadID, title: 'Add a greeting to hello.txt', status: 'done', created_at: created, updated_at: created, mine: true, project: 'fixture' };
 const otherThread = { id: otherThreadID, title: 'Rename the sample heading', status: 'done', created_at: created, updated_at: created, mine: false, project: 'fixture' };
-const waitingThread = { id: waitingThreadID, title: 'Tighten the README wording', status: 'in_progress', created_at: created, updated_at: created, mine: false, project: 'fixture' };
+const waitingThread = { id: waitingThreadID, title: 'Tighten the README wording', agent: 'Claude Code', owner: 'carol', owner_name: 'Carol Chen', status: 'in_progress', created_at: created, updated_at: created, mine: false, project: 'fixture' };
 const changes = [{ path: 'hello.txt', added: 3, deleted: 0, preview: '@@ -0,0 +1,3 @@\n+hello\n+from\n+Factory\n' }];
 const otherDetail = {
   thread: otherThread,
@@ -82,7 +82,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(mine).toHaveAttribute('aria-pressed', 'false');
       await expect(everyone).toHaveCSS('background-color', 'rgb(16, 77, 163)');
       const card = page.locator(`[data-thread-id="${otherThreadID}"]`).locator('xpath=ancestor::article[1]');
-      await expect(card.getByText('Teammate', { exact: true })).toBeVisible();
+      await expect(card).toHaveAccessibleName("Teammate's request");
       await expect(card.getByText('fixture', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
       await await shot(page, scope, testInfo.outputPath(`switch-everyone-${name}.png`));
@@ -98,6 +98,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
       await expect(page.getByText('send a follow-up', { exact: false })).toHaveCount(0);
       const waitingCard = page.locator(`[data-thread-id="${waitingThreadID}"]`).locator('xpath=ancestor::article[1]');
+      await expect(waitingCard.locator('.ticket-open')).toHaveText(waitingThread.title);
+      await expect(waitingCard.locator('.ticket-owner')).toContainText('Carol Chen');
+      const progress = waitingCard.locator('.ticket-progress');
+      await expect(progress.locator('.ticket-state')).toHaveText('Working');
+      await expect(progress.getByRole('img', { name: 'Claude Code' })).toBeVisible();
+      await expect(progress.locator('.agent-name')).toBeVisible();
+      const label = waitingCard.locator('.ticket-label');
+      expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 40)).toBe(true);
       await expect(waitingCard.getByText('Needs your answer', { exact: false })).toHaveCount(0);
       await expect(page.locator('.ticket-badge-answer')).toHaveCount(0);
       await await shot(page, waitingCard, testInfo.outputPath(`teammate-waiting-card-${name}.png`));
@@ -124,6 +132,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.getByText('Needs your answer', { exact: false })).toHaveCount(0);
       await expect(review.getByRole('button', { name: 'Answer', exact: true })).toHaveCount(0);
       await expect(review.getByRole('heading', { level: 2 })).toHaveText('Tighten the README wording');
+      await expect(review.locator('.trust-line')).toHaveCount(0);
+      await expect(review).not.toContainText('Done by');
       await await shot(page, review, testInfo.outputPath(`teammate-waiting-request-${name}.png`));
     });
   });
