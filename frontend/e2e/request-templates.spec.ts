@@ -113,12 +113,12 @@ test('starting from a saved request fills the task and agent, and both stay edit
   const picker = page.getByLabel('Start from a saved request', { exact: true });
   await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
   await expect(picker).toBeVisible();
-  await expect(page.getByLabel('Agent', { exact: true }).first()).toBeVisible();
+  await expect(page.getByLabel('Assign to', { exact: true }).first()).toBeVisible();
   await shot(page, 'saved-request-picker-1280', picker.locator('xpath=ancestor::form[1]'));
   await picker.selectOption('tpl-hours');
   const task = page.getByLabel('Task', { exact: true }).first();
   await expect(task).toHaveValue('Update the opening hours on the contact page.');
-  await expect(page.getByLabel('Agent', { exact: true }).first()).toHaveValue('codex');
+  await expect(page.getByLabel('Assign to', { exact: true }).first()).toHaveValue('codex');
   await task.fill('Update the opening hours on the contact page and the footer.');
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();

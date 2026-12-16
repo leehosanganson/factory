@@ -50,13 +50,35 @@ async function openDashboard(page: Page, sessionAgents: typeof agents, submitted
   await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
 }
 
+test('Assign sends the chosen available agent from the request dialog', async ({ page }) => {
+  await openDashboard(page, agents, { body: null });
+  await visitPage(page, 'Requests');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New request' });
+  const select = dialog.getByLabel('Assign to', { exact: true });
+  await expect(select.locator('option').first()).toHaveText('Any available agent');
+  await expect(select).toHaveValue('');
+  await dialog.getByLabel('Task', { exact: true }).fill('Review the navigation.');
+  await select.selectOption('claude');
+  const assign = dialog.getByRole('button', { name: 'Assign', exact: true });
+  await expect(assign).toBeDisabled();
+  await expect(assign).toHaveAccessibleDescription(/agent is not ready/);
+  await select.selectOption('codex');
+  expect(await dialog.evaluate((element) => [element.clientWidth, element.scrollWidth])).toEqual([390, 390]);
+  const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
+  await assign.click();
+  expect((await sent).postDataJSON()).toEqual({ repository: 'fixture', task: 'Review the navigation.', agent: 'codex' });
+  await expect(dialog).toBeHidden();
+});
+
 test('the agent choice appears with two agents and sends the picked agent', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openDashboard(page, agents, submitted);
-  const select = page.getByLabel('Agent', { exact: true }).first();
+  const select = page.getByLabel('Assign to', { exact: true }).first();
   await expect(select).toBeVisible();
   await expect(select).toHaveValue('');
-  await expect(select.locator('option').nth(0)).toHaveText('Automatic');
+  await expect(select.locator('option').nth(0)).toHaveText('Any available agent');
   await expect(select.locator('option', { hasText: 'Claude Code (not ready)' })).toHaveCount(1);
   await expect(select.locator('option', { hasText: 'Codex (not ready)' })).toHaveCount(0);
   await shot(page, 'agent-select-desktop');
@@ -79,8 +101,13 @@ test('an automatic request sends no agent field', async ({ page }) => {
 test('a single agent configuration shows no agent choice', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openDashboard(page, [agents[1]], submitted);
-  await expect(page.getByLabel('Agent', { exact: true })).toHaveCount(0);
-  await shot(page, 'agent-single-hidden-desktop');
+  await expect(page.getByLabel('Assign to', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Assign to: Codex', { exact: true })).toBeVisible();
+  await shot(page, 'agent-single-desktop');
+  await visitPage(page, 'Requests');
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await expect(page.getByRole('dialog').getByText('Assign to: Codex', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog').getByLabel('Assign to')).toHaveCount(0);
 });
 
 // The request page is driven by mocked thread responses so each job-card state is deterministic.
@@ -129,7 +156,7 @@ test('a queued request says it is waiting to start', async ({ page }) => {
   await shot(page, 'job-waiting-desktop');
 });
 
-test('the follow-up form preselects the thread agent and Automatic clears it', async ({ page }) => {
+test('the follow-up form preselects the thread agent and Any available agent clears it', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
   const select = page.locator('#thread-append-agent');
@@ -141,7 +168,7 @@ test('the follow-up form preselects the thread agent and Automatic clears it', a
   expect(submitted.body).toMatchObject({ task: 'Also check the notes.', agent: 'codex' });
 });
 
-test('a follow-up set to Automatic sends an empty agent to clear the choice', async ({ page }) => {
+test('a follow-up set to Any available agent sends an empty agent to clear the choice', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
   await page.locator('#thread-append-agent').selectOption('');
@@ -165,7 +192,7 @@ test('the agent choice fits a phone without sideways scroll', async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   const submitted: Submitted = { body: null };
   await openDashboard(page, agents, submitted);
-  const select = page.getByLabel('Agent', { exact: true }).first();
+  const select = page.getByLabel('Assign to', { exact: true }).first();
   await expect(select).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);

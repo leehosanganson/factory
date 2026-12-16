@@ -1,13 +1,10 @@
 import { useChangeRequest } from './change-request';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
-import { loadCompose, loadDrafts, saveCompose, saveDrafts } from './draft-storage';
-import { StartFromTemplate } from './request-templates';
-import { ResultDestination } from './result-destination';
-import { GoalSelect } from './goals';
-import { setupBlockedReason } from './draft-setup';
+import { loadDrafts, saveDrafts, type StoredDraft } from './draft-storage';
+import { assignmentBlock, RequestComposer } from './request-composer';
 import { ownerWords, type Person } from './thread-owner';
 import { DueLine, compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
 import { PhoneFold, useNarrowScreen } from './phone-fold';
@@ -16,7 +13,7 @@ import { PhoneFold, useNarrowScreen } from './phone-fold';
 export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
-type Draft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string; error?: string };
+type Draft = StoredDraft & { error?: string };
 
 // threadLabel is the card text: the owner-visible title, or the day the request was made when no title is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'created_at'>) {
@@ -99,9 +96,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
 }) {
   const folders = useContext(FolderProjectsContext);
   const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
-  const [composeTask, setComposeTask] = useState(loadCompose);
-  const [composeRepository, setComposeRepository] = useState(repositories?.length === 1 ? repositories[0] : '');
-  const [composeGoal, setComposeGoal] = useState('');
+  const tray = useRef<HTMLDetailsElement>(null);
   useEffect(() => saveDrafts(drafts), [drafts]);
   const [query, setQuery] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('any');
@@ -111,7 +106,6 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
   const editReturn = useRef<string | null>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const editField = useRef<HTMLTextAreaElement | null>(null);
-  const composeField = useRef<HTMLTextAreaElement | null>(null);
   const narrow = useNarrowScreen();
   const [editing, setEditing] = useState<string | null>(null);
   const [editTask, setEditTask] = useState('');
@@ -154,18 +148,13 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
     }
   }, [editing]);
 
-  function addDraft(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const repository = String(form.get('repository') || '').trim();
-    const task = String(form.get('task') || '');
-    const agent = String(form.get('agent') || '');
-    if (!repository || !task.trim()) return;
-    const draft = { key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request: { repository, task, ...(agent ? { agent } : {}) }, goalID: composeGoal || undefined };
+  function create(draft: Draft, assign: boolean) {
     setDrafts((rows) => [...rows, draft]);
-    setComposeTask('');
-    saveCompose('');
-    event.currentTarget.reset();
+    if (assign) void queue(draft);
+  }
+
+  function blocked(draft: Draft) {
+    return assignmentBlock({ repositories, agents, queueBlocked }, draft.request.repository, draft.request.agent);
   }
 
   function endDrag() {
@@ -174,9 +163,9 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
     setOverWork(false);
   }
 
-  async function queue(key: string) {
-    const draft = drafts.find((item) => item.key === key);
-    if (!draft || inFlight.current) return;
+  async function queue(draft?: Draft) {
+    if (!draft || inFlight.current || blocked(draft)) return;
+    const { key } = draft;
     inFlight.current = true;
     endDrag();
     setPending(key);
@@ -185,6 +174,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
       await onQueue(draft.request, draft.requestKey, draft.goalID);
       setDrafts((rows) => rows.filter((row) => row.key !== key));
     } catch (error) {
+      if (tray.current) tray.current.open = true;
       setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: (error as Error).message } : row));
     } finally {
       inFlight.current = false;
@@ -210,22 +200,15 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
   const awaitingAnswer = threads.filter(answerPending);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  const draftsLane = scope !== 'project' && <section className="ticket-lane" data-lane="drafts" key="drafts" aria-labelledby="lane-drafts">
-    <div className="lane-heading"><h3 id="lane-drafts">Drafts</h3><span className="lane-count">{drafts.length}</span></div>
-    <p className="lane-caption">Kept in this tab until you send or discard them, so a reload keeps them. Signing out clears them. Nothing starts until you send a draft.</p>
-    <form className="draft-form" onSubmit={addDraft} aria-label="New draft" autoComplete="off">
-      <RepositoryField id="draft-repository" label="Project" repositories={repositories} onChange={(value) => { setComposeRepository(value); setComposeGoal(''); }}/>
-      <ResultDestination/>
-      <GoalSelect id="draft-goal" repository={composeRepository} value={composeGoal} onChange={setComposeGoal} hideWhenEmpty help="Optional. Adds this request to a goal so you can track it with others."/>
-      <StartFromTemplate id="draft-template"/>
-      <AgentField id="draft-agent" agents={agents}/>
-      <label htmlFor="draft-task">Task</label>
-      <textarea ref={composeField} id="draft-task" name="task" rows={3} maxLength={262144} required value={composeTask} onChange={(event) => { setComposeTask(event.currentTarget.value); saveCompose(event.currentTarget.value); event.currentTarget.setCustomValidity(event.currentTarget.value.trim() ? '' : 'Enter a task.'); }}/>
-      <button className="secondary" type="submit">Add draft</button>
-    </form>
-    <div className="ticket-stack">
-      {drafts.map((draft) => <article className={`ticket draft-ticket${dragging === draft.key ? ' is-dragging' : ''}`} key={draft.key}
-        draggable={pending === null && editing === null} onDragStart={(event) => {
+  const draftsTray = scope === 'mine' && drafts.length > 0 && <details className="drafts-tray" ref={tray}>
+    <summary>Drafts ({drafts.length})</summary>
+    <section aria-label="Drafts">
+      <p className="muted">Kept in this tab until you send, discard or sign out.</p>
+      <div className="ticket-stack">
+      {drafts.map((draft) => {
+        const reason = blocked(draft);
+        return <article className={`ticket draft-ticket${dragging === draft.key ? ' is-dragging' : ''}`} key={draft.key}
+        draggable={!reason && pending === null && editing === null} onDragStart={(event) => {
           if (inFlight.current) { event.preventDefault(); return; }
           draggedKey.current = draft.key;
           event.dataTransfer.effectAllowed = 'move';
@@ -238,7 +221,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
           if (!editTask.trim() || !editRepository.trim()) return;
           const changed = editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
           const request: ThreadRequest = { repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
-          setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request, error: changed ? undefined : row.error } : row));
+          setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey: changed ? crypto.randomUUID() : row.requestKey, request, goalID: request.repository === row.request.repository ? row.goalID : undefined, error: changed ? undefined : row.error } : row));
           setEditing(null);
         }}>
           <RepositoryField id={`edit-repo-${draft.key}`} label="Edit project" repositories={repositories} value={editRepository} onChange={setEditRepository}/>
@@ -249,17 +232,19 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
           <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
         </form> : <p className="draft-task">{draft.request.task}</p>}
         <span className="ticket-meta">Project: {repositoryLabel(draft.request.repository, folders)}</span>
-        {draft.request.agent && <span className="ticket-meta">Agent: {agents?.find((agent) => agent.name === draft.request.agent)?.label ?? draft.request.agent}</span>}
+        {draft.request.agent && <span className="ticket-meta">Assign to: {agents?.find((agent) => agent.name === draft.request.agent)?.label ?? draft.request.agent}</span>}
         {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Send.</p>}
         {editing !== draft.key && <div className="ticket-actions">
           <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }}>Edit</button>
-          <button type="button" aria-disabled={pending !== null} disabled={queueBlocked} aria-describedby={queueBlocked ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft.key)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
-          {queueBlocked && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>{setupBlockedReason}</p>}
+          <button type="button" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
+          {reason && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>{reason}</p>}
           <button type="button" className="secondary" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}>Discard</button>
         </div>}
-      </article>)}
-    </div>
-  </section>;
+        </article>;
+      })}
+      </div>
+    </section>
+  </details>;
   const statusLanes = (narrow ? phoneLanes : submittedLanes).map(({ id, title, status, description }) => {
     // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner. The chosen sort orders the rest, and ties keep the server's order.
     const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, thread.status === 'done', dueFilter) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(answerPending(b)) - Number(answerPending(a)) || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0));
@@ -270,7 +255,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
         <h3 id={`lane-${id}`}>{title}</h3><span className="lane-count">{rows.length}</span>
       </div>
       <p className="lane-caption">{description}</p>
-      {id === 'work' && <div role="region" aria-label="Work drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
+      {id === 'work' && draftsTray && <div role="region" aria-label="Work drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {
           if (!draggedKey.current || inFlight.current) return;
           event.preventDefault();
@@ -279,7 +264,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
         }} onDragLeave={() => setOverWork(false)} onDrop={(event) => {
           if (!draggedKey.current || inFlight.current || event.dataTransfer.getData('application/x-factory-draft') !== draggedKey.current) return;
           event.preventDefault();
-          void queue(draggedKey.current);
+          void queue(drafts.find((draft) => draft.key === draggedKey.current));
         }}>
         <span aria-hidden="true">+</span> Drag a draft here, or press Send on its card, to send it
       </div>}
@@ -300,17 +285,11 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
       </div>
     </section>;
   });
-  // On a phone, Needs attention leads the request lanes (see phoneLanes), and with requests on the board the Drafts lane
-  // and its form follow them; New draft in the toolbar jumps to the form. The lanes are one keyed list in the order shown,
-  // so keyboard order matches what is seen, and moving the Drafts lane keeps what was typed.
-  const draftsLast = narrow && threads.length > 0;
-  const orderedLanes = draftsLast ? [...statusLanes, draftsLane] : [draftsLane, ...statusLanes];
-  const newDraftJump = draftsLast && scope !== 'project';
   // activeFilters counts the filter and sort choices that differ from their defaults, for the folded summary on a phone.
   const activeFilters = [ownerFilter !== 'any', dueFilter !== 'any', sortOrder !== 'newest', query.trim() !== ''].filter(Boolean).length;
 
-  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}{newDraftJump && <button type="button" className="secondary board-new-draft" onClick={() => { composeField.current?.scrollIntoView({ block: 'center' }); composeField.current?.focus({ preventScroll: true }); }}>New draft</button>}<PhoneFold className="board-filters" summary={<>Filter and sort{activeFilters > 0 && <span className="board-filters-count"> ({activeFilters} active)</span>}</>}><div className="board-filter-fields"><span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</select></span><span className="board-owner"><label htmlFor="board-due-filter">Due</label><select id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">Overdue</option><option value="week">Due in the next 7 days</option><option value="none">No due date</option></select></span><span className="board-owner"><label htmlFor="board-sort">Sort</label><select id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></select></span><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div></PhoneFold></div>
-      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}<div className="ticket-board">
-    {orderedLanes}
+  return <><div className="board-toolbar"><div><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>{onScope && <div className="board-scope" role="group" aria-label="Which requests to show"><button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button><button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button></div>}<RequestComposer repositories={repositories} agents={agents} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create}/><PhoneFold className="board-filters" summary={<>Filter and sort{activeFilters > 0 && <span className="board-filters-count"> ({activeFilters} active)</span>}</>}><div className="board-filter-fields"><span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</select></span><span className="board-owner"><label htmlFor="board-due-filter">Due</label><select id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">Overdue</option><option value="week">Due in the next 7 days</option><option value="none">No due date</option></select></span><span className="board-owner"><label htmlFor="board-sort">Sort</label><select id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></select></span><label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label></div></PhoneFold></div>
+      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}{draftsTray}<div className="ticket-board">
+    {statusLanes}
   </div></>;
 }

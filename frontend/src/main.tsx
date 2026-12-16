@@ -956,9 +956,7 @@ function App() {
   }
   useEffect(() => {
     if (!newRequest || route !== 'workbench') return;
-    const field = document.getElementById('draft-task');
-    field?.scrollIntoView({ block: 'center' });
-    field?.focus({ preventScroll: true });
+    document.getElementById('board-new-request')?.click();
     setNewRequest(false);
   }, [newRequest, route]);
 
@@ -1030,7 +1028,7 @@ function App() {
   async function appendThread(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const formElement = event.currentTarget; const form = new FormData(formElement);
-    // The select is in the form only when two or more agents exist. Its value is always sent then, so Automatic ("") clears the Thread's choice; without it the follow-up inherits.
+    // The select is in the form only when two or more agents exist. Its value is always sent then, so Any available agent ("") clears the Thread's choice; without it the follow-up inherits.
     const agent = form.get('agent');
     await sendFollowup({ repository: String(form.get('repository') || '').trim(), task: String(form.get('task') || ''), ...(agent === null ? {} : { agent: String(agent) }) }, formElement);
   }
@@ -1118,7 +1116,7 @@ function App() {
 
   const notificationLabel = (item: Notification) => { const match = threads.find((row) => row.id === item.thread_id); return match ? threadLabel(match) : `Request from ${date(item.created_at)}`; };
   const threadRepository = [...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? '';
-  // The thread's last explicit choice: the latest Job's requested agent, or Automatic when it asked for none.
+  // The thread's last explicit choice: the latest Job's requested agent, or Any available agent when it asked for none.
   const threadAgent = threadJobs.at(-1)?.requested_agent ?? '';
   // The request-level state the page shows: a stop being applied, the latest Job waiting for a Worker, and a question waiting for the owner.
   const threadStopping = threadJobs.some((job) => job.stopping);

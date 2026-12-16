@@ -32,6 +32,24 @@ function countRequests(page: Page, urlPart: string) {
   return () => count;
 }
 
+test('a refused assignment opens the draft and reuses its key on Send', async ({ page }, testInfo) => {
+  const keys: string[] = [];
+  await page.route('**/ui/api/v1/threads', (route) => {
+    keys.push(route.request().headers()['idempotency-key']);
+    return route.fulfill(notReady);
+  });
+  await signInAsOperator(page, await runtime(testInfo));
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('dialog').getByLabel('Task').fill('Check the opening hours.');
+  await page.getByRole('button', { name: 'Assign', exact: true }).click();
+  const ticket = page.locator('.draft-ticket');
+  await expect(ticket.getByRole('alert')).toContainText(writeMessage);
+  expect(keys).toHaveLength(1);
+  expect(keys[0]).toBeTruthy();
+  await ticket.getByRole('button', { name: 'Send' }).click();
+  await expect.poll(() => keys).toEqual([keys[0], keys[0]]);
+});
+
 test('a read that gets not_ready is retried, and the board loads without an error', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   const thread = { id: 'not-ready-thread', status: 'done', created_at: created, updated_at: created };

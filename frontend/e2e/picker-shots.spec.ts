@@ -31,6 +31,17 @@ async function shoot(page: Page, name: string, viewport: { width: number; height
 const desktop = { width: 1280, height: 900 };
 const phone = { width: 390, height: 844 };
 
+test('new request dialog, desktop and phone', async ({ page }) => {
+  const runtime = await fixture();
+  await page.goto(runtime.url);
+  await page.getByLabel('Access token').fill(runtime.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New request' });
+  await shoot(page, 'new-request', desktop, dialog);
+  await shoot(page, 'new-request', phone, dialog);
+});
+
 test('AI model settings card before and after the pickers, desktop and phone', async ({ page }) => {
   const runtime = await fixture();
   const settings = { revision: 1, validation: 1, provider: 'litellm', model: 'chatgpt/gpt-6-astra', status: 'passed', confirmed: true, checked_at: created };

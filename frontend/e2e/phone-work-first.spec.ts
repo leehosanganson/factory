@@ -84,7 +84,7 @@ test.describe('on a phone', () => {
     const filters = page.getByText('Filter and sort', { exact: true });
     expect((await filters.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     expect(await top(page.locator('[data-lane="work"]'))).toBeLessThan(844 * 1.5);
-    expect(await top(page.locator('[data-lane="drafts"]'))).toBeGreaterThan(await top(page.locator('[data-lane="finished"]')));
+    await expect(page.locator('.drafts-tray')).toHaveCount(0);
     await expect(page.locator('.notify')).toHaveCount(0);
     await expectNoSidewaysScroll(page);
 
@@ -95,7 +95,7 @@ test.describe('on a phone', () => {
     await expect(card(page, 'queued-thread')).toBeHidden();
     await expect(card(page, 'run-thread')).toBeVisible();
 
-    await page.getByRole('button', { name: 'New draft', exact: true }).click();
+    await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
     await expect(page.getByLabel('Task', { exact: true })).toBeFocused();
     await expect(page.getByLabel('Task', { exact: true })).toBeInViewport();
   });
@@ -128,9 +128,9 @@ test.describe('on a 360px phone', () => {
   test('Needs attention comes first, on screen and in keyboard order', async ({ page }) => {
     await signIn(page);
     await expect(page.locator('[data-lane="attention"]')).toBeVisible();
-    expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'drafts']);
+    expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished']);
     const tops: number[] = [];
-    for (const lane of ['attention', 'work', 'finished', 'drafts']) tops.push(await top(page.locator(`[data-lane="${lane}"]`)));
+    for (const lane of ['attention', 'work', 'finished']) tops.push(await top(page.locator(`[data-lane="${lane}"]`)));
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     await expect(card(page, 'ask-thread')).toBeInViewport();
 
@@ -145,17 +145,13 @@ test.describe('on a 360px phone', () => {
 test.describe('on a desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('the filters, owner and due date editors show without folds, and drafts stay first', async ({ page }) => {
+  test('the filters, owner and due date editors show without folds', async ({ page }) => {
     await signIn(page);
     await expect(page.getByText('No request selected')).toBeVisible();
     await expect(page.getByText('Filter and sort', { exact: true })).toBeHidden();
     await expect(page.getByLabel('Owner', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'New draft', exact: true })).toHaveCount(0);
-    const drafts = await page.locator('[data-lane="drafts"]').boundingBox();
-    const work = await page.locator('[data-lane="work"]').boundingBox();
-    expect(Math.abs((drafts?.y ?? 0) - (work?.y ?? 100))).toBeLessThanOrEqual(2);
-    expect(drafts?.x ?? 0).toBeLessThan(work?.x ?? 0);
-    expect(await laneOrder(page)).toEqual(['drafts', 'work', 'attention', 'finished']);
+    await expect(page.locator('#board-new-request')).toBeVisible();
+    expect(await laneOrder(page)).toEqual(['work', 'attention', 'finished']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
     await expect(review(page).getByText('Change owner or due date', { exact: true })).toBeHidden();

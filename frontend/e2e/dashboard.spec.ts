@@ -104,9 +104,11 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Next step: choose an AI model' })).toBeVisible();
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill('Keep this draft');
-  await page.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.locator('.drafts-tray summary').click();
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   await page.locator('#repository').selectOption('fixture');
@@ -467,9 +469,11 @@ test('operator returning from confirmed AI model settings sees readiness without
 
   await page.getByRole('link', { name: 'Requests', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Next step: choose an AI model' })).toHaveCount(0);
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill('Ready after confirming the model.');
-  await page.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.locator('.drafts-tray summary').click();
   await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
 });
 
@@ -692,14 +696,18 @@ test('unsent task text and draft cards survive a reload in this tab until they a
   await page.getByRole('button', { name: 'Sign in' }).click();
   const threads = page.getByRole('region', { name: 'Your requests', exact: true });
   const drafts = threads.getByRole('region', { name: 'Drafts', exact: true });
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await threads.getByLabel('Task', { exact: true }).fill('Keep this unsent task text');
   await page.reload();
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('Keep this unsent task text');
 
   await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
-  await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.locator('.drafts-tray summary').click();
   await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
   await page.reload();
+  await page.locator('.drafts-tray summary').click();
   await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
   await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('');
 
@@ -716,10 +724,12 @@ test('a queued draft is removed from browser storage once it is sent', async ({ 
   await page.getByRole('button', { name: 'Sign in' }).click();
   const threads = page.getByRole('region', { name: 'Your requests', exact: true });
   const drafts = threads.getByRole('region', { name: 'Drafts', exact: true });
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
   await threads.getByLabel('Task', { exact: true }).fill('Queue this draft and then reload');
-  await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.reload();
+  await page.locator('.drafts-tray summary').click();
   await expect(drafts.getByText('Queue this draft and then reload')).toBeVisible();
 
   await drafts.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
@@ -736,9 +746,11 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
   await threads.getByLabel('Task', { exact: true }).fill('Start a request for the follow-up check');
-  await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.locator('.drafts-tray summary').click();
   await threads.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', /.+/);
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
@@ -771,9 +783,11 @@ test('unavailable browser storage does not stop drafting or show an error', asyn
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
   await threads.getByLabel('Task', { exact: true }).fill('Draft while storage is blocked');
-  await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.locator('.drafts-tray summary').click();
   await expect(threads.getByRole('region', { name: 'Drafts', exact: true }).getByText('Draft while storage is blocked')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
@@ -792,9 +806,11 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
     await expect(page.getByRole('heading', { name: forbidden, exact: true })).toHaveCount(0);
   }
 
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill(sourceEditTask);
-  await page.getByRole('button', { name: 'Add draft' }).click();
+  await page.getByRole('button', { name: 'Save as draft' }).click();
+  await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const threadHeading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(threadHeading).toBeVisible();
@@ -833,10 +849,11 @@ for (const role of ['submitter', 'operator'] as const) {
     await page.getByRole('button', { name: 'Sign in' }).click();
 
     const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+    await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
     await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
     await threads.getByLabel('Task', { exact: true }).fill('Create a Thread to reopen on mobile.');
-    const create = threads.getByRole('button', { name: 'Add draft', exact: true });
-    await create.click();
+    await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
+    await page.locator('.drafts-tray summary').click();
     await threads.getByRole('button', { name: 'Send', exact: true }).click();
     const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
     await expect(heading).toBeVisible();
@@ -860,8 +877,9 @@ for (const role of ['submitter', 'operator'] as const) {
       if (test.info().errors.length) return;
     }
 
+    const create = threads.getByRole('button', { name: 'New request', exact: true });
     await create.evaluate((button) => {
-      button.scrollIntoView({ block: 'end' });
+      button.scrollIntoView({ block: 'center' });
       button.focus({ preventScroll: true });
     });
     await expect(detail).not.toBeInViewport();
@@ -891,9 +909,11 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     await page.getByRole('button', { name: 'Sign in' }).click();
 
     const threads = page.getByRole('region', { name: 'Your requests', exact: true });
+    await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
     await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
     await threads.getByLabel('Task', { exact: true }).fill('Create a Thread for the completion race.');
-    await threads.getByRole('button', { name: 'Add draft', exact: true }).click();
+    await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
+    await page.locator('.drafts-tray summary').click();
     await threads.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(threads.locator('.thread-job')).toHaveCount(1);
     const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
@@ -1039,9 +1059,11 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   });
   await page.getByRole('link', { name: 'Requests', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill(sourceEditTask);
-  await page.getByRole('button', { name: 'Add draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const threadHeading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(threadHeading).toBeVisible({ timeout: 10_000 });
