@@ -117,7 +117,7 @@ test('failure shows its safe reason and stopped work offers a restart', async ({
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('failed-once', { status: 'failed', reply: 'The build broke.' })], 'need_attention', 'submitter', { failure_reason: 'The check failed.' });
   await expect(page.locator('.thread-result .status')).toHaveText('Failed');
-  await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('Failed: The check failed.');
+  await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('The check failed.');
   await expect(page.locator('.decision-block').getByRole('button', { name: 'Start again' })).toBeVisible();
   await expect(page.locator('.thread-job')).toContainText('The build broke.');
   await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();

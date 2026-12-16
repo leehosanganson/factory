@@ -642,7 +642,7 @@ export function outcomeSentence(thread: Thread, job: Job | undefined, provider?:
   if (job?.interrupted) return interruptedWords;
   if (job?.status === 'failed' || thread.outcome === 'failed') {
     const reason = thread.failure_reason?.trim();
-    return reason ? 'Failed: ' + reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this request.';
+    return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this request.';
   }
   if (job?.status === 'canceled' || thread.outcome === 'stopped') return 'Stopped.';
   if (!thread.completed_at && (job?.awaiting_answer || thread.status === 'needs_answer')) return 'Waiting for your answer.';

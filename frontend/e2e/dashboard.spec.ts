@@ -896,7 +896,7 @@ for (const role of ['submitter', 'operator'] as const) {
       body.thread.failure_reason = 'Updated on poll';
       await route.fulfill({ response, json: body });
     }, { times: 1 });
-    await expect(threads.locator('.decision-block .outcome-sentence')).toHaveText('Failed: Updated on poll.', { timeout: 10_000 });
+    await expect(threads.locator('.decision-block .outcome-sentence')).toHaveText('Updated on poll.', { timeout: 10_000 });
     await expect(filters).toBeFocused();
     await expect(detail).not.toBeInViewport();
     expect(Math.abs((await filters.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
@@ -993,7 +993,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
       await route.fulfill({ response, json: body });
     }, { times: 1 });
     await page.clock.runFor(6000);
-    await expect(threads.locator('.decision-block .outcome-sentence')).toHaveText('Failed: Updated on poll.');
+    await expect(threads.locator('.decision-block .outcome-sentence')).toHaveText('Updated on poll.');
     await expect(selection).toBeFocused();
   });
 }
