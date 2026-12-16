@@ -188,7 +188,8 @@ test.describe('on a 390px phone with touch', () => {
     await mockJobs(page, posted);
     await openPage(page, pageText);
     await selectText(page, highlighted);
-    await expect(action(page)).toBeVisible();
+    await expect(action(page)).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.review-actions')).toBeHidden();
     await action(page).tap();
     const form = selectionForm(page);
     await expect(form.locator('blockquote')).toHaveText(highlighted);
@@ -209,7 +210,7 @@ test('clearing the selection returns the form to a whole-page hand-off, and the 
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   await expect(form.getByLabel('What should the agent do?')).toBeFocused();
   await expect(form.locator('blockquote')).toHaveCount(0);
-  await expect(page.locator('#hand-off-help')).toContainText('The agent may read the whole notebook.');
+  await expect(page.locator('#hand-off-help')).toHaveText('Your request and the notebook text are sent to the AI service.');
   expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true);
   await form.getByLabel('What should the agent do?').fill(instruction);
   await form.getByRole('button', { name: sendName, exact: true }).click();

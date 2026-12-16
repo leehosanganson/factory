@@ -62,6 +62,8 @@ async function openHandOff(page: Page, listed: { sources: object[]; skipped: obj
   await expect(page.getByRole('heading', { name: 'Thesis notes', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByText('Sources (optional)', { exact: true })).toBeHidden();
+  await page.getByText('Add sources', { exact: true }).click();
 }
 
 test('the hand-off form lists the source files and sends the chosen ones with the request', async ({ page }) => {
@@ -92,6 +94,11 @@ test('the hand-off form lists the source files and sends the chosen ones with th
   await expect(picker.getByRole('checkbox', { name: /interview-notes\.txt/ })).toBeChecked();
   await picker.getByRole('checkbox', { name: /Budget 2026\.docx/ }).check();
   await checkScreen(page, 'hand-off-sources', { dark: true });
+  await form.getByText('Add sources (3)', { exact: true }).click();
+  await expect(picker).toBeHidden();
+  await expect(form.getByText('Add sources (3)', { exact: true })).toBeVisible();
+  await expect(form.getByText('Your request, the notebook text and the chosen files are sent to the AI service.', { exact: true })).toBeVisible();
+  expect((await form.textContent())?.match(/the AI service/g)).toHaveLength(1);
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   expect(posted).toEqual([{ repository: 'thesis', task, sources: ['Survey 2026.pdf', 'interview-notes.txt', 'Budget 2026.docx'] }]);
 });
@@ -172,6 +179,7 @@ async function openHandOffWith(page: Page, handler: (route: Route) => Promise<vo
   await page.evaluate(() => { window.location.hash = '#notebook/thesis/notes.md'; });
   await expect(page.getByRole('heading', { name: 'Thesis notes', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
+  await page.getByText('Add sources', { exact: true }).click();
   return page.getByRole('form', { name: 'Assign to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
 }
 
