@@ -455,6 +455,7 @@ test('submitted cards follow recorded Thread status without treating Finished as
       { ...thread('failed', 'done'), outcome: 'failed', failure_reason: 'Sandbox or AI service unavailable' },
       { ...thread('active-ticket', 'in_progress'), agent: 'Pi' },
       thread('attention-ticket', 'need_attention'), thread('finished-ticket', 'done'),
+      { ...thread('question', 'needs_answer'), agent: 'Codex' },
       { ...thread('closed', 'done'), completed_at: now },
       { ...thread('closed-failed', 'done'), outcome: 'failed', completed_at: now },
       { ...thread('finished-by-agent', 'done'), agent: 'Codex' },
@@ -467,13 +468,14 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
   await expect(lane(page, 'In progress').locator('.ticket-agent .ticket-face')).toHaveText('P');
-  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs your attention', 'Failed: Sandbox or AI service unavailable']);
+  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs your answer', 'Needs your attention', 'Failed: Sandbox or AI service unavailable']);
   await expect(lane(page, 'Done').locator('[data-thread-id="closed"]')).toBeVisible();
   const card = (id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
   await expect(lane(page, 'Done').locator('article.ticket', { has: page.locator('[data-thread-id="closed-failed"]') })).toContainText('Failed');
+  await expect(card('question').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
   await expect(card('finished-by-agent')).toBeVisible();
-  await expect(card('finished-by-agent').locator('.ticket-agent')).toHaveCount(0);
-  await expect(card('active-ticket').locator('.ticket-agent')).toHaveCount(1);
+  await expect(card('finished-by-agent').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
+  await expect(card('active-ticket').locator('.ticket-progress .ticket-agent')).toContainText('Pi');
   await expect(lane(page, 'Done').getByText('Stopped')).toBeVisible();
   await expect(lane(page, 'Other')).toContainText('future_state');
   await expect(lane(page, 'Your requests').locator('[draggable="true"]')).toHaveCount(0);

@@ -34,7 +34,7 @@ async function openDashboard(page: Page, sessionAgents: typeof agents, submitted
     await page.route(path, async (route) => {
       const response = await route.fetch();
       const body = await response.json();
-      await route.fulfill({ response, json: { ...body, agents: sessionAgents } });
+      await route.fulfill({ response, json: { ...body, agents: sessionAgents, execution_ready: sessionAgents.some(agent => agent.ready) } });
     });
   }
   await page.route('**/ui/api/v1/jobs**', (route: Route) => {
@@ -65,6 +65,7 @@ test('Assign sends the chosen available agent from the request dialog', async ({
   await expect(assign).toBeDisabled();
   await expect(assign).toHaveAccessibleDescription(/agent is not ready/);
   await select.selectOption('codex');
+  await expect(dialog.locator('.agent-picker .agent-face')).toHaveText('C');
   expect(await dialog.evaluate((element) => [element.clientWidth, element.scrollWidth])).toEqual([390, 390]);
   const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
   await assign.click();
@@ -102,12 +103,25 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openDashboard(page, [agents[1]], submitted);
   await expect(page.getByLabel('Assign to', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Assign to: Codex', { exact: true })).toBeVisible();
+  await expect(page.locator('.agent-single')).toContainText('Codex');
   await shot(page, 'agent-single-desktop');
   await visitPage(page, 'Requests');
   await page.getByRole('button', { name: 'New request' }).click();
-  await expect(page.getByRole('dialog').getByText('Assign to: Codex', { exact: true })).toBeVisible();
+  const recipient = page.getByRole('dialog').locator('.agent-single');
+  await expect(recipient.getByText('Assign to:')).toBeVisible();
+  await expect(recipient.getByText('Codex')).toBeVisible();
+  await expect(recipient.locator('.agent-face')).toHaveText('C');
   await expect(page.getByRole('dialog').getByLabel('Assign to')).toHaveCount(0);
+});
+
+test('without agents the request dialog has no recipient or picker', async ({ page }) => {
+  await openDashboard(page, [], { body: null });
+  await visitPage(page, 'Requests');
+  await page.getByRole('button', { name: 'New request' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Task', { exact: true })).toBeVisible();
+  await expect(dialog.locator('.agent-single, .agent-picker')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Assign', exact: true })).toHaveAccessibleDescription(/AI model setup is not finished/);
 });
 
 // The request page is driven by mocked thread responses so each job-card state is deterministic.
@@ -119,14 +133,14 @@ function finishedJob(overrides: ThreadJob): ThreadJob {
   return { id: 'agent-job-done', status: 'succeeded', created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: 'Tidy the fixture notes.' }, ...overrides };
 }
 
-async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitted) {
+async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitted, sessionAgents = agents) {
   const runtime = await fixture();
   // Sign-in reads its session from the login response, so both reads carry the agent list.
   for (const path of ['**/ui/session', '**/ui/login']) {
     await page.route(path, async (route) => {
       const response = await route.fetch();
       const body = await response.json();
-      await route.fulfill({ response, json: { ...body, agents } });
+      await route.fulfill({ response, json: { ...body, agents: sessionAgents } });
     });
   }
   const thread = { id: agentThreadID, status: 'in_progress', created_at: baseTime, updated_at: baseTime, title: 'Agent fixture request' };
@@ -145,8 +159,43 @@ async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitt
 
 test('a finished request says which agent did the work', async ({ page }) => {
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
-  await expect(page.locator('.job-agent', { hasText: 'Done by Codex' })).toBeVisible();
+  const byline = page.locator('.request-context .agent-byline');
+  await expect(byline).toContainText('Done by');
+  await expect(byline).toContainText('Codex');
+  await expect(byline.locator('.agent-face')).toHaveText('C');
   await shot(page, 'job-done-by-desktop');
+  await page.getByRole('link', { name: 'Open full page' }).click();
+  await expect(page.getByRole('region', { name: 'Request review' }).locator('.request-context .agent-byline')).toContainText(/Done by.*Codex/);
+});
+
+test('one configured agent is not attributed to redacted or teammate requests', async ({ page }) => {
+  const row = { status: 'done', created_at: baseTime, updated_at: baseTime };
+  const threads = [{ ...row, id: 'redacted' }, { ...row, id: 'other', mine: false, title: 'Another request' }];
+  await page.route('**/ui/api/v1/threads?limit=50', route => route.fulfill({ json: { threads } }));
+  await page.route('**/ui/api/v1/threads/redacted', route => route.fulfill({ json: { thread: threads[0], jobs: [{ ...row, id: 'job', status: 'succeeded' }] } }));
+  await openDashboard(page, [agents[1]], { body: null });
+  await visitPage(page, 'Requests');
+  await expect(page.locator('.ticket-progress')).toHaveCount(2);
+  await expect(page.locator('.ticket-progress .ticket-agent')).toHaveCount(0);
+  await page.locator('[data-thread-id="redacted"]').click();
+  await expect(page.locator('.request-context .status')).toBeVisible();
+  await expect(page.locator('.request-context .agent-byline')).toHaveCount(0);
+});
+
+test('a working request names the only agent on the card and in review', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openAgentThread(page, [finishedJob({ status: 'running' })], { body: null }, [agents[1]]);
+  await expect(page.getByRole('link', { name: 'Open full page' })).toBeVisible();
+  const chip = page.locator('.ticket-progress .ticket-agent');
+  await expect(chip).toHaveAccessibleName('Codex');
+  await expect(chip.locator('.agent-face')).toBeVisible();
+  const name = chip.locator('.agent-name');
+  if (await name.isVisible()) {
+    await expect(name).toHaveText('Codex');
+    const { height, lineHeight } = await name.evaluate(el => ({ height: el.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(el).lineHeight) }));
+    expect(height).toBeLessThanOrEqual(lineHeight + 2);
+  }
+  await expect(page.locator('.request-context .agent-byline')).toContainText('Codex is working on this');
 });
 
 test('a queued request says it is waiting to start', async ({ page }) => {
@@ -183,7 +232,7 @@ test('a follow-up set to Any available agent sends an empty agent to clear the c
 test('the job card and follow-up form fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
-  await expect(page.locator('.job-agent', { hasText: 'Done by Codex' })).toBeVisible();
+  await expect(page.locator('.request-context .agent-byline')).toContainText(/Done by.*Codex/);
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(page.locator('#thread-append-agent')).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
