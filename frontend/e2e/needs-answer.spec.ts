@@ -12,7 +12,7 @@ type Seen = { followups: { thread: string; task: string }[] };
 
 const baseTime = '2026-12-09T10:00:00Z';
 const question = 'Keep the old grammar, or switch to the new one?';
-const amber = 'rgb(144, 86, 8)';
+const grey = 'rgb(57, 67, 82)';
 const waitingBlue = 'rgb(23, 97, 203)';
 const primaryBlue = 'rgb(23, 97, 203)';
 
@@ -184,7 +184,7 @@ for (const [label, viewport] of viewports) {
       await openRequest(page, freshThreads(), seen, 'stopping-thread', 'Stopping request');
       const pill = page.locator('.thread-result p.status.stopping');
       await expect(pill).toContainText('Stopping');
-      await expect(pill).not.toHaveCSS('color', amber);
+      await expect(pill).toHaveCSS('color', grey);
       await expect(page.getByText('Working on it.')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeDisabled();
       await expect(page.getByText('You can send new instructions once the request has stopped.')).toBeVisible();
@@ -197,7 +197,9 @@ for (const [label, viewport] of viewports) {
       await openRequest(page, freshThreads(), seen, 'running-thread', 'Running request');
       const decision = page.locator('.decision-block');
       await expect(decision.locator('.outcome-sentence')).toHaveText('Working on it.');
-      await expect(decision.getByRole('button', { name: 'Stop', exact: true })).toHaveCSS('background-color', primaryBlue);
+      const stop = decision.getByRole('button', { name: 'Stop', exact: true });
+      await expect(stop).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+      await expect(stop).toHaveCSS('border-top-width', '1px');
       await expect(page.locator('.submitted-specification .specification-text')).toBeVisible();
       const redirect = page.getByRole('button', { name: 'Stop and send new instructions' });
       expect((await redirect.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -210,7 +212,7 @@ for (const [label, viewport] of viewports) {
       await openRequest(page, freshThreads(), seen, 'done-thread', 'Finished request');
       const pill = page.locator('.thread-result p.status');
       await expect(pill).toHaveText('Ready to review');
-      await expect(pill).not.toHaveCSS('color', amber);
+      await expect(pill).toHaveCSS('background-color', 'rgb(231, 235, 240)');
       await capture(page, label, 'finished-pill');
       await noSideScroll(page, viewport.width);
     });

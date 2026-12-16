@@ -154,11 +154,11 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   // A teammate cannot act on someone else's failure, so it sits in Done for them.
   const failed = page.getByRole('region', { name: 'Done' });
   await expect(failed.getByText('Failed', { exact: true })).toBeVisible();
-  await expect(failed).not.toContainText('Private');
+  await expect(failed).not.toContainText(/Private reason|Private agent/);
   await failed.getByText('Tidy the README').click();
   const review = page.getByRole('region', { name: 'Request review', exact: true });
   await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
-  await expect(review).not.toContainText(/Private|Partway through/);
+  await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
   await expect(review.locator('.decision-block, .submitted-specification, .answer-form')).toHaveCount(0);
   await expect(review.locator('.unfinished-caution')).toHaveText("Don't use these changes yet. They are unfinished.");
   await expect(review.locator('.unfinished-changes')).not.toHaveAttribute('open', '');

@@ -67,7 +67,7 @@ test('a finished request leads with download, then reply, checks, changes and th
   const result = page.locator('.thread-result');
   await expect(result.locator('.status')).toHaveText('Ready to review');
   const decision = result.locator('.decision-block');
-  await expect(decision.locator('.outcome-sentence')).toHaveText('Finished. Ready to download as a zip.');
+  await expect(decision.locator('.outcome-sentence')).toHaveText('Ready to download as a zip.');
   const download = decision.getByRole('link', { name: 'Download the changed files (.zip)' });
   await expect(download).toHaveAttribute('href', '/ui/api/v1/jobs/finished-once/download');
   const asked = result.locator('.submitted-specification');
@@ -78,6 +78,12 @@ test('a finished request leads with download, then reply, checks, changes and th
   for (let i = 1; i < order.length; i++) expect(await top(order[i])).toBeGreaterThan(await top(order[i - 1]));
   await asked.locator('summary').click();
   await expect(asked.locator('.specification-text')).toHaveText('Fix the footer');
+});
+
+test('a download without a change list leaves no empty heading', async ({ page }) => {
+  await openThread(page, await runtime(), [attempt('zip-only', { status: 'succeeded', download: true, changes: [] })]);
+  await expect(page.locator('.decision-block .download-link')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'What changed' })).toHaveCount(0);
 });
 
 test('Download stands out from Send back in light and dark themes', async ({ page }) => {
@@ -129,12 +135,12 @@ test('a failed request says it was not finished or checked and gives one next st
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('failed-evidence', { status: 'failed', reply: 'The build broke.', verification: failedEvidence })], 'need_attention');
   const job = page.locator('.thread-job');
-  await expect(job.locator('.check-headline')).toHaveText('Factory could not finish this request, so its work was not checked.');
+  await expect(job.locator('.check-headline')).toHaveText('This work was not checked.');
   await expect(job).toContainText('Project check 1 did not finish.');
   await expect(job).not.toContainText('The agent says it finished');
   const next = job.locator('.check-next');
   await expect(next).toHaveCount(1);
-  await expect(next).toHaveText("What to do next: Read the agent's reply below to see how far it got. Select Start again to send the same request again, or use Send back to say what to do differently.");
+  await expect(next).toHaveText('Start again to retry, or send back with new instructions.');
   await expect(job.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();
 });
@@ -145,7 +151,7 @@ test('a failed request says when the sandbox, not the agent, caused the failure'
   const evidence = { checks: [], limitations: ['Agent-reported completion is not an independent correctness verdict.', 'The sandbox or model gateway on the Worker failed, not the agent.'] };
   await openThread(page, fixture, [attempt('sandbox-down', { status: 'failed', verification: evidence })], 'need_attention');
   const job = page.locator('.thread-job');
-  await expect(job.locator('.check-headline')).toHaveText('Factory could not finish this request, so its work was not checked.');
+  await expect(job.locator('.check-headline')).toHaveText('This work was not checked.');
   await expect(job).toContainText('The agent did not cause this. The sandbox Factory runs agents in, or its link to the AI service, was not working.');
   await expect(job).not.toContainText('The sandbox or model gateway on the Worker failed');
   await expect(job.locator('.check-next')).toHaveCount(1);
@@ -154,12 +160,12 @@ test('a failed request says when the sandbox, not the agent, caused the failure'
 test('a failed request without recorded evidence still gives the next step, and a stopped one says it was stopped', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('failed-bare', { status: 'failed' })], 'need_attention');
-  await expect(page.locator('.thread-job .check-next')).toHaveText('What to do next: Select Start again to send the same request again, or use Send back to say what to do differently.');
+  await expect(page.locator('.thread-job .check-next')).toHaveText('Start again to retry, or send back with new instructions.');
   await expect(page.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
   const stopped = await page.context().newPage();
   await openThread(stopped, fixture, [attempt('canceled-evidence', { status: 'canceled', verification: { checks: [{ name: 'tests', outcome: 'canceled' }], limitations: ['Agent-reported completion is not an independent correctness verdict.'] } })], 'need_attention');
-  await expect(stopped.locator('.thread-job .check-headline')).toHaveText('This request was stopped before it finished, so its work was not checked.');
-  await expect(stopped.locator('.thread-job .check-next')).toHaveText('What to do next: Select Start again to send the same request again, or use Send back to carry on or say what to do differently.');
+  await expect(stopped.locator('.thread-job .check-headline')).toHaveText('This work was not checked.');
+  await expect(stopped.locator('.thread-job .check-next')).toHaveText('Start again to retry, or send back with new instructions.');
   await expect(stopped.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
 });
 
@@ -175,7 +181,7 @@ test('only the latest failed attempt gets a next step, and a closed request poin
   await expect(page.locator('.thread-job').first().getByRole('button', { name: 'Start again', exact: true })).toHaveCount(1);
   const closed = await page.context().newPage();
   await openThread(closed, fixture, [attempt('failed-closed', { status: 'failed', verification: failedEvidence })], 'need_attention', 'submitter', { completed_at: created });
-  await expect(closed.locator('.thread-job .check-next')).toHaveText('What to do next: This request is closed, so start a new request to try again.');
+  await expect(closed.locator('.thread-job .check-next')).toHaveText('This request is closed, so start a new request to try again.');
   await expect(closed.getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
 });
 
@@ -336,8 +342,10 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
     const download = job.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
     await expect(job.locator('.download-link')).toBeHidden();
     await expect(job.locator('.changed-files')).toBeHidden();
-    expect(await top(job.locator('.check-next'))).toBeLessThan(await top(caution));
+    await expect(caution).toBeHidden();
     await disclosure.click();
+    await expect(caution).toBeVisible();
+    expect(await top(job.locator('.check-next'))).toBeLessThan(await top(caution));
     await expect(job.locator('.unfinished-changes')).toHaveAttribute('open', '');
     await expect(job.locator('.changed-files')).toContainText('footer.html');
     await expect(download).toBeVisible();

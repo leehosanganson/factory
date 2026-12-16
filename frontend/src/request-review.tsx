@@ -107,9 +107,7 @@ const namedCheckWords: Record<string, string> = {
 const isNotebookJob = (job: Job) =>
   isNotebookRepository(job.specification?.repository ?? '') || !!job.verification?.limitations?.includes(notebookChecksSkippedLimitation);
 function checkVerdict(job: Job): { text: string; tone: string } {
-  if (job.status === 'failed') return { text: 'Factory could not finish this request, so its work was not checked.', tone: 'stopped' };
-  if (job.status === 'canceled')
-    return { text: 'This request was stopped before it finished, so its work was not checked.', tone: 'stopped' };
+  if (isUnfinishedJob(job)) return { text: 'This work was not checked.', tone: 'stopped' };
   if (job.status !== 'succeeded') return { text: `Result: ${statusWords(job.status)}.`, tone: '' };
   // A notebook has no checks to pass or fail, so the code-check wording does not apply to it.
   if (isNotebookJob(job)) return { text: notebookReviewWords, tone: 'notebook' };
@@ -118,12 +116,12 @@ function checkVerdict(job: Job): { text: string; tone: string } {
   if (!checks.length && job.verification?.limitations?.includes(chosenNoChecksLimitation))
     return { text: 'Finished. You chose to check this project yourself, so Factory ran no checks.', tone: 'chosen' };
   if (!checks.length) return { text: 'Finished, but not checked: no tests or checks ran.', tone: 'unchecked' };
-  if (checks.every((check) => check.outcome === 'passed'))
-    return {
-      text: checks.length === 1 ? 'Finished, and its check passed.' : `Finished, and all ${checks.length} checks passed.`,
-      tone: 'checked',
-    };
+  if (checks.every((check) => check.outcome === 'passed')) return { text: '', tone: 'checked' };
   return { text: 'Finished, but not every check passed. Look at the problem below before you use this.', tone: 'unchecked' };
+}
+function CheckHeadline({ job }: { job: Job }) {
+  const { text, tone } = checkVerdict(job);
+  return text ? <p className={`check-headline ${tone}`}>{text}</p> : null;
 }
 // uncheckedNextStep turns "not checked" into one thing the owner can do now.
 function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
@@ -135,16 +133,9 @@ function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
   return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
 }
 // stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It only points at Send back when that box is on the page, and at Start again when that button is.
-function stoppedNextStep(job: Job, canContinue: boolean, canStartAgain: boolean) {
-  const reply = job.reply ? "Read the agent's reply below to see how far it got. " : '';
-  if (!canContinue) return `${reply}This request is closed, so start a new request to try again.`;
-  if (canStartAgain)
-    return job.status === 'canceled'
-      ? `${reply}Select Start again to send the same request again, or use Send back to carry on or say what to do differently.`
-      : `${reply}Select Start again to send the same request again, or use Send back to say what to do differently.`;
-  return job.status === 'canceled'
-    ? `${reply}To carry on, use Send back.`
-    : `${reply}To try again, use Send back. You can repeat the request or say what to do differently.`;
+function stoppedNextStep(canContinue: boolean, canStartAgain: boolean) {
+  if (!canContinue) return 'This request is closed, so start a new request to try again.';
+  return canStartAgain ? 'Start again to retry, or send back with new instructions.' : 'Send back with new instructions.';
 }
 // StartAgain sends a failed, stopped or interrupted request's own task again as a follow-up, so the owner does not retype it.
 function StartAgain({ busy, start }: { busy: boolean; start: () => Promise<boolean> }) {
@@ -371,7 +362,7 @@ function NoPullRequestNote({
 
 // isUnfinishedJob is true for a failed or stopped Job: its work is partial and was not checked.
 function isUnfinishedJob(job: Job) {
-  return job.status === 'failed' || job.status === 'canceled' || !!job.interrupted;
+  return job.status === 'failed' || job.status === 'canceled';
 }
 
 // htmlPreviewable is true for a changed text web page, the only kind of change the owner can preview as a page.
@@ -481,7 +472,7 @@ function ChangedFiles({
   source?: ProjectSource;
   promoted?: boolean;
 }) {
-  if (!job.changes?.length && !job.pull_request && !job.download) return null;
+  if (!job.changes?.length && (promoted || (!job.pull_request && !job.download))) return null;
   const previews = job.changes?.some((file) => file.preview);
   const list = (
     <>
@@ -525,9 +516,9 @@ function ChangedFiles({
   if (!isUnfinishedJob(job)) return <div className="job-changes">{list}</div>;
   return (
     <div className="job-changes">
-      <p className="unfinished-caution">Don't use these changes yet. They are unfinished.</p>
       <details className="unfinished-changes">
         <summary>Show the unfinished changes</summary>
+        <p className="unfinished-caution">Don't use these changes yet. They are unfinished.</p>
         {list}
       </details>
     </div>
@@ -567,24 +558,16 @@ function AnswerBox({ question, busy, send }: { question: string; busy: boolean; 
         <label htmlFor="answer-request-text">Your answer</label>
         <textarea
           id="answer-request-text"
+          placeholder="Write an answer to send it."
           rows={3}
           maxLength={262144}
           required
           value={text}
           onChange={(event) => setText(event.target.value)}
         />
-        <button
-          type="submit"
-          disabled={busy || !text.trim()}
-          aria-describedby={!busy && !text.trim() ? 'answer-request-reason' : undefined}
-        >
+        <button type="submit" disabled={busy || !text.trim()}>
           Answer
         </button>
-        {!busy && !text.trim() && (
-          <p className="muted disabled-reason" id="answer-request-reason">
-            Write an answer to send it.
-          </p>
-        )}
       </form>
     </section>
   );
@@ -608,7 +591,7 @@ function TeammateJobs({ jobs }: { jobs: Job[] }) {
           {job.verification && (
             <div className="safe-outcome">
               <h3>How it was checked</h3>
-              <p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>
+              <CheckHeadline job={job} />
               {job.verification.checks?.map((check) => (
                 <Fragment key={check.name}>
                   <p>{checkSentence(check, false)}</p>
@@ -667,8 +650,9 @@ export function outcomeSentence(thread: Thread, job: Job | undefined, provider?:
   if (job?.status === 'queued') return progressLine(job);
   if (job?.status === 'running' || (!job && thread.status === 'in_progress')) return 'Working on it.';
   if (job?.status === 'succeeded') {
-    if (job.pull_request) return 'Finished. ' + changeRequest(provider).label(job.pull_request.number) + ' opened.';
-    if (job.download && !job.folder_result) return 'Finished. Ready to download as a zip.';
+    if (job.pull_request) return changeRequest(provider).label(job.pull_request.number) + ' is open.';
+    if (job.folder_result) return 'Changes saved in your projects folder.';
+    if (job.download) return 'Ready to download as a zip.';
     return 'Finished.';
   }
   return thread.status === 'done' ? 'Finished.' : 'This request needs attention.';
@@ -791,7 +775,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const threadAgent = threadJobs.at(-1)?.requested_agent ?? '';
   const threadStopping = threadJobs.some((row) => row.stopping);
   const pendingAnswer = !!job?.awaiting_answer && !thread.completed_at;
-  const stoppedHere = job && isUnfinishedJob(job);
+  const stoppedHere = job && (isUnfinishedJob(job) || job.interrupted);
   const canStartAgain = !!stoppedHere && !thread.completed_at && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const step = job?.status === 'running' && !job.stopping && !job.interrupted && job.recorded_progress;
   return (
@@ -832,11 +816,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
               }
             />
           )}
-          {stoppedHere && (
-            <p className="check-next">
-              <strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at, canStartAgain)}
-            </p>
-          )}
+          {stoppedHere && <p className="check-next">{stoppedNextStep(!thread.completed_at, canStartAgain)}</p>}
           {job.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
         </>
       )}
@@ -964,7 +944,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
       {job.verification && !isNotebookJob(job) && (
         <div className="safe-outcome">
           <h3>How it was checked</h3>
-          <p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>
+          <CheckHeadline job={job} />
           {job.verification.checks?.map((check) => (
             <Fragment key={check.name}>
               <p>{checkSentence(check, false)}</p>

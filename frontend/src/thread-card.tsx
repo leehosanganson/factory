@@ -11,17 +11,24 @@ export function threadLabel(thread: Pick<Thread, 'title' | 'created_at'>) {
   return thread.title || `Request from ${new Date(thread.created_at).toLocaleString()}`;
 }
 
-const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', needs_answer: 'Needs your answer', done: 'Finished', queued: 'Waiting to start', running: 'Running', succeeded: 'Done', failed: 'Failed', canceled: 'Canceled' };
+const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', needs_answer: 'Needs your answer', done: 'Ready to review', queued: 'Waiting to start', running: 'Running', succeeded: 'Done', failed: 'Failed', canceled: 'Canceled' };
 // statusWords turns a server status code into words; unknown codes stay as sent.
 export const statusWords = (status: string) => statusNames[status] ?? status;
-// finishedCheckWords names a finished request whose check is not a clean pass, keyed by the server's check value.
-const finishedCheckWords: Record<string, string> = { not_checked: 'Finished, not checked', check_failed: 'Finished, a check failed' };
-// passedCheck is the server's check value for a finished request whose checks all passed.
 const passedCheck = 'passed';
-// finishedPassedWords names a clean pass with its number of checks, like the request page's check line.
-const finishedPassedWords = (count?: number) => !count ? 'Finished, checks passed' : count === 1 ? 'Finished, 1 check passed' : `Finished, all ${count} checks passed`;
-// threadWords is the request's status in words. A stop being applied reads Stopping, and a request whose latest Job still waits for a Worker reads Waiting to start, never Working. A finished request with a check warning reads Finished, not checked or Finished, a check failed, and one whose checks all passed says how many passed.
-export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued' | 'check' | 'check_count'>) => thread.stopping ? 'Stopping' : thread.queued && thread.status === 'in_progress' ? 'Waiting to start' : thread.status === 'done' && thread.check === passedCheck ? finishedPassedWords(thread.check_count) : thread.status === 'done' && thread.check ? finishedCheckWords[thread.check] ?? statusWords(thread.status) : statusWords(thread.status);
+const checkLabels: Record<string, string> = { not_checked: 'not checked', check_failed: 'a check failed' };
+export function threadWords(thread: Pick<Thread, 'status' | 'stopping' | 'queued' | 'check' | 'check_count' | 'completed_at'>) {
+  if (thread.stopping) return 'Stopping';
+  if (thread.queued && thread.status === 'in_progress') return 'Waiting to start';
+  if (thread.status !== 'done') return statusWords(thread.status);
+  const state = thread.completed_at ? 'Finished' : statusWords(thread.status);
+  const count = thread.check_count;
+  if (thread.check === passedCheck) {
+    const passed = !count ? 'checks passed' : count === 1 ? '1 check passed' : `all ${count} checks passed`;
+    return `${state}, ${passed}`;
+  }
+  const warning = thread.check && checkLabels[thread.check];
+  return warning ? `${state}, ${warning}` : state;
+}
 const checkWarned = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && !!thread.check && thread.check !== passedCheck;
 const checkPassed = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && thread.check === passedCheck;
 // canAskCheck matches the request page's check button: the owner's own open request whose finished work was not checked or did not pass.

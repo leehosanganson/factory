@@ -36,13 +36,15 @@ async function openThread(page: Page, jobs: Record<string, unknown>[], readOnly 
 }
 
 test('an interrupted request says Factory restarted, shows no work in progress, and offers Start again', async ({ page }) => {
-  await openThread(page, [interrupted]);
+  await openThread(page, [{ ...interrupted, changes: [{ path: 'footer.html', added: 1, deleted: 0 }] }]);
   const job = page.locator('.thread-job');
+  await expect(job.locator('.changed-files')).toBeVisible();
+  await expect(job.locator('.unfinished-changes')).toHaveCount(0);
   await expect(page.locator('.request-context .status')).toHaveText('Did not finish');
   await expect(job.getByText(restartWords, { exact: true })).toBeVisible();
   await expect(page.getByText(/Factory is working on this now/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0);
-  await expect(job.locator('.check-next')).toHaveText('What to do next: Select Start again to send the same request again, or use Send back to say what to do differently.');
+  await expect(job.locator('.check-next')).toHaveText('Start again to retry, or send back with new instructions.');
   await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();
 
   let body: unknown;

@@ -167,13 +167,13 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
           <p><strong>Stop now?</strong></p>
           <p className="muted">{job.status === 'queued' ? 'The request will not start. Nothing is deleted, and you can send new instructions afterwards.' : 'The agent stops. Nothing is deleted, and you can send new instructions afterwards.'}</p>
           <div className="actions">
-            <button type="button" disabled={busy} onClick={() => void stopOnly()}>Stop</button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => void stopOnly()}>Stop</button>
             <button type="button" className="secondary" onClick={() => setConfirming(false)}>Keep going</button>
           </div>
         </div>
       ) : (
         <div className="actions">
-          <button type="button" className={redirecting ? 'secondary' : undefined} disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}>Stop</button>
+          <button type="button" className="secondary" disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}>Stop</button>
           <button type="button" className="secondary stop-trigger" disabled={busy} aria-expanded={redirecting} onClick={() => { setError(''); setRedirecting(!redirecting); }}>Stop and send new instructions</button>
         </div>
       )}

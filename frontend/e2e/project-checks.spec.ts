@@ -41,7 +41,7 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
 }
 
 test('the operator sees the check choice on an unchecked result and saves a preset', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Finished, not checked' });
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Ready to review, not checked' });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
   const open = page.getByRole('button', { name: checkButton, exact: true });
   await expect(open).toBeVisible();
@@ -106,8 +106,8 @@ test('a website check that failed names the first problem in plain words', async
 
 test('a website check that passed says so in plain words', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'passed' }], limitations: [] } });
-  await expect(page.locator('.check-headline')).toHaveText('Finished, and its check passed.');
-  await expect(page.getByText('Website pages and links', { exact: false })).toBeVisible();
+  await expect(page.locator('.check-headline')).toHaveCount(0);
+  await expect(page.locator('.safe-outcome').getByText('Website pages and links passed.', { exact: true })).toBeVisible();
 });
 
 test('cancelling a settings change closes the form and returns focus to its button', async ({ page }, testInfo) => {

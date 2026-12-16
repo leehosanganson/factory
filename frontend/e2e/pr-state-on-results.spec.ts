@@ -89,7 +89,7 @@ test.describe('pull request state on results', () => {
     await page.locator('[data-thread-id="pr-result"]').click();
     const line = page.locator('.thread-result .decision-block');
     await expect(line).toHaveCount(1);
-    await expect(line.locator('.outcome-sentence')).toHaveText('Finished. Pull request #3 opened.');
+    await expect(line.locator('.outcome-sentence')).toHaveText('Pull request #3 is open.');
     await expect(line.getByRole('link', { name: 'Open pull request #3' })).toHaveAttribute('href', prLink);
   });
 
@@ -111,7 +111,7 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, submitterToken);
     await page.locator('[data-thread-id="zip-result"]').click();
-    await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('Finished. Ready to download as a zip.');
+    await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('Ready to download as a zip.');
     await expect(page.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toBeVisible();
   });
 

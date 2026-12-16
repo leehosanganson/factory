@@ -130,7 +130,9 @@ test('stop and send new instructions cancels, waits for the end, then sends the 
   await page.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
   await page.getByLabel('New instructions', { exact: true }).fill('Use the staging notes instead.');
   await expect(page.getByText('The agent stops first. Then your new instructions are sent, and the changes it already made stay.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Stop and send', exact: true })).toBeEnabled();
+  const primary = page.locator('.stop-redirect button:not(.secondary)');
+  await expect(primary).toHaveText(['Stop and send']);
+  await expect(primary).toHaveCSS('background-color', 'rgb(23, 97, 203)');
   await expect(page.getByRole('button', { name: 'Keep going', exact: true })).toBeVisible();
   await shot(page, 'stop-and-send-running');
   await page.getByRole('button', { name: 'Stop and send', exact: true }).click();
