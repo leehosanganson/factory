@@ -24,7 +24,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await page.goto(fixture.url);
       await page.getByLabel('Access token').fill(fixture.token);
       await page.getByRole('button', { name: 'Sign in' }).click();
-      await expect(page.getByRole('heading', { name: 'Your requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Your requests', exact: true })).toBeVisible();
 
       let release!: () => void;
       const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -37,7 +37,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await mkdir(outDir!, { recursive: true });
       await page.screenshot({ path: join(outDir!, `session-loading-${width}-${scheme}.png`) });
       release();
-      await expect(page.getByRole('heading', { name: 'Your requests', exact: true })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Your requests', exact: true })).toBeVisible();
     });
   }
 }

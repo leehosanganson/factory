@@ -60,7 +60,7 @@ test('a read that gets not_ready is retried, and the board loads without an erro
 
   await signInAsOperator(page, fixture);
 
-  await expect(page.getByRole('heading', { name: 'Your requests', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Your requests', exact: true })).toBeVisible();
   await expect(page.locator(`[data-thread-id="${thread.id}"]`)).toBeVisible();
   await expect(page.getByText(finalMessage)).toHaveCount(0);
   await expect(page.getByText(writeMessage)).toHaveCount(0);

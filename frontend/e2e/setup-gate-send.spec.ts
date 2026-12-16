@@ -85,6 +85,7 @@ test('setup blocks Assign but allows saving a draft', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Save as draft' }).click();
   await expect(page.getByText('Drafts (1)', { exact: true })).toBeVisible();
   await expect(page.locator('.draft-ticket')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Finish AI model setup here', exact: true })).toBeVisible();
   await page.locator('.drafts-tray summary').click();
   await expect(page.locator('.draft-ticket')).toContainText(requestTask);
 });
