@@ -108,7 +108,11 @@ const namedCheckWords: Record<string, string> = {
 const isNotebookJob = (job: Job) =>
   isNotebookRepository(job.specification?.repository ?? '') || !!job.verification?.limitations?.includes(notebookChecksSkippedLimitation);
 function checkVerdict(job: Job): { text: string; tone: string } {
-  if (isUnfinishedJob(job)) return { text: 'This work was not checked.', tone: 'stopped' };
+  if (isUnfinishedJob(job)) {
+    // A check can run and fail before the attempt stops; saying "not checked" then would contradict the failed check listed below.
+    if (job.verification?.checks?.some((check) => check.outcome === 'failed')) return { text: 'This work did not finish, and a check failed.', tone: 'stopped' };
+    return { text: 'This work was not checked.', tone: 'stopped' };
+  }
   if (job.status !== 'succeeded') return { text: `Result: ${statusWords(job.status)}.`, tone: '' };
   // A notebook has no checks to pass or fail, so the code-check wording does not apply to it.
   if (isNotebookJob(job)) return { text: notebookReviewWords, tone: 'notebook' };
