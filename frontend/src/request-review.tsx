@@ -1,7 +1,7 @@
 import { Fragment, useId, useRef, useState, type FormEvent, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
-import { Face, threadLabel, threadLane, statusWords, type Thread } from './thread-card';
+import { AgentChip, threadLabel, threadLane, statusWords, type Thread } from './thread-card';
 import { submittedLanes } from './thread-board';
 import { ThreadOwnerControl, ownerLabel, type Person, type OwnerFields } from './thread-owner';
 import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
@@ -708,10 +708,9 @@ export function RequestReview(props: ReviewProps) {
           </span>
         )}
         {agent && (working || finished) && (
-          <span className="ticket-agent">
+          <span className="agent-byline">
             {finished && 'Done by '}
-            <Face name={agent} agent />
-            {agent}{working && ' is working on this'}
+            <AgentChip name={agent}/>{working && ' is working on this'}
           </span>
         )}
         {threadGoal && (
@@ -939,7 +938,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           {job.reply_truncated && <p className="muted">Reply truncated.</p>}
         </div>
       )}
-      {job.agent && (earlier || isUnfinishedJob(job)) && <p className="ticket-agent">Done by <Face name={job.agent} agent />{job.agent}</p>}
+      {job.agent && (earlier || isUnfinishedJob(job)) && <p className="agent-byline">Done by <AgentChip name={job.agent}/></p>}
       {job.awaiting_answer && earlier && (
         <section className="answer-request answered" aria-label="Answer sent">
           <h3>Answer sent</h3>

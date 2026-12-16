@@ -159,13 +159,13 @@ async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitt
 
 test('a finished request says which agent did the work', async ({ page }) => {
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
-  const byline = page.locator('.request-context .ticket-agent');
+  const byline = page.locator('.request-context .agent-byline');
   await expect(byline).toContainText('Done by');
   await expect(byline).toContainText('Codex');
   await expect(byline.locator('.agent-face')).toHaveText('C');
   await shot(page, 'job-done-by-desktop');
   await page.getByRole('link', { name: 'Open full page' }).click();
-  await expect(page.getByRole('region', { name: 'Request review' }).locator('.request-context .ticket-agent')).toContainText(/Done by.*Codex/);
+  await expect(page.getByRole('region', { name: 'Request review' }).locator('.request-context .agent-byline')).toContainText(/Done by.*Codex/);
 });
 
 test('one configured agent is not attributed to redacted or teammate requests', async ({ page }) => {
@@ -179,13 +179,23 @@ test('one configured agent is not attributed to redacted or teammate requests', 
   await expect(page.locator('.ticket-progress .ticket-agent')).toHaveCount(0);
   await page.locator('[data-thread-id="redacted"]').click();
   await expect(page.locator('.request-context .status')).toBeVisible();
-  await expect(page.locator('.request-context .ticket-agent')).toHaveCount(0);
+  await expect(page.locator('.request-context .agent-byline')).toHaveCount(0);
 });
 
 test('a working request names the only agent on the card and in review', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
   await openAgentThread(page, [finishedJob({ status: 'running' })], { body: null }, [agents[1]]);
-  await expect(page.locator('.ticket-progress .ticket-agent')).toContainText('Codex');
-  await expect(page.locator('.request-context .ticket-agent')).toContainText('Codex is working on this');
+  await expect(page.getByRole('link', { name: 'Open full page' })).toBeVisible();
+  const chip = page.locator('.ticket-progress .ticket-agent');
+  await expect(chip).toHaveAccessibleName('Codex');
+  await expect(chip.locator('.agent-face')).toBeVisible();
+  const name = chip.locator('.agent-name');
+  if (await name.isVisible()) {
+    await expect(name).toHaveText('Codex');
+    const { height, lineHeight } = await name.evaluate(el => ({ height: el.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(el).lineHeight) }));
+    expect(height).toBeLessThanOrEqual(lineHeight + 2);
+  }
+  await expect(page.locator('.request-context .agent-byline')).toContainText('Codex is working on this');
 });
 
 test('a queued request says it is waiting to start', async ({ page }) => {
@@ -222,7 +232,7 @@ test('a follow-up set to Any available agent sends an empty agent to clear the c
 test('the job card and follow-up form fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
-  await expect(page.locator('.request-context .ticket-agent')).toContainText(/Done by.*Codex/);
+  await expect(page.locator('.request-context .agent-byline')).toContainText(/Done by.*Codex/);
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(page.locator('#thread-append-agent')).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);

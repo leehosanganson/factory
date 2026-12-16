@@ -70,6 +70,13 @@ export function Face({ name, agent = false }: { name: string; agent?: boolean })
   return <span className={agent ? 'ticket-face agent-face' : 'ticket-face'} aria-hidden="true">{initials}</span>;
 }
 
+export function AgentChip({ name, avatarOnly = false }: { name: string; avatarOnly?: boolean }) {
+  return <span className="ticket-agent" role="img" aria-label={name}>
+    <Face name={name} agent/>
+    {!avatarOnly && <span className="agent-name">{name}</span>}
+  </span>;
+}
+
 export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel }: {
   thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: (id: string) => void;
   onCheck?: (id: string) => void; asking: string | null; error?: string; agentLabel?: string;
@@ -92,7 +99,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     <div className="ticket-label">
       <span className="ticket-progress">
         <span className={`ticket-state ${badge}`}>{failed ? (reason ? 'Failed: ' + reason : 'Failed') : stopped ? 'Stopped' : threadWords(thread)}</span>
-        {agentLabel && (lane === 'work' || lane === 'finished' || thread.status === 'needs_answer') && <span className="ticket-agent"><Face name={agentLabel} agent/>{agentLabel}</span>}
+        {agentLabel && (lane === 'work' || lane === 'finished' || thread.status === 'needs_answer') && <AgentChip name={agentLabel}/>}
       </span>
       {teammate && <span className="teammate-pill">Teammate</span>}
       {!teammate && thread.status === 'done' && <CardDelivery thread={thread}/>}

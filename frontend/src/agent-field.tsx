@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Face, type Thread } from './thread-card';
+import { AgentChip, type Thread } from './thread-card';
 
 // AgentChoice is one named agent the server lets a person pick. It has no models, keys, or Worker identity.
 export type AgentChoice = { name: string; label: string; ready: boolean };
@@ -31,13 +31,13 @@ export function AgentField({ id, agents, value, defaultValue, onChange, disabled
     return () => form?.removeEventListener('reset', reset);
   }, [multiple, defaultValue]);
   if (!agents?.length) return null;
-  if (agents.length === 1) return <p className="agent-single"><span className="agent-single-label">Assign to:</span> <span className="agent-chip"><Face name={agents[0].label} agent/>{agents[0].label}</span></p>;
+  if (agents.length === 1) return <p className="agent-single"><span className="agent-single-label">Assign to:</span> <AgentChip name={agents[0].label}/></p>;
   const selected = value ?? choice;
   const label = agents.find(agent => agent.name === selected)?.label || selected;
   const known = new Set(agents.map((agent) => agent.name));
   const unknown = [...new Set([value, defaultValue].filter((name): name is string => !!name && !known.has(name)))];
   return <><label htmlFor={id}>Assign to</label><span className="agent-picker">
-    {label && <Face name={label} agent/>}
+    {label && <AgentChip name={label} avatarOnly/>}
     <select ref={select} id={id} name="agent" disabled={disabled} aria-describedby={`${id}-hint`} value={value} defaultValue={value === undefined ? defaultValue ?? '' : undefined} onChange={(event) => { setChoice(event.target.value); onChange?.(event.target.value); }}>
       <option value="">Any available agent</option>
       {unknown.map((name) => <option key={name} value={name}>{name}</option>)}
