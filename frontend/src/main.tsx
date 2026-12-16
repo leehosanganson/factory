@@ -916,14 +916,7 @@ function App() {
   if (!session.authenticated)
     return (
       <>
-        <header className="topbar">
-          <div className="brand-group">
-            <a className="brand" href="/ui">
-              Factory
-            </a>
-            <span>Sign in</span>
-          </div>
-        </header>
+        {secondStep && <header className="topbar"><a className="brand" href="/ui">Factory</a></header>}
         <main>
           {secondStep ? (
             <SignInCode<Session>
@@ -932,7 +925,7 @@ function App() {
             />
           ) : (
           <section className="panel narrow" aria-labelledby="login-title">
-            <p className="brand">Factory</p>
+            <a className="brand" href="/ui">Factory</a>
             <p className="login-promise">{factoryPromise}</p>
             <h1 id="login-title">Sign in</h1>
             <p className="sign-in-notice" role="status">{signInNotice}</p>
@@ -1070,10 +1063,12 @@ function App() {
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || !session.repositories?.some(name => name !== practiceProject));
   if (current === 'workbench') return frame(
     <>
-      {firstRun && <PromiseSteps />}
+      {firstRun && <div className="first-welcome">
+        <PromiseSteps />
+        {firstRequest}
+      </div>}
       {session.role === 'operator' && <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])}/>}
       {session.role === 'operator' && readiness}
-      {firstRequest}
       {session.role === 'operator' && (
         <StartChoice
           repositories={session.repositories ?? []}
@@ -1088,7 +1083,7 @@ function App() {
             <h1>Requests</h1>
             <span className="board-total">{boardThreads.length} {boardThreads.length === 1 ? 'request' : 'requests'}</span>
           </div>
-          {!emptyBoard && <p className="muted">{factoryPromise}</p>}
+          {!firstRun && <p className="muted">{factoryPromise}</p>}
         </div>
         <IconButton icon="refresh" label="Refresh" className="secondary" onClick={refreshBoard} />
       </div>

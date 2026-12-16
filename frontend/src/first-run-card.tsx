@@ -2,11 +2,12 @@ import { gitLabSetup, useChangeRequest } from './change-request';
 import { Icon } from './icons';
 import { promiseSteps } from './promise';
 
-const stepIcons = ['assign', 'workbench', 'checkCircle'] as const;
-
 export function PromiseSteps() {
   return <ol className="promise-steps">
-    {promiseSteps.map((step, index) => <li key={step}><Icon name={stepIcons[index]} />{step} </li>)}
+    {promiseSteps.map(({ title, icon, text }) => <li key={title}>
+      <strong><Icon name={icon} />{title}</strong>
+      <span>{text}</span>
+    </li>)}
   </ol>;
 }
 

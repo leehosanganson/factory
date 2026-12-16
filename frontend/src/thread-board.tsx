@@ -175,7 +175,6 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
       saveTrayOpen(!trayOpen);
       setTrayOpen(!trayOpen);
     }}>Drafts ({drafts.length})</summary>
-    {queueBlocked && queueSetup}
     <section aria-label="Drafts">
       <p className="muted">Kept in this tab until you send, discard or sign out.</p>
       <div className="ticket-stack">
@@ -245,7 +244,7 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
       <div className="lane-heading">
         <h2 id={`lane-${id}`}>{title}</h2><span className="lane-count">{rows.length}</span>
       </div>
-      {id === 'work' && draftsTray && <div role="region" aria-label="In progress drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
+      {id === 'work' && draftsTray && (!rows.length || dragging) && <div role="region" aria-label="In progress drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {
           if (!draggedKey.current || inFlight.current) return;
           event.preventDefault();
@@ -292,9 +291,10 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
       </section>
     </div>
       {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
+    {draftsTray && queueBlocked && queueSetup}
     {draftsTray}
-    {emptyState}
     <div className="ticket-board">
-    {statusLanes}
-  </div></>;
+      {emptyState && !draftsTray ? emptyState : statusLanes}
+    </div>
+  </>;
 }

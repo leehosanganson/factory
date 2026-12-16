@@ -117,7 +117,7 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
 test('without agents the request dialog has no recipient or picker', async ({ page }) => {
   await openDashboard(page, [], { body: null });
   await visitPage(page, 'Requests');
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Task', { exact: true })).toBeVisible();
   await expect(dialog.locator('.agent-single, .agent-picker')).toHaveCount(0);
