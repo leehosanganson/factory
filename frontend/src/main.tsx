@@ -15,7 +15,8 @@ import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
-import { FirstRunCard } from './first-run-card';
+import { EmptyRequests, FirstRunCard, PromiseSteps } from './first-run-card';
+import { factoryPromise } from './promise';
 import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
@@ -915,14 +916,7 @@ function App() {
   if (!session.authenticated)
     return (
       <>
-        <header className="topbar">
-          <div className="brand-group">
-            <a className="brand" href="/ui">
-              Factory
-            </a>
-            <span>Sign in</span>
-          </div>
-        </header>
+        {secondStep && <header className="topbar"><a className="brand" href="/ui">Factory</a></header>}
         <main>
           {secondStep ? (
             <SignInCode<Session>
@@ -931,7 +925,8 @@ function App() {
             />
           ) : (
           <section className="panel narrow" aria-labelledby="login-title">
-            <p className="eyebrow">FACTORY ACCESS</p>
+            <a className="brand" href="/ui">Factory</a>
+            <p className="login-promise">{factoryPromise}</p>
             <h1 id="login-title">Sign in</h1>
             <p className="sign-in-notice" role="status">{signInNotice}</p>
             {loginHint && (
@@ -1001,6 +996,11 @@ function App() {
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
   const folderNames = session.folder_projects ?? [];
+  function openNewRequest() {
+    chooseScope('mine');
+    setNewRequest(true);
+    window.location.hash = 'workbench';
+  }
   const frame = (content: ReactNode) => (
     <ChangeRequestContext.Provider value={cr}>
     <FolderProjectsContext.Provider value={folderNames}>
@@ -1012,11 +1012,7 @@ function App() {
           theme={<ThemeSwitch />}
           passwordLogin={session.password_login}
           signInOff={session.sign_in_off}
-          onNewRequest={() => {
-            chooseScope('mine');
-            setNewRequest(true);
-            window.location.hash = 'workbench';
-          }}
+          onNewRequest={openNewRequest}
           onSignOut={() => { if (allowLeave()) void logout(); }}
         />
         <main>
@@ -1062,11 +1058,17 @@ function App() {
     </section>
   );
   if (fullPage) return frame(<><IconLink className="request-back" icon="back" label="← Requests" href="#workbench" />{review}</>);
+  const boardThreads = boardScope === 'project' ? projectThreads : threads;
+  const emptyBoard = boardScope === 'mine' && 'extended' in threadPagination && !threads.length;
+  const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || !session.repositories?.some(name => name !== practiceProject));
   if (current === 'workbench') return frame(
     <>
+      {firstRun && <div className="first-welcome">
+        <PromiseSteps />
+        {firstRequest}
+      </div>}
       {session.role === 'operator' && <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])}/>}
       {session.role === 'operator' && readiness}
-      {firstRequest}
       {session.role === 'operator' && (
         <StartChoice
           repositories={session.repositories ?? []}
@@ -1077,22 +1079,23 @@ function App() {
       )}
       <div className="welcome requests-welcome">
         <div>
-          <h1>Requests</h1>
-          <p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p>
+          <div className="requests-title">
+            <h1>Requests</h1>
+            <span className="board-total">{boardThreads.length} {boardThreads.length === 1 ? 'request' : 'requests'}</span>
+          </div>
+          {!firstRun && <p className="muted">{factoryPromise}</p>}
         </div>
         <IconButton icon="refresh" label="Refresh" className="secondary" onClick={refreshBoard} />
       </div>
       {!requestID && <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
         {notice}
       </div>}
-      <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
-        <div className="section-heading">
-          <h2 id="threads-title">{boardScope === 'project' ? 'Requests on this project' : 'Your requests'}</h2>
-        </div>
+      <section id="threads-title" className="panel threads-panel owner-board" aria-label={boardScope === 'project' ? 'Requests on this project' : 'Your requests'}>
         <ThreadBoard
           onRefresh={refreshBoard}
           key={session.csrf}
-          threads={boardScope === 'project' ? projectThreads : threads}
+          threads={boardThreads}
+          emptyState={emptyBoard && !firstRun && <EmptyRequests onNewRequest={openNewRequest} />}
           people={people}
           morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
           scope={boardScope}
@@ -1239,7 +1242,7 @@ function App() {
               {loading}
             </span>
           </div>
-          <RecentRequests jobs={jobs} onOpen={(id) => void inspect(id)} />
+          <RecentRequests onNewRequest={openNewRequest} jobs={jobs} onOpen={(id) => void inspect(id)} />
         </section>
       </div>
       <RecoveryCount refresh={recoveryRefresh} csrf={session.csrf || ''} />
@@ -1822,7 +1825,7 @@ const recentRequestsStep = 10;
 // RecentRequests lists the loaded requests newest first. It shows the first 10 and adds 10 more each time
 // Show more requests is pressed, so the page stays short. When the last ones are shown the button goes away,
 // so focus moves to the first request it revealed.
-function RecentRequests({ jobs, onOpen }: { jobs: Job[]; onOpen: (id: string) => void }) {
+function RecentRequests({ jobs, onOpen, onNewRequest }: { onNewRequest: () => void; jobs: Job[]; onOpen: (id: string) => void }) {
   const [shown, setShown] = useState(recentRequestsStep);
   const list = useRef<HTMLDivElement>(null);
   const focusAt = useRef<number | null>(null);
@@ -1860,7 +1863,7 @@ function RecentRequests({ jobs, onOpen }: { jobs: Job[]; onOpen: (id: string) =>
           </article>
         ))
       ) : (
-        <p className="empty">No requests yet. Send a task to create the first request.</p>
+        <EmptyRequests onNewRequest={onNewRequest} />
       )}
     </div>
     {newest.length > recentRequestsStep && <div className="job-more">

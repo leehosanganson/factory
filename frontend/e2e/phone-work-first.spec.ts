@@ -85,7 +85,7 @@ test.describe('on a phone', () => {
     const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
     await expect(heading).toHaveCount(1);
     expect((await heading.boundingBox())!.height).toBeLessThanOrEqual(1);
-    await expect(page.getByText(/^Turn an idea/)).toBeHidden();
+    await expect(page.getByText('Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.')).toBeHidden();
     const filters = page.getByRole('button', { name: 'Filter and sort' });
     const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
     for (const button of [refresh, filters]) {
@@ -281,7 +281,10 @@ test.describe('on a desktop', () => {
     await expect(page.getByRole('button', { name: 'Filter and sort' })).toBeHidden();
     const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
     await expect(heading).toBeInViewport({ ratio: 1 });
-    await expect(page.getByText(/^Turn an idea into a task/)).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText('Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.')).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('heading', { name: /^(Your requests|Board)$/ })).toHaveCount(0);
+    await expect(page.getByText('Board', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('4 requests', { exact: true })).toBeVisible();
     const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
     await expect(refresh).toBeVisible();
     await expect(refresh).toHaveAccessibleName('Refresh');

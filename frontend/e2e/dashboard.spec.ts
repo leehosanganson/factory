@@ -704,10 +704,11 @@ test('unsent task text and draft cards survive a reload in this tab until they a
 
   await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await expect(page.getByText('Drafts (1)', { exact: true })).toBeVisible();
+  await expect(page.locator('.draft-ticket')).toBeHidden();
   await page.locator('.drafts-tray summary').click();
   await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
   await page.reload();
-  await page.locator('.drafts-tray summary').click();
   await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
   await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('');
 

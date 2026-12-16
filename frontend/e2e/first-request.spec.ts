@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
@@ -8,6 +9,8 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 
 // Once the AI model is ready and the operator has no requests, Factory offers one ready-made request to the practice
 // project local. The session's projects, readiness, notebooks, goals and requests are mocked; no model is called.
+const stepsText = ['Assign work to an agent.', 'It runs on your own servers.', 'Nothing changes until you approve it.'];
+const promise = stepsText.join(' ');
 const offerName = 'Try Factory with a practice task';
 const offerText = 'Send this ready-made task to the empty practice project and watch Factory work on it. You can change the words first. Nothing of yours is changed.';
 const projectLine = 'Project: Practice project (empty)';
@@ -132,12 +135,59 @@ test('a draft card for the practice project names it in plain words', async ({ p
   if (shots) await cropScreen(page, card, 'draft-card', { dir: shots, dark: true });
 });
 
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`sign-in, first run and empty Requests pass axe in ${colorScheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const { url, token } = await fixture();
+    await mockAISetup(page, { ready: true, repositories: ['local'] });
+    await mockRequests(page);
+    const check = async () => expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([]);
+    await page.goto(url);
+    await expect(page.locator('#login-title')).toBeVisible();
+    await check();
+    await signIn(page, token);
+    await expect(offer(page)).toBeVisible();
+    await check();
+    await mockAISetup(page, { ready: true, repositories: ['fixture'] });
+    await page.reload();
+    await expect(page.locator('.empty-requests')).toBeVisible();
+    await check();
+  });
+}
+
+test('sign-in and the empty Requests board explain the work before a new request', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { url, token } = await fixture();
+  await mockAISetup(page, { ready: true, repositories: ['fixture'] });
+  await mockRequests(page);
+  await page.goto(url);
+  await expect(page.getByText(promise, { exact: true })).toBeInViewport({ ratio: 1 });
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const board = page.getByRole('region', { name: 'Your requests' });
+  const intro = page.getByText(promise, { exact: true });
+  await expect(intro).toBeVisible();
+  await expect(page.locator('#board-filters')).toBeVisible();
+  expect(await intro.evaluate(el => el.compareDocumentPosition(document.querySelector('#board-filters')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+  await expect(board.getByRole('list').locator('span')).toHaveText(stepsText);
+  await expect(board.getByRole('listitem')).toHaveCount(3);
+  await expect(board.getByRole('list')).toBeInViewport({ ratio: 1 });
+  const steps = await board.getByRole('list').boundingBox();
+  const start = board.getByRole('button', { name: 'New request' });
+  expect((await start.boundingBox())!.y - steps!.y - steps!.height).toBeGreaterThanOrEqual(24);
+  await start.click();
+  await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Task', { exact: true })).toBeFocused();
+});
+
 test('with a ready model and no requests, the Requests page offers the ready-made task and sends it as it is', async ({ page }) => {
   const { token } = await fixture();
   await mockAISetup(page, { ready: true, repositories: ['local'] });
   const posted = await mockRequests(page);
   await signIn(page, token);
   await expect(offer(page)).toBeVisible();
+  await expect(page.locator('.promise-steps span')).toHaveText(stepsText);
+  await expect(page.getByText(promise, { exact: true })).toHaveCount(0);
+  await expect(page.locator('.promise-steps')).toBeInViewport({ ratio: 1 });
   // The start choice below stays, with its cards drawn as secondary.
   await expect(page.getByRole('link', { name: /^Change a software project/ })).toBeVisible();
   if (shots) {

@@ -66,7 +66,7 @@ async function openEveryone(page: Page, testInfo: { config: { metadata: Record<s
   await signIn(page, fixture.url, fixture.submitterToken);
   await page.reload();
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Requests on this project', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
 }
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
@@ -161,7 +161,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await signIn(page, fixture.url, fixture.submitterToken);
   await page.reload();
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Requests on this project', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
   // A teammate cannot act on someone else's failure, so it sits in Done for them.
   const failed = page.getByRole('region', { name: 'Done' });
   await expect(failed.getByText('Failed', { exact: true })).toBeVisible();

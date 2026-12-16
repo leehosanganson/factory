@@ -8,6 +8,7 @@ import type { ThreadRequest } from './thread-board';
 export type StoredDraft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string };
 
 const draftsKey = 'factory.drafts.v1';
+const trayKey = 'factory.drafts.open';
 const composeKey = 'factory.compose.v1';
 const followupPrefix = 'factory.followup.v1:';
 
@@ -27,6 +28,14 @@ function isDraft(value: unknown): value is StoredDraft {
   const row = value as Partial<StoredDraft>;
   return typeof row.key === 'string' && typeof row.requestKey === 'string' && !!row.request && typeof row.request.repository === 'string' && typeof row.request.task === 'string'
     && (row.goalID === undefined || typeof row.goalID === 'string');
+}
+
+export function loadTrayOpen() {
+  return read(trayKey) === '1';
+}
+
+export function saveTrayOpen(open: boolean) {
+  write(trayKey, open ? '1' : '');
 }
 
 export function loadDrafts(): StoredDraft[] {
@@ -68,7 +77,7 @@ export function clearUnsentText() {
   unsentFollowups.clear();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key === draftsKey || key === composeKey || key.startsWith(followupPrefix)) window.sessionStorage.removeItem(key);
+      if (key === draftsKey || key === trayKey || key === composeKey || key.startsWith(followupPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }

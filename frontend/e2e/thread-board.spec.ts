@@ -16,7 +16,7 @@ async function signIn(page: Page, token: string) {
 }
 
 async function addDraft(page: Page, task: string) {
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill(task);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -112,6 +112,28 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(load).toBeEnabled();
 });
 
+test('an occupied In progress lane only shows the drop zone while dragging a draft', async ({ page }) => {
+  const { url, submitterToken } = await fixture();
+  const now = new Date().toISOString();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const thread = { id: 'occupied', title: 'Already running', status: 'in_progress', created_at: now, updated_at: now };
+  await page.route(firstPage, route => route.fulfill({ json: { threads: [thread], has_more: false } }));
+  await page.goto(url);
+  await signIn(page, submitterToken);
+  await addDraft(page, 'Another task');
+  const card = lane(page, 'In progress').locator('.ticket');
+  const zone = lane(page, 'In progress drop zone');
+  await expect(card).toBeVisible();
+  await expect(zone).toBeHidden();
+  const top = await card.evaluate(el => el.getBoundingClientRect().top);
+  const draft = page.locator('.draft-ticket');
+  await draft.dispatchEvent('dragstart', { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) });
+  await expect(zone).toBeVisible();
+  expect(await card.evaluate(el => el.getBoundingClientRect().top)).toBe(top);
+  await draft.dispatchEvent('dragend');
+  await expect(zone).toBeHidden();
+});
+
 test('drafts admit only from the In progress drop zone or Queue, and retry a lost response without duplicate admission', async ({ page, context }) => {
   const { url, submitterToken } = await fixture();
   const writes: { path: string; key: string; body: unknown }[] = [];
@@ -168,7 +190,7 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
   await expect(page.locator('.thread-job')).toHaveCount(1);
   await page.reload();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.locator('.drafts-tray summary').click();
+  await expect(drafts).toBeVisible();
   // Unsent drafts survive a reload of this tab.
   await expect(drafts).toContainText(otherTask);
   await addDraft(page, 'Clear this draft at sign-out.');
@@ -187,6 +209,7 @@ test('a draft moves to In progress from its card with the keyboard alone, the sa
       writes.push({ path: new URL(request.url()).pathname, key: request.headers()['idempotency-key'] });
     }
   });
+  await page.route(firstPage, route => route.fulfill({ json: { threads: [], has_more: false } }));
   await page.goto(url);
   await signIn(page, submitterToken);
   const task = 'Move this draft to In progress with the keyboard.';
