@@ -37,7 +37,7 @@ The **Pull request format** check tests this title and these section headings (a
 
 ## Dependency vulnerabilities
 
-Run `make vulncheck` before changing dependencies or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) (vulnerabilities your Go code can reach) and `npm audit --audit-level=high` for `frontend/` and `e2e/`. CI runs the same target in **Dependency vulnerabilities**, and **CI result** must pass before a pull request can merge into `main`. Dependabot proposes weekly updates for Go modules, npm packages, GitHub Actions and Docker base images.
+Run `make vulncheck` before changing dependencies or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) (vulnerabilities your Go code can reach) and `npm audit --audit-level=high` for `frontend/` and `e2e/`. CI runs the same target in **Dependency vulnerabilities**, and **CI result** must pass before a pull request can merge into `main`. Dependabot proposes weekly minor and patch updates for Go modules, npm packages, GitHub Actions and Docker base images. Major versions, the Go image (which follows `go.mod`) and `@playwright/test` (which must match the pinned Playwright image) are upgraded by hand in a deliberate pull request.
 
 ## Commit attribution
 
