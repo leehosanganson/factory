@@ -25,7 +25,7 @@ export async function settle(page: Page) {
 
 // Every control and link on the notebook screen is at least 44px tall, measured in one evaluate.
 export async function expectTapTargets(page: Page) {
-  const targets = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.back-link, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).map((element) => ({
+  const targets = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.page-action, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
   })));

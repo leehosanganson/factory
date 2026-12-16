@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './icons';
 import type { FormEvent } from 'react';
 
 // DueFields is the due date a request carries. An unset date is omitted, so it reads as undefined.
@@ -117,7 +118,7 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
       <label htmlFor="thread-due-input">Due date</label>
       <input id="thread-due-input" type="date" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setNotice(''); }} />
       <div className="thread-owner-actions">
-        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-due-save-reason' : undefined}>{pending ? 'Saving…' : 'Save due date'}</button>
+        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-due-save-reason' : undefined}><Icon name="save" />{pending ? 'Saving…' : 'Save due date'}</button>
         {current && <button type="button" className="secondary" disabled={pending} onClick={() => void send('')}>Clear due date</button>}
         {showReason && <span className="muted disabled-reason" id="thread-due-save-reason">Pick a different date to turn on Save.</span>}
       </div>

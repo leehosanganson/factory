@@ -632,16 +632,18 @@ test('draft specifications can be edited and canceled before queueing', async ({
   await signIn(page, submitterToken);
   await addDraft(page, 'Original specification');
   const card = page.locator('.draft-ticket').first();
+  await card.getByRole('button', { name: 'More', exact: true }).click();
   await card.getByRole('button', { name: 'Edit', exact: true }).click();
   await card.getByLabel('Edit specification').fill('Revised specification');
   await card.getByRole('button', { name: 'Save changes' }).click();
-  await expect(card.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+  await expect(card.getByRole('button', { name: 'More', exact: true })).toBeFocused();
   await expect(card).toContainText('Revised specification');
   const revised = page.locator('.draft-ticket').first();
+  await revised.getByRole('button', { name: 'More', exact: true }).click();
   await revised.getByRole('button', { name: 'Edit', exact: true }).click();
   await revised.getByLabel('Edit specification').fill('Discard this edit');
   await revised.getByRole('button', { name: 'Cancel edit' }).click();
-  await expect(revised.getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
+  await expect(revised.getByRole('button', { name: 'More', exact: true })).toBeFocused();
   await expect(revised).toContainText('Revised specification');
   await expect(page.getByText('Discard this edit')).toHaveCount(0);
 });
@@ -668,6 +670,7 @@ for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
     await card.evaluate((node) => node.setAttribute('data-original-card', 'true'));
     await card.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(card.getByRole('alert')).toBeVisible();
+    await card.getByRole('button', { name: 'More', exact: true }).click();
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
     if (change === 'task' || change === 'cancel') await card.getByLabel('Edit specification').fill('Changed task');
     if (change === 'repository') await card.getByLabel('Edit project').selectOption('other');
@@ -699,6 +702,7 @@ test('a draft can be saved while another draft admission is pending', async ({ p
   await addDraft(page, 'Editing draft');
   await addDraft(page, 'Queueing draft');
   const editing = page.locator('.draft-ticket').first();
+  await editing.getByRole('button', { name: 'More', exact: true }).click();
   await editing.getByRole('button', { name: 'Edit', exact: true }).click();
   await editing.getByLabel('Edit specification').fill('Saved while pending');
   try {

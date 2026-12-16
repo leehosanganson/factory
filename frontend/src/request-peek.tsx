@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { Icon } from './app-shell';
+import { IconButton, IconLink } from './icons';
 
 export function RequestPeek({ id, close, children }: { id: string; close: () => void; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -17,8 +17,8 @@ export function RequestPeek({ id, close, children }: { id: string; close: () => 
         close();
       }}>
       <header className="peek-actions">
-        <a href={`#request/${encodeURIComponent(id)}/page`}><Icon name="expand" />Open full page</a>
-        <button type="button" className="shell-icon" aria-label="Close" onClick={close}><Icon name="close" /></button>
+        <IconLink icon="expand" label="Open full page" href={`#request/${encodeURIComponent(id)}/page`} />
+        <IconButton icon="close" label="Close" onClick={close} />
       </header>
       {children}
     </div>

@@ -1,4 +1,5 @@
 import { useChangeRequest } from './change-request';
+import { IconButton } from './icons';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { threadLabel } from './thread-card';
@@ -217,10 +218,10 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
         {digest && <p className="digest-week" role="status">{weekLabel(digest)}</p>}
       </div>
       <div className="digest-actions">
-        <button type="button" className="secondary" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)}>Previous week</button>
+        <IconButton icon="previous" label="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
         <button type="button" className="secondary" disabled={!digest || viewingCurrent} onClick={() => setWeekStart(null)}>This week</button>
-        <button type="button" className="secondary" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)}>Next week</button>
-        <button type="button" disabled={!digest} onClick={() => void copyText()}>Copy as text</button>
+        <IconButton icon="next" label="Next week" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)} />
+        <IconButton icon="copy" label="Copy as text" disabled={!digest} onClick={() => void copyText()} />
       </div>
     </div>
     {copied && <p className="digest-copied" role="status">{copied}</p>}

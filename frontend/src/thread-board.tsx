@@ -8,7 +8,8 @@ import { assignmentBlock, RequestComposer } from './request-composer';
 import type { Person } from './thread-owner';
 import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
 import { useNarrowScreen } from './phone-fold';
-import { Icon, phoneLayout } from './app-shell';
+import { Icon, IconButton } from './icons';
+import { phoneLayout } from './app-shell';
 
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
@@ -69,8 +70,9 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
   // sortOrder 'newest' keeps the server's order, newest first; 'due' puts the soonest due date first.
   const [sortOrder, setSortOrder] = useState<'newest' | 'due'>('newest');
   const [dueFilter, setDueFilter] = useState<DueFilter>('any');
+  const [more, setMore] = useState<string | null>(null);
   const editReturn = useRef<string | null>(null);
-  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const moreButtons = useRef(new Map<string, HTMLButtonElement>());
   const editField = useRef<HTMLTextAreaElement | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editTask, setEditTask] = useState('');
@@ -108,7 +110,7 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
   useLayoutEffect(() => {
     if (editing) editField.current?.focus();
     else if (editReturn.current) {
-      editButtons.current.get(editReturn.current)?.focus({ preventScroll: true });
+      moreButtons.current.get(editReturn.current)?.focus({ preventScroll: true });
       editReturn.current = null;
     }
   }, [editing]);
@@ -194,16 +196,31 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
           <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
           <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
           {draft.error && <p className="muted">A previous request may already have started work. Changing this specification creates a new request; it does not cancel earlier work.</p>}
-          <button type="submit">Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
+          <button type="submit"><Icon name="save" />Save changes</button><button type="button" className="secondary" onClick={() => setEditing(null)}>Cancel edit</button>
         </form> : <p className="draft-task">{draft.request.task}</p>}
         <span className="ticket-meta">Project: {repositoryLabel(draft.request.repository, folders)}</span>
         {draft.request.agent && <span className="ticket-meta">Assign to: {agents?.find((agent) => agent.name === draft.request.agent)?.label ?? draft.request.agent}</span>}
         {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Send.</p>}
         {editing !== draft.key && <div className="ticket-actions">
-          <button type="button" className="secondary" ref={(button) => { if (button) editButtons.current.set(draft.key, button); else editButtons.current.delete(draft.key); }} disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }}>Edit</button>
           <button type="button" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
           {reason && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>{reason}</p>}
-          <button type="button" className="secondary" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))}>Discard</button>
+          <div className="draft-more" onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setMore(null);
+          }} onKeyDown={event => {
+            if (event.key === 'Escape' && more === draft.key) {
+              event.preventDefault();
+              setMore(null);
+              moreButtons.current.get(draft.key)?.focus();
+            }
+          }}>
+            <IconButton icon="more" label="More" aria-expanded={more === draft.key}
+              ref={(button) => { if (button) moreButtons.current.set(draft.key, button); else moreButtons.current.delete(draft.key); }}
+              onClick={() => setMore(more === draft.key ? null : draft.key)} />
+            {more === draft.key && <div className="draft-options">
+              <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { setMore(null); editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }} />
+              <IconButton icon="trash" label="Discard" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))} />
+            </div>}
+          </div>
         </div>}
         </article>;
       })}
@@ -253,12 +270,11 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
       </div>}
       <RequestComposer repositories={repositories} agents={agents} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create}/>
       {phone && <>
-        <button type="button" className="shell-icon" aria-label="Refresh" onClick={onRefresh}><Icon name="refresh" /></button>
-        <button type="button" className="shell-icon" aria-label="Filter and sort" aria-expanded={filtersOpen} aria-controls="board-filters"
+        <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
+        <IconButton icon="filter" label="Filter and sort" aria-expanded={filtersOpen} aria-controls="board-filters"
           aria-describedby={activeFilters ? 'filter-count' : undefined} onClick={() => setFiltersOpen(!filtersOpen)}>
-          <Icon name="filter" />
           {activeFilters > 0 && <span id="filter-count" className="board-filters-count"><span>{activeFilters}</span><span className="visually-hidden"> active</span></span>}
-        </button>
+        </IconButton>
       </>}
       <section id="board-filters" className="board-filters" hidden={phone && !filtersOpen}>
         <div className="board-filter-fields">
@@ -269,7 +285,7 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
         </div>
       </section>
     </div>
-      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <button type="button" className="secondary" onClick={() => setQuery('')}>Clear search</button></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}{draftsTray}<div className="ticket-board">
+      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}{draftsTray}<div className="ticket-board">
     {statusLanes}
   </div></>;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { IconButton } from './icons';
 import type { FormEvent } from 'react';
 
 type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[] };
@@ -265,13 +266,13 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
               setNotice('');
               focusAfterRender('confirm');
             }}>Reset two-step sign-in</button>}
-            <button type="button" className="github-danger" aria-disabled={busy !== ''} ref={at(`remove:${teammate.username}`)} onClick={() => {
+            <IconButton icon="trash" label={`Remove ${teammate.name}`} aria-disabled={busy !== ''} ref={at(`remove:${teammate.username}`)} onClick={() => {
               if (busy !== '') return;
               setConfirming(`remove:${teammate.username}`);
               setActionError('');
               setNotice('');
               focusAfterRender('confirm');
-            }}>Remove</button>
+            }} />
           </div>}
           {teammate.enabled && resettingTwoStep && <div className="teammates-confirm" role="group" aria-label={`Reset two-step sign-in for ${teammate.name}`}>
             <p>Reset two-step sign-in for {teammate.name}? Do this only when you are sure it is them, for example if they lost their phone. They will be signed out, their password alone will sign them in, and their recovery codes stop working.</p>

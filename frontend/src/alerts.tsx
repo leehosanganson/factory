@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { IconButton } from './icons';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
 import { PhoneAlertsChoices, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
 import { QrCode } from './qr-code';
@@ -330,7 +331,7 @@ function PhoneChoice({ s, operator }: { s: Phone; operator: boolean }) {
     <p>Scan this code with your phone's camera to open Factory. Sign in, open Notifications, then press <strong>Notify me when work finishes</strong>.</p>
     <QrCode text={address} label="QR code that opens Factory on your phone"/>
     <p>Or open this address on your phone:</p>
-    <div className="notify-address"><code>{address}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy address'}</button></div>
+    <div className="notify-address"><code>{address}</code><IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy address'} onClick={copy} /></div>
     {actions}
   </>;
 }
@@ -369,7 +370,7 @@ export function NotificationChoices({ alerts, csrf, operator }: { alerts: Return
   if (calm && !expanded) return <div className="notify">
     <section className="notify-status" aria-label="Alerts">
       <p>{alertsLine(alerts.enabled, s.linked ? phoneName(s.status?.service) : '')}</p>
-      <button className="secondary" type="button" onClick={() => { moveFocus.current = true; setExpanded(true); }}>Change alerts</button>
+      <IconButton icon="edit" label="Change alerts" onClick={() => { moveFocus.current = true; setExpanded(true); }} />
     </section>
   </div>;
   const row = operator ? <div className="notify-fallback"><PhoneAlertsSetup s={s}/></div> : null;

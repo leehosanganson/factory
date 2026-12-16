@@ -550,7 +550,7 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await row.getByRole('button', { name: 'Resume' }).click();
   await expect(row.locator('.status')).toHaveText('Active');
   page.once('dialog', (dialog) => dialog.accept());
-  await row.getByRole('button', { name: 'Remove' }).click();
+  await row.getByRole('button', { name: `Remove schedule ${await row.locator('h3').innerText()}`, exact: true }).click();
   await expect(row.locator('.status')).toHaveText('Removed');
   await expect(page.getByRole('status').filter({ hasText: 'Schedule removed.' })).toBeVisible();
   expect(requests.filter((request) => request.method === 'GET' && request.path === `/ui/api/v1/schedules/${scheduleID}`).length).toBe(1);
@@ -711,6 +711,7 @@ test('unsent task text and draft cards survive a reload in this tab until they a
   await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
   await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('');
 
+  await drafts.locator('.draft-ticket').getByRole('button', { name: 'More', exact: true }).click();
   await drafts.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(drafts.getByText('Keep this unsent task text')).toHaveCount(0);
   await page.reload();

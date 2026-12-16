@@ -30,8 +30,8 @@ async function openHandOff(page: Page, available: boolean) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.evaluate(() => { window.location.hash = '#notebook/house/plan.md'; });
-  await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Hand to an agent' });
+  await page.getByRole('button', { name: 'Assign', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Assign to an agent' });
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
   await form.getByLabel('What should the agent do?').fill(task);
   return { form, posted };
@@ -45,7 +45,7 @@ test('a notebook without a research Worker has no web checkbox', async ({ page }
 test('canceling or switching notebooks clears the web research choice', async ({ page }) => {
   const { form, posted } = await openHandOff(page, true);
   const box = form.getByRole('checkbox', { name: label });
-  const open = page.getByRole('button', { name: 'Hand to an agent', exact: true });
+  const open = page.getByRole('button', { name: 'Assign', exact: true });
   await box.check();
   page.once('dialog', (dialog) => dialog.accept());
   await form.getByRole('button', { name: 'Cancel' }).click();

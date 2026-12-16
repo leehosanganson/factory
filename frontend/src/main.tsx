@@ -1,4 +1,5 @@
 import { changeRequest, ChangeRequestContext, useChangeRequest } from './change-request';
+import { Icon, IconButton, IconLink } from './icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
@@ -1056,11 +1057,11 @@ function App() {
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
         readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
       /> : unavailable === requestID ? (
-        <><p role="status">This request is not available.</p>{!fullPage && <a className="request-back" href="#workbench">Back to Requests</a>}</>
+        <><p role="status">This request is not available.</p>{!fullPage && <IconLink className="request-back" icon="back" label="Back to Requests" href="#workbench" />}</>
       ) : <p role="status">Loading request…</p>}
     </section>
   );
-  if (fullPage) return frame(<><a className="request-back" href="#workbench">← Requests</a>{review}</>);
+  if (fullPage) return frame(<><IconLink className="request-back" icon="back" label="← Requests" href="#workbench" />{review}</>);
   if (current === 'workbench') return frame(
     <>
       {session.role === 'operator' && <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])}/>}
@@ -1079,13 +1080,7 @@ function App() {
           <h1>Requests</h1>
           <p className="muted">Turn an idea into a task. Follow the work, then pick up where you left off.</p>
         </div>
-        <button
-          className="secondary"
-          type="button"
-          onClick={refreshBoard}
-        >
-          Refresh
-        </button>
+        <IconButton icon="refresh" label="Refresh" className="secondary" onClick={refreshBoard} />
       </div>
       {!requestID && <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
         {notice}
@@ -1200,17 +1195,11 @@ function App() {
           <h1>Tasks and schedules</h1>
           <p className="muted">Send one-off requests, check recent requests and schedules, and look into anything that needs attention.</p>
         </div>
-        <button
-          className="secondary"
-          type="button"
-          onClick={() => {
+        <IconButton icon="refresh" label="Refresh" className="secondary" onClick={() => {
             void refreshJobs();
             void refreshSchedules();
             setRecoveryRefresh((current) => current + 1);
-          }}
-        >
-          Refresh
-        </button>
+          }} />
       </div>
       <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
         {notice}
@@ -1632,9 +1621,7 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
         </p>
       )}
       <div className="actions" aria-label={`Schedule ${schedule.id} controls`}>
-        <button className="secondary" type="button" disabled={busy || schedule.status === 'removed'} onClick={() => void openEdit()}>
-          Edit
-        </button>
+        <IconButton icon="edit" label="Edit" disabled={busy || schedule.status === 'removed'} onClick={() => void openEdit()} />
         {schedule.status !== 'removed' && (
           <button className="secondary" type="button" disabled={busy} onClick={() => void runNow()}>
             Run now
@@ -1651,16 +1638,11 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
           </button>
         )}
         {schedule.status !== 'removed' && (
-          <button
-            className="danger"
-            type="button"
-            disabled={busy}
+          <IconButton icon="trash" label={`Remove schedule ${describeCron(schedule.cron)}`} disabled={busy}
             onClick={() => {
               if (window.confirm('Remove this schedule? Requests it already started are not changed.')) void mutate('remove');
             }}
-          >
-            Remove
-          </button>
+          />
         )}
       </div>
       {edit && (
@@ -1693,7 +1675,7 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
           />
           <div className="actions">
             <button type="submit" disabled={busy}>
-              Save schedule
+              <Icon name="save" />Save schedule
             </button>
             <button
               className="secondary"

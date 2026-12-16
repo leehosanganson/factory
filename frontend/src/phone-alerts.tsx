@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { IconButton } from './icons';
 import type { FormEvent } from 'react';
 import { QrCode } from './qr-code';
 import { isPrivateHost } from './phone-address';
@@ -149,7 +150,7 @@ export function PhoneAlertsSetupCode({ s, link }: { s: PhoneAlertsState; link: s
   return <div className="phone-alerts phone-alerts-code">
     <p>Install the free ntfy app on your phone. Scan this code with your phone's camera, or copy the link, then add it in the app. A test message is waiting.</p>
     <QrCode text={link} label="QR code for the ntfy app"/>
-    <div className="notify-address"><code>{link}</code><button className="secondary notify-copy" type="button" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button></div>
+    <div className="notify-address"><code>{link}</code><IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy'} onClick={copy} /></div>
     <div className="notify-actions"><button className="secondary" type="button" onClick={s.hideSetupLink}>Hide code</button></div>
   </div>;
 }
@@ -330,7 +331,7 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
     <p>Factory also reminds your phone on the day a notebook line is dated, at 8:00 in the morning or at the time you add. To date a line, type @ and the date (year-month-day), like @2026-12-18. To choose the time, add it after a space, like @2026-12-18 14:30.</p>
     <div className="phone-alerts-links">
       <button type="button" disabled={busy} onClick={() => void act({ action: 'test' }, () => 'A test alert was sent. Check your phone or chat.', 'The test alert was not sent: ')}>Send a test</button>
-      <button className="secondary" type="button" disabled={busy} onClick={begin}>Change link</button>
+      <IconButton icon="edit" label="Change link" className="secondary" disabled={busy} onClick={begin} />
       <button className="secondary phone-alerts-off" type="button" disabled={busy} onClick={() => void turnOff()}>Turn off</button>
     </div>
     {privacy && <p className={`phone-alerts-privacy${publicRelay ? ' calm' : ''}`}>{privacy}</p>}

@@ -178,8 +178,8 @@ test('a notebook says where its text goes, on the notebook and its hand-off form
   await expect(page.getByText(privacyLine)).toBeVisible();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: 'Hand to an agent' }).click();
-  await expect(page.getByRole('heading', { name: 'Hand to an agent', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Assign' }).click();
+  await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true })).toBeVisible();
   await expect(page.locator('.hand-off').getByText(privacyLine)).toBeVisible();
 });
 

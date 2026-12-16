@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './icons';
 import type { FormEvent } from 'react';
 
 // Person is one enabled submitter or operator a request can be assigned to.
@@ -90,7 +91,7 @@ export function ThreadOwnerControl({ threadID, fields, people, canChange, csrf, 
         {options.map((person) => <option key={person.id} value={person.id}>{person.name || person.id}</option>)}
       </select>
       <div className="thread-owner-actions">
-        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-owner-save-reason' : undefined}>{pending ? 'Saving…' : 'Save owner'}</button>
+        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-owner-save-reason' : undefined}><Icon name="save" />{pending ? 'Saving…' : 'Save owner'}</button>
         {showReason && <span className="muted disabled-reason" id="thread-owner-save-reason">Pick a different owner to turn on Save.</span>}
       </div>
       {notice && <p className="muted" role="status">{notice}</p>}
