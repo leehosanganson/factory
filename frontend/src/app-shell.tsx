@@ -47,7 +47,7 @@ export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNe
         <a className="brand" href="/ui" aria-label="Factory home">Factory</a>
         {phone && <button className="shell-icon" aria-label="Close menu" onClick={close}><Icon name="close" /></button>}
       </div>
-      <button className="new-request" onClick={() => { close(); onNewRequest(); }}><Icon name="plus" />New request</button>
+      {!phone && <button id="new-request" className="new-request" aria-haspopup="dialog" onClick={onNewRequest}><Icon name="plus" />New request</button>}
       <nav aria-label="Pages">
         {pages.map(([key, label, hash]) => (
           <a key={key} href={`#${hash ?? key}`} aria-current={current === key ? 'page' : undefined} onClick={close}>
@@ -74,7 +74,7 @@ export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNe
         setOpen(true);
       }}><Icon name="menu" /></button>
       <strong>{title}</strong>
-      <button className="shell-icon" aria-label="New request" onClick={onNewRequest}><Icon name="plus" /></button>
+      <button id="new-request" aria-haspopup="dialog" className="shell-icon phone-new" aria-label="New request" onClick={onNewRequest}><Icon name="plus" /><span aria-hidden="true">New</span></button>
     </header>
     <dialog id="page-menu" className="menu-drawer" aria-label="Menu" ref={drawer} onClose={() => setOpen(false)} onClick={event => {
       if (event.target === event.currentTarget) close();

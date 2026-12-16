@@ -25,12 +25,6 @@ export function usePeople(enabled: boolean, csrf: string): Person[] {
   return people;
 }
 
-// ownerWords names the owner for a sentence: "you" for the signed-in owner, the name for anyone else, and nothing when unassigned.
-export function ownerWords(fields: OwnerFields) {
-  if (!fields.owner) return '';
-  return fields.owner_mine ? 'you' : fields.owner_name || fields.owner;
-}
-
 // ownerLabel is the request page's owner text: the name, marked "(you)" for the signed-in owner, or "No owner yet".
 export function ownerLabel(fields: OwnerFields) {
   if (!fields.owner) return 'No owner yet';

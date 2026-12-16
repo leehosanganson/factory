@@ -906,7 +906,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["thread"], &thread); err != nil {
 				t.Fatalf("decode %s Thread: %v", label, err)
 			}
-			threadKeys := []string{"id", "status", "created_at", "updated_at", "title", "owner_mine"}
+			threadKeys := []string{"id", "status", "created_at", "updated_at", "title", "owner_mine", "project"}
 			if terminal {
 				// A finished Thread whose only check passed names that pass and its count, never the check itself.
 				threadKeys = append(threadKeys, "check", "check_count")

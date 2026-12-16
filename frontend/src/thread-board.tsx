@@ -1,50 +1,23 @@
-import { useChangeRequest } from './change-request';
+import { ThreadCard, threadLane, type Thread } from './thread-card';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
 import { AgentField, type AgentChoice } from './agent-field';
 import { loadDrafts, saveDrafts, type StoredDraft } from './draft-storage';
 import { assignmentBlock, RequestComposer } from './request-composer';
-import { ownerWords, type Person } from './thread-owner';
-import { DueLine, compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
-import { PhoneFold, useNarrowScreen } from './phone-fold';
+import type { Person } from './thread-owner';
+import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
+import { PhoneFold } from './phone-fold';
 
-// mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
-export type Thread = { id: string; title?: string; status: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = StoredDraft & { error?: string };
-
-// threadLabel is the card text: the owner-visible title, or the day the request was made when no title is visible.
-export function threadLabel(thread: Pick<Thread, 'title' | 'created_at'>) {
-  return thread.title || `Request from ${new Date(thread.created_at).toLocaleString()}`;
-}
 
 function matchesThreadQuery(thread: Thread, query: string) {
   const needle = query.trim().toLowerCase();
   return !needle || thread.id.toLowerCase().includes(needle) || (thread.title ?? '').toLowerCase().includes(needle);
 }
 
-const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', needs_answer: 'Needs your answer', done: 'Finished', queued: 'Waiting to start', running: 'Running', succeeded: 'Done', failed: 'Failed', canceled: 'Canceled' };
-// statusWords turns a server status code into words; unknown codes stay as sent.
-export const statusWords = (status: string) => statusNames[status] ?? status;
-// finishedCheckWords names a finished request whose check is not a clean pass, keyed by the server's check value.
-const finishedCheckWords: Record<string, string> = { not_checked: 'Finished, not checked', check_failed: 'Finished, a check failed' };
-// passedCheck is the server's check value for a finished request whose checks all passed.
-const passedCheck = 'passed';
-// finishedPassedWords names a clean pass with its number of checks, like the request page's check line.
-const finishedPassedWords = (count?: number) => !count ? 'Finished, checks passed' : count === 1 ? 'Finished, 1 check passed' : `Finished, all ${count} checks passed`;
-// threadWords is the request's status in words. A stop being applied reads Stopping, and a request whose latest Job still waits for a Worker reads Waiting to start, never Working. A finished request with a check warning reads Finished, not checked or Finished, a check failed, and one whose checks all passed says how many passed.
-export const threadWords = (thread: Pick<Thread, 'status' | 'stopping' | 'queued' | 'check' | 'check_count'>) => thread.stopping ? 'Stopping' : thread.queued && thread.status === 'in_progress' ? 'Waiting to start' : thread.status === 'done' && thread.check === passedCheck ? finishedPassedWords(thread.check_count) : thread.status === 'done' && thread.check ? finishedCheckWords[thread.check] ?? statusWords(thread.status) : statusWords(thread.status);
-// checkWarned marks a finished request whose check warning the board shows in the warning tone. A clean pass is not a warning.
-const checkWarned = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && !!thread.check && thread.check !== passedCheck;
-// checkPassed marks a finished request whose checks all passed; the board shows it in the calm success tone.
-const checkPassed = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && thread.check === passedCheck;
-// canAskCheck matches the request page's check button: the owner's own open request whose finished work was not checked or did not pass.
-const canAskCheck = (thread: Thread) => checkWarned(thread) && thread.mine !== false && !thread.completed_at;
-
-// laneHolds reports whether a lane shows requests with this status. Needs attention also holds requests that need the owner's answer.
-// answerPending is the owner's question. A teammate never sees one, so the badge and the answer-first sort skip teammate rows.
 // matchesOwnerFilter keeps the rows for the owner filter: any, me, none, or id:<person> for one person.
 function matchesOwnerFilter(thread: Thread, filter: string) {
   if (filter === 'any') return true;
@@ -53,27 +26,16 @@ function matchesOwnerFilter(thread: Thread, filter: string) {
   return thread.owner === filter.slice('id:'.length);
 }
 
+// A teammate never sees the owner's question, so skip those rows in the jump count.
 const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
-const laneHolds = (laneStatus: string | null, status: string) => laneStatus === 'need_attention' ? status === 'need_attention' || status === 'needs_answer' : laneStatus === status;
-
-// CardDelivery says where a finished request's newest change went, like the request page's delivery line. The
-// server sends the pull request and the delivery to the owner only, so a teammate's card shows neither.
-function CardDelivery({ thread }: { thread: Thread }) {
-  const cr = useChangeRequest();
-  if (thread.pull_request && /^https:\/\//.test(thread.pull_request.url)) return <a className="ticket-pr-link" href={thread.pull_request.url} target="_blank" rel="noreferrer noopener">{cr.label(thread.pull_request.number)}</a>;
-  if (thread.delivery === 'folder') return <span className="ticket-meta ticket-delivery">Saved in your projects folder</span>;
-  if (thread.delivery === 'download') return <span className="ticket-meta ticket-delivery">Ready to download</span>;
-  return null;
-}
-
+const attentionRank = (thread: Thread) => answerPending(thread) ? 0 : thread.outcome === 'failed' ? 2 : 1;
 const submittedLanes = [
-  { id: 'work', title: 'Work', status: 'in_progress', description: 'Being worked on now.' },
-  { id: 'attention', title: 'Needs attention', status: 'need_attention', description: 'Needs you: answer a question or check a problem.' },
-  { id: 'finished', title: 'Finished', status: 'done', description: 'Finished. Check the result before you use it.' },
-  { id: 'unknown', title: 'Unclassified', status: null, description: 'The server returned a status this board does not recognize.' },
+  { id: 'attention', title: 'Needs you' },
+  { id: 'work', title: 'In progress' },
+  { id: 'finished', title: 'Ready to review' },
+  { id: 'done', title: 'Done' },
+  { id: 'unknown', title: 'Other' },
 ] as const;
-// phoneLanes puts Needs attention first, so on a phone the most urgent cards are above the fold.
-const phoneLanes = [...submittedLanes.filter((lane) => lane.id === 'attention'), ...submittedLanes.filter((lane) => lane.id !== 'attention')];
 
 export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
   threads: Thread[];
@@ -106,7 +68,6 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
   const editReturn = useRef<string | null>(null);
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const editField = useRef<HTMLTextAreaElement | null>(null);
-  const narrow = useNarrowScreen();
   const [editing, setEditing] = useState<string | null>(null);
   const [editTask, setEditTask] = useState('');
   const [editRepository, setEditRepository] = useState('');
@@ -188,7 +149,7 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
     setAskErrors((rows) => { const next = { ...rows }; delete next[id]; return next; });
     try {
       await onAskCheck(id);
-      // The card moves to Work; focusing its open button lets the lane-change handling keep keyboard focus on the card.
+      // The card moves to In progress; focusing its open button lets the lane-change handling keep keyboard focus on the card.
       ticketButtons.current.get(id)?.focus({ preventScroll: true });
     } catch (error) {
       setAskErrors((rows) => ({ ...rows, [id]: (error as Error).message }));
@@ -245,17 +206,18 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
       </div>
     </section>
   </details>;
-  const statusLanes = (narrow ? phoneLanes : submittedLanes).map(({ id, title, status, description }) => {
-    // A question for the owner sorts first in the attention lane, where it shares the lane with other requests that need the owner. The chosen sort orders the rest, and ties keep the server's order.
-    const rows = threads.filter((thread) => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, thread.status === 'done', dueFilter) && (status === null ? !submittedLanes.some((lane) => laneHolds(lane.status, thread.status)) : laneHolds(status, thread.status))).sort((a, b) => Number(answerPending(b)) - Number(answerPending(a)) || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0));
-    if (status === null && !rows.length) return null;
+  const visible = threads.filter(thread => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, thread.status === 'done', dueFilter));
+  const statusLanes = submittedLanes.map(({ id, title }) => {
+    const rows = visible.filter(thread => threadLane(thread) === id).sort((a, b) => {
+      const priority = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
+      return priority || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0);
+    });
+    if (id === 'unknown' && !rows.length) return null;
     return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
       <div className="lane-heading">
-        {id === 'attention' && <span className="attention-mark" aria-hidden="true">!</span>}
         <h3 id={`lane-${id}`}>{title}</h3><span className="lane-count">{rows.length}</span>
       </div>
-      <p className="lane-caption">{description}</p>
-      {id === 'work' && draftsTray && <div role="region" aria-label="Work drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
+      {id === 'work' && draftsTray && <div role="region" aria-label="In progress drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {
           if (!draggedKey.current || inFlight.current) return;
           event.preventDefault();
@@ -269,19 +231,9 @@ export function ThreadBoard({ threads, selectedID, onSelect, onQueue, onAskCheck
         <span aria-hidden="true">+</span> Drag a draft here, or press Send on its card, to send it
       </div>}
       <div className="ticket-stack">
-        {rows.length ? rows.map((thread) => <article className={`ticket${selectedID === thread.id ? ' is-selected' : ''}${thread.mine === false ? ' is-teammate' : ''}`} key={thread.id}>
-          <div className="ticket-label"><span>Request</span>{thread.mine === false && <span className="teammate-pill">Teammate</span>}<span className={`ticket-state${thread.stopping ? ' is-stopping' : answerPending(thread) ? ' ticket-badge-answer' : checkWarned(thread) ? ' ticket-badge-check' : checkPassed(thread) ? ' ticket-badge-passed' : ''}`}>{threadWords(thread)}</span></div>
-          <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selectedID === thread.id} title={thread.id} ref={registerTicket} onClick={() => onSelect(thread.id)}>{threadLabel(thread)}</button>
-          {thread.status === 'done' && <CardDelivery thread={thread}/>}
-          {thread.mine === false && <span className="ticket-meta teammate-by"><span>Requested by a teammate</span>{thread.project && <span>Project: {repositoryLabel(thread.project, folders)}</span>}</span>}
-          {ownerWords(thread) && <span className="ticket-meta ticket-owner">Owner: {ownerWords(thread)}</span>}
-          <DueLine due={thread.due_date} done={thread.status === 'done'} />
-          <time className="ticket-meta" dateTime={thread.updated_at}>Updated <span className="ticket-when">{new Date(thread.updated_at).toLocaleString()}</span></time>
-          {onAskCheck && canAskCheck(thread) && <div className="ticket-actions ticket-check">
-            <button type="button" className="secondary" aria-disabled={asking !== null} onClick={() => void askCheck(thread.id)}>{asking === thread.id ? 'Asking…' : 'Ask Factory to check this'}</button>
-            {askErrors[thread.id] && <p className="draft-error" role="alert">{askErrors[thread.id]}</p>}
-          </div>}
-        </article>) : <p className="lane-empty">No requests here.</p>}
+        {rows.length ? rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
+          registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && askCheck} asking={asking} error={askErrors[thread.id]}
+          agentLabel={agents?.find(agent => agent.name === thread.agent)?.label}/>) : <p className="lane-empty">No requests here.</p>}
       </div>
     </section>;
   });

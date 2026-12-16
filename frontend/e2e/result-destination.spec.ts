@@ -54,7 +54,7 @@ const destination = (form: Locator) => form.locator('.result-destination');
 test('the new request dialog says where each kind of project sends its result', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).token);
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const form = draftForm(page);
   await expect(destination(form)).toBeHidden();
   const cases: [string, string][] = [['shop', pullRequestLine], ['site', folderLine], ['blog', downloadLine]];
@@ -72,7 +72,7 @@ test('the new request dialog says where each kind of project sends its result', 
 test('a GitHub repository gets no line while GitHub is not connected', async ({ page }) => {
   await mockProjects(page, 'not_connected');
   await signIn(page, (await fixture()).token);
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const form = draftForm(page);
   await form.getByLabel('Project', { exact: true }).selectOption('shop');
   await expect(destination(form)).toBeHidden();
@@ -92,7 +92,7 @@ test('the request form on Tasks and schedules shows the same line', async ({ pag
 test('a submitter, who cannot read the project settings, sees no line', async ({ page }) => {
   await mockProjects(page);
   await signIn(page, (await fixture()).submitterToken);
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const form = draftForm(page);
   for (const project of ['shop', 'site', 'blog']) {
     await form.getByLabel('Project', { exact: true }).selectOption(project);
@@ -104,7 +104,7 @@ test('screenshots of the form line for a GitHub and a projects-folder project', 
   test.skip(!shotDir, 'RESULT_PATH_SHOTS is not set');
   await mockProjects(page);
   await signIn(page, (await fixture()).token);
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const form = draftForm(page);
   await form.getByLabel('Project', { exact: true }).selectOption('shop');
   await checkScreen(page, 'form-github', { dir: shotDir, dark: true, tap: false, scope: '.requests-welcome' });

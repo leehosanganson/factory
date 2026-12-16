@@ -84,16 +84,16 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
   test.describe(`owner labels on ${name}`, () => {
     test.use({ viewport });
 
-    test('own and teammate cards show the owner, "you" for the owner, and nothing for an unassigned request', async ({ page }) => {
+    test('own and teammate cards show the owner, the name for the owner, and No owner for an unassigned request', async ({ page }) => {
       await mockOwners(page);
       await signIn(page);
-      await expect(card(page, bobRow.id).getByText('Owner: Bob Lee', { exact: true })).toBeVisible();
-      await expect(card(page, selfRow.id).getByText('Owner: you', { exact: true })).toBeVisible();
-      await expect(card(page, noneRow.id).getByText(/Owner:/)).toHaveCount(0);
+      await expect(card(page, bobRow.id).getByText('Bob Lee', { exact: true })).toBeVisible();
+      await expect(card(page, selfRow.id).getByText('Alice Ray (you)', { exact: true })).toBeVisible();
+      await expect(card(page, noneRow.id).getByText('No owner')).toBeVisible();
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       const teammate = card(page, teammateRow.id);
-      await expect(teammate.getByText('Requested by a teammate', { exact: true })).toBeVisible();
-      await expect(teammate.getByText('Owner: Carol Chen', { exact: true })).toBeVisible();
+      await expect(teammate.getByText('Teammate', { exact: true })).toBeVisible();
+      await expect(teammate.getByText('Carol Chen', { exact: true })).toBeVisible();
       await expect(teammate.getByText(/Submitted by|Submitter/)).toHaveCount(0);
       if (name === 'desktop') await shoot(page, 'board-owner-labels-desktop.png');
       if (name === 'phone') await shoot(page, 'board-owner-labels-phone.png');
@@ -152,7 +152,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.getByRole('button', { name: 'Save owner', exact: true })).toBeDisabled();
       // While "Owner saved." shows, the reason to turn Save on stays hidden.
       await expect(page.getByText('Pick a different owner to turn on Save.')).toHaveCount(0);
-      await expect(card(page, noneRow.id).getByText('Owner: Bob Lee', { exact: true })).toBeVisible();
+      await expect(card(page, noneRow.id).getByText('Bob Lee', { exact: true })).toBeVisible();
       expect(saves).toEqual([{ owner: 'bob', csrf: expect.any(String) }]);
       expect(saves[0].csrf).not.toBe('');
 
@@ -160,7 +160,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await page.getByRole('button', { name: 'Save owner', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Owner saved.' })).toBeVisible();
       await expect(ownerRow(page)).toContainText('No owner yet');
-      await expect(card(page, noneRow.id).getByText(/Owner:/)).toHaveCount(0);
+      await expect(card(page, noneRow.id).getByText('No owner')).toBeVisible();
       expect(saves[1].owner).toBe('');
       if (name === 'desktop') await shoot(page, 'request-owner-picker-desktop.png');
       if (name === 'phone') await shoot(page, 'request-owner-picker-phone.png');
@@ -175,7 +175,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await page.getByRole('button', { name: 'Save owner', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'The owner was not saved. Try again.' })).toBeVisible();
       await expect(ownerRow(page)).toContainText('Bob Lee');
-      await expect(card(page, bobRow.id).getByText('Owner: Bob Lee', { exact: true })).toBeVisible();
+      await expect(card(page, bobRow.id).getByText('Bob Lee', { exact: true })).toBeVisible();
     });
 
     test('a teammate sees the owner label only, with no picker', async ({ page }) => {
@@ -288,8 +288,8 @@ for (const [theme, scheme] of [['light', 'light'], ['dark', 'dark']] as const) {
       await mockOwners(page);
       await signIn(page);
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
-      await expect(card(page, bobRow.id).getByText('Owner: Bob Lee', { exact: true })).toBeVisible();
-      await expect(card(page, teammateRow.id).getByText('Owner: Carol Chen', { exact: true })).toBeVisible();
+      await expect(card(page, bobRow.id).getByText('Bob Lee', { exact: true })).toBeVisible();
+      await expect(card(page, teammateRow.id).getByText('Carol Chen', { exact: true })).toBeVisible();
       await shoot(page, `board-owner-labels-${theme}.png`);
     });
   });

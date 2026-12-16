@@ -5,7 +5,7 @@ import { addDraft, signIn } from "./helpers";
 test.describe("@after-restart", () => {
   test("earlier Threads, tasks and replies are still there", async ({ page }) => {
     await signIn(page);
-    await page.getByRole("region", { name: "Finished" }).getByRole("article").first().locator(".ticket-open").click();
+    await page.getByRole("region", { name: "Ready to review" }).getByRole("article").first().locator(".ticket-open").click();
 
     const review = page.getByRole("region", { name: "Request review" });
     await expect(review.getByText("Created hello.txt.", { exact: true })).toBeVisible();
@@ -18,7 +18,7 @@ test.describe("@after-restart", () => {
     const draft = await addDraft(page, 'create after-restart.txt containing "still works"');
     await draft.getByRole("button", { name: "Send", exact: true }).click();
 
-    const finished = page.getByRole("region", { name: "Finished" });
+    const finished = page.getByRole("region", { name: "Ready to review" });
     await expect(finished.getByRole("article")).toHaveCount(2, { timeout: 120_000 });
   });
 });

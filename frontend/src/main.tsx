@@ -3,7 +3,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Fragment, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ThreadBoard, statusWords, threadLabel, threadWords } from './thread-board';
+import { ThreadBoard, type ThreadRequest } from './thread-board';
+import { statusWords, threadLabel, threadWords, type Thread } from './thread-card';
 import { ThreadOwnerControl, ownerLabel, usePeople, type OwnerFields } from './thread-owner';
 import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
 import { PhoneFold, useNarrowScreen } from './phone-fold';
@@ -34,7 +35,6 @@ import { AgentField, type AgentChoice } from './agent-field';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { InstallApp } from './install-app';
-import type { Thread, ThreadRequest } from './thread-board';
 
 // workStatus names one request's state in the words the board uses.
 const workStatus = (status: string) => status === 'succeeded' ? 'Finished' : statusWords(status);
