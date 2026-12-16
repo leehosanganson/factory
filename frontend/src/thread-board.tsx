@@ -29,7 +29,7 @@ function matchesOwnerFilter(thread: Thread, filter: string) {
 // A teammate never sees the owner's question, so skip those rows in the jump count.
 const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
 const attentionRank = (thread: Thread) => answerPending(thread) ? 0 : thread.outcome === 'failed' ? 2 : 1;
-const submittedLanes = [
+export const submittedLanes = [
   { id: 'attention', title: 'Needs you' },
   { id: 'work', title: 'In progress' },
   { id: 'finished', title: 'Ready to review' },

@@ -55,7 +55,7 @@ for (const width of [1280, 390]) {
         await shoot(page.locator('section[data-lane="done"] article.ticket').first(), `card-${suffix}.png`);
         await page.locator('[data-thread-id="shot-result"]').click();
         const heading = page.locator('.thread-result h2');
-        const line = page.locator('.thread-result .delivery-line');
+        const line = page.locator('.thread-result .decision-block');
         await expect(line).toBeVisible();
         await heading.scrollIntoViewIfNeeded();
         const top = (await heading.boundingBox())!;
@@ -87,9 +87,10 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, submitterToken);
     await page.locator('[data-thread-id="pr-result"]').click();
-    const line = page.locator('.thread-result .delivery-line');
+    const line = page.locator('.thread-result .decision-block');
     await expect(line).toHaveCount(1);
-    await expect(line.getByRole('link', { name: 'Pull request #3 opened' })).toHaveAttribute('href', prLink);
+    await expect(line.locator('.outcome-sentence')).toHaveText('Pull request #3 is open.');
+    await expect(line.getByRole('link', { name: 'Open pull request #3' })).toHaveAttribute('href', prLink);
   });
 
   test('on a phone the pull request link is tall enough to tap', async ({ page }) => {
@@ -99,7 +100,7 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, submitterToken);
     await page.locator('[data-thread-id="pr-result"]').click();
-    const link = page.locator('.thread-result .delivery-line').getByRole('link', { name: 'Pull request #3 opened' });
+    const link = page.locator('.thread-result .decision-block').getByRole('link', { name: 'Open pull request #3' });
     await expect(link).toBeVisible();
     expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
@@ -110,7 +111,7 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, submitterToken);
     await page.locator('[data-thread-id="zip-result"]').click();
-    await expect(page.locator('.thread-result .delivery-line')).toHaveCount(0);
+    await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('Ready to download as a zip.');
     await expect(page.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toBeVisible();
   });
 
@@ -121,7 +122,8 @@ test.describe('pull request state on results', () => {
     await signIn(page, submitterToken);
     await page.locator('[data-thread-id="no-change"]').click();
     await expect(page.locator('.thread-result').getByRole('heading', { level: 2 })).toBeVisible();
-    await expect(page.locator('.thread-result .delivery-line')).toHaveCount(0);
+    await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('Finished.');
+    await expect(page.locator('.decision-block a')).toHaveCount(0);
   });
 
   test('a finished card links to its pull request, or says where the change went', async ({ page }) => {

@@ -57,16 +57,17 @@ test('each file change is readable inline without a download', async ({ page }, 
 test('a truncated change list says so and keeps the zip as the way to get the rest', async ({ page }, testInfo) => {
   const changesSection = await openRequest(page, testInfo, { changes_truncated: true });
   await expect(changesSection.locator('.change-summary')).toHaveText('Changed at least 2 files: added 3 lines to hello.txt, removed 1 line from README.md.');
-  await expect(changesSection.getByText('The list is cut short: only the first 2 files are shown. Download the changed files (.zip) below to get the rest.', { exact: true })).toBeVisible();
-  const zip = changesSection.getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
+  await expect(changesSection.getByText('The list is cut short: only the first 2 files are shown. Download the changed files (.zip) to get the rest.', { exact: true })).toBeVisible();
+  const zip = page.locator('.decision-block').getByRole('link', { name: 'Download the changed files (.zip)', exact: true });
   await expect(zip).toBeVisible();
-  await expect(changesSection.locator('.secondary-action').getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toHaveCount(1);
+  await expect(changesSection.locator('.download-link')).toHaveCount(0);
 });
 
 test('the check button sends one follow-up with the fixed text and disables while sending', async ({ page }, testInfo) => {
   await openRequest(page, testInfo, { verification: { checks: [] } });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
   await expect(page.locator('.check-next')).toHaveText('What to do next: Read the changes under "What changed" below and confirm they do what you asked. If you are unsure, ask Factory to check this work.');
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   const followUp = page.getByLabel('Follow-up task', { exact: true });
   await followUp.fill('My own draft stays put');
 
@@ -82,7 +83,7 @@ test('the check button sends one follow-up with the fixed text and disables whil
   });
 
   const button = page.getByRole('button', { name: checkButton, exact: true });
-  await expect(button).not.toHaveClass(/secondary/);
+  await expect(button).toHaveClass(/secondary/);
   await button.click();
   await expect(button).toBeDisabled();
   release();
@@ -94,7 +95,8 @@ test('the check button sends one follow-up with the fixed text and disables whil
 
 test('no check button when every check passed', async ({ page }, testInfo) => {
   await openRequest(page, testInfo, {});
-  await expect(page.locator('.check-headline')).toHaveText('Finished, and its check passed.');
+  await expect(page.locator('.check-headline')).toHaveCount(0);
+  await expect(page.locator('.safe-outcome', { hasText: 'How it was checked' })).toContainText('exact-content passed.');
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveCount(0);
   await expect(page.locator('.check-next')).toHaveCount(0);
 });

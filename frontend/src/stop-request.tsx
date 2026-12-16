@@ -167,14 +167,14 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
           <p><strong>Stop now?</strong></p>
           <p className="muted">{job.status === 'queued' ? 'The request will not start. Nothing is deleted, and you can send new instructions afterwards.' : 'The agent stops. Nothing is deleted, and you can send new instructions afterwards.'}</p>
           <div className="actions">
-            <button type="button" className="danger" disabled={busy} onClick={() => void stopOnly()}>Stop</button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => void stopOnly()}>Stop</button>
             <button type="button" className="secondary" onClick={() => setConfirming(false)}>Keep going</button>
           </div>
         </div>
       ) : (
         <div className="actions">
-          <button type="button" className="secondary stop-trigger stop-hard" disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}><span className="stop-cue" aria-hidden="true">■</span> Stop this request</button>
-          <button type="button" className="secondary stop-trigger" disabled={busy} aria-expanded={redirecting} onClick={() => { setError(''); setRedirecting(!redirecting); }}><span className="stop-cue" aria-hidden="true">✎</span> Stop and send new instructions</button>
+          <button type="button" className="secondary" disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}>Stop</button>
+          <button type="button" className="secondary stop-trigger" disabled={busy} aria-expanded={redirecting} onClick={() => { setError(''); setRedirecting(!redirecting); }}>Stop and send new instructions</button>
         </div>
       )}
       {redirecting && (
@@ -183,7 +183,7 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
           <textarea id={`stop-instructions-${job.id}`} name="instructions" rows={3} maxLength={262144} required value={instructions} onChange={(event) => setInstructions(event.target.value)}/>
           <p className="muted">The agent stops first. Then your new instructions are sent, and the changes it already made stay.</p>
           <div className="actions">
-            <button type="submit" className="danger" disabled={busy || !instructions.trim()} aria-describedby={!busy && !instructions.trim() ? `stop-instructions-reason-${job.id}` : undefined}>Stop and send</button>
+            <button type="submit" disabled={busy || !instructions.trim()} aria-describedby={!busy && !instructions.trim() ? `stop-instructions-reason-${job.id}` : undefined}>Stop and send</button>
             {!busy && !instructions.trim() && <p className="muted disabled-reason" id={`stop-instructions-reason-${job.id}`}>Write new instructions to send them.</p>}
             <button type="button" className="secondary" onClick={() => { setRedirecting(false); setError(''); }}>Keep going</button>
           </div>

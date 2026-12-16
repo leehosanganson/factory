@@ -1,13 +1,13 @@
-import { changeRequest, ChangeRequestContext, useChangeRequest, type PublishingProvider } from './change-request';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { changeRequest, ChangeRequestContext, useChangeRequest } from './change-request';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { Fragment, StrictMode } from 'react';
+import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
-import { statusWords, threadLabel, threadWords, type Thread } from './thread-card';
-import { ThreadOwnerControl, ownerLabel, usePeople, type OwnerFields } from './thread-owner';
-import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
-import { PhoneFold, useNarrowScreen } from './phone-fold';
+import { statusWords, threadLabel, type Thread } from './thread-card';
+import { usePeople, type OwnerFields } from './thread-owner';
+import type { DueFields } from './thread-due-date';
+import { RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, workStatus, type Session, type Job } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
@@ -24,37 +24,24 @@ import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
 import { ChoosePasswordPage } from './choose-password';
 import { InvitePage } from './invite';
-import { ProjectChecksChoice, ProjectChecksSettings, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
-import { RequestTemplatesPanel, SaveAsTemplate, StartFromTemplate } from './request-templates';
-import { GoalPage, GoalsPage, ThreadGoalControl, goalIDFromHash, type GoalRef } from './goals';
+import { ProjectChecksSettings, chosenNoChecksLimitation, noWebPagesLimitation } from './project-checks';
+import { RequestTemplatesPanel, StartFromTemplate } from './request-templates';
+import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { WeeklyDigest } from './weekly-digest';
-import { NotebookReview, NotebookScreen, NotebooksPage, allowLeave, isNotebookRepository, readNotebooksOnce, notebookChecksSkippedLimitation, notebookReviewWords, refreshNotebookRepositories } from './notebooks';
+import { NotebookScreen, NotebooksPage, allowLeave, readNotebooksOnce, notebookChecksSkippedLimitation, notebookReviewWords, refreshNotebookRepositories } from './notebooks';
 import { RepositoryField } from './repository-field';
-import { Markdown } from './markdown';
-import { AgentField, type AgentChoice } from './agent-field';
+import { AgentField } from './agent-field';
 import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { InstallApp } from './install-app';
-
-// workStatus names one request's state in the words the board uses.
-const workStatus = (status: string) => status === 'succeeded' ? 'Finished' : statusWords(status);
-// A Job the server marks interrupted is still recorded as running, but a restart cut it off and Factory does not run it again by itself.
-const interruptedWords = 'Factory lost track of this while it was running, for example after a restart, so it did not finish.';
-const jobStatusWords = (job: Job) => job.interrupted ? 'Did not finish' : workStatus(job.status);
-const jobStatusClass = (job: Job) => job.interrupted ? 'failed' : job.status === 'succeeded' ? 'finished' : job.status;
 import { SchedulePicker, describeCron } from './schedule-words';
 import { clearUnsentText, loadFollowup, saveFollowup } from './draft-storage';
-import { StopRequest } from './stop-request';
-import { FolderResultLine, type FolderResult } from './folder-result';
-import { ProjectSourceContext, useProjectSource, type ProjectSource } from './project-source';
+import { ProjectSourceContext, useProjectSource } from './project-source';
 import { ResultDestination } from './result-destination';
-import { FolderProjectsContext, repositoryLabel } from './repository-field';
+import { FolderProjectsContext } from './repository-field';
 import './style.css';
 
-type Session = { provider?: PublishingProvider; repositories?: string[]; folder_projects?: string[];agents?: AgentChoice[]; execution_ready?: boolean; password_login?: boolean; must_change_password?: boolean; sign_in_off?: boolean; sign_in_providers?: string[]; authenticated: boolean; csrf?: string; role?: 'operator' | 'submitter' };
-type Job = { title?: string; submitter_name?: string; interrupted?: boolean; agent?: string; agent_name?: string; requested_agent?: string; recorded_progress?: { stage: string; state: string }; specification?: { repository: string; task: string }; recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable'; reply?: string; reply_truncated?: boolean; changes?: ChangedFile[]; changes_truncated?: boolean; pull_request?: { url: string; number: number }; download?: boolean; folder_result?: FolderResult; stopping?: boolean; awaiting_answer?: { question: string }; id: string; status: string; created_at: string; updated_at: string; submitted_by?: string; worker?: { worker_id: string; boot_id: string }; progress?: { stage: string; state: string }; provider?: { repository: string; number: number; url?: string }; verification?: { checks?: { name: string; outcome: string; detail?: string; description?: string }[]; limitations?: string[] } };
 // Limitation sentences are fixed protocol values; show each in plain words.
-const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
 // The Worker records this when its sandbox, not the agent, failed. It must match LimitationSandboxUnavailable in internal/jobs/manager.go.
 const sandboxUnavailableLimitation = 'The sandbox or model gateway on the Worker failed, not the agent.';
 const limitationWords: Record<string, string> = {
@@ -66,263 +53,7 @@ const limitationWords: Record<string, string> = {
   [notebookChecksSkippedLimitation]: notebookReviewWords,
   [sandboxUnavailableLimitation]: 'The agent did not cause this. The sandbox Factory runs agents in, or its link to the AI service, was not working. Try again in a few minutes. If it keeps happening, ask the person who runs Factory to check the sandbox.',
 };
-const stageWords: Record<string, string> = { requirements: 'reading your request', implement: 'making the change', review: 'checking the change', document: 'writing up the change' };
-const stateWords: Record<string, string> = { started: 'started', completed: 'done', failed: 'failed' };
-// progressLine says where a job stands in plain words. Factory does not watch the agent
-// live, so a running job only names a step the Worker recorded, if any. Finished jobs
-// need no line: their status already says it.
-function progressLine(job: Job) {
-  // While a stop is being applied, the stop status is the only progress to show.
-  if (job.stopping) return null;
-  // An interrupted Job is not being worked on, so it gets no progress line.
-  if (job.interrupted) return null;
-  if (job.status === 'queued') return 'Waiting to start. Factory will pick this up shortly.';
-  if (job.status !== 'running') return null;
-  const step = job.recorded_progress;
-  const recorded = step ? ` Last recorded step: ${stageWords[step.stage] ?? step.stage}, ${stateWords[step.state] ?? step.state}.` : '';
-  return `Factory is working on this now. The result appears here when it finishes.${recorded}`;
-}
-const checkWords: Record<string, string> = { passed: 'passed', failed: 'failed', not_completed: 'did not finish', canceled: 'was canceled' };
-// Named project checks the Worker detected get plain labels. Generated check names (check-01) become "Project check 1" for everyone; operators also see the command each one ran.
-const namedCheckWords: Record<string, string> = { tests: 'Project tests', lint: 'Project lint check', vet: 'Go code check', build: 'Project build', website: 'Website pages and links' };
-// jobCheckWarning names the board's check warning for a finished request from its latest Job, with the same rule the server applies to the thread list.
-function jobCheckWarning(job: Job | undefined): string | undefined {
-  if (!job || job.status !== 'succeeded' || checkVerdict(job).tone !== 'unchecked') return undefined;
-  return (job.verification?.checks ?? []).length ? 'check_failed' : 'not_checked';
-}
-// Leads "How it was checked" with what was verified, so an unchecked result never reads as a pass.
-// isNotebookJob is true when the job ran in a notebook. The dashboard matches the job's project against notebook
-// names, which works while the job runs. The Worker's limitation is the fallback, and it appears once the job has finished.
-const isNotebookJob = (job: Job) => isNotebookRepository(job.specification?.repository ?? '') || !!job.verification?.limitations?.includes(notebookChecksSkippedLimitation);
-function checkVerdict(job: Job): { text: string; tone: string } {
-  if (job.status === 'failed') return { text: 'Factory could not finish this request, so its work was not checked.', tone: 'stopped' };
-  if (job.status === 'canceled') return { text: 'This request was stopped before it finished, so its work was not checked.', tone: 'stopped' };
-  if (job.status !== 'succeeded') return { text: `Result: ${statusWords(job.status)}.`, tone: '' };
-  // A notebook has no checks to pass or fail, so the code-check wording does not apply to it.
-  if (isNotebookJob(job)) return { text: notebookReviewWords, tone: 'notebook' };
-  const checks = job.verification?.checks ?? [];
-  // A deliberate choice is not a warning: the owner decided Factory should not run checks here.
-  if (!checks.length && job.verification?.limitations?.includes(chosenNoChecksLimitation)) return { text: 'Finished. You chose to check this project yourself, so Factory ran no checks.', tone: 'chosen' };
-  if (!checks.length) return { text: 'Finished, but not checked: no tests or checks ran.', tone: 'unchecked' };
-  if (checks.every((check) => check.outcome === 'passed')) return { text: checks.length === 1 ? 'Finished, and its check passed.' : `Finished, and all ${checks.length} checks passed.`, tone: 'checked' };
-  return { text: 'Finished, but not every check passed. Look at the problem below before you use this.', tone: 'unchecked' };
-}
-// uncheckedNextStep turns "not checked" into one thing the owner can do now.
-function uncheckedNextStep(job: Job, canAskForCheck: boolean, noun: string) {
-  const look = job.pull_request ? `Open the ${noun} and read the changes before you merge it.` : job.changes?.length ? 'Read the changes under "What changed" below and confirm they do what you asked.' : 'Look at the project and confirm the work is there.';
-  return `${look} ${canAskForCheck ? 'If you are unsure, ask Factory to check this work.' : 'If something looks wrong, send a follow-up.'}`;
-}
-// stoppedNextStep gives a failed, stopped or interrupted request one thing the owner can do now. It only points at Continue this request when that box is on the page, and at Start again when that button is.
-function stoppedNextStep(job: Job, canContinue: boolean, canStartAgain: boolean) {
-  const reply = job.reply ? 'Read the agent\'s reply above to see how far it got. ' : '';
-  if (!canContinue) return `${reply}This request is closed, so start a new request to try again.`;
-  if (canStartAgain) return job.status === 'canceled' ? `${reply}Select Start again to send the same request again, or use Continue this request below to carry on or say what to do differently.` : `${reply}Select Start again to send the same request again, or use Continue this request below to say what to do differently.`;
-  return job.status === 'canceled' ? `${reply}To carry on, use Continue this request below.` : `${reply}To try again, use Continue this request below. You can repeat the request or say what to do differently.`;
-}
-// StartAgain sends a failed, stopped or interrupted request's own task again as a follow-up, so the owner does not retype it.
-function StartAgain({ busy, start }: { busy: boolean; start: () => Promise<boolean> }) {
-  const [error, setError] = useState('');
-  async function click() {
-    setError('');
-    if (!await start()) setError('Factory could not send the request again. Try again, or use Continue this request below.');
-  }
-  return <div className="start-again">
-    <button type="button" disabled={busy} onClick={() => void click()}>Start again</button>
-    {error && <p className="error" role="alert">{error}</p>}
-  </div>;
-}
-// A finished-by-agent note does not fit a request that did not finish, so it is left out there.
-const shownLimitations = (job: Job) => (job.verification?.limitations ?? []).filter((limitation) => !(isNotebookJob(job) && limitation === notebookChecksSkippedLimitation) && !(job.status !== 'succeeded' && limitation === agentNotVerdictLimitation));
-// The fixed follow-up sent by "Ask Factory to check this work". Plain words, so the owner can read what was asked.
-const checkRequestTask = 'Add a test that proves this change works, or run the test that already covers it. Report what the test showed in your reply.';
-const checkLabel = (name: string) => namedCheckWords[name] ?? (/^check-\d+$/.test(name) ? `Project check ${Number(name.slice(6))}` : name);
-// The server sends a check's description (the command it ran) only to operators, so it is shown only when present.
-type CheckEvidence = { name: string; outcome: string; description?: string };
-const checkCommand = (check: CheckEvidence) => /^check-\d+$/.test(check.name) ? check.description : undefined;
-// A request review leads each check with plain words; an operator's commands wait in CheckCommands.
-// The operator's job detail page keeps the command on the line.
-const checkSentence = (check: CheckEvidence, detailPage: boolean) => {
-  const outcome = checkWords[check.outcome] ?? check.outcome;
-  const command = detailPage ? checkCommand(check) : undefined;
-  if (command) return <>Ran <code>{command}</code>: {outcome}</>;
-  return <>{checkLabel(check.name)}{detailPage ? ': ' : ' '}{outcome}{detailPage ? '' : '.'}</>;
-};
-function CheckCommands({ checks }: { checks?: CheckEvidence[] }) {
-  const ran = (checks ?? []).filter((check) => checkCommand(check));
-  if (!ran.length) return null;
-  return <details className="check-commands"><summary>Show the commands these checks ran</summary><ul>{ran.map((check) => <li key={check.name}>{checkLabel(check.name)}: <code>{checkCommand(check)}</code></li>)}</ul></details>;
-}
-type ChangedFile = { path: string; added: number; deleted: number; binary?: boolean; preview?: string; preview_truncated?: boolean };
-// The first few files open by default so the change itself is visible without a click.
-const openPreviews = 3;
 
-function FileSummary({ file }: { file: ChangedFile }) {
-  return <><code>{file.path}</code> <span className="muted">{file.binary ? 'binary file' : <><span className="added">+{file.added}</span> <span className="deleted">−{file.deleted}</span></>}</span></>;
-}
-
-// DiffPreview shows the recorded diff lines. Each "@@" header becomes "Starting at line N", and
-// the + and − signs stay so the meaning does not depend on colour alone.
-function DiffPreview({ file }: { file: ChangedFile }) {
-  const lines = (file.preview ?? '').replace(/\n$/, '').split('\n');
-  return <div className="diff-preview" role="group" aria-label={`Change to ${file.path}`}>
-    {lines.map((line, index) => {
-      const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line);
-      if (hunk) return <div key={index} className="diff-hunk">Starting at line {Math.max(1, Number(hunk[1]))}</div>;
-      // Git's "\ No newline at end of file" marker; other text after "\" is kept as sent.
-      if (line.startsWith('\\')) return <div key={index} className="diff-hunk">{line === '\\ No newline at end of file' ? 'The file has no line break at the end.' : line.slice(1).trim()}</div>;
-      const kind = line.startsWith('+') ? 'diff-added' : line.startsWith('-') ? 'diff-deleted' : 'diff-context';
-      const sign = kind === 'diff-added' ? '+' : kind === 'diff-deleted' ? '−' : ' ';
-      return <div key={index} className={`diff-line ${kind}`}><span className="diff-sign" aria-hidden="true">{sign}</span><span className="diff-text"><span className="visually-hidden">{kind === 'diff-added' ? 'Added: ' : kind === 'diff-deleted' ? 'Removed: ' : ''}</span>{line.slice(1) || ' '}</span></div>;
-    })}
-    {file.preview_truncated && <div className="diff-hunk">The rest of this file's change is not shown here.</div>}
-  </div>;
-}
-
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
-// changeSentence says what the recorded counts mean in plain words, so the change reads without the +/- signs.
-function changeSentence(files: ChangedFile[], truncated?: boolean): string {
-  const parts = files.map((file) => {
-    if (file.binary) return `changed the binary file ${file.path}`;
-    if (file.added && file.deleted) return `added ${plural(file.added, 'line')} and removed ${plural(file.deleted, 'line')} from ${file.path}`;
-    if (file.added) return `added ${plural(file.added, 'line')} to ${file.path}`;
-    if (file.deleted) return `removed ${plural(file.deleted, 'line')} from ${file.path}`;
-    return `changed ${file.path}`;
-  });
-  return `${truncated ? 'Changed at least' : 'Changed'} ${plural(files.length, 'file')}: ${parts.join(', ')}.`;
-}
-
-// linkURLOf returns the public link of the job's project, or undefined when the project is not a link project.
-const linkURLOf = (job: Job, source?: ProjectSource) => {
-  const alias = job.specification?.repository ?? '';
-  return source && Object.prototype.hasOwnProperty.call(source.linkURLs, alias) ? source.linkURLs[alias] : undefined;
-};
-
-// hostOf returns the host name of a link, or an empty text when the link does not parse.
-const hostOf = (link: string) => { try { return new URL(link).hostname; } catch { return ''; } };
-
-// NoPullRequestNote says why a finished change has no pull request, and the next step this viewer can take.
-// Only the operator is offered Connect GitHub, and only where GitHub could give a pull request.
-function NoPullRequestNote({ job, teammate, operator, source }: { job: Job; teammate: boolean; operator: boolean; source?: ProjectSource }) {
-  const cr = useChangeRequest();
-  if (teammate) return <p className="delivery-note">No {cr.noun} was opened for this project.</p>;
-  const download = job.download ? ' Download the changed files to copy them into your project; the download explains how.' : '';
-  const followUp = ' Follow-ups you send in this request build on this change.';
-  if (job.folder_result) return <p className="delivery-note">No {cr.noun} was opened, because this project is in your projects folder.{operator ? ' Use Apply to project above to copy the change into the project.' : ' The operator can apply the change to the project.'}{followUp}</p>;
-  const link = linkURLOf(job, source);
-  if (link !== undefined) {
-    const offer = !cr.gitlab && operator && source?.github !== 'unavailable' && hostOf(link) === 'github.com';
-    const words = source?.github === 'connected' ? 'Add this repository in GitHub to get pull requests next time' : 'Connect GitHub to get pull requests next time';
-    return <p className="delivery-note">No {cr.noun} was opened, because this project is a public link{cr.gitlab ? '' : ', not a GitHub project'}.{download}{offer && <> <a href="#github">{words}</a>.</>}{followUp}</p>;
-  }
-  const offer = !cr.gitlab && operator && source?.github === 'not_connected';
-  return <p className="delivery-note">{offer ? 'No pull request was opened, because GitHub is not connected to Factory.' : `No ${cr.noun} was opened for this project.`}{download}{offer && <> <a href="#github">Connect GitHub to get pull requests next time</a>.</>}{followUp}</p>;
-}
-
-// isUnfinishedJob is true for a failed or stopped Job: its work is partial and was not checked.
-function isUnfinishedJob(job: Job) {
-  return job.status === 'failed' || job.status === 'canceled';
-}
-
-// htmlPreviewable is true for a changed text web page, the only kind of change the owner can preview as a page.
-const htmlPreviewable = (file: ChangedFile) => !file.binary && /\.html?$/i.test(file.path);
-const htmlPreviewNote = 'Preview of the changed page. Scripts are off, and nothing loads from other files or websites, so some pictures or styles may not show.';
-// htmlPreviewPolicy blocks every request the page could make, except inline styles and data: pictures and fonts. Browsers intersect policies, so the page cannot loosen it. The doctype comes first so the page still renders in standards mode.
-const htmlPreviewPolicy = '<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">';
-type HtmlPreviewState = { status: 'closed' } | { status: 'loading' } | { status: 'ready'; html: string } | { status: 'failed' };
-
-// HtmlPreview shows a changed web page the way it will look. The page is loaded into an empty sandbox, so its scripts never run and it cannot reach Factory.
-// Close returns focus to the Preview button, which stays in place while the panel is open. The first page's Preview is the primary action.
-function HtmlPreview({ jobID, file, primary }: { jobID: string; file: ChangedFile; primary: boolean }) {
-  const [state, setState] = useState<HtmlPreviewState>({ status: 'closed' });
-  const previewButton = useRef<HTMLButtonElement>(null);
-  const attempt = useRef(0);
-  const panelID = `html-preview-${useId()}`;
-  const open = state.status !== 'closed';
-  async function openPreview() {
-    const current = ++attempt.current;
-    setState({ status: 'loading' });
-    try {
-      const response = await fetch(`/ui/api/v1/jobs/${encodeURIComponent(jobID)}/files?path=${encodeURIComponent(file.path)}`, { credentials: 'same-origin', cache: 'no-store' });
-      if (!response.ok) throw new Error(`Request failed (${response.status}).`);
-      const html = await response.text();
-      if (current === attempt.current) setState({ status: 'ready', html });
-    } catch {
-      if (current === attempt.current) setState({ status: 'failed' });
-    }
-  }
-  function close() {
-    attempt.current++;
-    setState({ status: 'closed' });
-    previewButton.current?.focus();
-  }
-  return <div className="html-preview-row">
-    <button ref={previewButton} type="button" className={primary ? undefined : 'secondary'} aria-expanded={open} aria-controls={open ? panelID : undefined} onClick={() => (open ? close() : void openPreview())}>Preview</button>
-    {open && <section id={panelID} className="html-preview" aria-label={`Preview of ${file.path}`}>
-      <p className="html-preview-title"><strong>Preview: {file.path}</strong></p>
-      <p className="muted">{htmlPreviewNote}</p>
-      {state.status === 'loading' && <p role="status">Loading the preview…</p>}
-      {state.status === 'failed' && <p role="alert">The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.</p>}
-      {state.status === 'ready' && <iframe className="html-preview-frame" sandbox="" srcDoc={htmlPreviewPolicy + state.html} title={`Preview of ${file.path}`}/>}
-      <p><button type="button" className="secondary" onClick={close}>Close preview</button></p>
-    </section>}
-  </div>;
-}
-// teammate is true on a request a teammate made: the follow-up hint is the owner's to read, so it is left out.
-function ChangedFiles({ job, teammate = false, operator = false, source, singleAttempt = false }: { job: Job; teammate?: boolean; operator?: boolean; source?: ProjectSource; singleAttempt?: boolean }) {
-  const cr = useChangeRequest();
-  if (!job.changes?.length && !job.pull_request) return null;
-  const previews = job.changes?.some((file) => file.preview);
-  // A website change is best checked by looking at it, so the first changed page's Preview leads and the zip follows.
-  const firstPage = job.download ? job.changes?.find(htmlPreviewable) : undefined;
-  const list = <>
-    <h3>What changed</h3>
-    {job.pull_request && <DeliveryLine jobs={[job]} operator={operator} source={source} singleAttempt={singleAttempt}/>}
-    {job.pull_request && /^https:\/\//.test(job.pull_request.url) && <p><a className="pr-link" href={job.pull_request.url} target="_blank" rel="noreferrer noopener">{cr.open(job.pull_request.number)}</a></p>}
-    {/* With GitHub connected, a Job succeeds only once its pull request is published, so a succeeded Job with changes and no pull request ran without GitHub. */}
-    {job.status === 'succeeded' && !job.pull_request && !!job.changes?.length && !isNotebookJob(job) && <NoPullRequestNote job={job} teammate={teammate} operator={operator} source={source}/>}
-    {!!job.changes?.length && <p className="change-summary">{changeSentence(job.changes, job.changes_truncated)}</p>}
-    {previews && <p className="muted diff-intro">Green lines (+) were added; red lines (−) were removed.</p>}
-    {!!job.changes?.length && <ul className="changed-files">{job.changes.map((file, index) => <li key={file.path}>{file.preview
-      ? <details open={index < openPreviews}><summary><FileSummary file={file}/></summary><DiffPreview file={file}/></details>
-      : <FileSummary file={file}/>}{job.download && htmlPreviewable(file) && <HtmlPreview jobID={job.id} file={file} primary={file === firstPage}/>}</li>)}</ul>}
-    {job.changes_truncated && <p className="muted">The list is cut short: only the first {job.changes?.length} files are shown.{job.download ? ' Download the changed files (.zip) below to get the rest.' : ''}</p>}
-    {/* The zip is how the owner gets the whole change, so its button is the main action below the list, unless a page Preview leads. */}
-    {!job.pull_request && (job.download || job.folder_result) && <DeliveryLine jobs={[job]} operator={operator} source={source} singleAttempt={singleAttempt}/>}
-    {job.download && <p className="secondary-action"><a className={firstPage ? 'download-link secondary' : 'download-link'} href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download>Download the changed files (.zip)</a></p>}
-    {job.download && job.verification?.checks?.some((check) => check.name === 'website') && <WebsiteSteps/>}
-  </>;
-  // A failed or stopped request's work is partial and was not checked, so its list and download sit behind a closed disclosure under a caution.
-  if (!isUnfinishedJob(job)) return <div className="job-changes">{list}</div>;
-  return <div className="job-changes"><p className="unfinished-caution">Don't use these changes yet. They are unfinished.</p><details className="unfinished-changes"><summary>Show the unfinished changes</summary>{list}</details></div>;
-}
-// WebsiteSteps tells the owner of a website project how to get the downloaded change onto the live site. A website
-// project is one Factory checked as a website, so the steps show only where they apply.
-function WebsiteSteps() {
-  return <details className="website-steps"><summary>How to put this on your website</summary><ol>
-    <li>Download the changed files and open the zip.</li>
-    <li>Open your web host's file manager, or the app you use to upload your site.</li>
-    <li>Upload each file from the zip's <strong>files</strong> folder to the same place on your site. It replaces the old file.</li>
-    <li>If READ-ME.txt in the zip lists files to delete, delete them on your site too.</li>
-    <li>Open your website and check the changed pages.</li>
-  </ol></details>;
-}
-// deliveryLine says where the newest finished change went, in one line near the top of the result.
-// A published pull request is named; without GitHub the change comes back as a zip, which the owner can download.
-function DeliveryLine({ jobs, operator = false, source, singleAttempt = false }: { jobs: Job[]; operator?: boolean; source?: ProjectSource; singleAttempt?: boolean }) {
-  const cr = useChangeRequest();
-  const job = [...jobs].reverse().find((row) => row.status === 'succeeded' && (row.pull_request || row.changes?.length));
-  if (!job) return null;
-  if (job.pull_request && /^https:\/\//.test(job.pull_request.url)) return <p className="delivery-line"><a href={job.pull_request.url} target="_blank" rel="noreferrer noopener">{cr.label(job.pull_request.number)} opened</a></p>;
-  if (isNotebookJob(job)) return null;
-  // Each line names the project kind the same way the note under What changed does.
-  if (job.folder_result) return <p className="delivery-line">{operator ? 'Saved in your projects folder. Use Apply to project to copy it into the project.' : 'Saved in your projects folder.'}</p>;
-  if (!job.download) return null;
-  // A single attempt's Download button sits right below this line and the note explains why there is no pull request, so the zip line would repeat them.
-  if (singleAttempt) return null;
-  if (linkURLOf(job, source) !== undefined) return <p className="delivery-line">Ready to download as a zip. This project is a public link{cr.gitlab ? '' : ', not a GitHub project'}.</p>;
-  if (!cr.gitlab && operator && source?.github === 'not_connected') return <p className="delivery-line">Ready to download as a zip. GitHub is not connected to Factory.</p>;
-  return <p className="delivery-line">Ready to download as a zip.</p>;
-}
 // Long IDs (UUIDs) are shortened for list rows; the full ID is in the row's title and detail view.
 type History = { events?: { at: string; type: string; stage?: string; state?: string }[] };
 type Schedule = { id: string; status: string; cron: string; revision: number; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string } };
@@ -375,16 +106,7 @@ const api = async <T,>(path: string, options: RequestInit = {}, csrf = '', onRes
     throw error;
   }
 };
-// AnswerBox shows the question the agent asked and sends the answer as a normal follow-up. The box clears only after the follow-up is accepted.
-function AnswerBox({ question, busy, send }: { question: string; busy: boolean; send: (text: string) => Promise<boolean> }) {
-  const [text, setText] = useState('');
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const answer = text.trim();
-    if (answer && await send(answer)) setText('');
-  }
-  return <section className="answer-request" aria-labelledby="answer-request-title"><h3 id="answer-request-title">The agent asked you:</h3><p className="answer-question">{question}</p><form className="answer-form" onSubmit={submit}><label htmlFor="answer-request-text">Your answer</label><textarea id="answer-request-text" rows={3} maxLength={262144} required value={text} onChange={(event) => setText(event.target.value)}/><button type="submit" disabled={busy || !text.trim()} aria-describedby={!busy && !text.trim() ? 'answer-request-reason' : undefined}>Send answer</button>{!busy && !text.trim() && <p className="muted disabled-reason" id="answer-request-reason">Write an answer to send it.</p>}</form></section>;
-}
+
 
 const idempotency = () => crypto.randomUUID();
 const date = (value: string) => new Date(value).toLocaleString();
@@ -578,7 +300,6 @@ function App() {
   const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
   const people = usePeople(!!session.authenticated, session.csrf ?? '');
-  const narrow = useNarrowScreen();
   const [projectCursor, setProjectCursor] = useState('');
   const [projectHasMore, setProjectHasMore] = useState(false);
   const [projectStatus, setProjectStatus] = useState('');
@@ -1115,18 +836,6 @@ function App() {
   }
 
   const notificationLabel = (item: Notification) => { const match = threads.find((row) => row.id === item.thread_id); return match ? threadLabel(match) : `Request from ${date(item.created_at)}`; };
-  const threadRepository = [...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? '';
-  // The thread's last explicit choice: the latest Job's requested agent, or Any available agent when it asked for none.
-  const threadAgent = threadJobs.at(-1)?.requested_agent ?? '';
-  // The request-level state the page shows: a stop being applied, the latest Job waiting for a Worker, and a question waiting for the owner.
-  const threadStopping = threadJobs.some((job) => job.stopping);
-  const latestJob = threadJobs[threadJobs.length - 1];
-  const threadWaiting = latestJob?.status === 'queued';
-  // The submitter, the owner or an operator may change the open request's owner and due date.
-  const threadMetaEditable = !!thread && (!threadReadOnly || session.role === 'operator' || thread.owner_mine === true);
-  const answerPending = !!thread && !thread.completed_at && !!latestJob?.awaiting_answer;
-  // While a follow-up waits for a Worker, its form stays folded until the owner asks for it. Holds the Thread id whose form was opened. The saved draft is restored whenever the textarea mounts.
-  const [followupOpen, setFollowupOpen] = useState<string | null>(null);
   const followupThread = thread?.id ?? '';
   // The callback is stable per Thread, so React does not re-run it on every render and overwrite what the owner is typing.
   const restoreFollowup = useCallback((field: HTMLTextAreaElement | null) => { if (field && followupThread) field.value = loadFollowup(followupThread); }, [followupThread]);
@@ -1366,382 +1075,27 @@ function App() {
             )}
           </div>
           <section className="thread-review" aria-label="Request review">
-            <div className="thread-result" aria-live="polite">
-              {thread && (
-                <>
-                  <div className="review-header">
-                    <p className="review-kicker">Request</p>
-                    <button
-                      type="button"
-                      className="secondary review-close"
-                      aria-label="Close request review"
-                      onClick={() => {
-                        const id = thread.id;
-                        activeThreadID.current = '';
-                        threadSelection.current = null;
-                        setThreadFocus(null);
-                        setThread(null);
-                        setThreadJobs([]);
-                        window.requestAnimationFrame(() => {
-                          document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus();
-                        });
-                      }}
-                    >
-                      Back to board
-                    </button>
-                  </div>
-                  <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
-                    {threadLabel(thread)}
-                  </h2>
-                  <p
-                    className={`status ${threadStopping ? 'stopping' : threadWaiting && thread.status === 'in_progress' ? 'queued' : thread.status}`}
-                  >
-                    {'Request status: '}
-                    {threadWords({ status: thread.status, stopping: threadStopping, queued: threadWaiting, check: jobCheckWarning(latestJob) })}
-                  </p>
-                  {thread.id === firstRequestID && thread.status === 'in_progress' && <p className="notice success" role="status">Sent. Factory will start shortly; progress shows here.</p>}
-                  {threadWaiting && latestJob && progressLine(latestJob) && (
-                    <p className="muted" role="status">
-                      {progressLine(latestJob)}
-                    </p>
-                  )}
-                  {narrow && (
-                    <p className="thread-meta-line">
-                      Owner: {ownerLabel(thread)}
-                      {' · '}
-                      {thread.due_date ? <>Due date: <DueSummary due={thread.due_date} done={thread.status === 'done'} /></> : 'No due date'}
-                    </p>
-                  )}
-                  {/* On a phone the owner and due date editors fold away under one line, so the work comes first. */}
-                  <PhoneFold key={thread.id} className="thread-meta-fold" summary="Change owner or due date" fold={threadMetaEditable}>
-                    <ThreadOwnerControl
-                      threadID={thread.id}
-                      fields={thread}
-                      people={people}
-                      canChange={threadMetaEditable}
-                      csrf={session.csrf || ''}
-                      changed={(fields: OwnerFields) => applyOwner(thread.id, fields)}
-                      showLabel={!narrow}
-                    />
-                    <ThreadDueDateControl
-                      key={thread.id}
-                      threadID={thread.id}
-                      due={thread.due_date}
-                      done={thread.status === 'done'}
-                      canChange={threadMetaEditable}
-                      csrf={session.csrf || ''}
-                      changed={(fields: DueFields) => applyDueDate(thread.id, fields)}
-                      showLabel={!narrow}
-                    />
-                  </PhoneFold>
-                  {threadReadOnly ? (
-                    <TeammateJobs jobs={threadJobs} />
-                  ) : (
-                    threadJobs.map((job, index) => {
-                      const askForCheck =
-                        !threadReadOnly &&
-                        !thread.completed_at &&
-                        !!threadRepository &&
-                        index === threadJobs.length - 1 &&
-                        job.status === 'succeeded' &&
-                        checkVerdict(job).tone === 'unchecked' &&
-                        !job.awaiting_answer;
-                      const jobStopping = !!job.stopping && (job.status === 'running' || job.status === 'queued');
-                      const pendingAnswer = !!job.awaiting_answer && index === threadJobs.length - 1 && !thread.completed_at;
-                      const answered = !!job.awaiting_answer && index < threadJobs.length - 1;
-                      const stoppedHere = (job.status === 'failed' || job.status === 'canceled' || !!job.interrupted) && index === threadJobs.length - 1;
-                      // Start again shows wherever Continue this request does, and repeats this attempt's own task.
-                      const canStartAgain = stoppedHere && !thread.completed_at && !answerPending && !!threadRepository && !!job.specification?.task;
-                      const startAgain = canStartAgain && (
-                        <StartAgain
-                          busy={threadPending}
-                          start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}
-                        />
-                      );
-                      return (
-                        <article className="thread-job" key={job.id}>
-                          <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
-                          {(threadJobs.length > 1 || job.status !== 'succeeded' || pendingAnswer) && (
-                            <span
-                              className={`status ${jobStopping ? 'stopping' : pendingAnswer ? 'needs_answer' : jobStatusClass(job)}`}
-                            >
-                              {jobStopping ? 'Stopping' : pendingAnswer ? 'Needs your answer' : jobStatusWords(job)}
-                            </span>
-                          )}
-                          {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
-                          {progressLine(job) && !(job.status === 'queued' && index === threadJobs.length - 1) && (
-                            <p className="muted">{progressLine(job)}</p>
-                          )}
-                          {job.agent && <p className="job-agent">Done by {job.agent}</p>}
-                          {session.role === 'submitter' &&
-                            index === threadJobs.length - 1 &&
-                            (job.status === 'queued' || job.status === 'running') &&
-                            !job.interrupted && (
-                              <StopRequest
-                                key={job.id}
-                                job={job}
-                                busy={threadPending}
-                                cancel={(id) =>
-                                  api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)
-                                }
-                                readStatus={(id) =>
-                                  api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)
-                                }
-                                sendFollowup={(text, notice) =>
-                                  sendFollowup({ repository: threadRepository, task: text }, undefined, notice)
-                                }
-                                refresh={() => inspectThread(thread.id)}
-                              />
-                            )}
-                          {isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && job.specification && (
-                            <NotebookReview
-                              name={job.specification.repository}
-                              jobID={job.id}
-                              csrf={session.csrf || ''}
-                              level={3}
-                              threadID={thread.id}
-                            />
-                          )}
-                          {job.specification && (
-                            <section className="submitted-specification">
-                              <h3>What you asked for</h3>
-                              <p className="muted">
-                                {isNotebookJob(job) ? `Notebook: ${job.specification.repository}` : `Project: ${repositoryLabel(job.specification.repository, folderNames)}`}
-                              </p>
-                              <p className="specification-text">{job.specification.task}</p>
-                            </section>
-                          )}
-                          {job.reply && (
-                            <div className="safe-outcome">
-                              <h3>Agent's reply</h3>
-                              <div className="task-reply"><Markdown source={job.reply} shift={3} breaks /></div>
-                              {job.reply_truncated && <p className="muted">Reply truncated.</p>}
-                            </div>
-                          )}
-                          {job.awaiting_answer && pendingAnswer && session.role === 'submitter' && (
-                            <AnswerBox
-                              question={job.awaiting_answer.question}
-                              busy={threadPending}
-                              send={(text) =>
-                                sendFollowup(
-                                  { repository: threadRepository, task: text },
-                                  undefined,
-                                  'Answer sent. The agent is working on it.',
-                                )
-                              }
-                            />
-                          )}
-                          {job.awaiting_answer && answered && (
-                            <section className="answer-request answered" aria-label="Answer sent">
-                              <h3>Answer sent</h3>
-                              <p className="answer-question">{job.awaiting_answer.question}</p>
-                              <p>
-                                You answered: <strong>{threadJobs[index + 1]?.specification?.task}</strong>
-                              </p>
-                            </section>
-                          )}
-                          {job.verification && !isNotebookJob(job) && (
-                            <div className="safe-outcome">
-                              <h3>How it was checked</h3>
-                              <p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>
-                              {job.verification.checks?.map((check) => (
-                                <Fragment key={check.name}>
-                                  <p>{checkSentence(check, false)}</p>
-                                  {check.detail && <p className="check-detail">{check.detail}</p>}
-                                </Fragment>
-                              ))}
-                              <CheckCommands checks={job.verification.checks} />
-                              {shownLimitations(job).map((limitation) => (
-                                <p className="muted" key={limitation}>
-                                  {limitationWords[limitation] ?? limitation}
-                                </p>
-                              ))}
-                              {job.status === 'succeeded' && checkVerdict(job).tone === 'unchecked' && !job.awaiting_answer && (
-                                <p className="check-next">
-                                  <strong>What to do next:</strong> {uncheckedNextStep(job, askForCheck, cr.noun)}
-                                </p>
-                              )}
-                              {stoppedHere && (
-                                <p className="check-next">
-                                  <strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at, canStartAgain)}
-                                </p>
-                              )}
-                              {startAgain}
-                            </div>
-                          )}
-                          {stoppedHere && !(job.verification && !isNotebookJob(job)) && (
-                            <>
-                              <p className="check-next">
-                                <strong>What to do next:</strong> {stoppedNextStep(job, !thread.completed_at, canStartAgain)}
-                              </p>
-                              {startAgain}
-                            </>
-                          )}
-                          {askForCheck && (
-                            <p>
-                              <button
-                                type="button"
-                                disabled={threadPending}
-                                onClick={() => void sendFollowup({ repository: threadRepository, task: checkRequestTask })}
-                              >
-                                Ask Factory to check this work
-                              </button>
-                            </p>
-                          )}
-                          {session.role === 'operator' &&
-                            job.status === 'succeeded' &&
-                            !!job.specification &&
-                            checkVerdict(job).tone === 'unchecked' &&
-                            !job.verification?.checks?.length &&
-                            !!job.verification?.limitations?.some(
-                              (limitation) => limitation === noProjectChecksLimitation || limitation === noWebPagesLimitation,
-                            ) && <ProjectChecksChoice project={job.specification.repository} csrf={session.csrf || ''} />}
-                          {job.folder_result &&
-                            !isNotebookJob(job) &&
-                            (!isUnfinishedJob(job) ||
-                              (session.role === 'operator' && (job.folder_result.applied || job.folder_result.undone))) && (
-                              <FolderResultLine
-                                jobID={job.id}
-                                result={job.folder_result}
-                                operator={session.role === 'operator'}
-                                unfinished={isUnfinishedJob(job)}
-                                csrf={session.csrf || ''}
-                                refresh={() => void inspectThread(thread.id)}
-                              />
-                            )}
-                          {!isNotebookJob(job) && (
-                            <ChangedFiles
-                              job={job}
-                              operator={session.role === 'operator'}
-                              source={projectSource}
-                              singleAttempt={threadJobs.length === 1}
-                            />
-                          )}
-                          {(session.role === 'submitter' || session.role === 'operator') &&
-                            index === threadJobs.length - 1 &&
-                            job.status === 'succeeded' &&
-                            job.specification && (
-                              <SaveAsTemplate
-                                csrf={session.csrf || ''}
-                                project={job.specification.repository}
-                                task={job.specification.task}
-                                agent={job.requested_agent ?? ''}
-                                agents={session.agents}
-                              />
-                            )}
-                          {session.role === 'operator' &&
-                            !threadReadOnly &&
-                            index === threadJobs.length - 1 &&
-                            job.status === 'succeeded' &&
-                            job.specification &&
-                            !isNotebookJob(job) && (
-                              <p className="repeat-schedule">
-                                <button
-                                  type="button"
-                                  className="secondary"
-                                  onClick={() =>
-                                    repeatOnSchedule(
-                                      job.specification!.repository,
-                                      (threadJobs[0].specification ?? job.specification!).task,
-                                    )
-                                  }
-                                >
-                                  Repeat on a schedule
-                                </button>
-                              </p>
-                            )}
-                          <details className="technical-details">
-                            <summary>More details</summary>
-                            <p className="job-meta">
-                              Started {date(job.created_at)} · Updated {date(job.updated_at)}
-                            </p>
-                            <p className="job-meta">
-                              <span className="job-id">ID {job.id}</span>
-                              {index === 0 && (
-                                <>
-                                  {' · Request '}<code>{thread.id}</code>
-                                </>
-                              )}
-                            </p>
-                          </details>
-                        </article>
-                      );
-                    })
-                  )}
-                </>
-              )}
-            </div>
-            {thread && !threadReadOnly && !thread.completed_at && !answerPending && (
-              <section className="thread-controls" aria-label="Current request actions">
-                {threadWaiting && followupOpen !== thread.id ? (
-                  threadStopping ? (
-                    <p className="muted">You can send new instructions once the request has stopped.</p>
-                  ) : (
-                    <button type="button" className="secondary" onClick={() => setFollowupOpen(thread.id)}>
-                      Send more instructions
-                    </button>
-                  )
-                ) : (
-                  <>
-                    <h3>Continue this request</h3>
-                    <form key={`${thread.id}/${threadRepository}/${threadAgent}`} className="thread-form" onSubmit={appendThread}>
-                      <RepositoryField
-                        id="thread-append-repository"
-                        label="Follow-up project"
-                        repositories={session.repositories}
-                        defaultValue={threadRepository}
-                        disabled={threadStopping}
-                      />
-                      <AgentField id="thread-append-agent" agents={session.agents} defaultValue={threadAgent} disabled={threadStopping} />
-                      <label htmlFor="thread-append-task">Follow-up task</label>
-                      <textarea
-                        id="thread-append-task"
-                        name="task"
-                        rows={3}
-                        maxLength={262144}
-                        required
-                        disabled={threadStopping}
-                        ref={restoreFollowup}
-                        onChange={(event) => {
-                          if (thread) saveFollowup(thread.id, event.currentTarget.value);
-                        }}
-                      />
-                      {threadStopping && (
-                        <p className="muted" id="followup-stopping-reason">
-                          You can send new instructions once the request has stopped.
-                        </p>
-                      )}
-                      <button
-                        type="submit"
-                        disabled={threadPending || threadStopping}
-                        aria-describedby={threadStopping ? 'followup-stopping-reason' : undefined}
-                      >
-                        Send follow-up
-                      </button>
-                    </form>
-                  </>
-                )}
-              </section>
-            )}
-            {session.role === 'operator' && thread && !thread.completed_at && (
-              <section className="thread-controls" aria-label="Operator request actions">
-                <h3>Complete this request</h3>
-                <p className="muted">Marks this request complete. Work already done is kept.</p>
-                <button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>
-                  Mark request complete
-                </button>
-              </section>
-            )}
-            {thread && (
-              <ThreadGoalControl
-                threadID={thread.id}
-                repository={threadRepository}
-                goal={threadGoal}
-                csrf={session.csrf || ''}
-                owner={!threadReadOnly}
-                changed={setThreadGoal}
-              />
-            )}
+            {thread && <RequestReview
+              key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
+              threadHeading={threadHeading} session={session} people={people} firstRequestID={firstRequestID}
+              threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
+              limitationWords={limitationWords} threadPending={threadPending} applyOwner={applyOwner} applyDueDate={applyDueDate}
+              sendFollowup={sendFollowup} appendThread={appendThread} restoreFollowup={restoreFollowup}
+              completeThread={completeThread} inspectThread={inspectThread} repeatOnSchedule={repeatOnSchedule}
+              cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
+              readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
+              close={() => {
+                const id = thread.id;
+                activeThreadID.current = '';
+                threadSelection.current = null;
+                setThreadFocus(null);
+                setThread(null);
+                setThreadJobs([]);
+                window.requestAnimationFrame(() => {
+                  document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus();
+                });
+              }}
+            />}
             {!thread && (
               <div className="review-placeholder">
                 <p className="review-kicker">Request review</p>
@@ -1923,21 +1277,6 @@ function App() {
   );
 }
 
-// TeammateJobs shows a teammate's request: the pull request, What changed and the checks. It shows no reply, question, agent, progress or controls.
-function TeammateJobs({ jobs }: { jobs: Job[] }) {
-  return <>
-    <div className="teammate-callout" role="note"><strong>Read only.</strong> A teammate made this request, so you can see its result but not change it.</div>
-    {jobs.map((job, index) => <article className="thread-job teammate-job" key={job.id}>
-      <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
-      <span className={`status ${jobStatusClass(job)}`}>{jobStatusWords(job)}</span>
-      {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
-      <span className="job-meta">Started {date(job.created_at)} · Updated {date(job.updated_at)}</span>
-      {job.verification && <div className="safe-outcome"><h3>How it was checked</h3><p className={`check-headline ${checkVerdict(job).tone}`}>{checkVerdict(job).text}</p>{job.verification.checks?.map((check) => <Fragment key={check.name}><p>{checkSentence(check, false)}</p>{check.detail && <p className="check-detail">{check.detail}</p>}</Fragment>)}<CheckCommands checks={job.verification.checks}/></div>}
-      {job.folder_result && !isNotebookJob(job) && !isUnfinishedJob(job) && <FolderResultLine jobID={job.id} result={job.folder_result} operator={false} csrf="" refresh={() => undefined}/>}
-      <ChangedFiles job={job} teammate/>
-    </article>)}
-  </>;
-}
 
 function RecoveryCount({ refresh, csrf }: { refresh: number; csrf: string }) {
   const [count, setCount] = useState<number | 'loading' | 'unavailable'>('loading');

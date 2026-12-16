@@ -33,10 +33,10 @@ for (const provider of ['gitlab', 'github']) {
       await page.screenshot({ path: `${path}-card.png` });
       await page.locator('[data-thread-id="footer"]').click();
       const result = page.locator('.thread-result');
-      await expect(result.locator('.delivery-line a')).toHaveText(`${label} opened`);
+      await expect(result.locator('.decision-block .outcome-sentence')).toHaveText(`${label} is open.`);
       await expect(result.getByRole('link', { name: `Open ${label.toLowerCase()}` })).toHaveAttribute('href', link);
       await expect(result).not.toContainText(gitlab ? /pull request/i : /merge request/i);
-      await result.locator('.delivery-line').scrollIntoViewIfNeeded();
+      await result.locator('.decision-block').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${path}-result.png` });
       if (gitlab) {
         await visitPage(page, 'Settings');

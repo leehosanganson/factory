@@ -122,7 +122,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
 
       await page.locator(`[data-thread-id="${waitingThreadID}"]`).click();
       await expect(page.getByText('Needs your answer', { exact: false })).toHaveCount(0);
-      await expect(review.getByLabel('Send answer', { exact: true })).toHaveCount(0);
+      await expect(review.getByRole('button', { name: 'Answer', exact: true })).toHaveCount(0);
       await expect(review.getByRole('heading', { level: 2 })).toHaveText('Tighten the README wording');
       await await shot(page, review, testInfo.outputPath(`teammate-waiting-request-${name}.png`));
     });
@@ -137,6 +137,7 @@ const failedDetail = {
   read_only: true,
   jobs: [{
     id: 'teammate-failed-job', status: 'failed', created_at: created, updated_at: created, changes, reply: 'Partway through.',
+    specification: { repository: 'fixture', task: 'Private task' }, awaiting_answer: { question: 'Private question' }, download: true,
     verification: { checks: [{ name: 'tests', outcome: 'not_completed' }], limitations: ['Agent-reported completion is not an independent correctness verdict.'] },
   }],
 };
@@ -153,16 +154,18 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   // A teammate cannot act on someone else's failure, so it sits in Done for them.
   const failed = page.getByRole('region', { name: 'Done' });
   await expect(failed.getByText('Failed', { exact: true })).toBeVisible();
-  await expect(failed).not.toContainText('Private');
+  await expect(failed).not.toContainText(/Private reason|Private agent/);
   await failed.getByText('Tidy the README').click();
   const review = page.getByRole('region', { name: 'Request review', exact: true });
   await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
+  await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
+  await expect(review.locator('.decision-block, .submitted-specification, .answer-form')).toHaveCount(0);
   await expect(review.locator('.unfinished-caution')).toHaveText("Don't use these changes yet. They are unfinished.");
   await expect(review.locator('.unfinished-changes')).not.toHaveAttribute('open', '');
   await expect(review.locator('.changed-files')).toBeHidden();
   await review.getByText('Show the unfinished changes', { exact: true }).click();
   await expect(review.locator('.changed-files')).toContainText('hello.txt');
-  for (const control of ['Stop', 'Ask Factory to check this work', 'Start again', 'Apply to project', 'Undo', 'Save for reuse']) {
+  for (const control of ['Send back', 'Mark request complete', 'Stop', 'Ask Factory to check this work', 'Start again', 'Apply to project', 'Undo', 'Save for reuse']) {
     await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
   }
   await expect(review.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toHaveCount(0);

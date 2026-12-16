@@ -41,7 +41,7 @@ for (const width of [1440, 1024, 390]) {
     await expect(page.getByText('exact-content passed.', { exact: true })).toBeVisible();
     const changes = page.locator('.job-changes');
     await expect(changes.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
-    await expect(changes.getByRole('link', { name: 'Open pull request #7' })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
+    await expect(page.locator('.decision-block').getByRole('link', { name: 'Open pull request #7' })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
     await expect(changes.locator('li').first()).toContainText('config/release.yaml +1 −1');
     await expect(changes.getByText('Green lines (+) were added; red lines (−) were removed.', { exact: true })).toBeVisible();
     const releaseDiff = changes.getByRole('group', { name: 'Change to config/release.yaml' });
@@ -52,13 +52,13 @@ for (const width of [1440, 1024, 390]) {
     await expect(changes.getByRole('group', { name: /^Change to docs\// })).toContainText("The rest of this file's change is not shown here.");
     await expect(changes.locator('li').nth(2)).toContainText('assets/logo.png binary file');
     await expect(changes.getByText('The list is cut short: only the first 3 files are shown.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`owner-${width}-full.png`), fullPage: true });
     await changes.screenshot({ path: testInfo.outputPath(`owner-${width}-changes.png`) });
     await changes.locator('li').first().locator('summary').click();
     await expect(releaseDiff).toBeHidden();
-    await page.getByRole('button', { name: 'Send follow-up', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: 'Send back', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`owner-${width}-action.png`) });
     await page.getByRole('button', { name: 'Close request review' }).focus();
     await page.keyboard.press('Enter');
