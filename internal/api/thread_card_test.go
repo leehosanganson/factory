@@ -9,12 +9,12 @@ import (
 
 func TestThreadCardProjection(t *testing.T) {
 	for _, tc := range []struct {
-		status                 restjobs.Status
-		agent, outcome, reason string
+		status                        restjobs.Status
+		agent, label, outcome, reason string
 	}{
-		{restjobs.StatusFailed, "pi", "failed", "Sandbox or AI service unavailable"},
-		{restjobs.StatusCanceled, "", "stopped", ""},
-		{restjobs.StatusSucceeded, "", "", ""},
+		{restjobs.StatusFailed, "pi", "Pi", "failed", "Sandbox or AI service unavailable"},
+		{restjobs.StatusCanceled, "retired-id", "", "stopped", ""},
+		{restjobs.StatusSucceeded, "", "", "", ""},
 	} {
 		t.Run(string(tc.status), func(t *testing.T) {
 			manager := newTestManager(t, managerConfig(4, 8, 8))
@@ -40,6 +40,7 @@ func TestThreadCardProjection(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := &Handler{}
+			testChoosableAgents(h, "pi")
 			for _, viewer := range []string{"alice", "bob"} {
 				if listed := h.projectDashboardThreadSummaries(page.Threads, viewer)[0]; viewer != "alice" && listed.Project != "" {
 					t.Errorf("dashboard listing shows project %q to a non-owner", listed.Project)
@@ -57,7 +58,7 @@ func TestThreadCardProjection(t *testing.T) {
 						if row.Agent != tc.agent || row.FailureReason != tc.reason || row.Project != "widget" {
 							t.Errorf("owner row: %+v", row)
 						}
-					} else if row.Agent != "" || row.FailureReason != "" || row.Title != "" {
+					} else if row.Agent != tc.label || row.FailureReason != "" || row.Title != "" {
 						t.Errorf("redacted row: %+v", row)
 					}
 				}

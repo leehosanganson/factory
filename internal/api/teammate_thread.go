@@ -85,7 +85,7 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 	mine := thread.Submitter == callerID
 	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
 	row.Project = thread.Repository
-	row.setLatestJob(thread, mine)
+	h.setLatestJob(&row, thread, mine)
 	if mine {
 		row.Title = thread.Title
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
@@ -102,16 +102,18 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 		projected.Interrupted = h.interrupted(job)
 		jobs = append(jobs, projected)
 	}
+	summary := restjobs.SummarizeThread(snapshot)
 	row := teammateThreadRow{
 		dashboardThreadResponse: dashboardThreadResponse{
 			ID: snapshot.Thread.ID, Status: teammateStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-			Completed: snapshot.Thread.CompletedAt, Title: restjobs.ThreadPublicTitle(snapshot.Jobs), threadCheckFields: threadCheck(snapshot.Jobs, snapshot.Thread.Status),
+			Completed: snapshot.Thread.CompletedAt, Title: summary.PublicTitle, threadCheckFields: summaryCheck(summary),
 			threadOwnerFields:   h.threadOwner(snapshot.Thread.Owner, callerID),
 			threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate},
 		},
 	}
 	if len(snapshot.Jobs) > 0 {
 		row.Project = snapshot.Jobs[0].Request.Repository
+		row.Agent = h.sharedAgentLabel(summary.LatestAgent)
 	}
 	return teammateThreadDetailResponse{Thread: row, Jobs: jobs, ReadOnly: true}
 }
