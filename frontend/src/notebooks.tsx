@@ -2,6 +2,7 @@ import { Icon, IconButton, IconLink } from './icons';
 import { Component, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Markdown } from './markdown';
+import { AgentField, type AgentChoice } from './agent-field';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { formatPage } from './page-format';
 import type { FormatAction } from './page-format';
@@ -405,7 +406,7 @@ export function allowLeave(): boolean {
 }
 
 // HandSetup says whether a hand-off can be sent now. blocked is true while AI model setup is not finished; refresh re-reads it.
-export type HandSetup = { role?: 'operator' | 'submitter'; blocked: boolean; refresh: () => void };
+export type HandSetup = { agents?: AgentChoice[]; role?: 'operator' | 'submitter'; blocked: boolean; refresh: () => void };
 
 // NotebookScreen chooses the notebook screen for the address.
 export function NotebookScreen({ csrf, hash, setup }: { csrf: string; hash: string; setup: HandSetup }) {
@@ -1125,10 +1126,13 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const task = highlight ? selectionTask({ instruction, highlight }) : instruction;
+    const form = new FormData(event.currentTarget);
+    const agent = form.get('agent');
     const body = {
       repository: name, task,
+      ...(agent ? { agent } : {}),
       ...(sources.length ? { sources } : {}),
-      ...(new FormData(event.currentTarget).has('web_research') ? { web_research: true } : {}),
+      ...(form.has('web_research') ? { web_research: true } : {}),
     };
     const fingerprint = JSON.stringify(body);
     if (!attempt.current || attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: crypto.randomUUID() };
@@ -1169,6 +1173,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
             {note && <p className="muted">{note}</p>}
           </div>
         )}
+        <AgentField id="hand-off-agent" agents={setup.agents} disabled={busy}/>
         <label htmlFor="hand-off-task">{highlight ? 'What should the agent do with this part?' : 'What should the agent do?'}</label>
         <textarea id="hand-off-task" ref={area} className="page-textarea" rows={5} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
         <p id="hand-off-help" className="muted">{highlight ? selectionHelp : handHelp}</p>

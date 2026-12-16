@@ -99,6 +99,34 @@ async function openHandOff(page: Page) {
   await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true, level: 2 })).toBeVisible();
 }
 
+for (const multiple of [false, true]) {
+  test(multiple ? 'hand-off sends the selected agent' : 'hand-off names the only agent', async ({ page }) => {
+    const agents = [{ name: 'codex', label: 'Codex', ready: true }];
+    if (multiple) agents.push({ name: 'pi', label: 'Pi', ready: true });
+    for (const path of ['**/ui/session', '**/ui/login']) {
+      await page.route(path, async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(), agents } });
+      });
+    }
+    const posted: Posted[] = [];
+    await mockJobs(page, posted);
+    await openPage(page);
+    await openHandOff(page);
+    const form = page.getByRole('form', { name: 'Assign to an agent' });
+    if (multiple) {
+      await form.getByLabel('Assign to', { exact: true }).selectOption('codex');
+    } else {
+      await expect(form.getByText('Assign to:', { exact: true })).toBeVisible();
+      await expect(form.getByText('Codex')).toBeVisible();
+    }
+    await expect(form.locator('.agent-face')).toHaveText('C');
+    await form.getByLabel('What should the agent do?').fill(task);
+    await form.getByRole('button', { name: 'Send to the agent' }).click();
+    await expect.poll(() => posted[0]?.body).toEqual({ repository: 'house-plan', task, ...(multiple ? { agent: 'codex' } : {}) });
+  });
+}
+
 test('the hand-off form explains what the agent may read and what is sent, and sends one job to this notebook', async ({ page }) => {
   const posted: Posted[] = [];
   await mockJobs(page, posted);
