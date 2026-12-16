@@ -283,12 +283,13 @@ function changeSentence(files: ChangedFile[], truncated?: boolean) {
     {truncated ? 'Changed at least' : 'Changed'} {plural(files.length, 'file')}:{' '}
     {files.map((file, index) => (
       <Fragment key={file.path}>
-        {index > 0 && ', '}{action(file)}{' '}
+        {index > 0 && ' '}{action(file)}{' '}
         {file.path.split('/').map((part, i, parts) => (
-          <span className="path-part" key={i}>{part}{i < parts.length - 1 && '/'}</span>
+          // The comma or closing full stop stays inside the last part, so it never wraps onto a line of its own.
+          <span className="path-part" key={i}>{part}{i < parts.length - 1 ? '/' : index < files.length - 1 ? ',' : '.'}</span>
         ))}
       </Fragment>
-    ))}.
+    ))}
   </>;
 }
 
