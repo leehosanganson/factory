@@ -103,7 +103,9 @@ test('a link to the Requests board still opens it for a notebook-only operator, 
   await page.locator(`[data-thread-id="${request.id}"]`).click();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', request.id);
   await expect(page.locator('.thread-result h2')).toContainText(request.title);
-  expect(new URL(page.url()).hash).toBe('#threads-title');
+  expect(new URL(page.url()).hash).toBe(`#request/${request.id}`);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page).toHaveURL(/#threads-title$/);
 });
 
 test('a link to Notebooks still opens Notebooks for an operator with a code project', async ({ page }) => {

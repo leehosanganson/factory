@@ -192,6 +192,24 @@ test('a stale Restore is refused, writes nothing, and offers Reload History', as
   await expect(page.getByRole('list', { name: 'Versions' }).getByRole('listitem')).toHaveCount(2);
 });
 
+test('leaving an unsaved notebook for a request prompts only once', async ({ page }) => {
+  await open(page, freshMock());
+  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByLabel('Page text').fill('Half a thought before review.');
+  const prompts: string[] = [];
+  page.on('dialog', async dialog => {
+    prompts.push(dialog.message());
+    await dialog.accept();
+  });
+  // Cards are only on the board. Follow the same request address directly from the editor.
+  await page.evaluate(() => { location.hash = '#request/notebook-task'; });
+  const peek = page.getByRole('dialog', { name: 'Request review' });
+  await expect(peek).toBeVisible();
+  await peek.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page).toHaveURL(/#workbench$/);
+  expect(prompts).toEqual([leaveText]);
+});
+
 test('unsaved text on the page still asks before leaving for History', async ({ page }) => {
   await open(page, freshMock());
   await page.getByRole('button', { name: 'Edit page', exact: true }).click();

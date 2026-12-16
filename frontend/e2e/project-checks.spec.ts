@@ -37,7 +37,7 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
   await expect(card).toBeVisible();
   if (boardCheck) await expect(card.locator('xpath=ancestor::article[1]').locator('.ticket-label .ticket-state').first()).toHaveText(boardCheck.pill);
   await card.click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 test('the operator sees the check choice on an unchecked result and saves a preset', async ({ page }, testInfo) => {

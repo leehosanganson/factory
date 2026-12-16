@@ -40,7 +40,7 @@ async function openThread(page: Page, fixture: Runtime, jobs: Job[], status = 'd
     await page.getByRole('button', { name: 'Sign in' }).click();
   }
   await page.locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 const passedCheck = { checks: [{ name: 'check-01', outcome: 'passed' }] };
@@ -261,7 +261,7 @@ const screenshotDir = process.env.FINISHED_REQUEST_SHOT_DIR;
 async function shot(page: Page, name: string) {
   if (!screenshotDir) throw new Error('FINISHED_REQUEST_SHOT_DIR is not set');
   await mkdir(screenshotDir, { recursive: true });
-  const review = page.getByRole('region', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
   for (const [label, viewport] of [['1280', { width: 1280, height: 900 }], ['390', { width: 390, height: 844 }]] as const) {
     await page.setViewportSize(viewport);
     for (const scheme of ['light', 'dark'] as const) {
@@ -396,7 +396,7 @@ const cautionShotDir = process.env.FAILED_CAUTION_SHOT_DIR ?? resolve(process.cw
 test('screenshots of an unfinished request collapsed and expanded, and a finished request', async ({ page }) => {
   await mkdir(cautionShotDir, { recursive: true });
   const fixture = await runtime();
-  const review = page.getByRole('region', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
   const widths = [['1280', { width: 1280, height: 900 }], ['390', { width: 390, height: 844 }]] as const;
   await openThread(page, fixture, [attempt('caution-failed', { status: 'failed', download: true, reply: 'The build broke.', verification: failedEvidence })], 'need_attention', 'operator');
   const disclosure = page.getByText('Show the unfinished changes', { exact: true });
@@ -412,7 +412,7 @@ test('screenshots of an unfinished request collapsed and expanded, and a finishe
   }
   const finished = await page.context().newPage();
   await openThread(finished, fixture, [attempt('caution-finished', { status: 'succeeded', download: true, reply: 'Updated the footer links.', verification: passedCheck })], 'done', 'operator');
-  const finishedReview = finished.getByRole('region', { name: 'Request review', exact: true });
+  const finishedReview = finished.getByRole('dialog', { name: 'Request review', exact: true });
   for (const [width, viewport] of widths) {
     await finished.setViewportSize(viewport);
     for (const scheme of ['light', 'dark'] as const) {

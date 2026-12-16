@@ -42,12 +42,13 @@ test.describe("@github", () => {
     await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Requests", exact: true }).click();
     const draft = await addDraft(page, task, project);
     await draft.getByRole("button", { name: "Send", exact: true }).click();
+    await page.getByRole("dialog", { name: "Request review" }).getByRole("button", { name: "Close", exact: true }).click();
 
     const finished = page.getByRole("region", { name: "Ready to review" });
     await expect(finished.getByRole("article").filter({ hasText: task })).toHaveCount(1, { timeout: 120_000 });
     await finished.getByRole("button", { name: task }).click();
 
-    const review = page.getByRole("region", { name: "Request review" });
+    const review = page.getByRole("dialog", { name: "Request review" });
     await expect(review.getByText("Created github-change.txt.")).toBeVisible();
     const pullRequest = review.getByRole("link", { name: /^Open pull request #\d+$/ });
     await expect(pullRequest).toBeVisible();

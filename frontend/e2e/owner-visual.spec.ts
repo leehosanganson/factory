@@ -33,9 +33,9 @@ for (const width of [1440, 1024, 390]) {
     await expect(page.locator('.ticket-agent')).toHaveCount(0);
     await card.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+    await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
     await expect(card).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('region', { name: 'Request review', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
     await expect(page.locator('.submitted-specification')).toContainText(task);
     await expect(page.locator('.task-reply')).toHaveText(reply);
     await expect(page.getByText('exact-content passed.', { exact: true })).toBeVisible();
@@ -60,11 +60,11 @@ for (const width of [1440, 1024, 390]) {
     await expect(releaseDiff).toBeHidden();
     await page.getByRole('button', { name: 'Send back', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`owner-${width}-action.png`) });
-    await page.getByRole('button', { name: 'Close request review' }).focus();
+    await page.getByRole('button', { name: 'Close', exact: true }).focus();
     await page.keyboard.press('Enter');
     await expect(card).toBeFocused();
     await expect(card).toHaveAttribute('aria-pressed', 'false');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toHaveCount(0);
   });
 }
