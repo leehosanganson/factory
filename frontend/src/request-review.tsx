@@ -1,6 +1,7 @@
 import { Fragment, useId, useRef, useState, type FormEvent, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
+import { TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, threadLabel, threadLane, statusWords, type Thread } from './thread-card';
 import { submittedLanes } from './thread-board';
 import { ThreadOwnerControl, ownerLabel, type Person, type OwnerFields } from './thread-owner';
@@ -37,13 +38,11 @@ export type Session = {
   csrf?: string;
   role?: 'operator' | 'submitter';
 };
-export type Job = {
+export type Job = RunDetails & {
   title?: string;
   submitter_name?: string;
   interrupted?: boolean;
-  agent?: string;
   agent_name?: string;
-  run?: { service_label: string; isolation: 'sandbox' | 'process' };
   requested_agent?: string;
   recorded_progress?: { stage: string; state: string };
   specification?: { repository: string; task: string };
@@ -107,21 +106,12 @@ function checkSummary(checks: CheckEvidence[]) {
   }).filter(Boolean).join(', ');
 }
 
-function TrustLine({ job }: { job: Job }) {
+function RequestTrustLine({ job }: { job: Job }) {
   const outcomes = job.verification?.checks ?? [];
   const checks = job.verification && checkSummary(outcomes);
   const failed = outcomes.some((check) => check.outcome === 'failed');
   const passed = outcomes.length > 0 && outcomes.every((check) => check.outcome === 'passed');
-  const location = job.run?.isolation === 'sandbox' ? 'Sandboxed on your server' : job.run?.isolation === 'process' ? 'Ran on your server' : '';
-  if (!job.agent && !job.run && !checks) return null;
-  return (
-    <p className="trust-line">
-      {job.agent && <span className="agent-byline">Done by <AgentChip name={job.agent}/></span>}
-      {job.run?.service_label && <span><Icon name="service" />{job.run.service_label}</span>}
-      {location && <span><Icon name="server" />{location}</span>}
-      {checks && <span className={failed ? 'checks-failed' : undefined}><Icon name={failed ? 'close' : passed ? 'check' : 'operations'} />{checks}</span>}
-    </p>
-  );
+  return <TrustLine job={job} checks={checks} failed={failed} passed={passed} />;
 }
 
 // Named project checks the Worker detected get plain labels. Generated check names (check-01) become "Project check 1" for everyone; operators also see the command each one ran.
@@ -940,6 +930,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
   const { threadJobs, thread, threadRepository, threadPending, sendFollowup, session, projectSource } = review;
   const cr = useChangeRequest();
   const earlier = index < threadJobs.length - 1;
+  const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
   const askForCheck =
     !earlier &&
     !thread.completed_at &&
@@ -966,7 +957,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           {job.reply_truncated && <p className="muted">Reply truncated.</p>}
         </div>
       )}
-      {(earlier || job.status === 'succeeded' || isUnfinishedJob(job)) && <TrustLine job={job} />}
+      {!showNotebookReview && (earlier || job.status === 'succeeded' || isUnfinishedJob(job)) && <RequestTrustLine job={job} />}
       {job.awaiting_answer && earlier && (
         <section className="answer-request answered" aria-label="Answer sent">
           <h3>Answer sent</h3>
@@ -1019,7 +1010,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         !!job.verification?.limitations?.some(
           (limitation) => limitation === noProjectChecksLimitation || limitation === noWebPagesLimitation,
         ) && <ProjectChecksChoice project={job.specification.repository} csrf={session.csrf || ''} />}
-      {isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && job.specification && (
+      {showNotebookReview && job.specification && (
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} />
       )}
       {(earlier || job.status !== 'succeeded') && <FolderAction job={job} review={review} />}

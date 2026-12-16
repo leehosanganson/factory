@@ -32,6 +32,51 @@ func finishedNotebookJob(t *testing.T, handler *Handler, key, notebook, task str
 	return job.ID
 }
 
+type notebookReviewManager struct {
+	restjobs.Manager
+	job restjobs.Snapshot
+}
+
+func (m notebookReviewManager) Get(id string) (restjobs.Snapshot, error) {
+	if id == m.job.ID {
+		return m.job, nil
+	}
+	return m.Manager.Get(id)
+}
+
+func TestNotebookReviewRunDetails(t *testing.T) {
+	clock := time.Now()
+	handler := notebookTestHandler(t, &clock)
+	notebookWorkerSync(handler)
+	id := finishedNotebookJob(t, handler, "result-job", "plan", "Draft the plan")
+	job, err := handler.manager.Get(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.ClaimedAgent = "private-id"
+	handler.harness.agents = map[string]*agentHarness{job.ClaimedAgent: {adapter: "claude"}}
+	job.Verification = &restjobs.VerificationEvidence{
+		Run:         &restjobs.RunSummary{Service: "anthropic", Isolation: restjobs.IsolationSandbox},
+		Limitations: []string{restjobs.LimitationNotebookChecksSkipped},
+		Reply:       "private reply",
+	}
+	manager := handler.manager
+	review := func() string {
+		t.Helper()
+		handler.manager = notebookReviewManager{manager, job}
+		response, _ := historyAnswer(t, handler, http.MethodGet, "/v1/folder/notebooks/plan/results/"+id, "", notebookResultDTO{OK: true, Data: json.RawMessage(`{"pages":[],"agent":"private-id","run":{"service":"anthropic"}}`)})
+		return strings.TrimSpace(response.Body.String())
+	}
+	if got := review(); got != `{"kept":false,"pages":[],"truncated":false,"agent":"Claude Code","run":{"service_label":"Anthropic","isolation":"sandbox"},"checks_skipped":true}` {
+		t.Fatalf("unexpected notebook review: %s", got)
+	}
+	job.Verification.Run = nil
+	job.ClaimedAgent = "unrecognized-id"
+	if got := review(); got != `{"kept":false,"pages":[],"truncated":false,"checks_skipped":true}` {
+		t.Fatalf("unexpected older review: %s", got)
+	}
+}
+
 func TestNotebookResultRoutesQueueTheirCalls(t *testing.T) {
 	clock := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
 	handler := notebookTestHandler(t, &clock)
