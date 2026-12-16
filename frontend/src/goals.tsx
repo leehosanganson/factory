@@ -244,7 +244,7 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
               <div className="goal-actions">
                 <IconButton icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
                 <button type="button" className="secondary" onClick={() => void setClosed(!detail.goal.closed)}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
-                {!confirmDelete && <IconButton icon="trash" label="Delete goal" onClick={() => setConfirmDelete(true)} />}
+                {!confirmDelete && <IconButton icon="trash" className="danger-icon" label="Delete goal" onClick={() => setConfirmDelete(true)} />}
                 {confirmDelete && <>
                   <span className="muted">Delete this goal? Its requests stay.</span>
                   <button type="button" className="danger" onClick={() => void remove()}>Yes, delete goal</button>

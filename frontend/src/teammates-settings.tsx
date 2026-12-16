@@ -266,7 +266,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
               setNotice('');
               focusAfterRender('confirm');
             }}>Reset two-step sign-in</button>}
-            <IconButton icon="trash" label="Remove" aria-disabled={busy !== ''} ref={at(`remove:${teammate.username}`)} onClick={() => {
+            <IconButton icon="trash" label={`Remove ${teammate.name}`} aria-disabled={busy !== ''} ref={at(`remove:${teammate.username}`)} onClick={() => {
               if (busy !== '') return;
               setConfirming(`remove:${teammate.username}`);
               setActionError('');

@@ -31,7 +31,7 @@ async function openHandOff(page: Page, available: boolean) {
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.evaluate(() => { window.location.hash = '#notebook/house/plan.md'; });
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Hand to an agent' });
+  const form = page.getByRole('form', { name: 'Assign to an agent' });
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
   await form.getByLabel('What should the agent do?').fill(task);
   return { form, posted };

@@ -59,11 +59,11 @@ async function openPage(page: Page) {
 
 async function openHandOff(page: Page) {
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Hand to an agent', exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true, level: 2 })).toBeVisible();
 }
 
 function form(page: Page) {
-  return page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  return page.getByRole('form', { name: 'Assign to an agent', exact: true });
 }
 
 async function openSeveral(page: Page) {

@@ -61,7 +61,7 @@ async function openHandOff(page: Page, listed: { sources: object[]; skipped: obj
   await page.evaluate(() => { window.location.hash = '#notebook/thesis/notes.md'; });
   await expect(page.getByRole('heading', { name: 'Thesis notes', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Hand to an agent', exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true, level: 2 })).toBeVisible();
 }
 
 test('the hand-off form lists the source files and sends the chosen ones with the request', async ({ page }) => {
@@ -72,7 +72,7 @@ test('the hand-off form lists the source files and sends the chosen ones with th
     return route.fulfill({ status: 201, json: { thread: { id: 'sources-thread' }, job: { id: jobID, status: 'queued', created_at: created, updated_at: created, specification: { repository: 'thesis', task } } } });
   });
   await openHandOff(page, { sources, skipped });
-  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   const picker = form.getByRole('group', { name: 'Sources (optional)' });
   await expect(picker).toContainText('names the file and the page or section for each fact');
   await expect(picker.getByRole('checkbox')).toHaveCount(4);
@@ -104,7 +104,7 @@ test('a hand-off without chosen sources sends no sources, and an empty folder sa
     return route.fulfill({ status: 201, json: { thread: { id: 'sources-thread' }, job: { id: jobID, status: 'queued', created_at: created, updated_at: created, specification: { repository: 'thesis', task } } } });
   });
   await openHandOff(page, { sources: [], skipped: [] });
-  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   const picker = form.getByRole('group', { name: 'Sources (optional)' });
   await expect(picker.getByText('No files to choose yet.', { exact: true })).toBeVisible();
   await expect(picker).toContainText(`To add files, put them in the sources folder inside this notebook's folder (${folderPath}).`);
@@ -172,7 +172,7 @@ async function openHandOffWith(page: Page, handler: (route: Route) => Promise<vo
   await page.evaluate(() => { window.location.hash = '#notebook/thesis/notes.md'; });
   await expect(page.getByRole('heading', { name: 'Thesis notes', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
-  return page.getByRole('form', { name: 'Hand to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
+  return page.getByRole('form', { name: 'Assign to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
 }
 
 const shotDir = process.env.SOURCE_UPLOAD_SHOT_DIR;
@@ -232,7 +232,7 @@ test('Add files says plainly why a file of the wrong type or with a name already
 
 test('Add files is not offered when the Worker does not take added files', async ({ page }) => {
   await openHandOff(page, { sources, skipped });
-  const picker = page.getByRole('form', { name: 'Hand to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
+  const picker = page.getByRole('form', { name: 'Assign to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
   await expect(picker.getByRole('checkbox')).toHaveCount(4);
   await expect(picker.getByLabel('Add files')).toHaveCount(0);
 });

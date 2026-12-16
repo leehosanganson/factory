@@ -288,7 +288,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
               <p>Remove {item.repository}? Queued requests for this project will be cancelled.</p>
               <div className="actions"><button type="button" className="danger" disabled={busy} onClick={() => remove(item.alias, item.repository)}>{`Yes, remove ${item.repository}`}</button><button type="button" className="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep it</button></div>
             </div>
-            : <div className="actions"><IconButton icon="trash" label={`Remove ${item.repository}`} disabled={busy} onClick={() => setConfirm({ kind: 'remove', alias: item.alias, repository: item.repository })} /></div>}
+            : <div className="actions"><IconButton icon="trash" className="danger-icon" label={`Remove ${item.repository}`} disabled={busy} onClick={() => setConfirm({ kind: 'remove', alias: item.alias, repository: item.repository })} /></div>}
         </li>)}
       </ul>
       <form className="github-form" onSubmit={add}>

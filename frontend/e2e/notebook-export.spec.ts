@@ -15,8 +15,12 @@ const shotDir = process.env.NOTEBOOK_EXPORT_SHOTS;
 const printShotDir = process.env.PRINT_SHOTS ?? resolve(process.cwd(), '..', '.local', 'print-shots');
 const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.\n\n| Item | Contractor | Cost |\n| --- | --- | --- |\n| Cabinets | Lee Joinery | $8,400 |\n';
 const created = '2026-12-10T09:00:00Z';
-const pageControl = 'Download this page (.md)';
-const wordControl = 'Download as Word (.docx)';
+const pageControl = 'Markdown (.md)';
+const wordControl = 'Word (.docx)';
+
+function downloadMenu(page: Page) {
+  return page.getByRole('button', { name: 'Download', exact: true });
+}
 const wordType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const wordBody = Buffer.from('PK\u0003\u0004 word/document.xml');
 const notebookControl = 'Download the whole notebook (.zip)';
@@ -78,12 +82,28 @@ async function openPage(page: Page) {
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByRole('button', { name: pageControl, exact: true })).toBeVisible();
+  await expect(downloadMenu(page)).toBeVisible();
 }
+
+test('Download closes on Escape and outside clicks', async ({ page }) => {
+  await openPage(page);
+  const trigger = downloadMenu(page);
+  await trigger.click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: pageControl })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.click();
+  await page.getByRole('heading', { level: 1 }).click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+});
 
 test('a page downloads as its saved Markdown file', async ({ page }) => {
   await openPage(page);
   await checkScreen(page, 'export-page', { shoot: false });
+  await downloadMenu(page).click();
   const control = page.getByRole('button', { name: pageControl, exact: true });
   const [download] = await Promise.all([page.waitForEvent('download'), control.click()]);
   expect(download.suggestedFilename()).toBe('plan.md');
@@ -96,6 +116,7 @@ test('a page downloads as its saved Markdown file', async ({ page }) => {
 test('a page downloads as a Word file named after its title, and the button is hidden while editing', async ({ page }) => {
   await openPage(page);
   await checkScreen(page, 'export-word', { shoot: false });
+  await downloadMenu(page).click();
   const control = page.getByRole('button', { name: wordControl, exact: true });
   const [request, download] = await Promise.all([
     page.waitForRequest((req) => new URL(req.url()).pathname === '/ui/api/v1/folder/notebooks/house-plan/download/plan.docx'),
@@ -105,15 +126,17 @@ test('a page downloads as a Word file named after its title, and the button is h
   expect(request.method()).toBe('GET');
   expect(download.suggestedFilename()).toBe('Renovation plan.docx');
   expect(await readFile(await download.path())).toEqual(wordBody);
+  await downloadMenu(page).click();
   await expect(control).toBeEnabled();
   const box = await control.boundingBox();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
 
   await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await expect(page.getByLabel('Page text')).toBeVisible();
-  await expect(page.getByRole('button', { name: wordControl, exact: true })).toHaveCount(0);
+  await expect(downloadMenu(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByRole('button', { name: wordControl, exact: true })).toBeVisible();
+  await downloadMenu(page).click();
+  await expect(control).toBeVisible();
 });
 
 test('a Word file that cannot be made shows the Factory message and saves nothing', async ({ page }) => {
@@ -124,8 +147,10 @@ test('a Word file that cannot be made shows the Factory message and saves nothin
   }));
   let saved = false;
   page.on('download', () => { saved = true; });
+  await downloadMenu(page).click();
   await page.getByRole('button', { name: wordControl, exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('This page is too large to download as a Word file.');
+  await downloadMenu(page).click();
   await expect(page.getByRole('button', { name: wordControl, exact: true })).toBeEnabled();
   expect(saved).toBe(false);
 });

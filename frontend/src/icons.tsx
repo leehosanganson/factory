@@ -1,4 +1,4 @@
-import type { ComponentProps, SyntheticEvent } from 'react';
+import type { ComponentProps, HTMLAttributes, SyntheticEvent } from 'react';
 
 const pages = {
   workbench: 'M3 4h18v16H3z M9 4v16 M15 4v16',
@@ -24,7 +24,8 @@ const icons = {
   next: 'M9 5l7 7-7 7',
   more: 'M5 12h.5 M12 12h.5 M19 12h.5',
   download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
-  word: 'M5 3h10l4 4v14H5z M8 10l2 6 2-4 2 4 2-6',
+  repeat: 'M3 11V8a2 2 0 0 1 2-2h15l-3-3 M20 6l-3 3 M21 13v3a2 2 0 0 1-2 2H4l3 3 M4 18l3-3',
+  checkCircle: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12l3 3 5-6',
   print: 'M6 8V3h12v5 M6 17H3V8h18v9h-3 M6 14h12v7H6z M17 11h1',
   external: 'M14 3h7v7 M21 3L10 14 M10 5H4v15h15v-6',
   reply: 'M9 5l-6 6 6 6 M3 11h10q8 0 8 8',
@@ -55,18 +56,25 @@ function placeHint({ currentTarget }: SyntheticEvent<HTMLElement>) {
   hint.classList.toggle('above', rect.bottom + hint.offsetHeight + 8 > window.innerHeight);
 }
 
-function actionProps(label: string, className = '') {
-  return { className: `icon-action ${className}`.trim(), 'aria-label': label, title: label, onMouseEnter: placeHint, onFocus: placeHint };
+function withHint<E extends SyntheticEvent<HTMLElement>>(handler?: (event: E) => void) {
+  return (event: E) => {
+    placeHint(event);
+    handler?.(event);
+  };
+}
+
+function actionProps<T extends HTMLElement>(label: string, { className = '', onMouseEnter, onFocus }: HTMLAttributes<T>) {
+  return { className: `icon-action ${className}`.trim(), 'aria-label': label, onMouseEnter: withHint(onMouseEnter), onFocus: withHint(onFocus) };
 }
 
 function ActionIcon({ icon, label }: Action) {
   return <><Icon name={icon} /><span className="icon-hint" aria-hidden="true">{label}</span></>;
 }
 
-export function IconButton({ icon, label, className, children, ...props }: Action & ComponentProps<'button'>) {
-  return <button {...props} type="button" {...actionProps(label, className)}><ActionIcon icon={icon} label={label} />{children}</button>;
+export function IconButton({ icon, label, children, ...props }: Action & ComponentProps<'button'>) {
+  return <button {...props} type="button" {...actionProps(label, props)}><ActionIcon icon={icon} label={label} />{children}</button>;
 }
 
-export function IconLink({ icon, label, className, ...props }: Action & ComponentProps<'a'>) {
-  return <a {...props} {...actionProps(label, className)}><ActionIcon icon={icon} label={label} /></a>;
+export function IconLink({ icon, label, ...props }: Action & ComponentProps<'a'>) {
+  return <a {...props} {...actionProps(label, props)}><ActionIcon icon={icon} label={label} /></a>;
 }

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { Runtime } from './runtime.js';
 
@@ -28,6 +28,17 @@ async function checkControls(page: Page, size: number) {
   }
 }
 
+async function checkFocusHint(page: Page, control: Locator, name: string) {
+  await expect(control).toHaveAccessibleName(name);
+  await control.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(control).toBeFocused();
+  const hint = control.locator('.icon-hint');
+  await expect(hint).toBeVisible();
+  await expect(hint).toHaveText(name);
+}
+
 for (const width of [390, 1280]) {
   test(`named controls and icon targets at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -37,8 +48,9 @@ for (const width of [390, 1280]) {
     await page.locator('[data-thread-id="menu"]').click();
     await expect(page.getByRole('button', { name: 'Send back' })).toBeVisible();
     await checkControls(page, size);
+    await checkFocusHint(page, page.locator('.peek-actions a'), 'Open full page');
     await page.evaluate(() => { location.hash = '#notebook/cafe/plan.md'; });
-    await expect(page.getByRole('button', { name: 'Edit page' })).toBeVisible();
+    await checkFocusHint(page, page.getByRole('button', { name: 'Edit page', exact: true }), 'Edit page');
     await checkControls(page, size);
     await page.evaluate(() => { location.hash = '#harness'; });
     await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
@@ -56,12 +68,7 @@ test('Refresh shows the same hint on hover and keyboard focus', async ({ page })
   await expect(hint).toHaveText('Refresh');
   await page.mouse.move(0, 0);
   await expect(hint).toBeHidden();
-  await refresh.focus();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Shift+Tab');
-  await expect(refresh).toBeFocused();
-  await expect(hint).toBeVisible();
-  await expect(hint).toHaveText('Refresh');
+  await checkFocusHint(page, refresh, 'Refresh');
 });
 
 test('Escape closes draft actions and returns focus to More', async ({ page }) => {

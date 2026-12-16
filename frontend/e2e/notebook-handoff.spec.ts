@@ -96,7 +96,7 @@ test('a teammate can open Notebooks, edit and save a page, then hand it to an ag
 async function openHandOff(page: Page) {
   await cropScreen(page, page.locator('.page-tools'), 'hand-to-agent', { dark: true });
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Hand to an agent', exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true, level: 2 })).toBeVisible();
 }
 
 test('the hand-off form explains what the agent may read and what is sent, and sends one job to this notebook', async ({ page }) => {
@@ -104,7 +104,7 @@ test('the hand-off form explains what the agent may read and what is sent, and s
   await mockJobs(page, posted);
   await openPage(page);
   await openHandOff(page);
-  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   await expect(form.getByLabel('What should the agent do?')).toBeVisible();
   const help = page.locator('#hand-off-help');
   for (const sentence of helpSentences) await expect(help).toContainText(sentence);
@@ -134,7 +134,7 @@ test('the Compare options quick start fills an empty hand-off box, and sends not
   await mockJobs(page, posted);
   await openPage(page);
   await openHandOff(page);
-  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   const box = form.getByLabel('What should the agent do?');
   await form.getByRole('button', { name: 'Compare options', exact: true }).click();
   await expect(box).toHaveValue(compareInstruction);
@@ -147,7 +147,7 @@ test('the Compare options quick start is disabled while the hand-off box has tex
   await mockJobs(page, []);
   await openPage(page);
   await openHandOff(page);
-  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   const box = form.getByLabel('What should the agent do?');
   await box.fill(task);
   const quick = form.getByRole('button', { name: 'Compare options', exact: true });
@@ -324,7 +324,7 @@ test('a finished hand-off takes more instructions in the same thread, and the fo
   }));
   await openPage(page);
   await openHandOff(page);
-  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   await form.getByLabel('What should the agent do?').fill(task);
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });

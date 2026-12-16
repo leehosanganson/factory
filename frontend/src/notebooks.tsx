@@ -1159,7 +1159,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   return (
     <section className="hand-off" aria-labelledby="hand-off-title">
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
-        <h2 id="hand-off-title">{highlight ? 'Hand this to an agent' : 'Hand to an agent'}</h2>
+        <h2 id="hand-off-title">{highlight ? 'Hand this to an agent' : 'Assign to an agent'}</h2>
         <p className="muted">{highlight ? `Part of ${title}.` : `Started from ${title}.`}</p>
         <p className="muted">{notebookPrivacyWords}</p>
         {highlight && (
@@ -1279,6 +1279,29 @@ function HandStatus({ initial, quote, csrf, name, threadID }: { initial: JobStat
       )}
     </section>
   );
+}
+
+function PageDownload({ markdown, word, wordBusy }: { markdown: () => void; word: () => void; wordBusy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  return <div className="page-download" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }} onKeyDown={event => {
+    if (open && event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    }
+  }}>
+    <IconButton icon="download" label="Download" ref={trigger} aria-expanded={open} onClick={() => setOpen(!open)} />
+    {open && <div className="download-options">
+      <button type="button" onClick={() => { close(); markdown(); }}>Markdown (.md)</button>
+      <button type="button" disabled={wordBusy} onClick={() => { close(); word(); }}>{wordBusy ? 'Preparing the Word file…' : 'Word (.docx)'}</button>
+    </div>}
+  </div>;
 }
 
 // NotebookPage shows one page rendered from Markdown, and edits it in a textarea.
@@ -1632,8 +1655,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           <div className="actions page-tools">
             <IconButton icon="edit" label="Edit page" onClick={startEditing} disabled={handing} />
             <IconLink icon="history" label="History" href={historyHref(name, file)} />
-            <IconButton icon="download" label="Download this page (.md)" onClick={() => { if (loaded) saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file); }} />
-            <IconButton icon="word" label={wordBusy ? 'Preparing the Word file…' : 'Download as Word (.docx)'} disabled={wordBusy} onClick={() => void downloadWord()} />
+            <PageDownload word={downloadWord} wordBusy={wordBusy} markdown={() => { if (loaded) saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file); }} />
             <IconButton icon="copy" label="Copy formatted text" onClick={() => void copyPage()} />
             <IconButton icon="print" label="Print or save as PDF" onClick={() => window.print()} />
             <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}><Icon name="assign" />Assign</button>

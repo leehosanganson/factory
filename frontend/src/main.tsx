@@ -1638,7 +1638,7 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
           </button>
         )}
         {schedule.status !== 'removed' && (
-          <IconButton icon="trash" label="Remove" disabled={busy}
+          <IconButton icon="trash" label={`Remove schedule ${describeCron(schedule.cron)}`} disabled={busy}
             onClick={() => {
               if (window.confirm('Remove this schedule? Requests it already started are not changed.')) void mutate('remove');
             }}

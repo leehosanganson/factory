@@ -206,7 +206,7 @@ test('clearing the selection returns the form to a whole-page hand-off, and the 
   await selectText(page, highlighted);
   await action(page).click();
   await selectionForm(page).getByRole('button', { name: 'Clear the selection', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Hand to an agent', exact: true });
+  const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   await expect(form.getByLabel('What should the agent do?')).toBeFocused();
   await expect(form.locator('blockquote')).toHaveCount(0);
   await expect(page.locator('#hand-off-help')).toContainText('The agent may read the whole notebook.');

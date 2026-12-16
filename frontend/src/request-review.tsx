@@ -974,7 +974,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
             disabled={threadPending}
             onClick={() => void sendFollowup({ repository: threadRepository, task: checkRequestTask })}
           >
-            Ask Factory to check this work
+            <Icon name="checkCircle" />Ask Factory to check this work
           </button>
         </p>
       )}
@@ -1065,7 +1065,7 @@ function OwnerReview(review: OwnerProps) {
                 className="secondary"
                 onClick={() => repeatOnSchedule(job.specification!.repository, (threadJobs[0].specification ?? job.specification!).task)}
               >
-                Repeat on a schedule
+                <Icon name="repeat" />Repeat on a schedule
               </button>
             </p>
           )}
