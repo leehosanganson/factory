@@ -7,7 +7,7 @@ ARG CODEX_VERSION=0.175.0
 ARG OPENCODE_VERSION=1.19.6
 ARG GEMINI_CLI_VERSION=0.73.0
 
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
@@ -26,7 +26,7 @@ USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/factory", "server", "--config", "/etc/factory/server.json"]
 
-FROM alpine:3.22 AS worker
+FROM alpine:3.25 AS worker
 RUN apk add --no-cache git && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory
 COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=worker
@@ -38,7 +38,7 @@ ENTRYPOINT ["/factory", "worker", "--config", "/etc/factory/worker.json"]
 # settings are root-owned here, outside /etc/factory (which Compose mounts over), so the CLI loads
 # them and a repository cannot override them. The Docker CLI starts per-job sandboxes
 # when the sandbox overlay mounts the host's Docker socket.
-FROM node:24-alpine AS agent-worker
+FROM node:26-alpine AS agent-worker
 ARG PI_VERSION
 ARG CLAUDE_CODE_VERSION
 ARG CODEX_VERSION
@@ -54,7 +54,7 @@ USER 65532:65532
 
 # The per-job sandbox images carry the sandbox helper. A remote worker uses
 # them when its sandbox is enabled; see docs/roadmap/docker-sandbox-execution.md.
-FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS sandbox-helper-build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS sandbox-helper-build
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src
@@ -75,7 +75,7 @@ ENTRYPOINT ["/factory-sandbox-helper"]
 # At run time the root filesystem is read-only and only the /work tmpfs is
 # writable, so HOME is under /work and /tmp points there. tini is the first
 # process; the helper itself stops what agents and checks leave running.
-FROM node:24-alpine AS sandbox-agent
+FROM node:26-alpine AS sandbox-agent
 ARG PI_VERSION
 ARG CLAUDE_CODE_VERSION
 ARG CODEX_VERSION
@@ -91,14 +91,14 @@ ENV HOME=/work/home
 USER 65532:65532
 ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/factory-sandbox-helper", "--harness=agent"]
 
-FROM node:24-alpine AS frontend-build
+FROM node:26-alpine AS frontend-build
 WORKDIR /app
 COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
 RUN FACTORY_ASSET_OUT_DIR=/out npm run build
 
-FROM caddy:2.10-alpine AS web
+FROM caddy:2.11-alpine AS web
 COPY scripts/web-service.Caddyfile /etc/caddy/Caddyfile
 COPY scripts/web-service.public.Caddyfile /etc/caddy/public.Caddyfile
 COPY --from=frontend-build /out/ /srv/factory/

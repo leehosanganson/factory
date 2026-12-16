@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
 # The fake GitHub for the end-to-end suite. It is never part of the product image.
-FROM golang:1.26.12-alpine AS build
+FROM golang:1.27.5-alpine AS build
 WORKDIR /src
 COPY main.go ./
 RUN CGO_ENABLED=0 go build -trimpath -o /out/fake-github main.go
 
-FROM alpine:3.22
+FROM alpine:3.25
 # git http-backend serves the seeded repository; Alpine ships it in the git-daemon package.
 RUN apk add --no-cache git git-daemon && addgroup -S -g 65532 fake && adduser -S -D -H -u 65532 -G fake fake \
     && mkdir -p /srv/fake-github && chown 65532:65532 /srv/fake-github
