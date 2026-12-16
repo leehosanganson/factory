@@ -40,6 +40,26 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: .github/workflows/check-commit-attribution.sh "$BASE_SHA" "$HEAD_SHA"
 
+  dependency-vulnerabilities:
+    name: Dependency vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+
+      - name: Scan Go and npm dependencies
+        run: make vulncheck
+
   linux-build:
     name: Linux build, test, and vet
     runs-on: ubuntu-latest
@@ -214,6 +234,7 @@ jobs:
     needs:
       - classify
       - commit-attribution
+      - dependency-vulnerabilities
       - linux-build
       - container-image
       - postgres-store-integration
@@ -228,6 +249,7 @@ jobs:
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           RUN_FULL: ${{ needs.classify.outputs.run_full }}
           ATTRIBUTION_RESULT: ${{ needs.commit-attribution.result }}
+          VULNERABILITY_RESULT: ${{ needs.dependency-vulnerabilities.result }}
           BUILD_RESULT: ${{ needs.linux-build.result }}
           IMAGE_RESULT: ${{ needs.container-image.result }}
           POSTGRES_RESULT: ${{ needs.postgres-store-integration.result }}

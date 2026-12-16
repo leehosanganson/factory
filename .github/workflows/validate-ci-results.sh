@@ -4,6 +4,7 @@ set -euo pipefail
 : "${CLASSIFY_RESULT:?CLASSIFY_RESULT is required}"
 : "${RUN_FULL:?RUN_FULL is required}"
 : "${ATTRIBUTION_RESULT:?ATTRIBUTION_RESULT is required}"
+: "${VULNERABILITY_RESULT:?VULNERABILITY_RESULT is required}"
 : "${BUILD_RESULT:?BUILD_RESULT is required}"
 : "${IMAGE_RESULT:?IMAGE_RESULT is required}"
 : "${POSTGRES_RESULT:?POSTGRES_RESULT is required}"
@@ -12,6 +13,7 @@ set -euo pipefail
 
 test "$CLASSIFY_RESULT" = success
 test "$ATTRIBUTION_RESULT" = success
+test "$VULNERABILITY_RESULT" = success
 case $RUN_FULL in true|false) ;; *) exit 1 ;; esac
 
 if [[ $RUN_FULL == false ]]; then

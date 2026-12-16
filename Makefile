@@ -1,4 +1,4 @@
-.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage fmt vet test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
+.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage fmt vet vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
 build:
 	mkdir -p bin
@@ -313,6 +313,13 @@ fmt:
 vet:
 	go vet ./...
 
+# govulncheck is the Go team's scanner (BSD-3); it reports only vulnerabilities the code can reach.
+GOVULNCHECK_VERSION ?= v1.11.0
+vulncheck:
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	cd frontend && npm audit --audit-level=high
+	cd e2e && npm audit --audit-level=high
+
 # Override the name for parallel test runs. No application volumes are mounted.
 POSTGRES_TEST_CONTAINER ?= factory-postgres-test
 
@@ -383,6 +390,7 @@ help:
 		test-sandbox-docker 'Run the Docker sandbox integration tests against the sandbox images' \
 		fmt 'Format Go source files' \
 		vet 'Run go vet' \
+		vulncheck 'Scan Go and npm dependencies for known vulnerabilities (govulncheck and npm audit)' \
 		test-postgres-up 'Start the disposable PostgreSQL 18 test service' \
 		test-postgres 'Run PostgreSQL integration tests and remove the disposable container' \
 		test-postgres-down 'Stop the PostgreSQL 18 test service' \

@@ -21,7 +21,7 @@ Use this title format:
 
 `type(slice): description #PRNUM`
 
-For example: `feat(rest-client): support job cancellation #123`. Use a Conventional Commit type (such as `feat`, `fix`, `docs`, but not `test` because tests should be a integral part of any PRs), name the affected feature slice in parentheses, write a concise description, and include the relevant pull request number in the `#PRNUM` position when available.
+For example: `feat(rest-client): support job cancellation #123`. Use one of these Conventional Commit types: `feat`, `fix`, `docs`, `refactor`, `perf`, `build`, `ci`, `chore`, `style` or `revert` (not `test`, because tests should be an integral part of every PR), optionally followed by `!` for a breaking change. Name the affected feature slice in lower case in parentheses, write a concise description, and end with this pull request's own number. GitHub gives the number only when the pull request opens, so edit the title to add it right after opening.
 
 Describe the pull request with these sections:
 
@@ -32,6 +32,12 @@ Describe the pull request with these sections:
 - **End-to-end test evidence** — record relevant end-to-end tests performed and their results. If none apply or could be run, say so and explain briefly; do not claim tests that were not run.
 
 Keep each pull request scoped and reviewable; split unrelated work into separate pull requests where practical.
+
+The **Pull request format** check tests this title and these section headings (at any Markdown heading level) on every pull request. It fails until the title ends with the number, and runs again when the title or description is edited. Both **Pull request format** and **CI result** are required checks for merging into `main`. Dependabot pull requests need only a `type(slice): description` title.
+
+## Dependency vulnerabilities
+
+Run `make vulncheck` before changing dependencies or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) (vulnerabilities your Go code can reach) and `npm audit --audit-level=high` for `frontend/` and `e2e/`. CI runs the same target in **Dependency vulnerabilities**, and **CI result** must pass before a pull request can merge into `main`. Dependabot proposes weekly updates for Go modules, npm packages, GitHub Actions and Docker base images.
 
 ## Commit attribution
 
