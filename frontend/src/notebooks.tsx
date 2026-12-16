@@ -47,7 +47,10 @@ const staleRestoreMessage = 'This page changed since you opened its History. Rel
 const restoredNotice = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
 const handFailure = "Factory couldn't send this to an agent. Try again.";
 const downloadFailure = "Factory couldn't prepare this download. Try again.";
-const handHelp = (highlight: boolean, service = 'the AI service') => `The agent may read the whole notebook. ${highlight ? 'The highlighted words, your' : 'Your'} request and the notebook text are sent to ${service}. The agent's result comes back for you to review before anything is kept.`;
+function handHelp(highlight: boolean, files: boolean, service = 'the AI service') {
+  const request = highlight ? 'The highlighted words, your request' : 'Your request';
+  return `${request}${files ? ', the notebook text and the chosen files' : ' and the notebook text'} are sent to ${service}.`;
+}
 const jobWords: Record<string, string> = {
   queued: 'Waiting for an agent to pick it up.',
   running: 'The agent is working on it.',
@@ -928,7 +931,8 @@ type SourceListing = { sources: NotebookSource[]; skipped: SkippedSource[]; trun
 // maxSources matches the most sources one hand-off may name, and maxListedSources the most entries a list looks at.
 const maxSources = 10;
 const maxListedSources = 200;
-const sourcesHelp = (service = 'the AI service') => `The agent reads the files you choose and names the file and the page or section for each fact it takes from them. Chosen files are sent to ${service} with your request.`;
+const sourcesHelp = 'The agent reads the files you choose and names the file and the page or section for each fact it takes from them.';
+const searchPrivacy = 'Your request text is sent to the search service.';
 const sourcesKinds = `PDF, Word (.docx), text, Markdown or CSV, up to 20 MB each, ${maxSources} per hand-off.`;
 const sourcesFailure = "Factory couldn't list this notebook's source files. You can still send the request without them.";
 
@@ -981,7 +985,7 @@ function sizeWords(bytes: number): string {
 // SourcePicker lists the files in the notebook's sources folder, so the person can choose which ones the agent uses and cites.
 // It says where the folder is, which files work, and why each file that can't be used is left out.
 // When the Worker takes added files, Add files sends chosen files to the folder one at a time and says how each one went.
-function SourcePicker({ csrf, name, picked, onPick, disabled, serviceLabel }: { serviceLabel?: string; csrf: string; name: string; picked: string[]; onPick: (files: string[]) => void; disabled: boolean }) {
+function SourcePicker({ csrf, name, picked, onPick, disabled, web, onWeb }: { web: boolean; onWeb: (checked: boolean) => void; csrf: string; name: string; picked: string[]; onPick: (files: string[]) => void; disabled: boolean }) {
   const [listing, setListing] = useState<SourceListing>();
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
@@ -1020,7 +1024,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, serviceLabel }: { 
   return (
     <fieldset className="hand-sources" aria-describedby="hand-sources-help">
       <legend>Sources (optional)</legend>
-      <p id="hand-sources-help" className="muted">{sourcesHelp(serviceLabel)}</p>
+      <p id="hand-sources-help" className="muted">{sourcesHelp}</p>
       {failed && <p className="muted">{sourcesFailure}</p>}
       {listing && !listing.uploads && <p className="muted">{where}</p>}
       {listing && <p className="muted">{sourcesKinds}</p>}
@@ -1069,10 +1073,10 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, serviceLabel }: { 
       {listing?.web_research && (
         <>
           <label className="hand-source">
-            <input type="checkbox" name="web_research" disabled={disabled} aria-describedby="web-research-help" />
+            <input type="checkbox" name="web_research" checked={web} onChange={(event) => onWeb(event.target.checked)} disabled={disabled} aria-describedby={web ? 'web-research-help search-privacy' : 'web-research-help'} />
             <span className="hand-source-name">Also search the web</span>
           </label>
-          <p id="web-research-help" className="muted">Factory searches the web for your request and adds the pages it finds as sources. Your request text is sent to the search service.</p>
+          <p id="web-research-help" className="muted">Factory searches the web for your request and adds the pages it finds as sources.{!web && ' ' + searchPrivacy}</p>
         </>
       )}
       {full && <p className="muted">You can choose up to {maxSources} sources.</p>}
@@ -1092,11 +1096,10 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, serviceLabel }: { 
 // HandToAgent asks for one job on this notebook. Its text stays in the page until it is sent or the person cancels.
 // With a highlight, the form is in selection mode: the highlighted words are shown read-only and the request
 // names them. Without one, the form asks for work on the whole page.
-function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSent, highlight, setup }: {
+function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, highlight, setup }: {
   csrf: string;
   setup: HandSetup;
   name: string;
-  title: string;
   text: string;
   onText: (value: string) => void;
   onCancel: () => void;
@@ -1107,6 +1110,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sources, setSources] = useState<string[]>([]);
+  const [web, setWeb] = useState(false);
   const [selectedAgent, setSelectedAgent] = useState('');
   const serviceLabel = handService(setup.agents, selectedAgent);
   // The key stays the same while the same request is retried, so a send whose reply was lost does not
@@ -1121,7 +1125,11 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
     if (!several && returnFocus.current) askButton.current?.focus();
     returnFocus.current = false;
   }, [several]);
+  useEffect(() => {
+    if (!highlight && window.matchMedia('(max-width: 640px)').matches) area.current?.form?.scrollIntoView({ block: 'start' });
+  }, []);
   const hadHighlight = useRef(highlight !== null);
+  const sourceSummary = [sources.length || '', web ? 'web' : ''].filter(Boolean).join(' + ');
   const hint = text.trim() === '' ? 'hand-off-hint' : undefined;
   const described = [hint && 'hand-off-hint', setup.blocked && 'hand-off-setup-reason'].filter(Boolean).join(' ') || undefined;
   const instruction = text.trim();
@@ -1171,8 +1179,6 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
     <section className="hand-off" aria-labelledby="hand-off-title">
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
         <h2 id="hand-off-title">{highlight ? 'Hand this to an agent' : 'Assign to an agent'}</h2>
-        <p className="muted">{highlight ? `Part of ${title}.` : `Started from ${title}.`}</p>
-        <p className="muted">{notebookPrivacyWords(serviceLabel)}</p>
         {highlight && (
           <div className="hand-excerpt">
             <p id="hand-excerpt-label" className="muted">Highlighted words</p>
@@ -1182,29 +1188,32 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
         )}
         <AgentField id="hand-off-agent" agents={setup.agents} value={selectedAgent} onChange={setSelectedAgent} disabled={busy}/>
         <label htmlFor="hand-off-task">{highlight ? 'What should the agent do with this part?' : 'What should the agent do?'}</label>
-        <textarea id="hand-off-task" ref={area} className="page-textarea" rows={5} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
-        <p id="hand-off-help" className="muted">{handHelp(!!highlight, serviceLabel)}</p>
+        <textarea id="hand-off-task" ref={area} className="page-textarea" rows={3} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
+        <p id="hand-off-help" className="muted" aria-live="polite">{handHelp(!!highlight, sources.length > 0, serviceLabel)}{web && <span id="search-privacy"> {searchPrivacy}</span>}</p>
+        {hint && <p id="hand-off-hint" className="sr-only">Describe the work first.</p>}
+        {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
+        {error && <p role="alert" className="notebook-error">{error}</p>}
+        <div className="actions">
+          <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-describedby={described}>{busy ? 'Sending…' : 'Send to the agent'}</button>
+          <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+          {highlight && <button type="button" className="quiet" onClick={onClear} disabled={busy}>Clear the selection</button>}
+        </div>
+        <details className="hand-options">
+          <summary><Icon name="plus" />Add sources{sourceSummary && ' (' + sourceSummary + ')'}</summary>
+          <SourcePicker web={web} onWeb={setWeb} csrf={csrf} name={name} picked={sources} onPick={setSources} disabled={busy} />
+        </details>
         {!highlight && (
           <div className="hand-quick">
             {/* Filling the box disables this button, so focus moves to the box to keep the keyboard in place. */}
-            <button type="button" className="secondary" onClick={() => { onText(compareInstruction); area.current?.focus(); }} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Compare options</button>
+            <button type="button" className="quiet" onClick={() => { onText(compareInstruction); area.current?.focus(); }} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Compare options</button>
             {/* The list replaces this button while it is open, so the button does not look unavailable beside it. */}
-            {!several && <button ref={askButton} type="button" className="secondary" onClick={() => setSeveral(true)} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Ask several questions</button>}
+            {!several && <button ref={askButton} type="button" className="quiet" onClick={() => setSeveral(true)} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Ask several questions</button>}
             {text.trim() !== '' && <p id="hand-quick-hint" className="muted">Clear the box first to use this.</p>}
           </div>
         )}
         {!highlight && several && (
           <SeveralQuestions boxText={text} onUse={(instruction) => { onText(instruction); setSeveral(false); area.current?.focus(); }} onStop={() => { returnFocus.current = true; setSeveral(false); }} />
         )}
-        <SourcePicker serviceLabel={serviceLabel} csrf={csrf} name={name} picked={sources} onPick={setSources} disabled={busy} />
-        {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
-        {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
-        {error && <p role="alert" className="notebook-error">{error}</p>}
-        <div className="actions">
-          <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-describedby={described}>{busy ? 'Sending…' : 'Send to the agent'}</button>
-          {highlight && <button type="button" className="quiet" onClick={onClear} disabled={busy}>Clear the selection</button>}
-          <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
-        </div>
       </form>
       {setup.blocked && <DraftSetup role={setup.role} csrf={csrf} onReady={setup.refresh} kept="Your text stays here." />}
     </section>
@@ -1695,7 +1704,6 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
             <HandToAgent
               csrf={csrf}
               name={name}
-              title={loaded.page.title || file}
               text={handText}
               onText={setHandText}
               onCancel={cancelHanding}
@@ -2054,8 +2062,10 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   }, [askable, threadID, name, jobID]);
   // The field takes focus when the form opens, so a keyboard user can start typing at once.
   useEffect(() => {
-    if (askOpen) changesField.current?.focus();
-  }, [askOpen]);
+    if (!askOpen) return;
+    changesField.current?.focus();
+    if (standalone && window.matchMedia('(max-width: 640px)').matches) changesField.current?.form?.scrollIntoView({ block: 'nearest' });
+  }, [askOpen, standalone]);
 
   useEffect(() => {
     let active = true;
@@ -2083,10 +2093,13 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const cancelledFrom = useRef('');
   const cancel = () => { cancelledFrom.current = pending; setPending(''); };
   useEffect(() => {
-    if (pending) sectionRef.current?.querySelector<HTMLElement>('[data-confirm]')?.focus();
-    else if (cancelledFrom.current) sectionRef.current?.querySelector<HTMLElement>(`[data-action="${cancelledFrom.current}"]`)?.focus();
+    if (pending) {
+      const confirm = sectionRef.current?.querySelector<HTMLElement>('[data-confirm]');
+      confirm?.focus();
+      if (standalone && window.matchMedia('(max-width: 640px)').matches) confirm?.closest('.review-confirm')?.scrollIntoView({ block: 'nearest' });
+    } else if (cancelledFrom.current) sectionRef.current?.querySelector<HTMLElement>(`[data-action="${cancelledFrom.current}"]`)?.focus();
     cancelledFrom.current = '';
-  }, [pending]);
+  }, [pending, standalone]);
   useEffect(() => {
     if (settled) (sectionRef.current?.querySelector<HTMLElement>('[role="alert"][data-outcome]') ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]'))?.focus();
   }, [settled]);
@@ -2384,10 +2397,10 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         <>
           {kept && <p className="muted review-restore-help">{reviewRestoreHelp}</p>}
           <div className="review-actions actions">
-            {!kept && !released && !clash && !elsewhere && !keepSome && !keepNone && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy}>Keep these changes</button>}
+            {!kept && !released && !clash && !elsewhere && !keepSome && !keepNone && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy} aria-label="Keep these changes">Keep<span> these changes</span></button>}
             {!kept && !released && !clash && !elsewhere && keepSome && <button type="button" data-action="keep-rest" onClick={() => setPending('keep-rest')} disabled={busy}>Keep the {pageCount(keepablePages.length)} that can be kept</button>}
             {!kept && !released && clash && !elsewhere && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
-            {!kept && <button type="button" className={keepNone && !clash && !elsewhere && !released ? undefined : 'secondary'} data-action="discard" onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>}
+            {!kept && <button type="button" className={keepNone && !clash && !elsewhere && !released ? undefined : 'secondary'} data-action="discard" onClick={() => setPending('discard')} disabled={busy} aria-label="Discard these changes">Discard<span> these changes</span></button>}
             {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
             {askable && askThread && <button type="button" className="secondary" data-action="ask" ref={askButton} aria-expanded={askOpen} onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Ask for changes</button>}
           </div>

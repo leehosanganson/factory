@@ -170,7 +170,7 @@ test('when the notebook list cannot load, no choice is offered and the setup blo
   await expect(page.getByRole('region', setupTitle)).toBeVisible();
 });
 
-test('a notebook says where its text goes, on the notebook and its hand-off form', async ({ page }) => {
+test('the notebook overview explains storage and the hand-off form names what goes to the AI service', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
   await page.getByRole('link', { name: 'Notebooks', exact: true }).first().click();
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
@@ -180,7 +180,7 @@ test('a notebook says where its text goes, on the notebook and its hand-off form
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign' }).click();
   await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true })).toBeVisible();
-  await expect(page.locator('.hand-off').getByText(privacyLine)).toBeVisible();
+  await expect(page.locator('.hand-off').getByText('Your request and the notebook text are sent to the AI service.', { exact: true })).toBeVisible();
 });
 
 // captureStates saves the top of the page with the choice, at both widths, and the notebook privacy line in one colour
