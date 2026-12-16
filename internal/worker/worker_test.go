@@ -140,7 +140,13 @@ func TestCoordinatorAppliesConfiguredIdentityToDefaultLocalClaim(t *testing.T) {
 }
 
 func TestCoordinatorPassesClaimHandleToAttemptAwareExecutor(t *testing.T) {
-	manager := newTestManager(t, 1, 1)
+	manager, err := restjobs.NewManager(restjobs.Config{
+		QueueCapacity: 1, MaxConcurrentJobs: 1, MaxRecords: 1, MaxEventsPerJob: 16,
+		LocalHarness: restjobs.HarnessSelection{Provider: "anthropic"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	job := admit(t, manager, "attempt-aware")
 	executor := &attemptAwareExecutor{manager: manager}
 	coordinator, err := New(lifecycleOnlyStore{manager: manager}, executor, CoordinatorConfig{Workers: 1})
@@ -155,7 +161,7 @@ func TestCoordinatorPassesClaimHandleToAttemptAwareExecutor(t *testing.T) {
 		}
 	}()
 	result := waitForStatus(t, manager, job.ID, restjobs.StatusSucceeded)
-	if executor.attempt.JobID != job.ID || result.Status != restjobs.StatusSucceeded {
+	if executor.attempt.JobID != job.ID || executor.attempt.ProcessRun().Service != "anthropic" || result.Status != restjobs.StatusSucceeded {
 		t.Fatalf("execution attempt=%+v result=%+v", executor.attempt, result)
 	}
 	history, err := manager.History(job.ID)

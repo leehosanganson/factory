@@ -179,9 +179,10 @@ var (
 	githubIssueRepoPattern  = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 )
 
-// Config contains operator-selected process-local capacity and payload bounds.
+// Config contains the process-local harness selection, capacity and payload bounds.
 // Zero MaxRecords, MaxEventsPerJob, MaxTaskBytes, and RegistryBytes use bounded defaults.
 type Config struct {
+	LocalHarness      HarnessSelection
 	QueueCapacity     int
 	MaxConcurrentJobs int
 	MaxRecords        int
@@ -304,9 +305,20 @@ type ChangedFile struct {
 	PreviewTruncated bool   `json:"preview_truncated,omitempty"`
 }
 
-// VerificationEvidence carries check results, an optional private task reply, and
-// the bounded list of files the attempt changed.
+// RunSummary records the execution mode and the Controller's choice of AI service.
+type RunSummary struct {
+	Service   string `json:"service"`
+	Isolation string `json:"isolation"`
+}
+
+const (
+	IsolationSandbox = "sandbox"
+	IsolationProcess = "process"
+)
+
+// VerificationEvidence carries check results and private run, reply and changed-file details.
 type VerificationEvidence struct {
+	Run              *RunSummary         `json:"run,omitempty"`
 	Checks           []VerificationCheck `json:"checks"`
 	Limitations      []string            `json:"limitations"`
 	Reply            string              `json:"reply,omitempty"`
@@ -378,6 +390,9 @@ func validChangedFilePath(path string) bool {
 }
 
 func validateVerificationEvidence(evidence VerificationEvidence) error {
+	if run := evidence.Run; run != nil && run.Isolation != IsolationSandbox && run.Isolation != IsolationProcess {
+		return ErrInvalidInput
+	}
 	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) {
 		return ErrInvalidInput
 	}
@@ -458,6 +473,7 @@ type ProgressEventStore interface {
 type AttemptIdentityStore interface{ SetAttemptIdentity(AttemptHandle) error }
 
 type AttemptHandle struct {
+	service    string
 	JobID      string `json:"-"`
 	Generation int64  `json:"-"`
 	OwnerToken string `json:"-"`
@@ -478,7 +494,7 @@ type ProgressSummary struct {
 	State string `json:"state"`
 }
 
-// AttemptClaim pairs a claimed job snapshot with its fencing identity.
+// HarnessSelection records the server-selected settings for one claim.
 type HarnessSelection struct {
 	// Agent is the named agent a claim runs on; empty means the single legacy agent.
 	Agent      string `json:"agent,omitempty"`
@@ -488,12 +504,25 @@ type HarnessSelection struct {
 	Model      string `json:"model"`
 }
 
+// AttemptClaim pairs a claimed job snapshot with its fencing identity.
 type AttemptClaim struct {
 	Harness        HarnessSelection
 	Job            Snapshot
 	Attempt        AttemptHandle
 	ThreadID       string
 	ThreadPosition int
+}
+
+// ProcessAttempt passes the claim's provider to the in-process executor
+// without exposing the full harness settings to it.
+func (c AttemptClaim) ProcessAttempt() AttemptHandle {
+	c.Attempt.service = c.Harness.Provider
+	return c.Attempt
+}
+
+// ProcessRun carries only the provider frozen at claim time, not live settings.
+func (a AttemptHandle) ProcessRun() *RunSummary {
+	return &RunSummary{Service: a.service, Isolation: IsolationProcess}
 }
 
 // Snapshot holds job state. Its JSON form omits private task replies.
@@ -520,6 +549,7 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 		evidence := *s.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
 		evidence.Changes, evidence.ChangesTruncated = nil, false
+		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
 		// Check descriptions are operator-only; the dashboard projects them from stored evidence itself.
 		evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
@@ -1069,7 +1099,10 @@ func (m *LocalManager) claimLocked() (AttemptClaim, error) {
 	entry.snapshot.Status = StatusRunning
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	m.running++
-	return AttemptClaim{Job: cloneSnapshot(entry.snapshot), Attempt: AttemptHandle{JobID: id, Generation: entry.generation, OwnerToken: entry.ownerToken}}, nil
+	return AttemptClaim{
+		Job: cloneSnapshot(entry.snapshot), Harness: m.config.LocalHarness,
+		Attempt: AttemptHandle{JobID: id, Generation: entry.generation, OwnerToken: entry.ownerToken},
+	}, nil
 }
 
 func newOwnerToken() (string, error) {
@@ -2144,6 +2177,10 @@ func verificationEvidenceBytes(evidence *VerificationEvidence) uint64 {
 }
 
 func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEvidence {
+	if evidence.Run != nil {
+		run := *evidence.Run
+		evidence.Run = &run
+	}
 	evidence.Checks = append([]VerificationCheck(nil), evidence.Checks...)
 	evidence.Limitations = append([]string(nil), evidence.Limitations...)
 	evidence.Changes = append([]ChangedFile(nil), evidence.Changes...)

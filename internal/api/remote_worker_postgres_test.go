@@ -205,11 +205,15 @@ func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *tes
 	}
 	assertPostgresHTTPInbox(t, handler, "alice", 0)
 
+	// The owner sees the service selected at claim time even if Settings change before the finish.
+	handler.harness.seen = handler.now()
+	handler.harness.agents = map[string]*agentHarness{"": {present: true, settings: HarnessSettings{Revision: 1, Validation: 1, Confirmed: true, Status: "passed", Provider: "openai", Model: "private-model"}}}
 	finalClaim := claimPostgresHTTPWorkerJob(t, handler, "claim-final")
+	delete(handler.harness.agents, "")
 	if finalClaim.Job.ID != finalJob.ID {
 		t.Fatalf("final HTTP claim returned Job %s, want %s", finalClaim.Job.ID, finalJob.ID)
 	}
-	finalFinishBody := postgresHTTPFinishBody(finalClaim)
+	finalFinishBody := strings.Replace(postgresHTTPFinishBody(finalClaim), `"evidence":{`, `"evidence":{"isolation":"sandbox",`, 1)
 	finishResponse := remoteRequest(handler, "/v1/worker/attempts/"+finalClaim.Job.ID+"/finish", finalFinishBody, remoteTestSecret)
 	if finishResponse.Code != http.StatusOK {
 		t.Fatalf("finish final Thread Job status=%d body=%s", finishResponse.Code, finishResponse.Body.String())
@@ -219,6 +223,10 @@ func TestPostgresRemoteWorkerHTTPFinishingFinalThreadJobNotifiesOwnerOnce(t *tes
 		t.Fatalf("exact final result retry status=%d body=%s", retry.Code, retry.Body.String())
 	}
 
+	owner := teammateGet(t, handler, "/v1/threads/"+thread.Thread.ID, restserver.Principal{ID: "alice", Role: "submitter"})
+	if owner.Code != http.StatusOK || !strings.Contains(owner.Body.String(), `"run":{"service_label":"OpenAI","isolation":"sandbox"}`) || strings.Count(owner.Body.String(), `"run"`) != 1 {
+		t.Fatalf("owner run = %s", owner.Body.String())
+	}
 	ownerInbox := assertPostgresHTTPInbox(t, handler, "alice", 1)
 	if !strings.Contains(ownerInbox.Body.String(), thread.Thread.ID) || strings.Contains(ownerInbox.Body.String(), "private first task") || strings.Contains(ownerInbox.Body.String(), "private final task") {
 		t.Fatalf("owner notification response=%s, want safe notification for Thread %s", ownerInbox.Body.String(), thread.Thread.ID)

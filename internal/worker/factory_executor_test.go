@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -1024,12 +1025,18 @@ func TestFactoryExecutorRecordsNoConfiguredCheckLimitation(t *testing.T) {
 	agent := &executorTestAgent{}
 	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent)
 	var evidence restjobs.VerificationEvidence
+	var records int
 	executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, recorded restjobs.VerificationEvidence) error {
+		records++
 		evidence = recorded
 		return nil
 	}
-	if err := executeFactoryForTest(executor, context.Background(), executorJob("do work"), executorAttempt()); err != nil {
+	claim := restjobs.AttemptClaim{Attempt: executorAttempt(), Harness: restjobs.HarnessSelection{Provider: "openai"}}
+	if err := executeFactoryForTest(executor, context.Background(), executorJob("do work"), claim.ProcessAttempt()); err != nil {
 		t.Fatalf("Execute() error = %v", err)
+	}
+	if records != 1 || evidence.Run == nil || evidence.Run.Isolation != restjobs.IsolationProcess || evidence.Run.Service != "openai" {
+		t.Fatalf("recorded %d times, run = %+v", records, evidence.Run)
 	}
 	if len(evidence.Checks) != 0 || len(evidence.Limitations) != 2 || evidence.Limitations[0] != restjobs.LimitationAgentNotVerdict || evidence.Limitations[1] != restjobs.LimitationNoChecksConfigured {
 		t.Fatalf("no-check verification evidence = %+v", evidence)
@@ -1702,7 +1709,8 @@ func TestFactoryExecutorRunsProjectChecksInJobWorktreeAndNamesThemInPullRequest(
 			if checkedIn != workspace.workspace.WorktreePath {
 				t.Fatalf("project checks ran in %q, want job worktree %q", checkedIn, workspace.workspace.WorktreePath)
 			}
-			if fmt.Sprint(evidence) != fmt.Sprint(tt.checked.Evidence) {
+			tt.checked.Evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}
+			if !reflect.DeepEqual(evidence, tt.checked.Evidence) {
 				t.Fatalf("recorded evidence = %+v, want %+v", evidence, tt.checked.Evidence)
 			}
 			if !strings.Contains(summary, tt.wantSummary) {
@@ -1744,7 +1752,8 @@ func TestFactoryExecutorFailsJobWhenProjectChecksReturnError(t *testing.T) {
 	if !errors.Is(err, errExecutionFailed) || strings.Contains(err.Error(), "private") {
 		t.Fatalf("Execute() error = %v, want generic failure", err)
 	}
-	if fmt.Sprint(evidence) != fmt.Sprint(want) {
+	want.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}
+	if !reflect.DeepEqual(evidence, want) {
 		t.Fatalf("recorded evidence = %+v, want %+v", evidence, want)
 	}
 }

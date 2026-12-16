@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AgentChip, type Thread } from './thread-card';
 
 // AgentChoice is one named agent the server lets a person pick. It has no models, keys, or Worker identity.
-export type AgentChoice = { name: string; label: string; ready: boolean };
+export type AgentChoice = { name: string; label: string; ready: boolean; service_label?: string };
 
 export function threadAgentLabel(agents: AgentChoice[] | undefined, thread: Thread, name = thread.agent) {
   if (thread.mine === false) return;

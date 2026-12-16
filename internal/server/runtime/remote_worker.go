@@ -136,6 +136,7 @@ type remoteWorkerAttemptRequest struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerEvidence struct {
+	Isolation        string                       `json:"isolation,omitempty"`
 	Reply            string                       `json:"reply,omitempty"`
 	ReplyTruncated   bool                         `json:"reply_truncated,omitempty"`
 	Checks           []restjobs.VerificationCheck `json:"checks"`
@@ -465,6 +466,11 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Isolation != "" {
+		// Older Controllers reject unknown evidence fields.
+		outcome.Evidence.Isolation = ""
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && status == http.StatusBadRequest && slices.Contains(outcome.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) {
 		// A Controller from before the sandbox limitation rejects it. Retry once
 		// without it: the job still ends failed, only the reason is lost.
@@ -1036,6 +1042,9 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 		evidence.Reply, evidence.ReplyTruncated = "", false
 	}
 	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: evidence.Changes, ChangesTruncated: evidence.ChangesTruncated, AwaitingAnswer: evidence.AwaitingAnswer}}
+	if evidence.Run != nil {
+		outcome.Evidence.Isolation = evidence.Run.Isolation
+	}
 	if err := retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true); err != nil && parent.Err() == nil {
 		return err
 	}

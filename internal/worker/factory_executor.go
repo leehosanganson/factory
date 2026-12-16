@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/provider"
 	"github.com/leehosanganson/factory/internal/server"
@@ -164,11 +165,30 @@ func NewLocalServerJobManager(config restserver.Config) (restjobs.Store, error) 
 	return newLocalJobManager(config, true)
 }
 
+// The in-process executor runs a fixed command, not a remote Worker's
+// dashboard settings. Only attribute an explicitly selected Pi provider.
+func localHarnessSelection(config restserver.HarnessConfig) restjobs.HarnessSelection {
+	var selection restjobs.HarnessSelection
+	if filepath.Base(config.Executable) != "pi" {
+		return selection
+	}
+	for i, arg := range config.Args {
+		if arg == "--" {
+			break
+		}
+		if arg == "--provider" && i+1 < len(config.Args) && harness.ValidChoice(config.Args[i+1]) {
+			selection.Provider = config.Args[i+1]
+		}
+	}
+	return selection
+}
+
 func newLocalJobManager(config restserver.Config, server bool) (restjobs.Store, error) {
 	if err := config.Validate(); err != nil {
 		return nil, errors.New("invalid REST job manager configuration")
 	}
 	limits := restjobs.Config{
+		LocalHarness:  localHarnessSelection(config.Harness),
 		QueueCapacity: config.Limits.QueueCapacity, MaxConcurrentJobs: config.Limits.Workers,
 		MaxRecords: config.Limits.MaxRecords, MaxEventsPerJob: config.Limits.MaxEventsPerJob,
 		MaxTaskBytes: config.Limits.TaskBytes, RegistryBytes: config.Limits.RegistryBytes,
@@ -289,10 +309,6 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	if len(evidence.Checks) == 0 {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNoChecksConfigured)
 	}
-	if e.recordVerificationEvidence != nil && e.recordVerificationEvidence(attempt, evidence) != nil {
-		result.Err = errExecutionFailed
-		return result
-	}
 	root, ok := e.server.Repositories[job.Request.Repository]
 	workspaceManager := e.workspaces[job.Request.Repository]
 	if !ok || workspaceManager == nil || e.validateRepositoryRoot(jobCtx, root) != nil {
@@ -366,6 +382,11 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		Stages: []string{"requirements", "implement", "review", "document"},
 		Gate:   false, RequireComplete: true, OutputWriter: capture, DisableTranscripts: true,
 		DisableStateTask: true, PipelineCheckEnv: append([]string(nil), e.env...), Observer: observer,
+	}
+	evidence.Run = attempt.ProcessRun()
+	if e.recordVerificationEvidence != nil && e.recordVerificationEvidence(attempt, evidence) != nil {
+		result.Err = errExecutionFailed
+		return result
 	}
 	runErr := workflow.RunContext(jobCtx, job.Request.Task)
 	flushErr := capture.Flush()

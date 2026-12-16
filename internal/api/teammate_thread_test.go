@@ -47,6 +47,7 @@ func finishedTeammateThreadWithQuestion(t *testing.T, manager *restjobs.LocalMan
 		t.Fatal(err)
 	}
 	if err := manager.RecordVerificationEvidenceForAttempt(claim.Attempt, restjobs.VerificationEvidence{
+		Run:            &restjobs.RunSummary{Service: "openai", Isolation: restjobs.IsolationProcess},
 		Checks:         []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed}},
 		Reply:          "private reply",
 		Changes:        []restjobs.ChangedFile{{Path: "hello.txt", Added: 3, Deleted: 1, Preview: "+greeting"}},
@@ -85,7 +86,7 @@ func TestTeammateSeesPullRequestAndChangesButNotOwnerFields(t *testing.T) {
 			t.Errorf("teammate view lacks %s: %s", want, body)
 		}
 	}
-	for _, hidden := range []string{"private reply", "private question", "awaiting_answer", "agent", "requested_agent", "waiting", "submitted_by", "recorded_progress", "recovery_state", "download", "stopping", "cancellation", "specification", "private prompt", "worker", "provider", "\"title\""} {
+	for _, hidden := range []string{"private reply", "private question", "awaiting_answer", "agent", "requested_agent", "waiting", "submitted_by", "recorded_progress", "recovery_state", "download", "stopping", "cancellation", "specification", "private prompt", "worker", "provider", `"run"`, "openai", "OpenAI", "\"title\""} {
 		if strings.Contains(body, hidden) {
 			t.Errorf("teammate view exposes %q: %s", hidden, body)
 		}
@@ -100,7 +101,7 @@ func TestOwnerProjectionIsUnchangedByTeammateView(t *testing.T) {
 
 	res := teammateGet(t, handler, "/v1/threads/"+threadID, restserver.Principal{ID: "alice", Role: "submitter"})
 	body := res.Body.String()
-	for _, want := range []string{"private reply", "private question", `"title":"private prompt"`, `"specification"`, `"read_only"`} {
+	for _, want := range []string{"private reply", "private question", `"run":{"service_label":"OpenAI","isolation":"process"}`, `"title":"private prompt"`, `"specification"`, `"read_only"`} {
 		if want == `"read_only"` {
 			if strings.Contains(body, want) {
 				t.Errorf("owner view should not be read-only: %s", body)

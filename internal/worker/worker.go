@@ -221,7 +221,7 @@ func (c *Coordinator) worker() {
 		if c.beforeStart != nil {
 			c.beforeStart()
 		}
-		c.execute(claim.Job, claim.Attempt, c.markExecutionStarted)
+		c.execute(claim.Job, claim.ProcessAttempt(), c.markExecutionStarted)
 	}
 }
 

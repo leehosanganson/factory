@@ -546,6 +546,9 @@ func TestSandboxedAttemptRunsChecksInTheSandboxAndPublishes(t *testing.T) {
 	if len(sent) != 1 || sent[0].Name != restjobs.VerificationCheckTests || !sent[0].Advisory || sent[0].TimeoutSeconds != 120 {
 		t.Fatalf("checks sent to the sandbox = %+v", sent)
 	}
+	if finished.Evidence.Isolation != "sandbox" {
+		t.Fatalf("sandbox isolation = %q", finished.Evidence.Isolation)
+	}
 	if len(finished.Evidence.Checks) != 1 || finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
 		t.Fatalf("check evidence = %+v", finished.Evidence.Checks)
 	}
@@ -908,11 +911,10 @@ func TestSandboxHostCheckPlanListsPagesAfterTheChange(t *testing.T) {
 	}
 }
 
-// A Controller from before the sandbox limitation rejects it with a 400. The
-// Worker retries the finish once without it, so the job still ends failed.
+// Older Controllers reject new evidence fields and limitations with a 400.
 func TestSandboxFailureFinishesOnAnOlderController(t *testing.T) {
 	attempt := remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationNoChecksConfigured, restjobs.LimitationSandboxUnavailable}}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{attempt.Generation, attempt.OwnerToken, attempt.WorkerID, attempt.BootID}, Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Isolation: "sandbox", Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationAgentNotVerdict, restjobs.LimitationNoChecksConfigured, restjobs.LimitationSandboxUnavailable}}}
 	for _, older := range []bool{false, true} {
 		var finishes []remoteWorkerFinish
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -922,7 +924,7 @@ func TestSandboxFailureFinishesOnAnOlderController(t *testing.T) {
 			}
 			finishes = append(finishes, sent)
 			w.Header().Set("Content-Type", "application/json")
-			if older && slices.Contains(sent.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) {
+			if older && (sent.Evidence.Isolation != "" || slices.Contains(sent.Evidence.Limitations, restjobs.LimitationSandboxUnavailable)) {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"Request is invalid."}}`))
 				return
@@ -936,7 +938,7 @@ func TestSandboxFailureFinishesOnAnOlderController(t *testing.T) {
 			t.Fatalf("older=%v: finish: %v", older, err)
 		}
 		last := finishes[len(finishes)-1]
-		if wantCalls := map[bool]int{false: 1, true: 2}[older]; len(finishes) != wantCalls || last.Status != restjobs.StatusFailed {
+		if wantCalls := map[bool]int{false: 1, true: 3}[older]; len(finishes) != wantCalls || last.Status != restjobs.StatusFailed {
 			t.Fatalf("older=%v: finishes = %+v, want %d ending failed", older, finishes, wantCalls)
 		}
 		want := outcome.Evidence.Limitations

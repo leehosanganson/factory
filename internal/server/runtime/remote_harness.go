@@ -188,6 +188,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		evidence, err = runRemoteCheckPlan(ctx, ws.WorktreePath, plan, filepath.Join(resultsBase, "check-cache"))
 	}
+	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}
+	if sandboxed {
+		evidence.Run.Isolation = restjobs.IsolationSandbox
+	}
 	if research && len(webSources) == 0 {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationWebResearchEmpty)
 	}

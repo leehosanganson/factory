@@ -43,6 +43,7 @@ export type Job = {
   interrupted?: boolean;
   agent?: string;
   agent_name?: string;
+  run?: { service_label: string; isolation: 'sandbox' | 'process' };
   requested_agent?: string;
   recorded_progress?: { stage: string; state: string };
   specification?: { repository: string; task: string };
@@ -92,8 +93,37 @@ const checkWords: Record<string, string> = {
   passed: 'passed',
   failed: 'failed',
   not_completed: 'did not finish',
+  not_run: 'did not run',
   canceled: 'was canceled',
 };
+function checkSummary(checks: CheckEvidence[]) {
+  if (!checks.length || checks.every((check) => check.outcome === 'not_run')) return 'Checks did not run';
+  if (checks.every((check) => check.outcome === 'passed')) return plural(checks.length, 'check') + ' ' + checkWords.passed;
+  return ['failed', 'not_run', 'not_completed', 'canceled'].map((outcome) => {
+    const count = checks.filter((check) => check.outcome === outcome).length;
+    if (!count) return '';
+    const words = outcome === 'canceled' && count > 1 ? 'were canceled' : checkWords[outcome];
+    return plural(count, 'check') + ' ' + words;
+  }).filter(Boolean).join(', ');
+}
+
+function TrustLine({ job }: { job: Job }) {
+  const outcomes = job.verification?.checks ?? [];
+  const checks = job.verification && checkSummary(outcomes);
+  const failed = outcomes.some((check) => check.outcome === 'failed');
+  const passed = outcomes.length > 0 && outcomes.every((check) => check.outcome === 'passed');
+  const location = job.run?.isolation === 'sandbox' ? 'Sandboxed on your server' : job.run?.isolation === 'process' ? 'Ran on your server' : '';
+  if (!job.agent && !job.run && !checks) return null;
+  return (
+    <p className="trust-line">
+      {job.agent && <span className="agent-byline">Done by <AgentChip name={job.agent}/></span>}
+      {job.run?.service_label && <span><Icon name="service" />{job.run.service_label}</span>}
+      {location && <span><Icon name="server" />{location}</span>}
+      {checks && <span className={failed ? 'checks-failed' : undefined}><Icon name={failed ? 'close' : passed ? 'check' : 'operations'} />{checks}</span>}
+    </p>
+  );
+}
+
 // Named project checks the Worker detected get plain labels. Generated check names (check-01) become "Project check 1" for everyone; operators also see the command each one ran.
 const namedCheckWords: Record<string, string> = {
   tests: 'Project tests',
@@ -692,7 +722,6 @@ export function RequestReview(props: ReviewProps) {
           : submittedLanes.find((item) => item.id === lane)?.title;
   const agent = !threadReadOnly && (latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent));
   const working = latest?.status === 'running' && !latest.stopping && !latest.interrupted;
-  const finished = latest?.status === 'succeeded' && thread.status !== 'needs_answer';
   return (
     <div className="thread-result" aria-live="polite">
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
@@ -707,10 +736,9 @@ export function RequestReview(props: ReviewProps) {
               : 'Project: ' + repositoryLabel(threadRepository, session.folder_projects ?? [])}
           </span>
         )}
-        {agent && (working || finished) && (
+        {agent && working && (
           <span className="agent-byline">
-            {finished && 'Done by '}
-            <AgentChip name={agent}/>{working && ' is working on this'}
+            <AgentChip name={agent}/> is working on this
           </span>
         )}
         {threadGoal && (
@@ -938,7 +966,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           {job.reply_truncated && <p className="muted">Reply truncated.</p>}
         </div>
       )}
-      {job.agent && (earlier || isUnfinishedJob(job)) && <p className="agent-byline">Done by <AgentChip name={job.agent}/></p>}
+      {(earlier || job.status === 'succeeded' || isUnfinishedJob(job)) && <TrustLine job={job} />}
       {job.awaiting_answer && earlier && (
         <section className="answer-request answered" aria-label="Answer sent">
           <h3>Answer sent</h3>

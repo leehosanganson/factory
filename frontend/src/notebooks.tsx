@@ -25,7 +25,7 @@ type JobStatus = { id: string; status: string };
 export const notebookChecksSkippedLimitation = 'Factory did not run checks because this is a notebook.';
 // notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are files in the projects
 // folder, and a hand-off sends the request and the notebook text to the AI service the operator chose in Settings.
-export const notebookPrivacyWords = "Pages are saved as files in Factory's projects folder. When you hand a request to an agent, the request and the notebook text go to the AI service set in Settings.";
+const notebookPrivacyWords = (service = 'the AI service set in Settings') => `Pages are saved as files in Factory's projects folder. When you hand a request to an agent, the request and the notebook text go to ${service}.`;
 export const notebookReviewWords = 'Review the changes before you keep them. Factory does not run checks on notebooks.';
 
 export const notebookTemplates = [
@@ -47,7 +47,7 @@ const staleRestoreMessage = 'This page changed since you opened its History. Rel
 const restoredNotice = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
 const handFailure = "Factory couldn't send this to an agent. Try again.";
 const downloadFailure = "Factory couldn't prepare this download. Try again.";
-const handHelp = "The agent may read the whole notebook. Your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
+const handHelp = (highlight: boolean, service = 'the AI service') => `The agent may read the whole notebook. ${highlight ? 'The highlighted words, your' : 'Your'} request and the notebook text are sent to ${service}. The agent's result comes back for you to review before anything is kept.`;
 const jobWords: Record<string, string> = {
   queued: 'Waiting for an agent to pick it up.',
   running: 'The agent is working on it.',
@@ -94,7 +94,6 @@ export function composeSeveralQuestions(questions: string[]): string {
   if (filled.length < severalMinimum) return '';
   return `${severalIntro}\n\nQuestions:\n${filled.map((question, index) => `${index + 1}. ${question}`).join('\n')}`;
 }
-const selectionHelp = "The agent may read the whole notebook. The highlighted words, your request and the notebook text are sent to the AI service. The agent's result comes back for you to review before anything is kept.";
 const tooLongMessage = 'This request is too long for Factory to send. Shorten what you wrote, then send it again.';
 // A refusal for an invalid request is read as too long only when the request is this large, so the plain message is not shown for other refusals.
 const tooLongBytes = 200_000;
@@ -408,6 +407,12 @@ export function allowLeave(): boolean {
 // HandSetup says whether a hand-off can be sent now. blocked is true while AI model setup is not finished; refresh re-reads it.
 export type HandSetup = { agents?: AgentChoice[]; role?: 'operator' | 'submitter'; blocked: boolean; refresh: () => void };
 
+function handService(agents?: AgentChoice[], selected?: string) {
+  if (selected && agents && agents.length > 1) return agents.find(agent => agent.name === selected)?.service_label || undefined;
+  const service = agents?.[0]?.service_label;
+  return service && agents?.every(agent => agent.service_label === service) ? service : undefined;
+}
+
 // NotebookScreen chooses the notebook screen for the address.
 export function NotebookScreen({ csrf, hash, setup }: { csrf: string; hash: string; setup: HandSetup }) {
   const { name, file, history, version, result } = notebookRoute(hash);
@@ -420,7 +425,7 @@ export function NotebookScreen({ csrf, hash, setup }: { csrf: string; hash: stri
       {name && file && history && version && <OldVersion key={`${name}/${file}/${version}`} csrf={csrf} name={name} file={file} version={version} />}
       {name && file && history && !version && <PageHistory key={`${name}/${file}/history`} name={name} file={file} />}
       {name && file && !history && <NotebookPage key={`${name}/${file}`} csrf={csrf} name={name} file={file} setup={setup} />}
-      {name && !file && <NotebookPages key={name} name={name} />}
+      {name && !file && <NotebookPages key={name} name={name} serviceLabel={handService(setup.agents)} />}
     </PageBoundary>
   );
 }
@@ -621,7 +626,7 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
 }
 
 // NotebookPages lists one notebook's pages. Files Factory cannot show are listed as skipped, with the reason.
-function NotebookPages({ name }: { name: string }) {
+function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: string }) {
   const [title, setTitle] = useState('');
   const [list, setList] = useState<PageList>();
   const [failed, setFailed] = useState('');
@@ -656,7 +661,7 @@ function NotebookPages({ name }: { name: string }) {
     <section className="notebook-page" aria-labelledby="notebook-title">
       <p><IconLink icon="back" label="Back to notebooks" href="#notebooks" /></p>
       <h1 id="notebook-title">{title}</h1>
-      <p className="muted">{notebookPrivacyWords}</p>
+      <p className="muted">{notebookPrivacyWords(serviceLabel)}</p>
       {failed && <p role="alert" className="notebook-error">{failed}</p>}
       {!failed && !list && <p className="muted" role="status">Loading pages…</p>}
       {list && list.pages.length === 0 && <p className="empty">No pages yet.</p>}
@@ -923,7 +928,7 @@ type SourceListing = { sources: NotebookSource[]; skipped: SkippedSource[]; trun
 // maxSources matches the most sources one hand-off may name, and maxListedSources the most entries a list looks at.
 const maxSources = 10;
 const maxListedSources = 200;
-const sourcesHelp = 'The agent reads the files you choose and names the file and the page or section for each fact it takes from them. Chosen files are sent to the AI service with your request.';
+const sourcesHelp = (service = 'the AI service') => `The agent reads the files you choose and names the file and the page or section for each fact it takes from them. Chosen files are sent to ${service} with your request.`;
 const sourcesKinds = `PDF, Word (.docx), text, Markdown or CSV, up to 20 MB each, ${maxSources} per hand-off.`;
 const sourcesFailure = "Factory couldn't list this notebook's source files. You can still send the request without them.";
 
@@ -976,7 +981,7 @@ function sizeWords(bytes: number): string {
 // SourcePicker lists the files in the notebook's sources folder, so the person can choose which ones the agent uses and cites.
 // It says where the folder is, which files work, and why each file that can't be used is left out.
 // When the Worker takes added files, Add files sends chosen files to the folder one at a time and says how each one went.
-function SourcePicker({ csrf, name, picked, onPick, disabled }: { csrf: string; name: string; picked: string[]; onPick: (files: string[]) => void; disabled: boolean }) {
+function SourcePicker({ csrf, name, picked, onPick, disabled, serviceLabel }: { serviceLabel?: string; csrf: string; name: string; picked: string[]; onPick: (files: string[]) => void; disabled: boolean }) {
   const [listing, setListing] = useState<SourceListing>();
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
@@ -1015,7 +1020,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled }: { csrf: string; 
   return (
     <fieldset className="hand-sources" aria-describedby="hand-sources-help">
       <legend>Sources (optional)</legend>
-      <p id="hand-sources-help" className="muted">{sourcesHelp}</p>
+      <p id="hand-sources-help" className="muted">{sourcesHelp(serviceLabel)}</p>
       {failed && <p className="muted">{sourcesFailure}</p>}
       {listing && !listing.uploads && <p className="muted">{where}</p>}
       {listing && <p className="muted">{sourcesKinds}</p>}
@@ -1102,6 +1107,8 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sources, setSources] = useState<string[]>([]);
+  const [selectedAgent, setSelectedAgent] = useState('');
+  const serviceLabel = handService(setup.agents, selectedAgent);
   // The key stays the same while the same request is retried, so a send whose reply was lost does not
   // queue a second job. A changed request gets a new key.
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -1165,7 +1172,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
         <h2 id="hand-off-title">{highlight ? 'Hand this to an agent' : 'Assign to an agent'}</h2>
         <p className="muted">{highlight ? `Part of ${title}.` : `Started from ${title}.`}</p>
-        <p className="muted">{notebookPrivacyWords}</p>
+        <p className="muted">{notebookPrivacyWords(serviceLabel)}</p>
         {highlight && (
           <div className="hand-excerpt">
             <p id="hand-excerpt-label" className="muted">Highlighted words</p>
@@ -1173,10 +1180,10 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
             {note && <p className="muted">{note}</p>}
           </div>
         )}
-        <AgentField id="hand-off-agent" agents={setup.agents} disabled={busy}/>
+        <AgentField id="hand-off-agent" agents={setup.agents} value={selectedAgent} onChange={setSelectedAgent} disabled={busy}/>
         <label htmlFor="hand-off-task">{highlight ? 'What should the agent do with this part?' : 'What should the agent do?'}</label>
         <textarea id="hand-off-task" ref={area} className="page-textarea" rows={5} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
-        <p id="hand-off-help" className="muted">{highlight ? selectionHelp : handHelp}</p>
+        <p id="hand-off-help" className="muted">{handHelp(!!highlight, serviceLabel)}</p>
         {!highlight && (
           <div className="hand-quick">
             {/* Filling the box disables this button, so focus moves to the box to keep the keyboard in place. */}
@@ -1189,7 +1196,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
         {!highlight && several && (
           <SeveralQuestions boxText={text} onUse={(instruction) => { onText(instruction); setSeveral(false); area.current?.focus(); }} onStop={() => { returnFocus.current = true; setSeveral(false); }} />
         )}
-        <SourcePicker csrf={csrf} name={name} picked={sources} onPick={setSources} disabled={busy} />
+        <SourcePicker serviceLabel={serviceLabel} csrf={csrf} name={name} picked={sources} onPick={setSources} disabled={busy} />
         {hint && <p id="hand-off-hint" className="muted">Describe the work first.</p>}
         {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
         {error && <p role="alert" className="notebook-error">{error}</p>}

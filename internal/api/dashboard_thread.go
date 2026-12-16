@@ -91,7 +91,13 @@ type dashboardThreadDetailResponse struct {
 	Goal   *goalRef                `json:"goal,omitempty"`
 }
 
+type ownerRun struct {
+	ServiceLabel string `json:"service_label"`
+	Isolation    string `json:"isolation"`
+}
+
 type submitterDashboardJobResponse struct {
+	Run              *ownerRun                 `json:"run,omitempty"`
 	RecordedProgress *restjobs.ProgressSummary `json:"recorded_progress,omitempty"`
 	ID               string                    `json:"id"`
 	// FolderResult names the projects-folder branch that holds this job's result, when it has one.
@@ -327,6 +333,13 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 		result.AwaitingAnswer = job.Verification.AwaitingAnswer
 	}
 	if job.Status.Terminal() && job.Verification != nil {
+		if run := job.Verification.Run; run != nil {
+			label := serviceLabel(run.Service)
+			if label == "" {
+				label = "the AI service set in Settings"
+			}
+			result.Run = &ownerRun{ServiceLabel: label, Isolation: run.Isolation}
+		}
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
 	}
 	// Like the reply, the published pull request is shown to the owner only once the Job succeeded.
@@ -353,6 +366,7 @@ func operatorTerminalVerification(job restjobs.Snapshot) *restjobs.VerificationE
 	if job.Status.Terminal() && job.Verification != nil {
 		evidence := *job.Verification
 		evidence.Reply, evidence.ReplyTruncated = "", false
+		evidence.Run = nil
 		evidence.AwaitingAnswer = nil
 		evidence.Changes, evidence.ChangesTruncated = nil, false
 		evidence.Checks = append([]restjobs.VerificationCheck(nil), evidence.Checks...)
