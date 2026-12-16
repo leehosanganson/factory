@@ -8,6 +8,7 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 
 // Once the AI model is ready and the operator has no requests, Factory offers one ready-made request to the practice
 // project local. The session's projects, readiness, notebooks, goals and requests are mocked; no model is called.
+const promise = 'Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.';
 const offerName = 'Try Factory with a practice task';
 const offerText = 'Send this ready-made task to the empty practice project and watch Factory work on it. You can change the words first. Nothing of yours is changed.';
 const projectLine = 'Project: Practice project (empty)';
@@ -132,12 +133,31 @@ test('a draft card for the practice project names it in plain words', async ({ p
   if (shots) await cropScreen(page, card, 'draft-card', { dir: shots, dark: true });
 });
 
+test('sign-in and the empty Requests board explain the work before a new request', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { url, token } = await fixture();
+  await mockAISetup(page, { ready: true, repositories: ['fixture'] });
+  await mockRequests(page);
+  await page.goto(url);
+  await expect(page.getByText(promise, { exact: true })).toBeInViewport({ ratio: 1 });
+  await page.getByLabel('Access token').fill(token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const board = page.getByRole('region', { name: 'Your requests' });
+  await expect(board.getByRole('list')).toHaveText(promise);
+  await expect(board.getByRole('listitem')).toHaveCount(3);
+  await expect(board.getByRole('list')).toBeInViewport({ ratio: 1 });
+  await board.getByRole('button', { name: 'New request' }).click();
+  await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Task', { exact: true })).toBeFocused();
+});
+
 test('with a ready model and no requests, the Requests page offers the ready-made task and sends it as it is', async ({ page }) => {
   const { token } = await fixture();
   await mockAISetup(page, { ready: true, repositories: ['local'] });
   const posted = await mockRequests(page);
   await signIn(page, token);
   await expect(offer(page)).toBeVisible();
+  await expect(page.locator('.promise-steps')).toHaveText(promise);
+  await expect(page.locator('.promise-steps')).toBeInViewport({ ratio: 1 });
   // The start choice below stays, with its cards drawn as secondary.
   await expect(page.getByRole('link', { name: /^Change a software project/ })).toBeVisible();
   if (shots) {

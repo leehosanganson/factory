@@ -16,7 +16,7 @@ async function signIn(page: Page, token: string) {
 }
 
 async function addDraft(page: Page, task: string) {
-  await page.getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill(task);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -168,7 +168,7 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
   await expect(page.locator('.thread-job')).toHaveCount(1);
   await page.reload();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.locator('.drafts-tray summary').click();
+  await expect(drafts).toBeVisible();
   // Unsent drafts survive a reload of this tab.
   await expect(drafts).toContainText(otherTask);
   await addDraft(page, 'Clear this draft at sign-out.');

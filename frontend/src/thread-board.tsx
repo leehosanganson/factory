@@ -3,7 +3,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState }
 import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
 import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
-import { loadDrafts, saveDrafts, type StoredDraft } from './draft-storage';
+import { loadDrafts, loadTrayOpen, saveDrafts, saveTrayOpen, type StoredDraft } from './draft-storage';
 import { assignmentBlock, RequestComposer } from './request-composer';
 import type { Person } from './thread-owner';
 import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
@@ -39,8 +39,9 @@ export const submittedLanes = [
   { id: 'unknown', title: 'Other' },
 ] as const;
 
-export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
+export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
   threads: Thread[];
+  emptyState?: ReactNode;
   onRefresh: () => void;
   selectedID?: string;
   onSelect: (id: string) => void;
@@ -61,7 +62,7 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
 }) {
   const folders = useContext(FolderProjectsContext);
   const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
-  const tray = useRef<HTMLDetailsElement>(null);
+  const [trayOpen, setTrayOpen] = useState(loadTrayOpen);
   useEffect(() => saveDrafts(drafts), [drafts]);
   const phone = useNarrowScreen(phoneLayout);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -141,7 +142,7 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
       await onQueue(draft.request, draft.requestKey, draft.goalID);
       setDrafts((rows) => rows.filter((row) => row.key !== key));
     } catch (error) {
-      if (tray.current) tray.current.open = true;
+      setTrayOpen(true);
       setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: (error as Error).message } : row));
     } finally {
       inFlight.current = false;
@@ -167,8 +168,14 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
   const awaitingAnswer = threads.filter(answerPending);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
-  const draftsTray = scope === 'mine' && drafts.length > 0 && <details className="drafts-tray" ref={tray}>
-    <summary>Drafts ({drafts.length})</summary>
+  const draftsTray = scope === 'mine' && drafts.length > 0 && <details className="drafts-tray" open={trayOpen}>
+    <summary onClick={event => {
+      // Persist before a reload can interrupt the browser's deferred toggle event.
+      event.preventDefault();
+      saveTrayOpen(!trayOpen);
+      setTrayOpen(!trayOpen);
+    }}>Drafts ({drafts.length})</summary>
+    {queueBlocked && queueSetup}
     <section aria-label="Drafts">
       <p className="muted">Kept in this tab until you send, discard or sign out.</p>
       <div className="ticket-stack">
@@ -236,7 +243,7 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
     if (id === 'unknown' && !rows.length) return null;
     return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
       <div className="lane-heading">
-        <h3 id={`lane-${id}`}>{title}</h3><span className="lane-count">{rows.length}</span>
+        <h2 id={`lane-${id}`}>{title}</h2><span className="lane-count">{rows.length}</span>
       </div>
       {id === 'work' && draftsTray && <div role="region" aria-label="In progress drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {
@@ -263,7 +270,6 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
 
   return <>
     <div className="board-toolbar">
-      <div className={phone && onScope ? 'visually-hidden' : undefined}><strong>Board</strong><span className="board-total">{threads.length} {threads.length === 1 ? 'request' : 'requests'}</span></div>
       {onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
         <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
         <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone<span className={phone ? 'visually-hidden' : undefined}> on this project</span></button>
@@ -285,7 +291,10 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
         </div>
       </section>
     </div>
-      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}{scope !== 'project' && queueBlocked && drafts.length > 0 && queueSetup}{draftsTray}<div className="ticket-board">
+      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
+    {draftsTray}
+    {emptyState}
+    <div className="ticket-board">
     {statusLanes}
   </div></>;
 }

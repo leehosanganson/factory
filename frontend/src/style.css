@@ -145,7 +145,7 @@ body:has(#login-title) { min-height: 100vh; background: radial-gradient(ellipse 
 .workbench input, .workbench textarea { min-width: 0; border-color: var(--line-strong); border-radius: 6px; font-size: .875rem; }
 .workbench input { min-height: 44px; }
 .workbench .owner-board { padding: 0; border: 0; }
-.workbench .owner-board > .section-heading h2 { font-size: 1.125rem; margin-bottom: 12px; }
+.requests-title { display: flex; align-items: baseline; gap: 12px; }
 .workbench .thread-result > h2 { margin-top: 0; font-size: 1.25rem; }
 .request-context, .decision-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .request-context, .thread-meta-line { color: var(--muted); font-size: .875rem; }
@@ -171,7 +171,6 @@ body:has(#login-title) { min-height: 100vh; background: radial-gradient(ellipse 
 @media (max-width: 760px) {
   .decision-actions > *, .decision-actions button { width: 100%; justify-content: center; text-align: center; }
 }
-.workbench .board-toolbar > div > strong { color: var(--muted); }
 .workbench .draft-form > button[type="submit"] { background: var(--action); color: var(--on-action); border-color: transparent; }
 .workbench .draft-form > button[type="submit"]:hover { background: var(--action-strong); }
 .workbench .owner-board .section-heading { flex-wrap: wrap; }
@@ -231,7 +230,7 @@ button.setup-blocked:disabled { background: var(--hover); color: var(--muted); o
 .workbench .ticket-lane { min-width: 0; padding-bottom: 12px; overflow-wrap: anywhere; }
 .workbench .ticket-lane[data-lane="unknown"] { grid-column: 1 / -1; }
 .workbench .lane-heading { display: flex; gap: 8px; align-items: center; padding-block: 4px; }
-.workbench .lane-heading h3 { font-size: .9375rem; margin: 0; }
+.workbench .lane-heading h2 { font-size: .9375rem; margin: 0; }
 .workbench .lane-heading::before { content: ''; width: 10px; height: 10px; border: 2px solid var(--muted); border-radius: 50%; flex: none; }
 .workbench [data-lane="work"] .lane-heading::before { border-color: var(--accent); background: linear-gradient(90deg, var(--accent) 50%, transparent 50%); }
 .workbench [data-lane="finished"] .lane-heading::before { background: var(--accent); border-color: var(--accent); }
@@ -698,7 +697,6 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 }
 
 /* Mine and Everyone on this project are one segmented control: the pressed option has the accent fill. */
-.workbench .board-toolbar > div > strong { font-weight: 700; font-size: 1rem; }
 .workbench .board-scope { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); }
 .workbench .board-scope button { min-height: 44px; margin: 0; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-soft); font-weight: 650; }
 .workbench .board-scope button:hover { background: var(--hover); }
@@ -710,8 +708,9 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
     padding: 0 max(12px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(12px, env(safe-area-inset-left));
   }
   .workbench .owner-board { margin-top: 0; }
-  .workbench .welcome.requests-welcome, .owner-board > .section-heading { display: contents; }
-  .requests-welcome h1, .owner-board > .section-heading h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .workbench .welcome.requests-welcome { display: contents; }
+  .requests-title { display: contents; }
+  .requests-title > * { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .requests-welcome :is(p, button) { display: none; }
   .workbench .board-toolbar { gap: 6px; padding: 0 0 10px; }
   .workbench .board-toolbar > div { margin-right: auto; }
@@ -766,6 +765,12 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .github-settings a.github-token-button { display: inline-flex; align-items: center; min-height: 44px; padding: 11px 16px; border-radius: 8px; background: var(--action); color: var(--on-action); font-weight: 680; text-decoration: none; }
 .github-settings a.github-token-button:hover { background: var(--action-strong); }
 
+.narrow > .brand { margin: 0; font-size: 1.65rem; letter-spacing: -.03em; }
+.login-promise { margin: 6px 0 24px; color: var(--ink-soft); text-wrap: balance; }
+.promise-steps { display: flex; flex-wrap: wrap; gap: 10px 36px; padding: 16px 20px 16px 36px; margin: 0 0 16px; background: var(--accent-tint); border-radius: var(--radius); font-size: .9375rem; }
+.promise-steps li::marker { color: var(--accent); font-weight: 700; }
+.promise-steps svg { vertical-align: -.18em; margin-right: 6px; color: var(--accent); }
+.empty-requests { margin-block: 20px; }
 .first-run { margin: 0 0 20px; }
 .first-run h2 { margin: .1rem 0 .3rem; font-size: 1.2rem; }
 .first-run .actions { margin-top: 12px; }
