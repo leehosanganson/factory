@@ -21,7 +21,7 @@ const titles = (page: Page, lane: string) => page.locator(`[data-lane="${lane}"]
 const sort = (page: Page) => page.getByLabel('Sort', { exact: true });
 const due = (page: Page) => page.getByLabel('Due', { exact: true });
 // On a phone the sort and filters fold away under Filter and sort.
-const showFilters = async (page: Page, phone: boolean) => { if (phone) await page.getByText('Filter and sort', { exact: true }).click(); };
+const showFilters = async (page: Page, phone: boolean) => { if (phone) await page.getByRole('button', { name: 'Filter and sort' }).click(); };
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`due date sort and filter on ${name}`, () => {

@@ -987,6 +987,10 @@ function App() {
   const current: Route = session.role === 'submitter' && (route === 'operations' || route === 'harness') ? 'workbench' : route;
   // A Goal page is listed under Goals in the navigation.
   const navPage: Route = current === 'goal' ? 'goals' : current === 'notebook' ? 'notebooks' : current;
+  function refreshBoard() {
+    void refreshThreads();
+    if (thread) void inspectThread(thread.id);
+  }
   const pages: ShellPage[] = session.role === 'submitter'
     ? [['workbench', 'Requests', 'threads-title'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week']]
     : notebookFirst
@@ -1078,10 +1082,7 @@ function App() {
         <button
           className="secondary"
           type="button"
-          onClick={() => {
-            void refreshThreads();
-            if (thread) void inspectThread(thread.id);
-          }}
+          onClick={refreshBoard}
         >
           Refresh
         </button>
@@ -1094,6 +1095,7 @@ function App() {
           <h2 id="threads-title">{boardScope === 'project' ? 'Requests on this project' : 'Your requests'}</h2>
         </div>
         <ThreadBoard
+          onRefresh={refreshBoard}
           key={session.csrf}
           threads={boardScope === 'project' ? projectThreads : threads}
           people={people}
