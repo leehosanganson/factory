@@ -78,7 +78,7 @@ const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`
 // The owner shows on one line with the due date, and its editor folds away under that line.
 const ownerRow = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true }).locator('.thread-meta-line, .thread-owner').first();
 const showOwnerEditor = async (page: Page) => { await page.getByText('Change owner or due date', { exact: true }).click(); };
-const showFilters = async (page: Page, phone: boolean) => { if (phone) await page.getByText('Filter and sort', { exact: true }).click(); };
+const showFilters = async (page: Page, phone: boolean) => { if (phone) await page.getByRole('button', { name: 'Filter and sort' }).click(); };
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`owner labels on ${name}`, () => {

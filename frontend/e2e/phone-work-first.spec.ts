@@ -81,9 +81,28 @@ test.describe('on a phone', () => {
     await signIn(page);
     await expect(review(page)).toHaveCount(0);
     await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
-    const filters = page.getByText('Filter and sort', { exact: true });
-    expect((await filters.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-    expect(await top(page.locator('[data-lane="work"]'))).toBeLessThan(844 * 1.5);
+    await expect(page.locator('.phone-bar strong')).toHaveText('Requests');
+    const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
+    await expect(heading).toHaveCount(1);
+    expect((await heading.boundingBox())!.height).toBeLessThanOrEqual(1);
+    await expect(page.getByText(/^Turn an idea/)).toBeHidden();
+    const filters = page.getByRole('button', { name: 'Filter and sort' });
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    for (const button of [refresh, filters]) {
+      expect(await button.boundingBox()).toMatchObject({ width: 44, height: 44 });
+      await expect(button.locator('svg')).toBeVisible();
+    }
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    for (const row of rows.slice(0, 2)) {
+      const title = card(page, row.id).getByText(row.title, { exact: true });
+      await expect(title).toBeVisible();
+      const box = (await title.boundingBox())!;
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    }
+    const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === '/ui/api/v1/threads', { timeout: 2000 });
+    await refresh.click();
+    await refreshed;
     await expect(page.locator('.drafts-tray')).toHaveCount(0);
     await expect(page.locator('.notify')).toHaveCount(0);
     await expectNoSidewaysScroll(page);
@@ -91,13 +110,27 @@ test.describe('on a phone', () => {
     await filters.click();
     await page.getByLabel('Sort', { exact: true }).selectOption('due');
     await page.getByLabel('Search requests').fill('pricing');
-    await expect(page.getByText('Filter and sort (2 active)', { exact: true })).toBeVisible();
+    await filters.click();
+    await expect(filters.getByText('2', { exact: true })).toBeVisible();
+    await expect(filters).toHaveAccessibleDescription('2 active');
     await expect(card(page, 'queued-thread')).toBeHidden();
     await expect(card(page, 'run-thread')).toBeVisible();
 
     await page.getByRole('button', { name: 'New request' }).click();
     await expect(page.getByLabel('Task', { exact: true })).toBeFocused();
     await expect(page.getByLabel('Task', { exact: true })).toBeInViewport();
+  });
+
+  test('the toolbar fits in one row at 320px even with filters open', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await signIn(page);
+    const scope = page.getByRole('group', { name: 'Which requests to show' });
+    const filters = page.getByRole('button', { name: 'Filter and sort' });
+    expect(await scope.boundingBox()).toMatchObject({ height: 44, y: (await filters.boundingBox())!.y });
+    await expectNoSidewaysScroll(page);
+    await filters.click();
+    await expect(page.getByLabel('Search requests')).toBeVisible();
+    await expectNoSidewaysScroll(page);
   });
 
   test('a chosen request shows its answer box over the board, with owner and due date on one line', async ({ page }) => {
@@ -238,7 +271,13 @@ test.describe('on a desktop', () => {
   test('filters stay visible and owner and due date share a disclosure', async ({ page }) => {
     await signIn(page);
     await expect(review(page)).toHaveCount(0);
-    await expect(page.getByText('Filter and sort', { exact: true })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Filter and sort' })).toBeHidden();
+    const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText(/^Turn an idea into a task/)).toBeInViewport({ ratio: 1 });
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    await expect(refresh).toBeVisible();
+    await expect(refresh).toHaveText('Refresh');
     await expect(page.getByLabel('Owner', { exact: true })).toBeVisible();
     await expect(page.locator('#new-request')).toBeVisible();
     expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'done']);
