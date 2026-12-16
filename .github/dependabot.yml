@@ -2,8 +2,8 @@
 # pull request format check; each PR still needs a green CI result to merge.
 # Major versions are upgraded deliberately by hand, not by Dependabot. The Go
 # image follows go.mod, and @playwright/test follows the Playwright image that
-# the Makefile and CI pin, so those move together in one hand-made change.
-# The Dependency vulnerabilities CI job still fails on known vulnerable versions.
+# the Makefile pins, so those move together in one hand-made change. The
+# Dependency vulnerabilities CI job still runs govulncheck and npm audit (high).
 version: 2
 updates:
   - package-ecosystem: gomod
