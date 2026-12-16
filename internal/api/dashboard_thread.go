@@ -96,6 +96,17 @@ type ownerRun struct {
 	Isolation    string `json:"isolation"`
 }
 
+func projectRun(run *restjobs.RunSummary) *ownerRun {
+	if run == nil {
+		return nil
+	}
+	label := serviceLabel(run.Service)
+	if label == "" {
+		label = "the AI service set in Settings"
+	}
+	return &ownerRun{ServiceLabel: label, Isolation: run.Isolation}
+}
+
 type submitterDashboardJobResponse struct {
 	Run              *ownerRun                 `json:"run,omitempty"`
 	RecordedProgress *restjobs.ProgressSummary `json:"recorded_progress,omitempty"`
@@ -347,13 +358,7 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 		result.AwaitingAnswer = job.Verification.AwaitingAnswer
 	}
 	if job.Status.Terminal() && job.Verification != nil {
-		if run := job.Verification.Run; run != nil {
-			label := serviceLabel(run.Service)
-			if label == "" {
-				label = "the AI service set in Settings"
-			}
-			result.Run = &ownerRun{ServiceLabel: label, Isolation: run.Isolation}
-		}
+		result.Run = projectRun(job.Verification.Run)
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
 	}
 	// Like the reply, the published pull request is shown to the owner only once the Job succeeded.
