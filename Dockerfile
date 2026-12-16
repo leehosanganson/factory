@@ -26,7 +26,7 @@ USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/factory", "server", "--config", "/etc/factory/server.json"]
 
-FROM alpine:3.22 AS worker
+FROM alpine:3.24 AS worker
 RUN apk add --no-cache git && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory
 COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=worker
@@ -98,7 +98,7 @@ RUN npm ci
 COPY frontend/ ./
 RUN FACTORY_ASSET_OUT_DIR=/out npm run build
 
-FROM caddy:2.10-alpine AS web
+FROM caddy:2.11-alpine AS web
 COPY scripts/web-service.Caddyfile /etc/caddy/Caddyfile
 COPY scripts/web-service.public.Caddyfile /etc/caddy/public.Caddyfile
 COPY --from=frontend-build /out/ /srv/factory/
