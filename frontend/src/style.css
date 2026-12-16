@@ -298,7 +298,6 @@ body:has(.request-composer[open]) { overflow: hidden; }
   .workbench main { margin-block: 24px; padding-inline: 12px; }
   .workbench .welcome { gap: 12px; align-items: flex-start; }
   .workbench .thread-review { padding: 16px; }
-  .workbench .board-toolbar { align-items: stretch; flex-direction: column; gap: 12px; }
   .workbench .board-search { flex-wrap: wrap; }
   .workbench .board-search input { width: 100%; }
   .workbench .board-owner { flex-direction: column; align-items: stretch; gap: 4px; }
@@ -646,7 +645,6 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .phone-fold[open] > summary { margin-bottom: 12px; }
 .phone-fold[open] > summary::after { transform: rotate(-135deg); }
 .phone-fold > summary[hidden] { display: none; }
-.board-filters-count { color: var(--accent); }
 .thread-meta-line { margin: 8px 0; }
 @media (min-width: 761px) { .phone-fold > summary { display: none; } }
 .workbench .ticket-due.is-overdue { color: var(--ink); font-weight: 750; }
@@ -669,6 +667,34 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .workbench .board-scope button:hover { background: var(--hover); }
 .workbench .board-scope button[aria-pressed="true"] { background: var(--action-strong); color: var(--on-action); }
 .workbench .teammate-pill { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 999px; background: var(--sunk); color: var(--ink-soft); font-size: .75rem; font-weight: 700; }
+@media (width < 941px) {
+  .workbench main:has(.owner-board) {
+    margin-top: 10px;
+    padding: 0 max(12px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(12px, env(safe-area-inset-left));
+  }
+  .workbench .owner-board { margin-top: 0; }
+  .workbench .welcome.requests-welcome, .owner-board > .section-heading { display: contents; }
+  .requests-welcome h1, .owner-board > .section-heading h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .requests-welcome :is(p, button) { display: none; }
+  .workbench .board-toolbar { gap: 6px; padding: 0 0 10px; }
+  .workbench .board-toolbar > div { margin-right: auto; }
+  .workbench .board-toolbar > .board-scope { gap: 0; padding: 0; border: 0; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); }
+  .workbench .board-scope button { padding-inline: 12px; }
+  .board-toolbar .shell-icon { position: relative; }
+  .board-toolbar [aria-expanded="true"] { background: var(--accent-tint); color: var(--accent); }
+  .board-filters-count { position: absolute; top: 0; right: 0; min-width: 17px; line-height: 17px; font-size: 11px; border-radius: 9px; background: var(--action); color: var(--on-action); }
+  .workbench .board-filters { flex-basis: 100%; padding-block: 6px; }
+  .workbench .answer-jump { min-height: 44px; margin-top: 8px; padding: 6px 12px; }
+  .workbench .ticket-board { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 10px; }
+  .workbench .ticket-lane { padding-bottom: 0; }
+  .workbench .ticket-lane .ticket-stack { margin-top: 6px; gap: 8px; }
+  .workbench .ticket-lane .ticket { position: relative; padding-block: 9px; }
+  .workbench .ticket-people { margin-top: 6px; }
+  .workbench .ticket-open > span { display: block; overflow: visible; }
+  .workbench .ticket-open::after { content: ''; position: absolute; inset: 0; }
+  .workbench .ticket :is(a, .ticket-actions) { position: relative; }
+}
+
 .workbench .ticket.is-teammate { background: var(--sunk); border-style: dashed; }
 .workbench .ticket.is-teammate .ticket-open { color: var(--ink-soft); }
 .workbench .teammate-callout { margin: 0 0 14px; padding: 10px 14px; border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--accent-tint); color: var(--ink); font-size: .9375rem; }
