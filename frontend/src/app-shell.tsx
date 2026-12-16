@@ -13,14 +13,15 @@ const icons = {
   inbox: 'M3 13l3-9h12l3 9v7H3z M3 13h6l1 3h4l1-3h6',
   menu: 'M4 6h16 M4 12h16 M4 18h16',
   plus: 'M4 12h16 M12 4v16',
+  expand: 'M14 4h6v6 M20 4l-7 7 M10 20H4v-6 M4 20l7-7',
   close: 'M5 5l14 14 M5 19L19 5',
 };
 
-function Icon({ name }: { name: keyof typeof icons }) {
+export function Icon({ name }: { name: keyof typeof icons }) {
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
 }
 
-export type ShellPage = [key: Exclude<keyof typeof icons, 'menu' | 'plus' | 'close'>, label: string, hash?: string];
+export type ShellPage = [key: Exclude<keyof typeof icons, 'expand' | 'menu' | 'plus' | 'close'>, label: string, hash?: string];
 
 type Props = {
   pages: ShellPage[];

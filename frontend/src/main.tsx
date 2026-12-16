@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { RequestPeek } from './request-peek';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { statusWords, threadLabel, type Thread } from './thread-card';
 import { usePeople, type OwnerFields } from './thread-owner';
@@ -134,6 +135,10 @@ function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 
 
 type Route = 'workbench' | 'notifications' | 'operations' | 'harness' | 'digest' | 'goals' | 'goal' | 'notebooks' | 'notebook' | 'account';
 
+function decodeRequestID(value: string) {
+  try { return decodeURIComponent(value); } catch { return value; }
+}
+
 function routeFromHash(hash: string): Route {
   if (hash === '#notifications' || hash === '#alerts') return 'notifications';
   if (hash === '#digest') return 'digest';
@@ -187,8 +192,11 @@ function ThemeSwitch() {
 
 function App() {
   const [route, setRoute] = useState<Route>(() => routeFromHash(window.location.hash));
-  // goalHash keeps the #goal/<id> link so moving between two Goals re-renders the page.
-  const [goalHash, setGoalHash] = useState(() => window.location.hash);
+  const [hash, setHash] = useState(() => window.location.hash);
+  const request = /^#request\/([^/]+)(\/page)?$/.exec(hash);
+  const requestID = request ? decodeRequestID(request[1]) : '';
+  const fullPage = Boolean(request?.[2]);
+  const [unavailable, setUnavailable] = useState('');
   const [threadGoal, setThreadGoal] = useState<GoalRef | null>(null);
   // Execution readiness and connected projects change in AI model settings, so operators re-read them instead of keeping the sign-in snapshot.
   const refreshReadiness = useCallback(async () => {
@@ -218,7 +226,7 @@ function App() {
         revertingHash.current = false;
         return;
       }
-      if (!allowLeave()) {
+      if (!lastHash.current.startsWith('#request/') && !allowLeave()) {
         setNewRequest(false);
         revertingHash.current = true;
         window.location.hash = lastHash.current;
@@ -227,7 +235,7 @@ function App() {
       lastHash.current = window.location.hash;
       const next = routeFromHash(window.location.hash);
       setRoute(next);
-      setGoalHash(window.location.hash);
+      setHash(window.location.hash);
       if (next === 'workbench') void refreshReadiness();
     };
     window.addEventListener('hashchange', changed);
@@ -237,7 +245,7 @@ function App() {
   useEffect(() => {
     const target = (scrollTargets[window.location.hash] ?? []).map((id) => document.getElementById(id)).find(Boolean);
     target?.scrollIntoView({ block: 'start' });
-  }, [route, goalHash]);
+  }, [route, hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
@@ -323,6 +331,7 @@ function App() {
   const mounted = useRef(true);
   const activeThreadID = useRef('');
   const threadHeading = useRef<HTMLHeadingElement>(null);
+  const boardScroll = useRef<number | null>(null);
   const threadSelection = useRef<{ id: string } | null>(null);
   const [threadFocus, setThreadFocus] = useState<typeof threadSelection.current>(null);
   const [schedulePending, setSchedulePending] = useState(false);
@@ -346,10 +355,7 @@ function App() {
   const scheduleGeneration = useRef(0);
   const jobRefreshGeneration = useRef(0);
   const scheduleRefreshGeneration = useRef(0);
-  const alerts = useDoneAlerts(threads, (id) => {
-    window.location.hash = 'workbench';
-    selectThread(id);
-  }, session.csrf ?? '');
+  const alerts = useDoneAlerts(threads, selectThread, session.csrf ?? '');
   // "Sent: …" and "Follow-up sent." describe the moment of sending; drop them once that
   // request has moved on and left Work. `since` is the request's update time when the notice
   // appeared, so a request still showing its old finished state does not clear it at once.
@@ -506,7 +512,7 @@ function App() {
         if (!bareAddress.current || window.location.hash !== '') return;
         window.history.replaceState(null, '', '#notebooks');
         lastHash.current = '#notebooks';
-        setGoalHash('#notebooks');
+        setHash('#notebooks');
         setRoute('notebooks');
       })
       .catch(() => undefined)
@@ -676,10 +682,10 @@ function App() {
     }
   }
   useEffect(() => {
-    if (!newRequest || route !== 'workbench') return;
+    if (!newRequest || fullPage || route !== 'workbench') return;
     document.getElementById('board-new-request')?.click();
     setNewRequest(false);
-  }, [newRequest, route]);
+  }, [newRequest, route, fullPage]);
 
   function chooseScope(scope: 'mine' | 'project') {
     setBoardScope(scope);
@@ -698,6 +704,7 @@ function App() {
       if (!current()) return;
       if (result.thread.id !== id) throw new Error('Request details did not match the requested request.');
       threadDetailApplied.current = order;
+      setUnavailable('');
       setThread(result.thread);
       setThreadGoal(result.goal ?? null);
       setThreadReadOnly(result.read_only === true);
@@ -709,7 +716,10 @@ function App() {
     } catch (error) {
       if (quiet) return;
       if (mounted.current && selection && threadSelection.current === selection && (current() || session.role === 'operator')) threadSelection.current = null;
-      if (current()) setNotice((error as Error).message);
+      if (current()) {
+        if (selection && thread?.id !== id) setUnavailable(id);
+        else setNotice((error as Error).message);
+      }
     }
   }
   // applyOwner shows a saved owner on the open request and on its board cards.
@@ -726,6 +736,31 @@ function App() {
   }
 
   function selectThread(id: string) {
+    const target = '#request/' + encodeURIComponent(id);
+    if (window.location.hash === target) {
+      openThread(id);
+      return;
+    }
+    if (routeFromHash(window.location.hash) !== 'workbench') {
+      window.location.hash = target;
+      return;
+    }
+    // Replace rather than stack peeks. Only our own board entries are safe to go back to.
+    if (window.location.hash.startsWith('#request/')) history.replaceState(history.state, '', target);
+    else {
+      if (!window.location.hash) history.replaceState(null, '', '#workbench');
+      boardScroll.current = window.scrollY;
+      history.pushState({ fromBoard: true }, '', target);
+    }
+    lastHash.current = target;
+    setHash(target);
+  }
+  function closePeek() {
+    if (history.state?.fromBoard) history.back();
+    else window.location.replace('#workbench');
+  }
+  function openThread(id: string) {
+    setUnavailable('');
     const selection = { id };
     threadSelection.current = selection;
     if (activeThreadID.current !== id) {
@@ -737,14 +772,39 @@ function App() {
     }
     void inspectThread(id, selection);
   }
+  useEffect(() => {
+    if (!session.authenticated || session.must_change_password) return;
+    const previous = activeThreadID.current;
+    if (requestID) {
+      if (fullPage) {
+        boardScroll.current = null;
+        window.scrollTo(0, 0);
+      }
+      if (previous !== requestID) openThread(requestID);
+      else threadHeading.current?.focus({ preventScroll: true });
+    } else if (previous) {
+      activeThreadID.current = '';
+      threadMutationGeneration.current++;
+      threadSelection.current = null;
+      setThreadFocus(null);
+      setThread(null);
+      setThreadJobs([]);
+      if (route === 'workbench' && boardScroll.current !== null) window.scrollTo(0, boardScroll.current);
+      boardScroll.current = null;
+      if (route === 'workbench') document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
+    }
+  }, [requestID, fullPage, session.authenticated, session.must_change_password, route]);
   const renderedThreadID = thread?.id;
   useEffect(() => {
     const heading = threadHeading.current;
     if (!heading || !mounted.current || !threadFocus || threadFocus !== threadSelection.current || renderedThreadID !== threadFocus.id) return;
     threadSelection.current = null;
     heading.focus({ preventScroll: true });
-    heading.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
-    // route is listed so a request sent from Settings is focused once the Requests page draws it.
+    heading.closest('.request-peek')?.scrollTo(0, 0);
+    // Narrowing the board can move the selected lane to a second row.
+    if (window.matchMedia('(min-width: 1200px)').matches) {
+      document.querySelector('.ticket.is-selected')?.scrollIntoView({ block: 'nearest' });
+    }
   }, [threadFocus, renderedThreadID, route]);
   async function appendThread(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -845,7 +905,6 @@ function App() {
     && threads.length === 0 && (session.repositories ?? []).includes(practiceProject)
     ? <FirstRequestOffer onSend={async (task, key) => {
       setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key) ?? '');
-      window.location.hash = '#workbench';
     }}/> : null;
   const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Next step: choose an AI model</h2><p>Tasks can start once an AI model is set up. <a href="#harness">Open AI model settings</a> to choose, check, and confirm it.</p><p className="muted">Never paste passwords or API keys (secret keys for online services) into a task.</p></section> : null;
 
@@ -978,8 +1037,26 @@ function App() {
   if (current === 'account') return frame(<><TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
-  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={goalHash} setup={{ role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
-  if (current === 'goal') { const goalID = goalIDFromHash(goalHash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
+  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
+  if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
+  const review = (
+    <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>
+      {notice && <div className={`notice ${noticeTone}`} role="status">{notice}</div>}
+      {thread?.id === requestID ? <RequestReview
+        key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
+        threadHeading={threadHeading} session={session} people={people} firstRequestID={firstRequestID}
+        threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
+        limitationWords={limitationWords} threadPending={threadPending} applyOwner={applyOwner} applyDueDate={applyDueDate}
+        sendFollowup={sendFollowup} appendThread={appendThread} restoreFollowup={restoreFollowup}
+        completeThread={completeThread} inspectThread={inspectThread} repeatOnSchedule={repeatOnSchedule}
+        cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
+        readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
+      /> : unavailable === requestID ? (
+        <><p role="status">This request is not available.</p>{!fullPage && <a className="request-back" href="#workbench">Back to Requests</a>}</>
+      ) : <p role="status">Loading request…</p>}
+    </section>
+  );
+  if (fullPage) return frame(<><a className="request-back" href="#workbench">← Requests</a>{review}</>);
   if (current === 'workbench') return frame(
     <>
       {session.role === 'operator' && <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])}/>}
@@ -1009,106 +1086,69 @@ function App() {
           Refresh
         </button>
       </div>
-      <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
+      {!requestID && <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
         {notice}
-      </div>
+      </div>}
       <section className="panel threads-panel owner-board" aria-labelledby="threads-title">
         <div className="section-heading">
           <h2 id="threads-title">{boardScope === 'project' ? 'Requests on this project' : 'Your requests'}</h2>
         </div>
-        <div className={`board-review-layout${thread ? ' has-selection' : ''}`}>
-          <div className="board-surface">
-            <ThreadBoard
-              key={session.csrf}
-              threads={boardScope === 'project' ? projectThreads : threads}
-              people={people}
-              morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
-              scope={boardScope}
-              onScope={session.role === 'submitter' ? chooseScope : undefined}
-              agents={session.agents}
-              selectedID={thread?.id}
-              onSelect={selectThread}
-              onQueue={async (request, key, goalID) => { await queueDraft(request, key, goalID); }}
-              onAskCheck={askCheckFromBoard}
-              queueBlocked={session.execution_ready === false}
-              queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
-              repositories={session.repositories}
-            />
-            {boardScope === 'mine' && (
-              <div className="thread-pagination">
-                {(threadPagination.page.has_more || threadPagination.extended) && (
-                  <button
-                    className="secondary"
-                    type="button"
-                    aria-disabled={Boolean(threadLoading || threadPagination.expired || !threadPagination.page.has_more)}
-                    onClick={() => {
-                      if (!threadLoading) void refreshThreads('older');
-                    }}
-                  >
-                    Load older requests
-                  </button>
-                )}
-                <span role="status" className="muted">
-                  {threadLoading ||
-                    threadPageError ||
-                    (threadPagination.expired
-                      ? 'This page link expired. Select Refresh to restart from the newest requests.'
-                      : threadPagination.extended && !threadPagination.page.has_more
-                        ? `No older requests in this view. ${threads.length} loaded.`
-                        : threadPagination.extended
-                          ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.`
-                          : '')}
-                </span>
-              </div>
+        <ThreadBoard
+          key={session.csrf}
+          threads={boardScope === 'project' ? projectThreads : threads}
+          people={people}
+          morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
+          scope={boardScope}
+          onScope={session.role === 'submitter' ? chooseScope : undefined}
+          agents={session.agents}
+          selectedID={requestID}
+          onSelect={selectThread}
+          onQueue={async (request, key, goalID) => { await queueDraft(request, key, goalID); }}
+          onAskCheck={askCheckFromBoard}
+          queueBlocked={session.execution_ready === false}
+          queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
+          repositories={session.repositories}
+        />
+        {boardScope === 'mine' && (
+          <div className="thread-pagination">
+            {(threadPagination.page.has_more || threadPagination.extended) && (
+              <button
+                className="secondary"
+                type="button"
+                aria-disabled={Boolean(threadLoading || threadPagination.expired || !threadPagination.page.has_more)}
+                onClick={() => {
+                  if (!threadLoading) void refreshThreads('older');
+                }}
+              >
+                Load older requests
+              </button>
             )}
-            {boardScope === 'project' && (
-              <div className="thread-pagination">
-                {projectHasMore && (
-                  <button className="secondary" type="button" disabled={!!projectStatus} onClick={() => void loadProjectThreads(true)}>
-                    Load older requests
-                  </button>
-                )}
-                <span role="status" className="muted">
-                  {projectStatus || threadPageError}
-                </span>
-              </div>
-            )}
+            <span role="status" className="muted">
+              {threadLoading ||
+                threadPageError ||
+                (threadPagination.expired
+                  ? 'This page link expired. Select Refresh to restart from the newest requests.'
+                  : threadPagination.extended && !threadPagination.page.has_more
+                    ? `No older requests in this view. ${threads.length} loaded.`
+                    : threadPagination.extended
+                      ? `${threads.length} ${threads.length === 1 ? 'request' : 'requests'} loaded.`
+                      : '')}
+            </span>
           </div>
-          <section className="thread-review" aria-label="Request review">
-            {thread && <RequestReview
-              key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
-              threadHeading={threadHeading} session={session} people={people} firstRequestID={firstRequestID}
-              threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
-              limitationWords={limitationWords} threadPending={threadPending} applyOwner={applyOwner} applyDueDate={applyDueDate}
-              sendFollowup={sendFollowup} appendThread={appendThread} restoreFollowup={restoreFollowup}
-              completeThread={completeThread} inspectThread={inspectThread} repeatOnSchedule={repeatOnSchedule}
-              cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
-              readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
-              close={() => {
-                const id = thread.id;
-                activeThreadID.current = '';
-                threadSelection.current = null;
-                setThreadFocus(null);
-                setThread(null);
-                setThreadJobs([]);
-                window.requestAnimationFrame(() => {
-                  document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(id)}"]`)?.focus();
-                });
-              }}
-            />}
-            {!thread && (
-              <div className="review-placeholder">
-                <p className="review-kicker">Request review</p>
-                <h3>No request selected</h3>
-                <p>
-                  {boardScope === 'project'
-                    ? 'Select a card on the board to see its outcome. Teammate requests are read only.'
-                    : 'Select a card on the board to see its task, replies, and outcome, and to send a follow-up.'}
-                </p>
-              </div>
+        )}
+        {boardScope === 'project' && (
+          <div className="thread-pagination">
+            {projectHasMore && (
+              <button className="secondary" type="button" disabled={!!projectStatus} onClick={() => void loadProjectThreads(true)}>
+                Load older requests
+              </button>
             )}
-          </section>
-        </div>
+            <span role="status" className="muted">
+              {projectStatus || threadPageError}
+            </span>
+          </div>
+        )}
+        {requestID && <RequestPeek key={requestID} id={requestID} close={closePeek}>{review}</RequestPeek>}
       </section>
       <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />
       {session.role === 'submitter' && (

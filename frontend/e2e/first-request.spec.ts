@@ -56,7 +56,7 @@ async function signIn(page: Page, token: string, heading = 'Requests') {
 
 const offer = (page: Page) => page.getByRole('region', { name: offerName, exact: true });
 const taskField = (page: Page) => offer(page).getByLabel('Task', { exact: true });
-const review = (page: Page) => page.getByRole('region', { name: 'Request review', exact: true });
+const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
 
 test('the offer appears after the first passing model test, and the edited task is sent and opened', async ({ page }) => {
   const { token } = await fixture();
@@ -89,7 +89,7 @@ test('the offer appears after the first passing model test, and the edited task 
   await offer(page).getByRole('button', { name: sendButton, exact: true }).click();
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0].body).toEqual({ repository: 'local', task: editedTask });
-  await expect(page).toHaveURL(/#workbench$/);
+  await expect(page).toHaveURL(/#request\/first-request-1$/);
   await expect(review(page).getByRole('heading', { name: editedTask, exact: true })).toBeFocused();
   await expect(review(page).getByRole('status').filter({ hasText: sentLine })).toHaveText(sentLine);
   await expect(review(page).getByText('Factory could not load the goals', { exact: false })).toHaveCount(0);

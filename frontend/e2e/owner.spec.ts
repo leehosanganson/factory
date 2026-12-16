@@ -76,7 +76,7 @@ async function signIn(page: Page) {
 
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
 // The owner shows on one line with the due date, and its editor folds away under that line.
-const ownerRow = (page: Page) => page.getByRole('region', { name: 'Request review', exact: true }).locator('.thread-meta-line, .thread-owner').first();
+const ownerRow = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true }).locator('.thread-meta-line, .thread-owner').first();
 const showOwnerEditor = async (page: Page) => { await page.getByText('Change owner or due date', { exact: true }).click(); };
 const showFilters = async (page: Page, phone: boolean) => { if (phone) await page.getByText('Filter and sort', { exact: true }).click(); };
 

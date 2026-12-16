@@ -95,9 +95,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate request opens read-only, and a question the owner is answering never shows', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
       // On a phone the empty review is left out, so the lanes come first.
-      const emptyReview = page.getByRole('region', { name: 'Request review', exact: true }).getByText('Select a card on the board to see its outcome', { exact: false });
-      if (name === 'phone') await expect(emptyReview).toBeHidden();
-      else await expect(emptyReview).toBeVisible();
+      await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
       await expect(page.getByText('send a follow-up', { exact: false })).toHaveCount(0);
       const waitingCard = page.locator(`[data-thread-id="${waitingThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(waitingCard.getByText('Needs your answer', { exact: false })).toHaveCount(0);
@@ -105,7 +103,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await await shot(page, waitingCard, testInfo.outputPath(`teammate-waiting-card-${name}.png`));
 
       await page.locator(`[data-thread-id="${otherThreadID}"]`).click();
-      const review = page.getByRole('region', { name: 'Request review', exact: true });
+      const review = page.getByRole('dialog', { name: 'Request review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
       const link = review.getByRole('link', { name: 'Open pull request #12', exact: true });
@@ -120,6 +118,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(review.getByText('Needs your answer', { exact: false })).toHaveCount(0);
       await await shot(page, review, testInfo.outputPath(`teammate-request-${name}.png`));
 
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
       await page.locator(`[data-thread-id="${waitingThreadID}"]`).click();
       await expect(page.getByText('Needs your answer', { exact: false })).toHaveCount(0);
       await expect(review.getByRole('button', { name: 'Answer', exact: true })).toHaveCount(0);
@@ -128,6 +127,18 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     });
   });
 }
+
+test('a teammate request stays redacted on its full page', async ({ page }, testInfo) => {
+  const fixture = await runtimeFixture(testInfo);
+  await page.route(`**/ui/api/v1/threads/${failedTeammateID}`, route => route.fulfill({ json: failedDetail }));
+  await signIn(page, fixture.url, fixture.submitterToken);
+  await page.goto(new URL(`#request/${failedTeammateID}/page`, fixture.url).href);
+  const review = page.getByRole('region', { name: 'Request review' });
+  await expect(review.getByRole('heading', { level: 2 })).toHaveText(failedTeammate.title);
+  await expect(review).toContainText('Read only. A teammate made this request');
+  await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
+  await expect(review.locator('.decision-block, .submitted-specification, .answer-form')).toHaveCount(0);
+});
 
 // A teammate's failed request shows the same caution and closed disclosure, and still no owner controls.
 const failedTeammateID = 'teammate-failed-thread';
@@ -156,7 +167,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await expect(failed.getByText('Failed', { exact: true })).toBeVisible();
   await expect(failed).not.toContainText(/Private reason|Private agent/);
   await failed.getByText('Tidy the README').click();
-  const review = page.getByRole('region', { name: 'Request review', exact: true });
+  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
   await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
   await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
   await expect(review.locator('.decision-block, .submitted-specification, .answer-form')).toHaveCount(0);

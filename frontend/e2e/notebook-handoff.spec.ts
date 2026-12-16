@@ -224,7 +224,7 @@ async function openNotebookJob(page: Page, token: string, job: object = notebook
   await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
   await page.reload();
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 // expectNoCodeWording checks that a notebook job's review shows no code-project result or check wording.

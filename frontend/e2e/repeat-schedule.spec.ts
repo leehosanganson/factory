@@ -23,7 +23,7 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
   const card = page.locator(`[data-thread-id="${threadID}"]`);
   await expect(card).toBeVisible();
   await card.click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 test.describe('in London in summer', () => {

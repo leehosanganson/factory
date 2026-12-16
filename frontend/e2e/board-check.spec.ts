@@ -65,18 +65,24 @@ test('the card sends the check follow-up without opening the request, then moves
   await expect(ownCard.locator('.ticket-state').first()).toHaveText('Ready to review, not checked');
   await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
 
+  const peek = page.getByRole('dialog', { name: 'Request review' });
+  await ownCard.locator('[data-thread-id]').click();
+  await expect(peek.getByRole('heading', { level: 2 })).toHaveText(own.title);
+  await peek.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(peek).toHaveCount(0);
+
   const button = ownCard.getByRole('button', { name: cardButton, exact: true });
   await button.click();
   await expect(ownCard.getByRole('button', { name: 'Asking…', exact: true })).toBeDisabled();
   await expect(ownCard.locator(`[data-thread-id="${ownID}"]`)).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('button', { name: 'Close request review', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
   release();
 
   await expect(lane(page, 'work').locator(`[data-thread-id="${ownID}"]`)).toBeVisible();
   await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
   expect(posts).toBe(1);
   expect(postedBody).toEqual({ repository: 'fixture', task: checkRequestTask });
-  await expect(page.getByRole('button', { name: 'Close request review', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
 });
 
 test('a card whose check failed offers the same follow-up and shows a plain error when it is not sent', async ({ page }, testInfo) => {
@@ -97,7 +103,7 @@ test('the card stays clickable to open the request', async ({ page }, testInfo) 
   await mockBoard(page, () => [own]);
   await signIn(page, testInfo);
   await card(page, ownID).locator(`[data-thread-id="${ownID}"]`).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ask Factory to check this work', exact: true })).toBeVisible();
 });
 

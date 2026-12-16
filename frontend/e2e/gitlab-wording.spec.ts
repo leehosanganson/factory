@@ -39,6 +39,7 @@ for (const provider of ['gitlab', 'github']) {
       await result.locator('.decision-block').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${path}-result.png` });
       if (gitlab) {
+        await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Close', exact: true }).click();
         await visitPage(page, 'Settings');
         const checklist = page.locator('#setup-checklist');
         await expect(checklist).toBeVisible();

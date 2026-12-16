@@ -39,7 +39,7 @@ async function openRequest(page: Page, fixture: Runtime, token: string, job: Rec
   await expect(page.getByRole('heading', { name: /^(Inbox|Requests)$/ }).first()).toBeVisible();
   await page.reload();
   await page.locator(`[data-thread-id="${threadID}"]`).first().click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 async function shot(page: Page, name: string, block: Locator, scheme: string) {

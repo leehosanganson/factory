@@ -32,7 +32,7 @@ async function openThread(page: Page, jobs: Record<string, unknown>[], readOnly 
     await page.getByRole('button', { name: 'Sign in' }).click();
   }
   await page.locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 test('an interrupted request says Factory restarted, shows no work in progress, and offers Start again', async ({ page }) => {

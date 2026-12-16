@@ -733,7 +733,7 @@ test('a queued draft is removed from browser storage once it is sent', async ({ 
   await expect(drafts.getByText('Queue this draft and then reload')).toBeVisible();
 
   await drafts.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.reload();
   await expect(threads.locator('.ticket-open', { hasText: 'Queue this draft and then reload' })).toBeVisible();
   await expect(drafts.getByText('Queue this draft and then reload')).toHaveCount(0);
@@ -758,8 +758,10 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   const followUp = page.getByLabel('Follow-up task', { exact: true });
   await followUp.fill('Keep this follow-up text');
+  await followUp.press('Escape');
+  await expect(followUp).toHaveValue('Keep this follow-up text');
   await page.reload();
-  await threads.locator(`[data-thread-id="${threadID}"]`).click();
+  await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toHaveValue('Keep this follow-up text');
 
@@ -768,7 +770,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await expect(page.locator('.submitted-specification')).toContainText('Keep this follow-up text');
   await expect(followUp).toHaveValue('');
   await page.reload();
-  await threads.locator(`[data-thread-id="${threadID}"]`).click();
+  await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toBeVisible();
   await expect(followUp).toHaveValue('');
@@ -815,7 +817,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await page.getByRole('button', { name: 'Save as draft' }).click();
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  const threadHeading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const threadHeading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(threadHeading).toBeVisible();
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
@@ -831,8 +833,8 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID!}"]`).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(page.locator('.thread-result p.status')).toContainText('Ready to review');
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
@@ -858,7 +860,7 @@ for (const role of ['submitter', 'operator'] as const) {
     await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
     await page.locator('.drafts-tray summary').click();
     await threads.getByRole('button', { name: 'Send', exact: true }).click();
-    const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+    const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
     await expect(heading).toBeVisible();
     const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
     if (role === 'operator') {
@@ -869,25 +871,17 @@ for (const role of ['submitter', 'operator'] as const) {
     await page.reload();
 
     const select = threads.locator(`[data-thread-id="${threadID}"]`);
-    const detail = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
-    for (let selection = 0; selection < 2; selection++) {
-      await select.evaluate((button) => button.scrollIntoView({ block: 'end' }));
-      await expect(detail).not.toBeInViewport();
-      await select.press('Enter');
-      await expect(detail).toBeVisible();
-      await expect.soft(detail).toBeFocused();
-      await expect.soft(detail).toBeInViewport({ ratio: 0.95 });
-      if (test.info().errors.length) return;
-    }
-
-    const filters = threads.locator('.board-filters summary');
-    await filters.evaluate((button) => {
-      button.scrollIntoView({ block: 'center' });
-      button.focus({ preventScroll: true });
-    });
-    await expect(detail).not.toBeInViewport();
-    // Content above may grow while polling; scroll anchoring keeps the focused control where the user sees it.
-    const before = await filters.boundingBox();
+    const detail = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+    await expect(detail).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(select).toBeFocused();
+    await select.evaluate(button => button.scrollIntoView({ block: 'center' }));
+    const before = await page.evaluate(() => window.scrollY);
+    await select.press('Enter');
+    await expect(detail).toBeFocused();
+    await expect(detail).toBeInViewport({ ratio: 0.95 });
+    const close = page.getByRole('button', { name: 'Close', exact: true });
+    await close.focus();
     await page.route(`**/ui/api/v1/threads/${threadID}`, async (route) => {
       const response = await route.fetch();
       const body = await response.json();
@@ -897,9 +891,9 @@ for (const role of ['submitter', 'operator'] as const) {
       await route.fulfill({ response, json: body });
     }, { times: 1 });
     await expect(threads.locator('.decision-block .outcome-sentence')).toHaveText('Updated on poll.', { timeout: 10_000 });
-    await expect(filters).toBeFocused();
-    await expect(detail).not.toBeInViewport();
-    expect(Math.abs((await filters.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
+    await expect(close).toBeFocused();
+    await expect(detail).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
   });
 }
 
@@ -921,7 +915,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     await page.locator('.drafts-tray summary').click();
     await threads.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(threads.locator('.thread-job')).toHaveCount(1);
-    const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+    const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
     const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
     const detailURL = `**/ui/api/v1/threads/${id}`;
     const selection = threads.locator(`[data-thread-id="${id}"]`);
@@ -939,7 +933,10 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     const completionRequest = await holdNextRequest(`${detailURL}/complete`);
     const selectionRequest = await holdNextRequest(detailURL);
 
-    const complete = threads.getByRole('button', { name: 'Mark request complete' });
+    const peek = threads.getByRole('dialog', { name: 'Request review' });
+    const controls = peek.getByRole('button', { name: 'Send back', exact: true });
+    await expect(controls).toBeVisible();
+    const complete = peek.getByRole('button', { name: 'Mark request complete' });
     await complete.click();
     const completion = await completionRequest.request;
     await selection.press('Enter');
@@ -950,12 +947,12 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     const refreshRequest = await holdNextRequest(detailURL);
     await completion.continue();
     const refreshRoute = await refreshRequest.request;
-    const controls = threads.getByRole('button', { name: 'Send back', exact: true });
     const selectionFinished = page.waitForEvent('requestfinished', (request) => request === selectionRoute.request());
     if (failure === 'selection') {
       await selectionRoute.fulfill({ status: 503, json: { message: 'Selection unavailable' } });
       await selectionFinished;
       await refreshRoute.continue();
+      await expect(heading).toBeVisible();
       await expect(controls).toHaveCount(0);
       await expect(selection).toBeFocused();
       return;
@@ -981,7 +978,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     }
 
     await page.route(detailURL, (route) => route.fulfill({ status: 503, json: { message: 'Detail unavailable' } }), { times: 1 });
-    await selection.click();
+    await selection.press('Enter');
     await expect(page.getByRole('status').filter({ hasText: 'Detail unavailable' })).toBeVisible();
     await expect(controls).toHaveCount(0);
     await page.route(detailURL, async (route) => {
@@ -1072,17 +1069,17 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  const threadHeading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const threadHeading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(threadHeading).toBeVisible({ timeout: 10_000 });
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
-  const review = page.getByRole('region', { name: 'Request review' });
+  const review = page.getByRole('dialog', { name: 'Request review' });
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
   await expect(review.locator('.task-reply')).toHaveText(operatorReply);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.locator(`[data-thread-id="${threadID!}"]`).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
   await expect(review.locator('.task-reply')).toHaveText(operatorReply);
 

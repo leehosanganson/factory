@@ -5,7 +5,7 @@ import { card, dayFrom, dayWords, doneLateRow, futureRow, mockDue, overdueRow, s
 const dueInput = (page: Page) => page.getByLabel('Due date', { exact: true });
 // The due date shows on one line with the owner, and its editor folds away under that line.
 const showDueEditor = async (page: Page) => { await page.getByText('Change owner or due date', { exact: true }).click(); };
-const dueSummary = (page: Page) => page.getByRole('region', { name: 'Request review', exact: true }).locator('.thread-meta-line, form.thread-due > p, p.thread-due').first();
+const dueSummary = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true }).locator('.thread-meta-line, form.thread-due > p, p.thread-due').first();
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`due dates on ${name}`, () => {

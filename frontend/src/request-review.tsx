@@ -270,16 +270,27 @@ function DiffPreview({ file }: { file: ChangedFile }) {
 
 export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 // changeSentence says what the recorded counts mean in plain words, so the change reads without the +/- signs.
-function changeSentence(files: ChangedFile[], truncated?: boolean): string {
-  const parts = files.map((file) => {
-    if (file.binary) return `changed the binary file ${file.path}`;
+function changeSentence(files: ChangedFile[], truncated?: boolean) {
+  function action(file: ChangedFile) {
+    if (file.binary) return 'changed the binary file';
     if (file.added && file.deleted)
-      return `added ${plural(file.added, 'line')} and removed ${plural(file.deleted, 'line')} from ${file.path}`;
-    if (file.added) return `added ${plural(file.added, 'line')} to ${file.path}`;
-    if (file.deleted) return `removed ${plural(file.deleted, 'line')} from ${file.path}`;
-    return `changed ${file.path}`;
-  });
-  return `${truncated ? 'Changed at least' : 'Changed'} ${plural(files.length, 'file')}: ${parts.join(', ')}.`;
+      return `added ${plural(file.added, 'line')} and removed ${plural(file.deleted, 'line')} from`;
+    if (file.added) return `added ${plural(file.added, 'line')} to`;
+    if (file.deleted) return `removed ${plural(file.deleted, 'line')} from`;
+    return 'changed';
+  }
+  return <>
+    {truncated ? 'Changed at least' : 'Changed'} {plural(files.length, 'file')}:{' '}
+    {files.map((file, index) => (
+      <Fragment key={file.path}>
+        {index > 0 && ' '}{action(file)}{' '}
+        {file.path.split('/').map((part, i, parts) => (
+          // The comma or closing full stop stays inside the last part, so it never wraps onto a line of its own.
+          <span className="path-part" key={i}>{part}{i < parts.length - 1 ? '/' : index < files.length - 1 ? ',' : '.'}</span>
+        ))}
+      </Fragment>
+    ))}
+  </>;
 }
 
 // linkURLOf returns the public link of the job's project, or undefined when the project is not a link project.
@@ -623,7 +634,6 @@ type ReviewProps = {
   threadHeading: Ref<HTMLHeadingElement>;
   firstRequestID: string;
   threadPending: boolean;
-  close: () => void;
   applyOwner: (id: string, fields: OwnerFields) => void;
   applyDueDate: (id: string, fields: DueFields) => void;
   setThreadGoal: (goal: GoalRef | null) => void;
@@ -659,7 +669,7 @@ export function outcomeSentence(thread: Thread, job: Job | undefined, provider?:
 }
 
 export function RequestReview(props: ReviewProps) {
-  const { thread, threadJobs, threadReadOnly, session, people, threadGoal, threadHeading, close, applyOwner, applyDueDate } = props;
+  const { thread, threadJobs, threadReadOnly, session, people, threadGoal, threadHeading, applyOwner, applyDueDate } = props;
   const threadRepository = threadReadOnly
     ? (thread.project ?? '')
     : ([...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? thread.project ?? '');
@@ -682,12 +692,6 @@ export function RequestReview(props: ReviewProps) {
   const agent = agentName && (session.agents?.find((a) => a.name === agentName)?.label || agentName);
   return (
     <div className="thread-result" aria-live="polite">
-      <div className="review-header">
-        <p className="review-kicker">Request</p>
-        <button type="button" className="secondary review-close" aria-label="Close request review" onClick={close}>
-          Back to board
-        </button>
-      </div>
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
         {threadLabel(thread)}
       </h2>

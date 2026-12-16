@@ -239,7 +239,7 @@ for (const width of [1280, 390]) {
       await mockRequests(page);
       await signIn(page, runtime);
       await page.locator('[data-thread-id="shot-req-1"]').click();
-      const review = page.getByRole('region', { name: 'Request review', exact: true });
+      const review = page.getByRole('dialog', { name: 'Request review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       // The review screen shows only the request board and its review, never the Settings page.
       await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toHaveCount(0);
