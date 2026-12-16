@@ -247,7 +247,7 @@ This walkthrough is for a developer setting up a local server from a Factory sou
 
 ### Build Factory and prepare a trusted repository
 
-Install Go 1.26.3 or later, Git, Python 3, and the local utilities used below (`make`, `openssl`, `curl`, and `install`). Obtain Factory from a source/origin you trust, then build and run the local CLI binary. This does not put `factory` on `PATH`; use the explicit `./bin/factory` path, or install/copy the binary to an operator-controlled location on `PATH` and verify that `command -v factory` resolves to it.
+Install Go 1.26.12 or later, Git, Python 3, and the local utilities used below (`make`, `openssl`, `curl`, and `install`). Obtain Factory from a source/origin you trust, then build and run the local CLI binary. This does not put `factory` on `PATH`; use the explicit `./bin/factory` path, or install/copy the binary to an operator-controlled location on `PATH` and verify that `command -v factory` resolves to it.
 
 ```sh
 cd /path/to/factory
