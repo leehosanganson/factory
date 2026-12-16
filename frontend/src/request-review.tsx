@@ -623,7 +623,6 @@ type ReviewProps = {
   threadHeading: Ref<HTMLHeadingElement>;
   firstRequestID: string;
   threadPending: boolean;
-  close: () => void;
   applyOwner: (id: string, fields: OwnerFields) => void;
   applyDueDate: (id: string, fields: DueFields) => void;
   setThreadGoal: (goal: GoalRef | null) => void;
@@ -659,7 +658,7 @@ export function outcomeSentence(thread: Thread, job: Job | undefined, provider?:
 }
 
 export function RequestReview(props: ReviewProps) {
-  const { thread, threadJobs, threadReadOnly, session, people, threadGoal, threadHeading, close, applyOwner, applyDueDate } = props;
+  const { thread, threadJobs, threadReadOnly, session, people, threadGoal, threadHeading, applyOwner, applyDueDate } = props;
   const threadRepository = threadReadOnly
     ? (thread.project ?? '')
     : ([...threadJobs].reverse().find((job) => job.specification)?.specification?.repository ?? thread.project ?? '');
@@ -682,12 +681,6 @@ export function RequestReview(props: ReviewProps) {
   const agent = agentName && (session.agents?.find((a) => a.name === agentName)?.label || agentName);
   return (
     <div className="thread-result" aria-live="polite">
-      <div className="review-header">
-        <p className="review-kicker">Request</p>
-        <button type="button" className="secondary review-close" aria-label="Close request review" onClick={close}>
-          Back to board
-        </button>
-      </div>
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
         {threadLabel(thread)}
       </h2>

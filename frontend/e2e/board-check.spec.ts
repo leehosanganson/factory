@@ -69,14 +69,14 @@ test('the card sends the check follow-up without opening the request, then moves
   await button.click();
   await expect(ownCard.getByRole('button', { name: 'Asking…', exact: true })).toBeDisabled();
   await expect(ownCard.locator(`[data-thread-id="${ownID}"]`)).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('button', { name: 'Close request review', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
   release();
 
   await expect(lane(page, 'work').locator(`[data-thread-id="${ownID}"]`)).toBeVisible();
   await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
   expect(posts).toBe(1);
   expect(postedBody).toEqual({ repository: 'fixture', task: checkRequestTask });
-  await expect(page.getByRole('button', { name: 'Close request review', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
 });
 
 test('a card whose check failed offers the same follow-up and shows a plain error when it is not sent', async ({ page }, testInfo) => {

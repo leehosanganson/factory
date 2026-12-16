@@ -79,7 +79,7 @@ test.describe('on a phone', () => {
 
   test('the board shows its lanes early, with the filters folded and the empty review hidden', async ({ page }) => {
     await signIn(page);
-    await expect(page.getByText('No request selected')).toBeHidden();
+    await expect(review(page)).toHaveCount(0);
     await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
     const filters = page.getByText('Filter and sort', { exact: true });
     expect((await filters.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -100,13 +100,14 @@ test.describe('on a phone', () => {
     await expect(page.getByLabel('Task', { exact: true })).toBeInViewport();
   });
 
-  test('a chosen request shows its answer box before the board, with owner and due date on one line', async ({ page }) => {
+  test('a chosen request shows its answer box over the board, with owner and due date on one line', async ({ page }) => {
     await signIn(page);
     await card(page, 'ask-thread').locator('.thread-select').click();
     const answer = review(page).getByRole('button', { name: 'Answer', exact: true });
     await expect(answer).toBeVisible();
     await expect(page.locator('.notify')).toHaveCount(0);
-    expect(await top(review(page))).toBeLessThan(await top(page.locator('.board-toolbar')));
+    const peek = page.getByRole('dialog', { name: 'Request review' });
+    expect(await peek.evaluate(el => [el.clientWidth, el.scrollWidth])).toEqual([390, 390]);
     await expect(review(page).getByText('Owner: No owner yet · Due date: Wed 16 Dec', { exact: true })).toBeVisible();
     await expect(review(page).getByLabel('Change owner')).toBeHidden();
     await expectNoSidewaysScroll(page);
@@ -142,12 +143,73 @@ test.describe('on a 360px phone', () => {
   });
 });
 
+test('Close, Escape and Back each restore the selected card and keep filters', async ({ page }) => {
+  await signIn(page);
+  const search = page.getByLabel('Search requests');
+  await search.fill('pricing');
+  const pick = page.locator('[data-thread-id="run-thread"]');
+  const peek = page.getByRole('dialog', { name: 'Request review' });
+  for (const action of ['Close', 'Escape', 'Back']) {
+    await pick.click();
+    await expect(page).toHaveURL(/#request\/run-thread$/);
+    await expect(pick).toHaveAttribute('aria-pressed', 'true');
+    await expect(peek.getByRole('heading', { level: 2 })).toBeFocused();
+    if (action === 'Close') await peek.getByRole('button', { name: 'Close', exact: true }).click();
+    else if (action === 'Escape') await page.keyboard.press('Escape');
+    else await page.goBack();
+    await expect(page).toHaveURL(/#workbench$/);
+    await expect(peek).toHaveCount(0);
+    await expect(pick).toBeFocused();
+    await expect(search).toHaveValue('pricing');
+  }
+});
+
+test('the peek and full page reload the addressed request; missing requests have a way back', async ({ page }) => {
+  await signIn(page);
+  await page.locator('[data-thread-id="run-thread"]').click();
+  await expect(page).toHaveURL(/#request\/run-thread$/);
+  await page.reload();
+  const title = review(page).getByRole('heading', { level: 2 });
+  await expect(title).toHaveText('Update the pricing page');
+  await page.getByRole('link', { name: 'Open full page' }).click();
+  await expect(page).toHaveURL(/#request\/run-thread\/page$/);
+  await page.reload();
+  await expect(title).toHaveText('Update the pricing page');
+  await expect(page.locator('.ticket-board')).toHaveCount(0);
+  await page.getByRole('link', { name: '← Requests' }).click();
+  await expect(page.locator('.ticket-board')).toBeVisible();
+  await page.route('**/ui/api/v1/threads/missing', route => route.fulfill({ status: 404, json: {} }));
+  await page.evaluate(() => { location.hash = '#request/missing'; });
+  await expect(review(page).getByRole('status')).toContainText('This request is not available.');
+  await review(page).getByRole('link', { name: 'Back to Requests' }).click();
+  await expect(review(page)).toHaveCount(0);
+});
+
+test('a late response cannot replace the next card’s review', async ({ page }) => {
+  await signIn(page);
+  let hold!: (route: Route) => void;
+  const pending = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route('**/ui/api/v1/threads/ask-thread', route => hold(route), { times: 1 });
+  await page.locator('[data-thread-id="ask-thread"]').click();
+  const first = await pending;
+  await page.locator('[data-thread-id="run-thread"]').click();
+  const title = review(page).getByRole('heading', { level: 2 });
+  await expect(title).toHaveText('Update the pricing page');
+  const finished = page.waitForEvent('requestfinished', request => request === first.request());
+  await first.fallback();
+  await finished;
+  await expect(title).toHaveText('Update the pricing page');
+  await expect(review(page).locator('.specification-text')).toHaveText('Update the pricing page');
+  await page.goBack();
+  await expect(page.locator('[data-thread-id="run-thread"]')).toBeFocused();
+});
+
 test.describe('on a desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
   test('filters stay visible and owner and due date share a disclosure', async ({ page }) => {
     await signIn(page);
-    await expect(page.getByText('No request selected')).toBeVisible();
+    await expect(review(page)).toHaveCount(0);
     await expect(page.getByText('Filter and sort', { exact: true })).toBeHidden();
     await expect(page.getByLabel('Owner', { exact: true })).toBeVisible();
     await expect(page.locator('#new-request')).toBeVisible();

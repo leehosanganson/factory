@@ -95,9 +95,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('a teammate request opens read-only, and a question the owner is answering never shows', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
       // On a phone the empty review is left out, so the lanes come first.
-      const emptyReview = page.getByRole('region', { name: 'Request review', exact: true }).getByText('Select a card on the board to see its outcome', { exact: false });
-      if (name === 'phone') await expect(emptyReview).toBeHidden();
-      else await expect(emptyReview).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Request review', exact: true })).toHaveCount(0);
       await expect(page.getByText('send a follow-up', { exact: false })).toHaveCount(0);
       const waitingCard = page.locator(`[data-thread-id="${waitingThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(waitingCard.getByText('Needs your answer', { exact: false })).toHaveCount(0);
@@ -105,6 +103,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await await shot(page, waitingCard, testInfo.outputPath(`teammate-waiting-card-${name}.png`));
 
       await page.locator(`[data-thread-id="${otherThreadID}"]`).click();
+      await expect(page.getByRole('dialog', { name: 'Request review' })).toBeVisible();
       const review = page.getByRole('region', { name: 'Request review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
@@ -120,6 +119,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(review.getByText('Needs your answer', { exact: false })).toHaveCount(0);
       await await shot(page, review, testInfo.outputPath(`teammate-request-${name}.png`));
 
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
       await page.locator(`[data-thread-id="${waitingThreadID}"]`).click();
       await expect(page.getByText('Needs your answer', { exact: false })).toHaveCount(0);
       await expect(review.getByRole('button', { name: 'Answer', exact: true })).toHaveCount(0);

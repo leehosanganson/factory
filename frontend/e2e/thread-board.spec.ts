@@ -106,6 +106,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(board.getByText('ID retained-job-1')).toBeVisible();
   await expect(board.locator('.request-context .status')).toHaveText('Ready to review');
   await checkPrivacy();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(oldest).toHaveCount(0);
   await expect(load).toBeEnabled();
@@ -166,6 +167,7 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
   expect(writes[1]).toEqual(writes[0]);
   await expect(page.locator('.thread-job')).toHaveCount(1);
   await page.reload();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   // Unsent drafts survive a reload of this tab.
   await expect(drafts).toContainText(otherTask);
@@ -719,7 +721,7 @@ test('owner can read the retained specification after reloading', async ({ page 
   await expect(heading).toBeVisible();
   const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   await page.reload();
-  await page.locator(`[data-thread-id="${id}"]`).click();
+  await expect(page).toHaveURL(new RegExp('#request/' + id + '$'));
   await expect(page.locator('.submitted-specification summary')).toHaveText('What you asked');
   await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
   await expect(page.locator('.request-context')).toContainText('Project: fixture');

@@ -60,7 +60,7 @@ for (const width of [1440, 1024, 390]) {
     await expect(releaseDiff).toBeHidden();
     await page.getByRole('button', { name: 'Send back', exact: true }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath(`owner-${width}-action.png`) });
-    await page.getByRole('button', { name: 'Close request review' }).focus();
+    await page.getByRole('button', { name: 'Close', exact: true }).focus();
     await page.keyboard.press('Enter');
     await expect(card).toBeFocused();
     await expect(card).toHaveAttribute('aria-pressed', 'false');

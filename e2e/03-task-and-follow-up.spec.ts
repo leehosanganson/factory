@@ -40,6 +40,7 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   await signIn(page);
   const draft = await addDraft(page, task);
   await draft.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("dialog", { name: "Request review" }).getByRole("button", { name: "Close", exact: true }).click();
   await shot(page, "08-queued");
 
   const finished = page.getByRole("region", { name: "Ready to review" });
