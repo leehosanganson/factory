@@ -165,6 +165,8 @@ body:has(#login-title) { min-height: 100vh; background: radial-gradient(ellipse 
 .decision-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .decision-block > p, .decision-block .thread-form, .decision-block .stop-request, .decision-block .actions, .decision-block .start-again { margin: 0; }
 .outcome-sentence { font-weight: 650; }
+.outcome-sentence svg { vertical-align: -0.15em; margin-right: 0.4em; }
+.outcome-sentence .merged { color: var(--ok); }
 .decision-block .check-next { font-size: .9rem; }
 .decision-actions:empty { display: none; }
 .thread-review .earlier-attempts, .thread-review .submitted-specification { border-top: 1px solid var(--line); }
