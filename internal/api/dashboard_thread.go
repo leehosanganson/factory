@@ -165,8 +165,8 @@ type dashboardThreadAppendResponse struct {
 	Replayed bool                       `json:"replayed"`
 }
 
-// Redacted cards can show the outcome, never the agent or a failure reason.
-func (row *dashboardThreadResponse) setLatestJob(thread restjobs.ThreadSummary, mine bool) {
+// Redacted cards show the outcome and known agent label, never an agent ID or failure reason.
+func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine bool) {
 	switch thread.LatestStatus {
 	case restjobs.StatusFailed:
 		row.Outcome = "failed"
@@ -178,18 +178,32 @@ func (row *dashboardThreadResponse) setLatestJob(thread restjobs.ThreadSummary, 
 	}
 	if mine {
 		row.Agent = thread.LatestAgent
+	} else {
+		row.Agent = h.sharedAgentLabel(thread.LatestAgent)
 	}
+}
+
+func (h *Handler) sharedAgentLabel(id string) string {
+	if id == "" {
+		return ""
+	}
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	if agent := h.harness.agents[id]; agent != nil && agent.adapter != "" {
+		return HarnessAgentLabel(agent.adapter)
+	}
+	return ""
 }
 
 // projectDashboardThreadSummaries exposes a Thread title only to ownerID, the
 // principal whose Thread listing this is. Threads submitted by anyone else keep
-// the redacted ID-and-status projection. Every row names its owner.
+// the redacted card projection. Every row names its owner.
 func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSummary, ownerID string) []dashboardThreadResponse {
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
 		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, ownerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
 		mine := ownerID != "" && thread.Submitter == ownerID
-		row.setLatestJob(thread, mine)
+		h.setLatestJob(&row, thread, mine)
 		if mine {
 			row.Project = thread.Repository
 			row.Title = thread.Title
@@ -249,7 +263,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title
 	// Keep the card fields the listing sends, so opening a request never moves its card to another lane.
 	summary := restjobs.SummarizeThread(snapshot)
 	mine := callerID != "" && summary.Submitter == callerID
-	row.setLatestJob(summary, mine)
+	h.setLatestJob(&row, summary, mine)
 	if mine {
 		row.Project = summary.Repository
 	}

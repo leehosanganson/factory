@@ -92,7 +92,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(card(page, noneRow.id).getByText('No owner')).toBeVisible();
       await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
       const teammate = card(page, teammateRow.id);
-      await expect(teammate.getByText('Teammate', { exact: true })).toBeVisible();
+      await expect(teammate).toHaveAccessibleName("Teammate's request");
       await expect(teammate.getByText('Carol Chen', { exact: true })).toBeVisible();
       await expect(teammate.getByText(/Submitted by|Submitter/)).toHaveCount(0);
       if (name === 'desktop') await shoot(page, 'board-owner-labels-desktop.png');

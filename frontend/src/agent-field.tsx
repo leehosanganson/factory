@@ -5,10 +5,9 @@ import { AgentChip, type Thread } from './thread-card';
 export type AgentChoice = { name: string; label: string; ready: boolean; service_label?: string };
 
 export function threadAgentLabel(agents: AgentChoice[] | undefined, thread: Thread, name = thread.agent) {
-  if (thread.mine === false) return;
+  // Redacted rows (including operator rows without a title or mine flag) carry a label, not an ID. Never guess their agent.
+  if (thread.mine === false || (!thread.title && !thread.mine)) return thread.agent;
   if (name) return agents?.find(agent => agent.name === name)?.label || name;
-  // The operator board also includes redacted rows without a title or mine flag. Never guess their agent.
-  if (!thread.title && !thread.mine) return;
   return agents?.length === 1 ? agents[0].label : undefined;
 }
 

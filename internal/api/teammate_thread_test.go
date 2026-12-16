@@ -69,8 +69,9 @@ func teammateGet(t *testing.T, handler *Handler, path string, principal restserv
 }
 
 // A teammate who can read a Thread gets its pull request and What changed, and
-// none of the owner-only fields: reply, question, agent, controls, progress or
-// specification.
+// none of the owner-only fields: reply, question, agent IDs, controls, progress or
+// specification. Only the public agent label is allowed on the Thread because
+// opening a detail replaces its board card.
 func TestTeammateSeesPullRequestAndChangesButNotOwnerFields(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	threadID := answeredTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
@@ -86,9 +87,35 @@ func TestTeammateSeesPullRequestAndChangesButNotOwnerFields(t *testing.T) {
 			t.Errorf("teammate view lacks %s: %s", want, body)
 		}
 	}
-	for _, hidden := range []string{"private reply", "private question", "awaiting_answer", "agent", "requested_agent", "waiting", "submitted_by", "recorded_progress", "recovery_state", "download", "stopping", "cancellation", "specification", "private prompt", "worker", "provider", `"run"`, "openai", "OpenAI", "\"title\""} {
+	for _, hidden := range []string{"private reply", "private question", "awaiting_answer", "agent_name", "requested_agent", "failure_reason", "model", "service_label", `"task"`, "waiting", "submitted_by", "recorded_progress", "recovery_state", "download", "stopping", "cancellation", "specification", "private prompt", "worker", "provider", `"run"`, "openai", "OpenAI", "\"title\""} {
 		if strings.Contains(body, hidden) {
 			t.Errorf("teammate view exposes %q: %s", hidden, body)
+		}
+	}
+}
+
+func TestSharedCardOnlyShowsAgentLabel(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	created, _, err := manager.AdmitThreadAs("shared", "alice", restjobs.Request{Repository: "widget", Task: "Public title\nprivate task", Agent: "internal-id"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newTestHandler(t, manager, nil)
+	testChoosableAgents(h, "internal-id")
+	h.harness.agents["internal-id"].adapter = "claude"
+	bob := restserver.Principal{ID: "bob", Role: "submitter"}
+	for _, path := range []string{"/v1/threads?scope=project", "/v1/threads/" + created.Thread.ID} {
+		body := teammateGet(t, h, path, bob).Body.String()
+		if !strings.Contains(body, `"title":"Public title"`) {
+			t.Errorf("%s: missing public title: %s", path, body)
+		}
+		if strings.Count(body, `"agent":"Claude Code"`) != 1 {
+			t.Errorf("%s: expected only the card label: %s", path, body)
+		}
+		for _, hidden := range []string{"internal-id", "agent_name", "requested_agent", "task", "failure_reason", "run", "provider", "worker", "model", "service_label"} {
+			if strings.Contains(body, hidden) {
+				t.Errorf("%s exposes %s: %s", path, hidden, body)
+			}
 		}
 	}
 }
