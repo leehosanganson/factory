@@ -67,7 +67,7 @@ function updatedAgo(date: Date) {
 
 export function Face({ name, agent = false }: { name: string; agent?: boolean }) {
   const initials = name.trim().split(/\s+/).slice(0, agent ? 1 : 2).map(word => Array.from(word)[0]).join('').toUpperCase();
-  return <span className="ticket-face" aria-hidden="true">{initials}</span>;
+  return <span className={agent ? 'ticket-face agent-face' : 'ticket-face'} aria-hidden="true">{initials}</span>;
 }
 
 export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel }: {
@@ -81,7 +81,6 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const failed = thread.outcome === 'failed';
   const stopped = thread.outcome === 'stopped';
   const reason = !teammate && thread.failure_reason;
-  const agent = !teammate && (agentLabel || thread.agent);
   const lane = threadLane(thread);
   const badge = failed ? 'is-failed' : stopped ? 'is-stopped' : thread.status === 'needs_answer' ? 'ticket-badge-answer' : checkWarned(thread) ? 'ticket-badge-check' : checkPassed(thread) ? 'ticket-badge-passed' : '';
   return <article className={`ticket${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}`}>
@@ -91,14 +90,16 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     </div>
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => onSelect(thread.id)}><span>{threadLabel(thread)}</span></button>
     <div className="ticket-label">
-      <span className={`ticket-state ${badge}`}>{failed ? (reason ? 'Failed: ' + reason : 'Failed') : stopped ? 'Stopped' : threadWords(thread)}</span>
+      <span className="ticket-progress">
+        <span className={`ticket-state ${badge}`}>{failed ? (reason ? 'Failed: ' + reason : 'Failed') : stopped ? 'Stopped' : threadWords(thread)}</span>
+        {agentLabel && (lane === 'work' || lane === 'finished' || thread.status === 'needs_answer') && <span className="ticket-agent"><Face name={agentLabel} agent/>{agentLabel}</span>}
+      </span>
       {teammate && <span className="teammate-pill">Teammate</span>}
       {!teammate && thread.status === 'done' && <CardDelivery thread={thread}/>}
     </div>
     <div className="ticket-people">
       <span className="ticket-owner">{owner && <Face name={owner}/>}<span>{owner ? owner + (thread.owner_mine ? ' (you)' : '') : 'No owner'}</span></span>
       <DueLine due={thread.due_date} done={thread.status === 'done'} />
-      {agent && lane === 'work' && <span className="ticket-agent"><Face name={agent} agent/><span>{agent}</span></span>}
     </div>
     {onCheck && canAskCheck(thread) && <div className="ticket-actions ticket-check">
       <button type="button" className="secondary" aria-disabled={asking !== null} onClick={() => onCheck(thread.id)}>{asking === thread.id ? 'Asking…' : 'Ask Factory to check this'}</button>

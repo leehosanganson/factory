@@ -11,7 +11,7 @@ import { ThreadGoalControl, type GoalRef } from './goals';
 import { NotebookReview, isNotebookRepository, notebookChecksSkippedLimitation, notebookReviewWords } from './notebooks';
 import { RepositoryField, repositoryLabel } from './repository-field';
 import { Markdown } from './markdown';
-import { AgentField, type AgentChoice } from './agent-field';
+import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
 import { saveFollowup } from './draft-storage';
 import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
@@ -690,8 +690,9 @@ export function RequestReview(props: ReviewProps) {
         : latest?.stopping
           ? 'Stopping'
           : submittedLanes.find((item) => item.id === lane)?.title;
-  const agentName = !threadReadOnly && lane === 'work' && (thread.agent || latest?.agent || latest?.requested_agent);
-  const agent = agentName && (session.agents?.find((a) => a.name === agentName)?.label || agentName);
+  const agent = !threadReadOnly && (latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent));
+  const working = latest?.status === 'running' && !latest.stopping && !latest.interrupted;
+  const finished = latest?.status === 'succeeded' && thread.status !== 'needs_answer';
   return (
     <div className="thread-result" aria-live="polite">
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
@@ -706,10 +707,11 @@ export function RequestReview(props: ReviewProps) {
               : 'Project: ' + repositoryLabel(threadRepository, session.folder_projects ?? [])}
           </span>
         )}
-        {agent && (
+        {agent && (working || finished) && (
           <span className="ticket-agent">
+            {finished && 'Done by '}
             <Face name={agent} agent />
-            {agent}
+            {agent}{working && ' is working on this'}
           </span>
         )}
         {threadGoal && (
@@ -937,7 +939,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           {job.reply_truncated && <p className="muted">Reply truncated.</p>}
         </div>
       )}
-      {job.agent && (earlier || job.status === 'succeeded' || isUnfinishedJob(job)) && <p className="job-agent">Done by {job.agent}</p>}
+      {job.agent && (earlier || isUnfinishedJob(job)) && <p className="ticket-agent">Done by <Face name={job.agent} agent />{job.agent}</p>}
       {job.awaiting_answer && earlier && (
         <section className="answer-request answered" aria-label="Answer sent">
           <h3>Answer sent</h3>

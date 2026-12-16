@@ -252,7 +252,9 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .request-composer h2 { margin: 0 0 8px; }
 .agent-single { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
 .agent-single-label { font-weight: 600; font-size: .9rem; color: var(--ink); }
-.agent-chip { display: inline-flex; align-items: center; min-height: 28px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--hover); color: var(--ink); font-size: .875rem; }
+.agent-picker { display: flex; gap: 8px; align-items: center; }
+.agent-picker select { min-width: 0; flex: 1; }
+.agent-chip { display: inline-flex; gap: 6px; align-items: center; min-height: 28px; padding: 2px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--hover); color: var(--ink); font-size: .875rem; }
 .composer-actions button:disabled { cursor: not-allowed; }
 .drafts-tray { --lane-accent: var(--muted); border-bottom: 1px solid var(--line); padding-block: 4px; }
 .drafts-tray summary { min-height: 44px; padding: 11px 0; font-weight: 600; cursor: pointer; }
@@ -296,9 +298,9 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-owner, .workbench .ticket-agent { display: inline-flex; align-items: center; gap: 5px; }
 .workbench .ticket-agent { color: var(--accent); }
 .ticket-people .ticket-due { margin-left: auto; }
-.ticket-due + .ticket-agent { flex-basis: 100%; }
-.workbench .ticket-face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--sunk); color: var(--ink-soft); font-size: .6875rem; font-weight: 700; }
-.workbench .ticket-agent .ticket-face { background: var(--accent-tint); color: var(--accent); }
+.ticket-progress { display: inline-flex; align-items: center; gap: 8px; }
+.ticket-face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--sunk); color: var(--ink-soft); font-size: .6875rem; font-weight: 700; }
+.agent-face { border-radius: 6px; background: var(--accent-tint); color: var(--accent); }
 .workbench .drag-grip { width: 16px; height: 12px; flex: none; background: radial-gradient(circle, var(--muted) 1px, transparent 1.5px) 0 0 / 4px 4px; }
 .workbench .ticket-open { display: block; width: 100%; min-height: 44px; padding: 5px 0; color: var(--ink); font-weight: 650; font-size: .9375rem; line-height: 1.45; letter-spacing: 0; }
 .workbench .ticket-open > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

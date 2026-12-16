@@ -2,7 +2,7 @@ import { ThreadCard, threadLane, type Thread } from './thread-card';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
-import { AgentField, type AgentChoice } from './agent-field';
+import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
 import { loadDrafts, saveDrafts, type StoredDraft } from './draft-storage';
 import { assignmentBlock, RequestComposer } from './request-composer';
 import type { Person } from './thread-owner';
@@ -254,7 +254,7 @@ export function ThreadBoard({ threads, onRefresh, selectedID, onSelect, onQueue,
       <div className="ticket-stack">
         {rows.length ? rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
           registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && askCheck} asking={asking} error={askErrors[thread.id]}
-          agentLabel={agents?.find(agent => agent.name === thread.agent)?.label}/>) : <p className="lane-empty">No requests here.</p>}
+          agentLabel={threadAgentLabel(agents, thread)}/>) : <p className="lane-empty">No requests here.</p>}
       </div>
     </section>;
   });
