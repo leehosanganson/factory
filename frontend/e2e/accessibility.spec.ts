@@ -1,3 +1,4 @@
+import { mockDue, overdueRow } from './due-date-fixtures.js';
 import { visitPage } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
@@ -83,7 +84,9 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
   {
     name: 'board',
     open: async (page, fixture) => {
+      await mockDue(page, { mine: [overdueRow] });
       await signIn(page, fixture, fixture.token);
+      await expect(page.locator('.ticket-due.is-overdue')).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
     },
   },
@@ -368,6 +371,33 @@ async function mockCombine(page: Page, answer: 'running' | 'limit') {
 function describe(violations: Violation[]) {
   return violations.map((violation) => `${violation.impact ?? 'unknown'} ${violation.id}: ${violation.help} (${violation.nodes.map((node) => `${JSON.stringify(node.target)} ${node.failureSummary?.split('\n').pop() ?? ''}`).join('; ')})`);
 }
+
+test('secondary pages share one content width on desktop', async ({ page }, testInfo) => {
+  const fixture = await runtimeFixture(testInfo);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, fixture, fixture.token);
+  const widths = [];
+  for (const [name, selector] of [
+    ['Goals', '.goals-page'],
+    ['This week', '.digest-panel'],
+    ['Notifications', '.notifications-page'],
+    ['Tasks and schedules', '.layout'],
+    ['Settings', 'section[aria-labelledby="harness-title"]'],
+  ]) {
+    await visitPage(page, name);
+    const content = page.locator(selector);
+    await expect(content).toBeVisible();
+    widths.push(await content.evaluate((element) => element.getBoundingClientRect().width));
+  }
+  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(2);
+});
+
+test('desktop request peek casts a shadow in dark mode', async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openRequestResult(page, await runtimeFixture(testInfo));
+  await expect(page.locator('.request-peek')).not.toHaveCSS('box-shadow', 'none');
+});
 
 const schemes = ['light', 'dark'] as const;
 
