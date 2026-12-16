@@ -21,9 +21,12 @@ export async function signIn(page: Page) {
 
 // Drafts live only in the browser tab; queueing one starts a Thread.
 export async function addDraft(page: Page, task: string, project = "local") {
+  await page.locator(".board-toolbar").getByRole("button", { name: "New request" }).click();
+  const dialog = page.getByRole("dialog", { name: "New request" });
+  await dialog.getByLabel("Project", { exact: true }).selectOption(project);
+  await dialog.getByLabel("Task").fill(task);
+  await dialog.getByRole("button", { name: "Save as draft" }).click();
+  await page.locator(".drafts-tray summary").click();
   const drafts = page.getByRole("region", { name: "Drafts" });
-  await drafts.getByLabel("Project", { exact: true }).selectOption(project);
-  await drafts.getByLabel("Task").fill(task);
-  await drafts.getByRole("button", { name: "Add draft" }).click();
   return drafts.getByRole("article").filter({ hasText: task });
 }

@@ -136,7 +136,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
-  // An agent this server no longer offers is not kept, so the save still goes through as Automatic.
+  // An agent this server no longer offers is not kept, so the save still goes through with any available agent.
   const keptAgent = agents?.some((choice) => choice.name === agent) ? agent : '';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -191,7 +191,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   const [notice, setNotice] = useState('');
 
   const projects = [...new Set([...(repositories ?? []), ...(templates ?? []).map((template) => template.project)])];
-  const agentLabel = (name: string) => name ? agents?.find((choice) => choice.name === name)?.label ?? name : 'Automatic';
+  const agentLabel = (name: string) => name ? agents?.find((choice) => choice.name === name)?.label ?? name : 'Any available agent';
 
   function startEditing(template: RequestTemplate, mode: Editing['mode']) {
     setEditing({ id: template.id, mode });
@@ -254,7 +254,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
         <h3 id={`templates-${project}`}>{project}</h3>
         <ul className="template-list">
           {rows.map((template) => <li key={template.id} className="template-row" data-template-id={template.id}>
-            <div className="template-heading"><strong className="template-name">{template.name}</strong><span className="muted">Agent: {agentLabel(template.agent)}</span></div>
+            <div className="template-heading"><strong className="template-name">{template.name}</strong><span className="muted">Assign to: {agentLabel(template.agent)}</span></div>
             {editing?.id === template.id ? <form className="template-form" aria-label={editing.mode === 'rename' ? `Rename ${template.name}` : `Edit ${template.name}`} onSubmit={(event) => void save(event, template)}>
               <label htmlFor={`template-name-${template.id}`}>Name</label>
               <input id={`template-name-${template.id}`} maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
