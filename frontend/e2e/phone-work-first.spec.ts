@@ -103,7 +103,7 @@ test.describe('on a phone', () => {
   test('a chosen request shows its answer box before the board, with owner and due date on one line', async ({ page }) => {
     await signIn(page);
     await card(page, 'ask-thread').locator('.thread-select').click();
-    const answer = review(page).getByRole('button', { name: 'Send answer' });
+    const answer = review(page).getByRole('button', { name: 'Answer', exact: true });
     await expect(answer).toBeVisible();
     await expect(page.locator('.notify')).toHaveCount(0);
     expect(await top(review(page))).toBeLessThan(await top(page.locator('.board-toolbar')));
@@ -145,7 +145,7 @@ test.describe('on a 360px phone', () => {
 test.describe('on a desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  test('the filters, owner and due date editors show without folds', async ({ page }) => {
+  test('filters stay visible and owner and due date share a disclosure', async ({ page }) => {
     await signIn(page);
     await expect(page.getByText('No request selected')).toBeVisible();
     await expect(page.getByText('Filter and sort', { exact: true })).toBeHidden();
@@ -154,9 +154,10 @@ test.describe('on a desktop', () => {
     expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'done']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
-    await expect(review(page).getByText('Change owner or due date', { exact: true })).toBeHidden();
+    await expect(review(page).getByText('Change owner or due date', { exact: true })).toBeVisible();
+    await review(page).getByText('Change owner or due date', { exact: true }).click();
     await expect(review(page).getByLabel('Change owner')).toBeVisible();
     await expect(review(page).getByLabel('Due date', { exact: true })).toBeVisible();
-    await expect(review(page).locator('.thread-meta-line')).toHaveCount(0);
+    await expect(review(page).locator('.thread-meta-line')).toBeVisible();
   });
 });

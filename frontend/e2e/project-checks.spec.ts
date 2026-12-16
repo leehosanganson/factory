@@ -52,14 +52,12 @@ test('the operator sees the check choice on an unchecked result and saves a pres
   await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future requests in this project. This result stays as it is.');
 });
 
-// The operator is usually the only user, so they get the same one-click check as a submitter, as the main button and
-// before the longer-term check choice.
-test('the operator can ask Factory to check an unchecked result, as the main button before the check choice', async ({ page }, testInfo) => {
+test('the operator can ask Factory to check an unchecked result before the project check choice', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
   await expect(page.locator('.check-next')).toContainText('If you are unsure, ask Factory to check this work.');
   const ask = page.getByRole('button', { name: 'Ask Factory to check this work', exact: true });
   await expect(ask).toBeVisible();
-  await expect(ask).not.toHaveClass(/secondary/);
+  await expect(ask).toHaveClass(/secondary/);
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveClass(/secondary/);
   const askBox = await ask.boundingBox();
   const choiceBox = await page.getByRole('button', { name: checkButton, exact: true }).boundingBox();

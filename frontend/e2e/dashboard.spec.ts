@@ -755,18 +755,21 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', /.+/);
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   const followUp = page.getByLabel('Follow-up task', { exact: true });
   await followUp.fill('Keep this follow-up text');
   await page.reload();
   await threads.locator(`[data-thread-id="${threadID}"]`).click();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toHaveValue('Keep this follow-up text');
 
-  await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
+  await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
   // The sent notice clears itself once the quick fixture job finishes, so check the request instead.
-  await expect(page.locator('.thread-result').getByText('Keep this follow-up text')).toBeVisible();
+  await expect(page.locator('.submitted-specification')).toContainText('Keep this follow-up text');
   await expect(followUp).toHaveValue('');
   await page.reload();
   await threads.locator(`[data-thread-id="${threadID}"]`).click();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toBeVisible();
   await expect(followUp).toHaveValue('');
 });
@@ -817,7 +820,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
   const job = page.locator('.thread-job').first();
-  await expect(page.locator('.thread-result p.status')).toContainText('Finished', { timeout: 30_000 });
+  await expect(page.locator('.thread-result p.status')).toContainText('Ready to review', { timeout: 30_000 });
   await expect(job.getByRole('heading', { name: 'How it was checked', exact: true })).toBeVisible();
   const passedCheck = job.locator('.safe-outcome').getByText('Project check 1 passed.', { exact: true });
   await expect(passedCheck).toBeVisible();
@@ -830,7 +833,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID!}"]`).click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await expect(page.locator('.thread-result p.status')).toContainText('Finished');
+  await expect(page.locator('.thread-result p.status')).toContainText('Ready to review');
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
   await expect(passedCheck).toBeVisible();
@@ -889,9 +892,11 @@ for (const role of ['submitter', 'operator'] as const) {
       const response = await route.fetch();
       const body = await response.json();
       body.thread.status = 'need_attention';
+      body.thread.outcome = 'failed';
+      body.thread.failure_reason = 'Updated on poll';
       await route.fulfill({ response, json: body });
     }, { times: 1 });
-    await expect(threads.locator('.thread-result').getByText('Request status: Needs your attention', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(threads.locator('.decision-block .outcome-sentence')).toHaveText('Failed: Updated on poll.', { timeout: 10_000 });
     await expect(filters).toBeFocused();
     await expect(detail).not.toBeInViewport();
     expect(Math.abs((await filters.boundingBox())!.y - before!.y)).toBeLessThanOrEqual(1);
@@ -945,7 +950,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     const refreshRequest = await holdNextRequest(detailURL);
     await completion.continue();
     const refreshRoute = await refreshRequest.request;
-    const controls = threads.getByRole('region', { name: 'Current request actions' });
+    const controls = threads.getByRole('button', { name: 'Send back', exact: true });
     const selectionFinished = page.waitForEvent('requestfinished', (request) => request === selectionRoute.request());
     if (failure === 'selection') {
       await selectionRoute.fulfill({ status: 503, json: { message: 'Selection unavailable' } });
@@ -983,10 +988,12 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
       const response = await route.fetch();
       const body = await response.json();
       body.thread.status = 'need_attention';
+      body.thread.outcome = 'failed';
+      body.thread.failure_reason = 'Updated on poll';
       await route.fulfill({ response, json: body });
     }, { times: 1 });
     await page.clock.runFor(6000);
-    await expect(threads.locator('.thread-result').getByText('Request status: Needs your attention', { exact: true })).toBeVisible();
+    await expect(threads.locator('.decision-block .outcome-sentence')).toHaveText('Failed: Updated on poll.');
     await expect(selection).toBeFocused();
   });
 }

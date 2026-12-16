@@ -58,7 +58,7 @@ function updatedAgo(date: Date) {
   return Math.floor(minutes / 1440) + 'd ago';
 }
 
-function Face({ name, agent = false }: { name: string; agent?: boolean }) {
+export function Face({ name, agent = false }: { name: string; agent?: boolean }) {
   const initials = name.trim().split(/\s+/).slice(0, agent ? 1 : 2).map(word => Array.from(word)[0]).join('').toUpperCase();
   return <span className="ticket-face" aria-hidden="true">{initials}</span>;
 }

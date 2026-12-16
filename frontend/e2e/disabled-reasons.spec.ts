@@ -107,14 +107,14 @@ for (const width of widths) {
 test.describe(`at ${width}px`, () => {
 test.use({ viewport: { width, height: 800 } });
 
-test('Send answer names what is missing and hides the line once an answer is written', async ({ page }, testInfo) => {
+test('Answer names what is missing and hides the line once an answer is written', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openThread(page, fixture, 'needs_answer', {
     status: 'succeeded', specification: { repository: 'fixture', task: 'Update the notes.' },
     awaiting_answer: { question: 'Which file should I edit?' },
   });
   const form = page.locator('.answer-form');
-  const send = form.getByRole('button', { name: 'Send answer', exact: true });
+  const send = form.getByRole('button', { name: 'Answer', exact: true });
   const reason = form.locator('.disabled-reason');
   await expectReason(send, reason, 'Write an answer to send it.');
   // Capture the whole section so the heading above the form is in the picture.

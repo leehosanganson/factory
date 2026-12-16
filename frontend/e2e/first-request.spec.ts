@@ -97,7 +97,7 @@ test('the offer appears after the first passing model test, and the edited task 
   // Settings' cards are gone, not left behind on the Requests page.
   await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toHaveCount(0);
   // The request page names the practice project the way the picker and the offer do, never by its alias.
-  const asked = review(page).locator('.submitted-specification');
+  const asked = review(page).locator('.request-context');
   await expect(asked.getByText(projectLine, { exact: true })).toBeVisible();
   await expect(asked.getByText('Project: local', { exact: true })).toHaveCount(0);
   // More details is a 44px tap target at desktop and phone widths.
@@ -192,7 +192,7 @@ test('saving a practice project request for reuse names the project in plain wor
   await page.route('**/ui/api/v1/threads/earlier-2', (route: Route) => route.fulfill({ json: { thread, jobs: [{ id: 'earlier-2-job', status: 'succeeded', created_at: created, updated_at: created, specification: { repository: 'local', task: 'Add a welcome note' } }] } }));
   await signIn(page, token);
   await page.getByRole('button', { name: 'Add a welcome note', exact: true }).click();
-  await expect(review(page).locator('.submitted-specification').getByText(projectLine, { exact: true })).toBeVisible();
+  await expect(review(page).locator('.request-context').getByText(projectLine, { exact: true })).toBeVisible();
   await review(page).getByRole('button', { name: 'Save for reuse', exact: true }).click();
   await expect(page.locator('#save-template-help')).toHaveText('Keep it short, like “Update opening hours”. Anyone who can start requests in Practice project (empty) can use it.');
 });

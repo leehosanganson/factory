@@ -20,7 +20,7 @@ const interrupted = { id: 'interrupted-job', status: 'running', interrupted: tru
 
 async function openThread(page: Page, jobs: Record<string, unknown>[], readOnly = false) {
   const fixture = await runtime();
-  const thread = { id: threadID, title: 'Fix the footer', status: 'need_attention', created_at: created, updated_at: created };
+  const thread = { id: threadID, title: 'Fix the footer', status: jobs.at(-1)?.interrupted ? 'need_attention' : 'in_progress', created_at: created, updated_at: created };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs, ...(readOnly ? { read_only: true } : {}) } }));
   await page.route('**/ui/api/v1/goals**', (route) => route.request().method() === 'GET' ? route.fulfill({ json: { goals: [] } }) : route.fallback());
@@ -38,12 +38,12 @@ async function openThread(page: Page, jobs: Record<string, unknown>[], readOnly 
 test('an interrupted request says Factory restarted, shows no work in progress, and offers Start again', async ({ page }) => {
   await openThread(page, [interrupted]);
   const job = page.locator('.thread-job');
-  await expect(job.locator('.status')).toHaveText('Did not finish');
+  await expect(page.locator('.request-context .status')).toHaveText('Did not finish');
   await expect(job.getByText(restartWords, { exact: true })).toBeVisible();
   await expect(page.getByText(/Factory is working on this now/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0);
-  await expect(job.locator('.check-next')).toHaveText('What to do next: Select Start again to send the same request again, or use Continue this request below to say what to do differently.');
-  await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toBeVisible();
+  await expect(job.locator('.check-next')).toHaveText('What to do next: Select Start again to send the same request again, or use Send back to say what to do differently.');
+  await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();
 
   let body: unknown;
   await page.route(`**/ui/api/v1/threads/${threadID}/jobs`, (route) => {
@@ -58,11 +58,12 @@ test('an interrupted request says Factory restarted, shows no work in progress, 
 test('an interrupted attempt before a newer one keeps its restart words but offers no Start again', async ({ page }) => {
   await openThread(page, [interrupted, { ...interrupted, id: 'next-job', interrupted: undefined, recorded_progress: undefined }]);
   const jobs = page.locator('.thread-job');
-  await expect(jobs.nth(0).getByText(restartWords, { exact: true })).toBeVisible();
-  await expect(jobs.nth(0).getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
-  await expect(jobs.nth(1).locator('.status')).toHaveText('Running');
-  await expect(jobs.nth(1)).toContainText('Factory is working on this now.');
-  await expect(page.getByRole('button', { name: 'Stop this request', exact: true })).toHaveCount(1);
+  await page.getByText('Earlier attempts', { exact: true }).click();
+  await expect(jobs.last().getByText(restartWords, { exact: true })).toBeVisible();
+  await expect(jobs.last().getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
+  await expect(page.locator('.request-context .status')).toHaveText('In progress');
+  await expect(jobs.first().locator('.outcome-sentence')).toHaveText('Working on it.');
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(1);
 });
 
 test('a teammate sees the restart words with no Working line and no buttons', async ({ page }) => {
@@ -72,5 +73,5 @@ test('a teammate sees the restart words with no Working line and no buttons', as
   await expect(job.getByText(restartWords, { exact: true })).toBeVisible();
   await expect(page.getByText(/Factory is working on this now/)).toHaveCount(0);
   await expect(page.locator('.thread-job button')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Continue this request', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Send back', exact: true })).toHaveCount(0);
 });
