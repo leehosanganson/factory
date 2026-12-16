@@ -187,7 +187,7 @@ grep -Fxq 'run_full=true' "$missing_sha_output" || fail 'missing SHA did not def
 
 validator_succeeds() {
   local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4}
-  RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success \
+  RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=${VULNERABILITY_RESULT:-success} \
     BUILD_RESULT=$build IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser SANDBOX_RESULT=$sandbox \
     "$validator"
 }
@@ -208,14 +208,19 @@ validator_fails false success skipped skipped
 validator_fails invalid success success success
 validator_fails true failure success success
 validator_fails true success failure success
-if RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success \
+if RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
   BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted classifier failure'
 fi
-if RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure \
+if RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure VULNERABILITY_RESULT=success \
   BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted attribution failure'
 fi
+for vulnerability in failure skipped cancelled; do
+  if VULNERABILITY_RESULT=$vulnerability validator_succeeds false skipped skipped skipped >/dev/null 2>&1; then
+    fail "aggregate accepted a dependency vulnerability scan result of $vulnerability"
+  fi
+done
 
 git ls-files --error-unmatch .github/workflows/validate-ci-results.sh >/dev/null || fail 'aggregate validator is not tracked'
 if ! awk '/^  ci-result:/{in_ci_result=1} in_ci_result && /uses: actions\/checkout@v4/{found=1} END{exit !found}' "$workflow"; then
@@ -235,6 +240,8 @@ for required in \
   '  sandbox-docker:' \
   'run: make test-sandbox-docker' \
   'run: .github/workflows/test-ci-change-classifier.sh' \
+  '  dependency-vulnerabilities:' \
+  '        run: make vulncheck' \
   '  ci-result:' \
   '    name: CI result' \
   '    if: always()' \
@@ -246,6 +253,9 @@ if grep -Fq 'macos' "$workflow"; then
 fi
 if grep -A4 '^  commit-attribution:' "$workflow" | grep -Fq 'if:'; then
   fail 'commit attribution must run unconditionally'
+fi
+if grep -A4 '^  dependency-vulnerabilities:' "$workflow" | grep -Fq 'if:'; then
+  fail 'the dependency vulnerability scan must run unconditionally'
 fi
 for required in \
   'test "$CLASSIFY_RESULT" = success' \
