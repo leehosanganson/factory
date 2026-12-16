@@ -45,7 +45,7 @@ async function signInAsOperator(page: Page, fixture: Runtime) {
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   // Wait for the signed-in dashboard, or a later reload can land on the sign-in form before the session cookie is set.
-  await expect(page.locator('#board-new-request')).toBeVisible();
+  await expect(page.locator('#new-request')).toBeVisible();
 }
 
 // withRepositories answers the session with these project names, after sign-in, as the feature specs do.

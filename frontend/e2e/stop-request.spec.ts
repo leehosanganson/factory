@@ -32,6 +32,7 @@ function jobPayload(mock: Mock) {
 function threadPayload(mock: Mock) {
   return {
     id: threadID,
+    outcome: mock.status === 'canceled' ? 'stopped' : undefined,
     status: mock.status === 'queued' || mock.status === 'running' ? 'in_progress' : 'done',
     created_at: baseTime,
     updated_at: baseTime,
@@ -101,6 +102,7 @@ test('stopping a queued request asks first, then cancels it at once', async ({ p
   await page.getByRole('group', { name: 'Confirm stop' }).getByRole('button', { name: 'Stop', exact: true }).click();
   await expect.poll(() => mock.cancels).toBe(1);
   await expect(page.getByRole('button', { name: 'Stop this request', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Done', exact: true }).getByText('Stopped')).toBeVisible();
 });
 
 test('a running request shows Stopping while the Worker applies the stop', async ({ page }) => {

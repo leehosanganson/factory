@@ -68,12 +68,12 @@ export function RequestComposer({ repositories, agents, queueBlocked, pending, o
   }
 
   return <>
-    <button id="board-new-request" ref={trigger} type="button" aria-haspopup="dialog" aria-keyshortcuts="c" onClick={() => {
+    <button hidden id="board-new-request" ref={trigger} type="button" aria-haspopup="dialog" aria-keyshortcuts="c" onClick={() => {
       onOpen();
       dialog.current?.showModal();
       field.current?.focus();
     }}>New request</button>
-    <dialog className="request-composer" ref={dialog} aria-labelledby="composer-title" onClose={() => trigger.current?.focus()}>
+    <dialog className="request-composer" ref={dialog} aria-labelledby="composer-title" onClose={() => document.getElementById('new-request')?.focus()}>
       <h2 id="composer-title">New request</h2>
       <form onSubmit={submit} autoComplete="off" onKeyDown={(event) => {
         // Enter in a one-line field assigns, like the primary button; it never saves a draft by surprise.

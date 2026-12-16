@@ -65,7 +65,7 @@ test.describe("@github", () => {
     expect(await labelsOn(page.request, issue.number)).toEqual(["factory"]);
 
     await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Requests", exact: true }).click();
-    const finished = page.getByRole("region", { name: "Finished" });
+    const finished = page.getByRole("region", { name: "Ready to review" });
     try {
       // The card shows the start of the issue prompt, not the file name, so match the prompt's opening words.
       await expect(finished.getByRole("article").filter({ hasText: "Implement the requested work for the source issue" })).toHaveCount(1, { timeout: 240_000 });

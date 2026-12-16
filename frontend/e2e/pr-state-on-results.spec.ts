@@ -52,7 +52,7 @@ for (const width of [1280, 390]) {
         } }));
         await page.goto(url);
         await signIn(page, submitterToken);
-        await shoot(page.locator('section[data-lane="finished"] article.ticket').first(), `card-${suffix}.png`);
+        await shoot(page.locator('section[data-lane="done"] article.ticket').first(), `card-${suffix}.png`);
         await page.locator('[data-thread-id="shot-result"]').click();
         const heading = page.locator('.thread-result h2');
         const line = page.locator('.thread-result .delivery-line');
@@ -136,7 +136,7 @@ test.describe('pull request state on results', () => {
     ] } }));
     await page.goto(url);
     await signIn(page, submitterToken);
-    const lane = page.locator('section[data-lane="finished"]');
+    const lane = page.locator('section[data-lane="done"]');
     const card = (id: string) => lane.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
     const link = card('card-pr').getByRole('link', { name: 'Pull request #3', exact: true });
     await expect(link).toHaveAttribute('href', prLink);
@@ -159,7 +159,7 @@ test.describe('pull request state on results', () => {
     ] } }));
     await page.goto(url);
     await signIn(page, submitterToken);
-    const link = page.locator('section[data-lane="finished"]').getByRole('link', { name: 'Pull request #3', exact: true });
+    const link = page.locator('section[data-lane="done"]').getByRole('link', { name: 'Pull request #3', exact: true });
     await expect(link).toBeVisible();
     expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));

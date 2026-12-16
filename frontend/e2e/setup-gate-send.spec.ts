@@ -76,7 +76,7 @@ test('setup blocks Assign but allows saving a draft', async ({ page }) => {
   const { url, token } = await fixture();
   await mockAISetup(page);
   await signIn(page, url, token);
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
   await dialog.getByLabel('Task').fill(requestTask);
   const assign = dialog.getByRole('button', { name: 'Assign', exact: true });

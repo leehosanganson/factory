@@ -83,8 +83,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(everyone).toHaveCSS('background-color', 'rgb(16, 77, 163)');
       const card = page.locator(`[data-thread-id="${otherThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(card.getByText('Teammate', { exact: true })).toBeVisible();
-      await expect(card.getByText('Requested by a teammate', { exact: true })).toBeVisible();
-      await expect(card.getByText('Project: fixture', { exact: true })).toBeVisible();
+      await expect(card.getByText('fixture', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
       await await shot(page, scope, testInfo.outputPath(`switch-everyone-${name}.png`));
       await await shot(page, card, testInfo.outputPath(`teammate-card-${name}.png`));
@@ -132,7 +131,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
 
 // A teammate's failed request shows the same caution and closed disclosure, and still no owner controls.
 const failedTeammateID = 'teammate-failed-thread';
-const failedTeammate = { id: failedTeammateID, title: 'Tidy the README', status: 'need_attention', created_at: created, updated_at: created, mine: false, project: 'fixture' };
+const failedTeammate = { id: failedTeammateID, outcome: 'failed', failure_reason: 'Private reason', agent: 'Private agent', title: 'Tidy the README', status: 'need_attention', created_at: created, updated_at: created, mine: false, project: 'fixture' };
 const failedDetail = {
   thread: failedTeammate,
   read_only: true,
@@ -151,7 +150,11 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await page.reload();
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests on this project', exact: true })).toBeVisible();
-  await page.locator(`[data-thread-id="${failedTeammateID}"]`).click();
+  // A teammate cannot act on someone else's failure, so it sits in Done for them.
+  const failed = page.getByRole('region', { name: 'Done' });
+  await expect(failed.getByText('Failed', { exact: true })).toBeVisible();
+  await expect(failed).not.toContainText('Private');
+  await failed.getByText('Tidy the README').click();
   const review = page.getByRole('region', { name: 'Request review', exact: true });
   await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
   await expect(review.locator('.unfinished-caution')).toHaveText("Don't use these changes yet. They are unfinished.");

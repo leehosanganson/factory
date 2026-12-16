@@ -95,6 +95,7 @@ test('the two cards sit side by side at 1280 and stack full width at 390', async
   const wide = [await notebooks.boundingBox(), await software.boundingBox()];
   expect(Math.abs((wide[0]?.y ?? 0) - (wide[1]?.y ?? 1))).toBeLessThan(2);
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.phone-bar')).toBeVisible();
   await expectNoHorizontalScroll(page);
   const narrow = [await notebooks.boundingBox(), await software.boundingBox()];
   expect(narrow[1]?.y ?? 0).toBeGreaterThan((narrow[0]?.y ?? 0) + (narrow[0]?.height ?? 0) - 1);

@@ -95,7 +95,7 @@ test.describe('on a phone', () => {
     await expect(card(page, 'queued-thread')).toBeHidden();
     await expect(card(page, 'run-thread')).toBeVisible();
 
-    await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+    await page.getByRole('button', { name: 'New request' }).click();
     await expect(page.getByLabel('Task', { exact: true })).toBeFocused();
     await expect(page.getByLabel('Task', { exact: true })).toBeInViewport();
   });
@@ -125,12 +125,12 @@ const laneOf = (page: Page) => page.evaluate(() => (document.activeElement?.clos
 test.describe('on a 360px phone', () => {
   test.use({ viewport: { width: 360, height: 740 } });
 
-  test('Needs attention comes first, on screen and in keyboard order', async ({ page }) => {
+  test('Needs you comes first, on screen and in keyboard order', async ({ page }) => {
     await signIn(page);
     await expect(page.locator('[data-lane="attention"]')).toBeVisible();
-    expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished']);
+    expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'done']);
     const tops: number[] = [];
-    for (const lane of ['attention', 'work', 'finished']) tops.push(await top(page.locator(`[data-lane="${lane}"]`)));
+    for (const lane of ['attention', 'work', 'finished', 'done']) tops.push(await top(page.locator(`[data-lane="${lane}"]`)));
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     await expect(card(page, 'ask-thread')).toBeInViewport();
 
@@ -150,8 +150,8 @@ test.describe('on a desktop', () => {
     await expect(page.getByText('No request selected')).toBeVisible();
     await expect(page.getByText('Filter and sort', { exact: true })).toBeHidden();
     await expect(page.getByLabel('Owner', { exact: true })).toBeVisible();
-    await expect(page.locator('#board-new-request')).toBeVisible();
-    expect(await laneOrder(page)).toEqual(['work', 'attention', 'finished']);
+    await expect(page.locator('#new-request')).toBeVisible();
+    expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'done']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
     await expect(review(page).getByText('Change owner or due date', { exact: true })).toBeHidden();

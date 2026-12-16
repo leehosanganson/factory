@@ -16,7 +16,7 @@ async function signIn(page: Page, token: string) {
 }
 
 async function addDraft(page: Page, task: string) {
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill(task);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
@@ -32,7 +32,13 @@ test('C opens New request outside text fields and Escape restores focus', async 
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const trigger = page.locator('.board-toolbar').getByRole('button', { name: 'New request' });
+  const trigger = page.getByRole('button', { name: 'New request' });
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(trigger).toHaveCount(1);
+    await expect(trigger).toBeVisible();
+    await expect(page.locator('#board-new-request')).toBeHidden();
+  }
   const dialog = page.getByRole('dialog', { name: 'New request' });
   const search = page.getByLabel('Search requests');
   await search.press('c');
@@ -55,7 +61,7 @@ test('a task of only spaces is refused with a message and saves nothing', async 
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
   const task = dialog.getByLabel('Task', { exact: true });
   await task.fill('   ');
@@ -105,7 +111,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(load).toBeEnabled();
 });
 
-test('drafts admit only from the Work drop zone or Queue, and retry a lost response without duplicate admission', async ({ page, context }) => {
+test('drafts admit only from the In progress drop zone or Queue, and retry a lost response without duplicate admission', async ({ page, context }) => {
   const { url, submitterToken } = await fixture();
   const writes: { path: string; key: string; body: unknown }[] = [];
   page.on('request', (request) => {
@@ -134,15 +140,15 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
     await expect(ticket).toBeVisible();
     const anotherTab = await context.newPage();
     await anotherTab.goto(url);
-    await expect(anotherTab.locator('#board-new-request')).toBeVisible();
+    await expect(anotherTab.locator('#new-request')).toBeVisible();
     await expect(anotherTab.locator('.drafts-tray')).toHaveCount(0);
     await anotherTab.close();
-    await ticket.dragTo(lane(page, 'Finished'));
-    await ticket.dragTo(page.getByRole('heading', { name: 'Work', exact: true }));
+    await ticket.dragTo(lane(page, 'Ready to review'));
+    await ticket.dragTo(page.getByRole('heading', { name: 'In progress', exact: true }));
     await expect(ticket).toBeVisible();
     expect(writes).toHaveLength(0);
     // Start on the card header, not an interactive control in the card body.
-    await ticket.dragTo(lane(page, 'Work drop zone'), { sourcePosition: { x: 12, y: 12 } });
+    await ticket.dragTo(lane(page, 'In progress drop zone'), { sourcePosition: { x: 12, y: 12 } });
     await expect(queue).toBeDisabled();
     await expect(drafts.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await expect(ticket).not.toHaveAttribute('draggable', 'true');
@@ -166,12 +172,12 @@ test('drafts admit only from the Work drop zone or Queue, and retry a lost respo
   await addDraft(page, 'Clear this draft at sign-out.');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
-  await expect(page.locator('#board-new-request')).toBeVisible();
+  await expect(page.locator('#new-request')).toBeVisible();
   await expect(page.locator('.drafts-tray')).toHaveCount(0);
   expect(writes).toHaveLength(2);
 });
 
-test('a draft moves to Work from its card with the keyboard alone, the same way a drag does', async ({ page }) => {
+test('a draft moves to In progress from its card with the keyboard alone, the same way a drag does', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const writes: { path: string; key: string }[] = [];
   page.on('request', (request) => {
@@ -181,11 +187,11 @@ test('a draft moves to Work from its card with the keyboard alone, the same way 
   });
   await page.goto(url);
   await signIn(page, submitterToken);
-  const task = 'Move this draft to Work with the keyboard.';
+  const task = 'Move this draft to In progress with the keyboard.';
   await addDraft(page, task);
   const drafts = lane(page, 'Drafts');
   const ticket = drafts.getByRole('article').filter({ hasText: task });
-  await expect(lane(page, 'Work drop zone')).toContainText('press Send on its card');
+  await expect(lane(page, 'In progress drop zone')).toContainText('press Send on its card');
   const queue = ticket.getByRole('button', { name: 'Send', exact: true });
   await queue.focus();
   await expect(queue).toBeFocused();
@@ -256,7 +262,7 @@ test('a replaced account session does not retain the old tab draft', async ({ pa
   await expect(page.getByText(draftTask)).toHaveCount(0);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
-  await expect(page.locator('#board-new-request')).toBeVisible();
+  await expect(page.locator('#new-request')).toBeVisible();
   await expect(page.locator('.drafts-tray')).toHaveCount(0);
 });
 
@@ -264,7 +270,7 @@ test('draft field borders contrast with the field and surrounding form', async (
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   for (const name of ['Project', 'Task']) {
     const ratio = await page.getByRole('dialog').getByLabel(name, { exact: true }).evaluate((field) => {
       function luminance(color: string) {
@@ -340,8 +346,8 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const workTicket = lane(page, 'Work').locator(`[data-thread-id="moving-ticket"]`);
-  const finishedTicket = lane(page, 'Finished').locator(`[data-thread-id="moving-ticket"]`);
+  const workTicket = lane(page, 'In progress').locator(`[data-thread-id="moving-ticket"]`);
+  const finishedTicket = lane(page, 'Ready to review').locator(`[data-thread-id="moving-ticket"]`);
   await workTicket.focus();
   await expect(workTicket).toBeFocused();
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -351,7 +357,7 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await expect(workTicket).toHaveCount(0);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const task = page.getByLabel('Task', { exact: true });
   await task.focus();
   status = 'in_progress';
@@ -425,8 +431,8 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   const search = page.getByRole('searchbox', { name: 'Search requests' });
   await search.fill('SHARED');
   await expect(page.locator('[data-thread-id]')).toHaveCount(2);
-  await expect(lane(page, 'Work').locator('[data-thread-id="shared-work"]')).toHaveCount(1);
-  await expect(lane(page, 'Finished').locator('[data-thread-id="shared-done"]')).toHaveCount(1);
+  await expect(lane(page, 'In progress').locator('[data-thread-id="shared-work"]')).toHaveCount(1);
+  await expect(lane(page, 'Ready to review').locator('[data-thread-id="shared-done"]')).toHaveCount(1);
   await search.fill('missing');
   await expect(page.locator('[data-thread-id]')).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'No matching requests' })).toBeVisible();
@@ -439,15 +445,31 @@ test('submitted cards follow recorded Thread status without treating Finished as
   const now = new Date().toISOString();
   const thread = (id: string, status: string) => ({ id, status, created_at: now, updated_at: now });
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: {
-    threads: [thread('active-ticket', 'in_progress'), thread('attention-ticket', 'need_attention'), thread('finished-ticket', 'done'), thread('unknown-ticket', 'future_state')],
+    threads: [
+      { ...thread('failed', 'done'), outcome: 'failed', failure_reason: 'Sandbox or AI service unavailable' },
+      { ...thread('active-ticket', 'in_progress'), agent: 'Pi' },
+      thread('attention-ticket', 'need_attention'), thread('finished-ticket', 'done'),
+      { ...thread('closed', 'done'), completed_at: now },
+      { ...thread('closed-failed', 'done'), outcome: 'failed', completed_at: now },
+      { ...thread('finished-by-agent', 'done'), agent: 'Codex' },
+      { ...thread('stopped', 'done'), outcome: 'stopped' }, thread('unknown-ticket', 'future_state'),
+    ],
   } }));
   await page.goto(url);
   await signIn(page, submitterToken);
-  await expect(lane(page, 'Work').locator(`[data-thread-id="active-ticket"]`)).toBeVisible();
-  await expect(lane(page, 'Needs attention').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
-  await expect(lane(page, 'Finished').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
-  await expect(lane(page, 'Finished')).toContainText('Check the result before you use it');
-  await expect(lane(page, 'Unclassified')).toContainText('future_state');
+  await expect(lane(page, 'In progress').locator(`[data-thread-id="active-ticket"]`)).toBeVisible();
+  await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
+  await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
+  await expect(lane(page, 'In progress').locator('.ticket-agent .ticket-face')).toHaveText('P');
+  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs your attention', 'Failed: Sandbox or AI service unavailable']);
+  await expect(lane(page, 'Done').locator('[data-thread-id="closed"]')).toBeVisible();
+  const card = (id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
+  await expect(lane(page, 'Done').locator('article.ticket', { has: page.locator('[data-thread-id="closed-failed"]') })).toContainText('Failed');
+  await expect(card('finished-by-agent')).toBeVisible();
+  await expect(card('finished-by-agent').locator('.ticket-agent')).toHaveCount(0);
+  await expect(card('active-ticket').locator('.ticket-agent')).toHaveCount(1);
+  await expect(lane(page, 'Done').getByText('Stopped')).toBeVisible();
+  await expect(lane(page, 'Other')).toContainText('future_state');
   await expect(lane(page, 'Your requests').locator('[draggable="true"]')).toHaveCount(0);
 });
 
@@ -594,7 +616,7 @@ test('a delayed Thread detail cannot undo a newer recorded status', async ({ pag
     await stale;
     await expect(page.getByText('Request status: Finished')).not.toBeVisible({ timeout: 1000 });
     await expect(page.getByText('Request status: Working')).toBeVisible();
-    await expect(lane(page, 'Work').locator(`[data-thread-id="${id}"]`)).toBeVisible();
+    await expect(lane(page, 'In progress').locator(`[data-thread-id="${id}"]`)).toBeVisible();
   } finally { release(); }
 });
 
@@ -730,7 +752,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  await expect(lane(page, 'Work').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
+  await expect(lane(page, 'In progress').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
   await visitPage(page, 'Notifications');
   await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();
@@ -746,7 +768,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.evaluate(() => (window as unknown as { setHidden: (value: boolean) => void }).setHidden(false));
   await expect(page).not.toHaveTitle(/^\(/);
   await page.evaluate(() => (window as unknown as { clickAlert: () => void }).clickAlert());
-  await expect(lane(page, 'Finished').locator('[data-thread-id="alert-ticket"]')).toHaveCount(1);
+  await expect(lane(page, 'Ready to review').locator('[data-thread-id="alert-ticket"]')).toHaveCount(1);
   await expect(page.locator('.thread-result h2[data-current-thread="alert-ticket"]')).toBeFocused();
   await visitPage(page, 'Notifications');
   await page.reload();
@@ -777,7 +799,7 @@ test('a browser that blocks notifications is explained only after the owner asks
   await expect(blocked).toBeVisible();
 });
 
-test('the Queued notice clears once that request leaves Work', async ({ page }) => {
+test('the Queued notice clears once that request leaves In progress', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
   const task = 'Update the opening hours on the contact page.';
@@ -803,7 +825,7 @@ test('the Queued notice clears once that request leaves Work', async ({ page }) 
   await expect(notice).toBeVisible();
   status = 'done';
   await page.clock.runFor(5000);
-  await expect(lane(page, 'Finished').locator('[data-thread-id="queued-ticket"]')).toHaveCount(1);
+  await expect(lane(page, 'Ready to review').locator('[data-thread-id="queued-ticket"]')).toHaveCount(1);
   await expect(notice).toHaveCount(0);
 });
 
