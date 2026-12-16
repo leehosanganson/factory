@@ -86,7 +86,7 @@ test('a teammate can open Notebooks, edit and save a page, then hand it to an ag
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
   expect(saved).toEqual({ content, base_hash: sha(pageText) });
-  await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await page.getByLabel('What should the agent do?').fill(task);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
@@ -95,7 +95,7 @@ test('a teammate can open Notebooks, edit and save a page, then hand it to an ag
 
 async function openHandOff(page: Page) {
   await cropScreen(page, page.locator('.page-tools'), 'hand-to-agent', { dark: true });
-  await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Hand to an agent', exact: true, level: 2 })).toBeVisible();
 }
 

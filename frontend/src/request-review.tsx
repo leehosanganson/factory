@@ -1,4 +1,5 @@
 import { Fragment, useId, useRef, useState, type FormEvent, type Ref } from 'react';
+import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
 import { Face, threadLabel, threadLane, statusWords, type Thread } from './thread-card';
 import { submittedLanes } from './thread-board';
@@ -439,9 +440,7 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
             <iframe className="html-preview-frame" sandbox="" srcDoc={htmlPreviewPolicy + state.html} title={`Preview of ${file.path}`} />
           )}
           <p>
-            <button type="button" className="secondary" onClick={close}>
-              Close preview
-            </button>
+            <IconButton icon="close" label="Close preview" onClick={close} />
           </p>
         </section>
       )}
@@ -454,18 +453,17 @@ function ResultLinks({ job, secondary = false }: { job: Job; secondary?: boolean
     <>
       {job.pull_request && /^https:\/\//.test(job.pull_request.url) && (
         <a className={secondary ? 'pr-link secondary' : 'pr-link'} href={job.pull_request.url} target="_blank" rel="noreferrer noopener">
-          {cr.open(job.pull_request.number)}
+          <Icon name="external" />{cr.open(job.pull_request.number)}
         </a>
       )}
-      {job.download && (
-        <a
-          className={secondary || job.pull_request || job.folder_result ? 'download-link secondary' : 'download-link'}
-          href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`}
-          download
-        >
+      {job.download && (secondary || job.pull_request || job.folder_result ? (
+        <IconLink icon="download" label="Download the changed files (.zip)" className="download-link secondary"
+          href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download />
+      ) : (
+        <a className="download-link" href={`/ui/api/v1/jobs/${encodeURIComponent(job.id)}/download`} download>
           Download the changed files (.zip)
         </a>
-      )}
+      ))}
     </>
   );
 }
@@ -577,7 +575,7 @@ function AnswerBox({ question, busy, send }: { question: string; busy: boolean; 
           onChange={(event) => setText(event.target.value)}
         />
         <button type="submit" disabled={busy || !text.trim()}>
-          Answer
+          <Icon name="reply" />Answer
         </button>
       </form>
     </section>
@@ -835,12 +833,12 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
         {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer} />}
         {!thread.completed_at && !pendingAnswer && (
           <button type="button" className="secondary" aria-expanded={open} disabled={threadStopping} onClick={() => setOpen(!open)}>
-            Send back
+            <Icon name="reply" />Send back
           </button>
         )}
         {session.role === 'operator' && !thread.completed_at && (
           <button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>
-            Mark request complete
+            <Icon name="check" />Mark request complete
           </button>
         )}
       </div>

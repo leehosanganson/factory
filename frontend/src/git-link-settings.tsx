@@ -1,4 +1,5 @@
 import { useChangeRequest } from './change-request';
+import { IconButton } from './icons';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ProjectSetupChecks } from './project-checks';
@@ -113,7 +114,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
               <p>Remove {item.alias}? Queued requests for it will be cancelled.</p>
               <div className="actions"><button type="button" className="danger" disabled={busy} onClick={() => remove(item.alias)}>{`Yes, remove ${item.alias}`}</button><button type="button" className="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep it</button></div>
             </div>
-            : <div className="actions"><button type="button" className="github-danger" disabled={busy} onClick={() => setConfirm(item.alias)}>{`Remove ${item.alias}`}</button></div>}
+            : <div className="actions"><IconButton icon="trash" label={`Remove ${item.alias}`} disabled={busy} onClick={() => setConfirm(item.alias)} /></div>}
         </li>)}
       </ul>
       <form className="github-form git-link-form" onSubmit={add}>

@@ -62,7 +62,7 @@ async function openHandOff(page: Page, url: string, token: string) {
   await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-  await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Hand to an agent', exact: true, level: 2 })).toBeVisible();
 }
 

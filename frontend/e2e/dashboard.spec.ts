@@ -711,6 +711,7 @@ test('unsent task text and draft cards survive a reload in this tab until they a
   await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
   await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('');
 
+  await drafts.locator('.draft-ticket').getByRole('button', { name: 'More', exact: true }).click();
   await drafts.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(drafts.getByText('Keep this unsent task text')).toHaveCount(0);
   await page.reload();

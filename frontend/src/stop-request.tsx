@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Icon } from './icons';
 import type { FormEvent } from 'react';
 
 // StopRequest lets the owner stop a queued or running job from its request page. Cancel
@@ -173,8 +174,8 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
         </div>
       ) : (
         <div className="actions">
-          <button type="button" className="secondary" disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}>Stop</button>
-          <button type="button" className="secondary stop-trigger" disabled={busy} aria-expanded={redirecting} onClick={() => { setError(''); setRedirecting(!redirecting); }}>Stop and send new instructions</button>
+          <button type="button" className="secondary" disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}><Icon name="stop" />Stop</button>
+          <button type="button" className="secondary stop-trigger" disabled={busy} aria-expanded={redirecting} onClick={() => { setError(''); setRedirecting(!redirecting); }}><Icon name="stop" />Stop and send new instructions</button>
         </div>
       )}
       {redirecting && (

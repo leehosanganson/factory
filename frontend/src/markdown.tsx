@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
+import { IconButton } from './icons';
 import type { ReactNode } from 'react';
 
 // Markdown renders the small subset notebook pages use: headings, paragraphs, bullet and numbered
@@ -286,16 +287,12 @@ function MarkdownTable({ lines, download, children }: { lines: { 'data-line-star
       {overflowing && <div id={cueID} className="markdown-table-cue">Scroll sideways to see more columns</div>}
       {download && (
         <div className="markdown-table-tools">
-          <button
-            type="button"
-            className="secondary markdown-table-csv"
+          <IconButton icon="download" label={download.label} className="markdown-table-csv"
             onClick={() => {
               const table = frame.current?.querySelector('table');
               if (table) download.save(table);
             }}
-          >
-            {download.label}
-          </button>
+          />
         </div>
       )}
     </Fragment>

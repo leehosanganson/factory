@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { IconButton } from './icons';
 import type { FormEvent } from 'react';
 import { githubTokenLink, tokenPage } from './github-token-link';
 import { ProjectSetupChecks } from './project-checks';
@@ -287,7 +288,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
               <p>Remove {item.repository}? Queued requests for this project will be cancelled.</p>
               <div className="actions"><button type="button" className="danger" disabled={busy} onClick={() => remove(item.alias, item.repository)}>{`Yes, remove ${item.repository}`}</button><button type="button" className="secondary" disabled={busy} onClick={() => setConfirm(null)}>Keep it</button></div>
             </div>
-            : <div className="actions"><button type="button" className="github-danger" disabled={busy} onClick={() => setConfirm({ kind: 'remove', alias: item.alias, repository: item.repository })}>{`Remove ${item.repository}`}</button></div>}
+            : <div className="actions"><IconButton icon="trash" label={`Remove ${item.repository}`} disabled={busy} onClick={() => setConfirm({ kind: 'remove', alias: item.alias, repository: item.repository })} /></div>}
         </li>)}
       </ul>
       <form className="github-form" onSubmit={add}>

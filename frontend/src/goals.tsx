@@ -1,4 +1,5 @@
 import { useChangeRequest } from './change-request';
+import { Icon, IconButton } from './icons';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
@@ -241,9 +242,9 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
           {detail.goal.can_edit && (
             <section className="goal-owner" aria-label="Edit goal">
               <div className="goal-actions">
-                <button type="button" className="secondary" aria-expanded={editing} onClick={() => setEditing((value) => !value)}>{editing ? 'Close editor' : 'Edit goal'}</button>
+                <IconButton icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
                 <button type="button" className="secondary" onClick={() => void setClosed(!detail.goal.closed)}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
-                {!confirmDelete && <button type="button" className="danger" onClick={() => setConfirmDelete(true)}>Delete goal</button>}
+                {!confirmDelete && <IconButton icon="trash" label="Delete goal" onClick={() => setConfirmDelete(true)} />}
                 {confirmDelete && <>
                   <span className="muted">Delete this goal? Its requests stay.</span>
                   <button type="button" className="danger" onClick={() => void remove()}>Yes, delete goal</button>
@@ -282,7 +283,7 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
       <input id="edit-goal-name" name="name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
       <label htmlFor="edit-goal-description">What does done look like? (optional)</label>
       <textarea id="edit-goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
-      <button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save goal'}</button>
+      <button type="submit" disabled={pending}><Icon name="save" />{pending ? 'Saving…' : 'Save goal'}</button>
     </form>
   );
 }
@@ -368,7 +369,7 @@ export function ThreadGoalControl({ threadID, repository, goal, csrf, changed }:
     <form className="thread-goal" onSubmit={save} aria-label="Request goal">
       <GoalSelect id="thread-goal-select" label="Change goal" csrf={csrf} repository={repository} value={choice} current={goal} onChange={setChoice} disabled={pending}/>
       <div className="goal-actions">
-        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={unchanged && !pending ? 'thread-goal-save-reason' : undefined}>{pending ? 'Saving…' : 'Save goal'}</button>
+        <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={unchanged && !pending ? 'thread-goal-save-reason' : undefined}><Icon name="save" />{pending ? 'Saving…' : 'Save goal'}</button>
         {unchanged && !pending && <span className="muted disabled-reason" id="thread-goal-save-reason">Pick a different goal to turn on Save.</span>}
       </div>
       {notice && <p className="muted" role="status">{notice}</p>}

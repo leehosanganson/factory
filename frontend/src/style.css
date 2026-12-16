@@ -94,6 +94,17 @@ input, progress { accent-color: var(--brand); }
 }
 .shell-icon { display: grid; place-items: center; min-height: 44px; width: 44px; padding: 0; background: transparent; color: var(--ink-soft); }
 .shell-icon:hover { background: var(--hover); }
+.icon-action { position: relative; display: inline-grid; place-items: center; vertical-align: middle; flex: none; width: 44px; min-width: 44px; max-width: 44px; min-height: 44px; padding: 0; border: none; border-radius: var(--radius); background: transparent; color: var(--ink-soft); text-decoration: none; }
+.icon-action > svg { width: 19px; height: 19px; }
+.icon-action:is(:hover, :focus-visible) { background: var(--accent-tint); color: var(--accent); z-index: 3; }
+.icon-hint { display: none; position: absolute; top: calc(100% + 5px); left: 0; pointer-events: none; width: max-content; max-width: min(260px, 90vw); overflow-wrap: anywhere; padding: 6px 10px; border-radius: 6px; background: var(--ink); color: var(--panel); font: 500 13px/1.4 system-ui, sans-serif; text-align: left; box-shadow: var(--shadow); }
+.icon-hint.above { top: auto; bottom: calc(100% + 5px); }
+.icon-action:focus-visible .icon-hint { display: block; }
+@media (hover: hover) { .icon-action:hover .icon-hint { display: block; } }
+button:not(.icon-action, .shell-icon, .new-request) > svg[aria-hidden], .pr-link > svg { vertical-align: -0.16em; margin-right: 7px; flex: none; }
+.draft-more, .draft-options { display: flex; align-items: center; gap: 4px; }
+.draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
+.draft-more [aria-expanded="true"] { background: var(--accent-tint); color: var(--accent); }
 .shell-icon svg { width: 20px; height: 20px; }
 .phone-bar .shell-icon:last-child { margin-left: auto; color: var(--accent); }
 .phone-bar .phone-new { display: inline-flex; gap: 4px; width: auto; padding: 0 12px; font-weight: 600; }
@@ -172,6 +183,7 @@ body:has(#login-title) { min-height: 100vh; background: radial-gradient(ellipse 
   .peek-actions a:hover, .request-back:hover { text-decoration: underline; }
 }
 .request-back { margin-bottom: 12px; }
+.peek-actions a, .request-back, .workbench .thread-review .download-link.icon-action { width: 44px; padding: 0; justify-content: center; }
 .workbench main > .thread-review :is(h2, h3, h4, p, .task-reply) { max-width: 720px; }
 @media (min-width: 1200px) {
   .workbench { transition: none; }
@@ -181,7 +193,7 @@ body:has(#login-title) { min-height: 100vh; background: radial-gradient(ellipse 
 @media (width < 941px) {
   .request-peek { width: 100%; border: 0; }
   .peek-actions { padding: calc(4px + env(safe-area-inset-top)) 8px 4px 16px; }
-  .peek-actions .shell-icon { min-width: 44px; }
+  .peek-actions .icon-action { justify-content: center; }
 }
 .workbench .review-kicker { margin: 0; color: var(--brand); font-weight: 650; letter-spacing: .02em; font-size: .875rem; }
 .workbench .thread-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -501,8 +513,8 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   .welcome > button { align-self: flex-start; }
   .phone-alerts p, .phone-alerts-failure, .muted { overflow-wrap: anywhere; }
   .schedule-heading { flex-wrap: wrap; }
-  .actions { flex-direction: column; align-items: stretch; }
-  .actions > button, .actions > a { width: 100%; text-align: center; }
+  .actions:not(:has(> .icon-action)) { flex-direction: column; align-items: stretch; }
+  .actions > :is(button, a):not(.icon-action) { width: 100%; text-align: center; }
   .topbar, .workbench .topbar { height: auto; min-height: 56px; flex-wrap: wrap; }
   input, select, textarea, .thread-form, .schedule-form, .github-form, .harness-form, .draft-form, .narrow form, .phone-alerts-form, .alerts-panel { width: 100%; max-width: 100%; min-width: 0; }
   .phone-alerts { max-width: 100%; }
@@ -653,11 +665,11 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   .goals-page button, .goals-page select, .goal-page button, .goal-page select, .goal-page input, .goal-page textarea,
   .goal-form button, .goal-form input, .goal-form select, .goal-form textarea,
   .thread-goal button, .thread-goal select { min-height: 44px; }
-  .goal-actions button, .goal-form > button, .thread-goal button { width: 100%; }
+  .goal-actions button:not(.icon-action), .goal-form > button, .thread-goal button { width: 100%; }
   .thread-owner-actions, .thread-owner-actions button { width: 100%; }
 }
 @media (max-width: 760px) {
-  .request-templates-panel .actions button, .save-template > button, .repeat-schedule > button { width: 100%; }
+  .request-templates-panel .actions button:not(.icon-action), .save-template > button, .repeat-schedule > button { width: 100%; }
 }
 
 /* Mine and Everyone on this project are one segmented control: the pressed option has the accent fill. */
@@ -680,7 +692,6 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   .workbench .board-toolbar > div { margin-right: auto; }
   .workbench .board-toolbar > .board-scope { gap: 0; padding: 0; border: 0; background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); }
   .workbench .board-scope button { padding-inline: 12px; }
-  .board-toolbar .shell-icon { position: relative; }
   .board-toolbar [aria-expanded="true"] { background: var(--accent-tint); color: var(--accent); }
   .board-filters-count { position: absolute; top: 0; right: 0; min-width: 17px; line-height: 17px; font-size: 11px; border-radius: 9px; background: var(--action); color: var(--on-action); }
   .workbench .board-filters { flex-basis: 100%; padding-block: 6px; }
@@ -728,7 +739,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .workbench .digest-empty h2 { font-size: 1.05rem; margin: 0 0 4px; }
 @media (max-width: 760px) {
   .workbench .digest-actions { width: 100%; }
-  .workbench .digest-actions button { flex: 1 1 calc(50% - 8px); }
+  .workbench .digest-actions button:not(.icon-action) { flex: 1; }
 }
 .github-settings a.github-token-button { display: inline-flex; align-items: center; min-height: 44px; padding: 11px 16px; border-radius: 8px; background: var(--action); color: var(--on-action); font-weight: 680; text-decoration: none; }
 .github-settings a.github-token-button:hover { background: var(--action-strong); }
@@ -922,8 +933,8 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .page-tools .page-tool:hover { background: var(--hover); }
 .page-tools button.page-tool:not(.primary-tool) { background: var(--panel); color: var(--ink); border-color: var(--line-strong); }
 .page-tools button.page-tool:not(.primary-tool):hover { background: var(--hover); }
-.page-tools .page-tool.primary-tool { background: var(--action); border-color: var(--action); color: var(--on-action); }
-.page-tools .page-tool.primary-tool:hover { background: var(--action-strong); }
+.page-tools .icon-action:first-child { background: var(--accent-tint); color: var(--accent); }
+.page-tools .icon-action:first-child:hover { background: var(--hover); }
 .page-tools .page-tool[aria-expanded="true"] { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent); }
 .history-item { display: grid; gap: 6px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .history-version { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 650; overflow-wrap: anywhere; text-decoration: none; }
@@ -1111,7 +1122,8 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* Phone action rows: each action fills the row, so the 390px screens look the same. */
 @media (max-width: 760px) {
-  .notebook-page .page-tools .page-tool, .hand-off button { width: 100%; justify-content: center; }
+  .notebook-page .page-tools .page-tool, .hand-off button:not(.icon-action) { width: 100%; justify-content: center; }
+  .notebook-page .page-tools { gap: 6px; justify-content: space-between; }
 }
 /* Tight spacing: the note under a card and the heading after a list get room, and Try again clears the error text. */
 .notebook-page .muted { margin-top: 6px; }

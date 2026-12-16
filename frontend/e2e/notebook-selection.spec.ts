@@ -166,7 +166,7 @@ test('the keyboard reaches the action right after the page tools, and the form t
   await mockJobs(page, posted);
   await openPage(page, pageText);
   await selectText(page, highlighted);
-  await page.getByRole('button', { name: 'Hand to an agent', exact: true }).focus();
+  await page.getByRole('button', { name: 'Assign', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(action(page)).toBeFocused();
   await page.keyboard.press('Enter');
@@ -298,7 +298,7 @@ test('Cancel returns focus to the button that opened the form, and sends nothing
   await selectText(page, highlighted);
   await action(page).click();
   await selectionForm(page).getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Hand to an agent', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeFocused();
   expect(posted).toHaveLength(0);
 });
 
