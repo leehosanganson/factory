@@ -12,11 +12,7 @@ const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.';
 const task = 'List the questions the builder should answer before work starts.';
 const leaveText = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
 const discardText = 'Discard your unsaved text?';
-const helpSentences = [
-  'The agent may read the whole notebook.',
-  'Your request and the notebook text are sent to the AI service.',
-  "The agent's result comes back for you to review before anything is kept.",
-];
+const handPrivacy = 'Your request and the notebook text are sent to the AI service.';
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
 const created = '2026-12-10T09:00:00Z';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
@@ -132,6 +128,14 @@ for (const multiple of [false, true]) {
   });
 }
 
+test('the request and Send fit on the first phone screen', async ({ page }) => {
+  await openPage(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openHandOff(page);
+  await expect(page.getByLabel('What should the agent do?')).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeInViewport({ ratio: 1 });
+});
+
 test('the hand-off names the configured AI service', async ({ page }) => {
   for (const path of ['**/ui/session', '**/ui/login']) {
     await page.route(path, async (route) => {
@@ -153,7 +157,8 @@ test('the hand-off form explains what the agent may read and what is sent, and s
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   await expect(form.getByLabel('What should the agent do?')).toBeVisible();
   const help = page.locator('#hand-off-help');
-  for (const sentence of helpSentences) await expect(help).toContainText(sentence);
+  await expect(help).toHaveText(handPrivacy);
+  expect((await form.textContent())?.match(/the AI service/g)).toHaveLength(1);
   await checkScreen(page, 'hand-off-form');
   const send = form.getByRole('button', { name: 'Send to the agent', exact: true });
   await expect(send).toBeDisabled();

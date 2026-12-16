@@ -681,6 +681,50 @@ async function askRoutes(page: Page, mock: Mock) {
   await page.route(`**/ui/api/v1/threads/${askThread}/jobs`, (route) => serveAsk(route, mock));
 }
 
+test('review decisions fit on the first phone screen before the end of the changes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = keepableMock();
+  mock.handOffs = [reviewHandOff];
+  await openResult(page, mock);
+  for (const name of ['Keep these changes', 'Discard these changes', 'Ask for changes']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  }
+  await expect(page.locator('.review-page').first().getByRole('heading').first()).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.review-page').last()).not.toBeInViewport();
+  await expect(page.locator('.selection-action')).toBeHidden();
+  expect((await page.locator('.review-actions').boundingBox())!.height).toBeLessThanOrEqual(68);
+});
+
+test('the sticky bar leaves the last diff and decision panels visible on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = keepableMock();
+  mock.handOffs = [reviewHandOff];
+  await openResult(page, mock);
+  const bar = page.locator('.review-actions');
+  const ask = bar.getByRole('button', { name: 'Ask for changes' });
+  await expect(ask).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const last = page.locator('.review-page').last();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  const top = (await bar.boundingBox())!.y;
+  for (const content of [last, last.locator('.review-block').last()]) {
+    const box = (await content.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(top);
+  }
+  for (const name of ['Keep these changes', 'Discard these changes']) {
+    await bar.getByRole('button', { name }).click();
+    const confirm = page.locator('.review-confirm');
+    await expect(confirm).toBeInViewport({ ratio: 1 });
+    await expect(bar).toBeHidden();
+    await confirm.getByRole('button', { name: 'Cancel' }).click();
+  }
+  await ask.click();
+  const form = page.getByRole('form', { name: 'Ask for changes' });
+  await expect(form).toBeInViewport({ ratio: 1 });
+  const actions = (await bar.boundingBox())!;
+  expect(actions.y + actions.height).toBeLessThanOrEqual((await form.boundingBox())!.y);
+});
+
 test('an operator can ask for changes on an open result, and the change goes to the same Thread', async ({ page }) => {
   const mock = keepableMock();
   mock.handOffs = [reviewHandOff];

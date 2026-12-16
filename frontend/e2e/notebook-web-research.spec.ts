@@ -32,6 +32,7 @@ async function openHandOff(page: Page, available: boolean) {
   await page.evaluate(() => { window.location.hash = '#notebook/house/plan.md'; });
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent' });
+  await page.getByText('Add sources', { exact: true }).click();
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
   await form.getByLabel('What should the agent do?').fill(task);
   return { form, posted };
@@ -51,6 +52,7 @@ test('canceling or switching notebooks clears the web research choice', async ({
   await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(form).toBeHidden();
   await open.click();
+  await page.getByText('Add sources', { exact: true }).click();
   await expect(box).toBeVisible();
   await expect(box).not.toBeChecked();
 
@@ -58,6 +60,7 @@ test('canceling or switching notebooks clears the web research choice', async ({
   await page.evaluate(() => { window.location.hash = '#notebook/garden/plan.md'; });
   await expect(form).toBeHidden();
   await open.click();
+  await page.getByText('Add sources', { exact: true }).click();
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
   await expect(box).toHaveCount(0);
   await form.getByLabel('What should the agent do?').fill(task);
@@ -85,9 +88,15 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await form.getByText(label, { exact: true }).click();
     await expect(box).toBeChecked();
     await shot('ticked');
+    const summary = form.getByText('Add sources (web)', { exact: true });
+    await summary.click();
+    await expect(summary).toBeVisible();
+    await expect(box).toBeHidden();
+    await expect(form.locator('#hand-off-help')).toHaveText('Your request and the notebook text are sent to the AI service. Your request text is sent to the search service.');
     await send.click();
     await expect(form.getByRole('alert')).toHaveText(refusal);
     expect(posted).toEqual([{ repository: 'house', task, web_research: true }]);
+    await summary.click();
     await shot('refusal');
     await box.uncheck();
     await send.click();
