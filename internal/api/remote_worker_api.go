@@ -198,6 +198,7 @@ type remoteFinishRequest struct {
 }
 
 type remoteEvidenceDTO struct {
+	Isolation        string                       `json:"isolation,omitempty"`
 	Reply            string                       `json:"reply,omitempty"`
 	ReplyTruncated   bool                         `json:"reply_truncated,omitempty"`
 	Checks           []remoteVerificationCheckDTO `json:"checks"`
@@ -660,6 +661,13 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		return
 	}
 	evidence := restjobs.VerificationEvidence{Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated, AwaitingAnswer: request.Evidence.AwaitingAnswer}
+	if mode := request.Evidence.Isolation; mode != "" {
+		if mode != restjobs.IsolationProcess && mode != restjobs.IsolationSandbox {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+			return
+		}
+		evidence.Run = &restjobs.RunSummary{Isolation: mode}
+	}
 	for index, check := range request.Evidence.Checks {
 		evidence.Checks[index] = restjobs.VerificationCheck{Name: check.Name, Outcome: check.Outcome, Detail: check.Detail, Description: check.Description}
 	}

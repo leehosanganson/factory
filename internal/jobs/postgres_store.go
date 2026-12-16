@@ -668,6 +668,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	claim := AttemptClaim{Job: snap}
 	if selection != nil {
 		claim.Harness = *selection
+	} else if attemptAware && claimID == "" {
+		claim.Harness = s.config.LocalHarness
 	}
 	if threadSessions {
 		if err := loadClaimThread(ctx, tx, &claim); err != nil {
@@ -1499,10 +1501,6 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if !validAttemptHandle(a) || !status.Terminal() || validateVerificationEvidence(evidence) != nil {
 		return ErrInvalidInput
 	}
-	encoded, err := json.Marshal(evidence)
-	if err != nil {
-		return ErrInvalidInput
-	}
 	if err := s.checkOpen(); err != nil {
 		return err
 	}
@@ -1523,6 +1521,22 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if err != nil {
 		return errors.New("lock PostgreSQL remote result ownership")
 	}
+	// Bind the Worker's mode to the original Controller selection, even on a retry after settings changed.
+	var provider string
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(harness_json::jsonb->>'provider','') FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&provider)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrStaleAttempt
+	}
+	if err != nil {
+		return errors.New("validate PostgreSQL remote claim")
+	}
+	if evidence.Run != nil {
+		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: provider}
+	}
+	encoded, err := json.Marshal(evidence)
+	if err != nil {
+		return ErrInvalidInput
+	}
 	if err := s.checkRemoteResultTx(ctx, tx, a, status, string(encoded), publication); err == nil {
 		return tx.Commit()
 	} else if !errors.Is(err, sql.ErrNoRows) {
@@ -1540,13 +1554,6 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	if status == StatusCanceled && !cancellationRequested {
 		return ErrCancellationNotRequested
-	}
-	var claimed bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5)`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&claimed); err != nil {
-		return errors.New("validate PostgreSQL remote claim")
-	}
-	if !claimed {
-		return ErrStaleAttempt
 	}
 	// This protocol cannot carry a provider outcome. Keep possible external
 	// writes inspectable instead of accepting an incomplete terminal result.

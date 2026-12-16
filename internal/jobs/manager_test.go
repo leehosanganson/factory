@@ -1667,6 +1667,18 @@ func makeRepeated(char byte, count int) []byte {
 	return value
 }
 
+func TestRunEvidenceIsOptionalAndPrivate(t *testing.T) {
+	var evidence VerificationEvidence
+	if err := json.Unmarshal([]byte(`{"checks":[],"limitations":[]}`), &evidence); err != nil || evidence.Run != nil {
+		t.Fatalf("legacy evidence = %+v err=%v", evidence, err)
+	}
+	evidence.Run = &RunSummary{Service: "openai", Isolation: IsolationProcess}
+	data, err := json.Marshal(Snapshot{Status: StatusSucceeded, Verification: &evidence})
+	if err != nil || strings.Contains(string(data), `"run"`) || strings.Contains(string(data), "openai") {
+		t.Fatalf("public snapshot = %s err=%v", data, err)
+	}
+}
+
 func TestVerificationEvidenceCheckAndLimitationContract(t *testing.T) {
 	generated := func(count int) []VerificationCheck {
 		checks := make([]VerificationCheck, count)

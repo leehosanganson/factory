@@ -372,6 +372,9 @@ func TestRemoteWorkerFinishRejectsInvalidPayloadBeforeStoreCall(t *testing.T) {
 		{"invalid token", `"owner_token":"` + remoteTestToken + `"`, `"owner_token":"invalid"`},
 		{"invalid worker", `"worker_id":"worker-1"`, `"worker_id":"invalid worker"`},
 		{"invalid boot", `"boot_id":"boot-1"`, `"boot_id":"invalid boot"`},
+		{"forged service", `"checks":`, `"service":"openai","checks":`},
+		{"forged run", `"checks":`, `"run":{"service":"openai"},"checks":`},
+		{"unknown isolation", `"checks":`, `"isolation":"secret","checks":`},
 		{"nonterminal status", `"status":"succeeded"`, `"status":"running"`},
 		{"missing evidence", `,"evidence":{"checks":[{"name":"check-01","outcome":"passed"}],"limitations":["` + restjobs.LimitationAgentNotVerdict + `"]}`, ""},
 		{"null checks", `"checks":[{"name":"check-01","outcome":"passed"}]`, `"checks":null`},
@@ -403,7 +406,7 @@ func TestRemoteWorkerFinishRejectsInvalidPayloadBeforeStoreCall(t *testing.T) {
 }
 
 func TestRemoteWorkerFinishAcceptsNamedChecksAndNoProjectChecksLimitation(t *testing.T) {
-	evidence := `{"checks":[{"name":"tests","outcome":"passed"},{"name":"vet","outcome":"failed"}],"limitations":["` + restjobs.LimitationNoProjectChecksFound + `"]}`
+	evidence := `{"isolation":"sandbox","checks":[{"name":"tests","outcome":"passed"},{"name":"vet","outcome":"failed"}],"limitations":["` + restjobs.LimitationNoProjectChecksFound + `"]}`
 	body := `{"generation":1,"owner_token":"` + remoteTestToken + `","worker_id":"worker-1","boot_id":"boot-1","status":"succeeded","evidence":` + evidence + `}`
 	store := &remoteWorkerStoreFake{}
 	handler := newRemoteWorkerHandler(t, store)
@@ -412,7 +415,7 @@ func TestRemoteWorkerFinishAcceptsNamedChecksAndNoProjectChecksLimitation(t *tes
 		t.Fatalf("status=%d body=%s, want named checks accepted", response.Code, response.Body.String())
 	}
 	want := []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed}, {Name: "vet", Outcome: restjobs.VerificationFailed}}
-	if store.finishCalls != 1 || !reflect.DeepEqual(store.storedEvidence.Checks, want) || !reflect.DeepEqual(store.storedEvidence.Limitations, []string{restjobs.LimitationNoProjectChecksFound}) {
+	if store.finishCalls != 1 || !reflect.DeepEqual(store.storedEvidence.Run, &restjobs.RunSummary{Isolation: "sandbox"}) || !reflect.DeepEqual(store.storedEvidence.Checks, want) || !reflect.DeepEqual(store.storedEvidence.Limitations, []string{restjobs.LimitationNoProjectChecksFound}) {
 		t.Fatalf("finish calls=%d evidence=%+v, want named checks and limitation passed to the store", store.finishCalls, store.storedEvidence)
 	}
 }

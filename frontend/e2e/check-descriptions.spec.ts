@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
@@ -41,6 +42,44 @@ async function openRequest(page: Page, fixture: Runtime, token: string, job: Rec
   await page.locator(`[data-thread-id="${threadID}"]`).first().click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
+
+for (const scheme of ['light', 'dark'] as const) {
+  test('owner sees sandbox, service and all checks passed in ' + scheme, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const fixture = await runtime(testInfo);
+    await openRequest(page, fixture, fixture.submitterToken, {
+      ...checkedJob(['tests', 'vet', 'build'].map((name) => ({ name, outcome: 'passed' }))),
+      agent: 'Codex', run: { service_label: 'OpenAI', isolation: 'sandbox' },
+    });
+    const line = page.locator('.trust-line');
+    const byline = line.locator('.agent-byline');
+    await expect(byline).toHaveText(/^Done by\s*C\s*Codex$/);
+    await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('C');
+    await expect(line).toContainText('OpenAI');
+    await expect(line).toContainText('Sandboxed on your server');
+    await expect(line).toContainText('3 checks passed');
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(results.violations).toEqual([]);
+  });
+}
+
+test('a failed check prevents a pass claim for a process run', async ({ page }, testInfo) => {
+  const fixture = await runtime(testInfo);
+  await openRequest(page, fixture, fixture.token, {
+    ...checkedJob([{ name: 'tests', outcome: 'passed' }, { name: 'vet', outcome: 'failed' }]),
+    run: { service_label: 'Anthropic', isolation: 'process' },
+  });
+  const line = page.locator('.trust-line');
+  await expect(line).toContainText('Ran on your server');
+  await expect(line.locator('.checks-failed')).toHaveText('1 check failed');
+  await expect(line).not.toContainText(/sandbox|passed/);
+});
+
+test('older evidence shows only known facts', async ({ page }, testInfo) => {
+  const fixture = await runtime(testInfo);
+  await openRequest(page, fixture, fixture.submitterToken, checkedJob([]));
+  await expect(page.locator('.trust-line')).toHaveText('Checks did not run');
+});
 
 async function shot(page: Page, name: string, block: Locator, scheme: string) {
   if (!shotDir) return;

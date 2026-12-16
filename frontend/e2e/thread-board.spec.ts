@@ -401,7 +401,7 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await page.route('**/ui/api/v1/threads/recorded-activity', (route) => route.fulfill({ json: { thread, jobs: [
     { id: 'recorded-job', status: 'running', created_at: now, updated_at: now, recorded_progress: { stage: 'implement', state: 'started' } },
     { id: 'quiet-job', status: 'queued', created_at: now, updated_at: now },
-    { id: 'silent-job', status: 'running', created_at: now, updated_at: now },
+    { id: 'silent-job', status: 'running', agent: 'Codex', created_at: now, updated_at: now },
     { id: 'done-job', status: 'succeeded', created_at: now, updated_at: now, recorded_progress: { stage: 'document', state: 'completed' } },
   ] } }));
   await page.goto(url);
@@ -413,6 +413,9 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await expect(jobs.nth(2)).toContainText('Waiting to start. Factory will pick this up shortly.');
   await expect(jobs.nth(3)).toContainText('Factory is working on this now. The result appears here when it finishes.');
   await expect(jobs.nth(3)).not.toContainText('Last recorded step');
+  const byline = jobs.nth(3).locator('.trust-line .agent-byline');
+  await expect(byline).toHaveText(/^Done by\s*C\s*Codex$/);
+  await expect(byline.getByRole('img', { name: 'Codex', exact: true }).locator('.agent-face')).toHaveText('C');
   await expect(jobs.nth(0)).not.toContainText('Worker');
   await expect(jobs.nth(0)).not.toContainText('writing up');
   await expect(page.getByText('No steps recorded yet.')).toHaveCount(0);

@@ -640,6 +640,7 @@ func TestRemoteWorkerCompletesControllerClaimWithLocalHarnessAndChecks(t *testin
 				"boot_id":     expectedBootID,
 				"status":      string(restjobs.StatusSucceeded),
 				"evidence": map[string]any{
+					"isolation":   "process",
 					"checks":      []any{map[string]any{"name": "check-01", "outcome": string(restjobs.VerificationPassed)}},
 					"limitations": []any{restjobs.LimitationAgentNotVerdict},
 				},
