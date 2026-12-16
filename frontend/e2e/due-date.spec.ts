@@ -3,8 +3,8 @@ import type { Page } from '@playwright/test';
 import { card, dayFrom, dayWords, doneLateRow, futureRow, mockDue, overdueRow, signIn, teammateDatedRow, todayRow, undatedRow } from './due-date-fixtures.js';
 
 const dueInput = (page: Page) => page.getByLabel('Due date', { exact: true });
-// On a phone the due date shows on one line with the owner, and its editor folds away under that line.
-const showDueEditor = async (page: Page, phone: boolean) => { if (phone) await page.getByText('Change owner or due date', { exact: true }).click(); };
+// The due date shows on one line with the owner, and its editor folds away under that line.
+const showDueEditor = async (page: Page) => { await page.getByText('Change owner or due date', { exact: true }).click(); };
 const dueSummary = (page: Page) => page.getByRole('region', { name: 'Request review', exact: true }).locator('.thread-meta-line, form.thread-due > p, p.thread-due').first();
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
@@ -28,7 +28,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const saves = await mockDue(page);
       await signIn(page, testInfo);
       await card(page, undatedRow.id).locator('.thread-select').click();
-      await showDueEditor(page, name === 'phone');
+      await showDueEditor(page);
       const save = page.getByRole('button', { name: 'Save due date', exact: true });
       await expect(dueInput(page)).toHaveValue('');
       await expect(save).toBeDisabled();
@@ -56,7 +56,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await card(page, overdueRow.id).locator('.thread-select').click();
       const summary = dueSummary(page);
       await expect(summary).toHaveText(new RegExp(`Due date: ${dayWords(overdueRow.due_date!)} · Overdue$`));
-      await showDueEditor(page, name === 'phone');
+      await showDueEditor(page);
       await expect(dueInput(page)).toHaveValue(overdueRow.due_date!);
       await dueInput(page).fill(dayFrom(5));
       await page.getByRole('button', { name: 'Save due date', exact: true }).click();
@@ -71,7 +71,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await mockDue(page, { failSave: true });
       await signIn(page, testInfo);
       await card(page, futureRow.id).locator('.thread-select').click();
-      await showDueEditor(page, name === 'phone');
+      await showDueEditor(page);
       await dueInput(page).fill(dayFrom(30));
       await page.getByRole('button', { name: 'Save due date', exact: true }).click();
       await expect(page.getByRole('status').filter({ hasText: 'The due date was not saved. Try again.' })).toBeVisible();

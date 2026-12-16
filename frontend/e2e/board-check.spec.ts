@@ -62,7 +62,7 @@ test('the card sends the check follow-up without opening the request, then moves
 
   const ownCard = card(page, ownID);
   await expect(lane(page, 'finished').locator(`[data-thread-id="${ownID}"]`)).toBeVisible();
-  await expect(ownCard.locator('.ticket-state').first()).toHaveText('Finished, not checked');
+  await expect(ownCard.locator('.ticket-state').first()).toHaveText('Ready to review, not checked');
   await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
 
   const button = ownCard.getByRole('button', { name: cardButton, exact: true });
@@ -85,7 +85,7 @@ test('a card whose check failed offers the same follow-up and shows a plain erro
   await signIn(page, testInfo);
 
   const failedCard = card(page, failedID);
-  await expect(failedCard.locator('.ticket-state').first()).toHaveText('Finished, a check failed');
+  await expect(failedCard.locator('.ticket-state').first()).toHaveText('Ready to review, a check failed');
   const button = failedCard.getByRole('button', { name: cardButton, exact: true });
   await button.click();
   await expect(failedCard.getByRole('alert')).toHaveText('Factory is starting up or busy. Nothing was sent. Try again.');
@@ -106,7 +106,7 @@ test('a teammate card that was not checked has no check button', async ({ page }
   await signIn(page, testInfo);
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests on this project', exact: true })).toBeVisible();
-  await expect(card(page, teammateID).locator('.ticket-state').first()).toHaveText('Finished, not checked');
+  await expect(card(page, teammateID).locator('.ticket-state').first()).toHaveText('Ready to review, not checked');
   await expect(card(page, teammateID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
   await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toBeVisible();
 });
@@ -116,17 +116,17 @@ test('a finished card whose checks all passed says how many passed in the calm t
   await signIn(page, testInfo);
 
   const passedState = card(page, passedID).locator('.ticket-state').first();
-  await expect(passedState).toHaveText('Finished, all 2 checks passed');
+  await expect(passedState).toHaveText('Ready to review, all 2 checks passed');
   await expect(passedState).toHaveClass(/ticket-badge-passed/);
   await expect(passedState).not.toHaveClass(/ticket-badge-check/);
   await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
-  await expect(card(page, passedOne.id).locator('.ticket-state').first()).toHaveText('Finished, 1 check passed');
+  await expect(card(page, passedOne.id).locator('.ticket-state').first()).toHaveText('Ready to review, 1 check passed');
   await expect(card(page, passedOne.id).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
   const plainState = card(page, plain.id).locator('.ticket-state').first();
-  await expect(plainState).toHaveText('Finished');
+  await expect(plainState).toHaveText('Ready to review');
   await expect(plainState).not.toHaveClass(/ticket-badge/);
   const ownState = card(page, ownID).locator('.ticket-state').first();
-  await expect(ownState).toHaveText('Finished, not checked');
+  await expect(ownState).toHaveText('Ready to review, not checked');
   await expect(ownState).toHaveClass(/ticket-badge-check/);
   await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toBeVisible();
 

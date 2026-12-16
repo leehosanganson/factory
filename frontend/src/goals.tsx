@@ -337,21 +337,17 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
 }
 
 // ThreadGoalControl shows a request's Goal. Its owner, or an operator, may change it.
-export function ThreadGoalControl({ threadID, repository, goal, csrf, owner, changed }: {
+export function ThreadGoalControl({ threadID, repository, goal, csrf, changed }: {
   threadID: string;
   repository: string;
   goal: GoalRef | null;
   csrf: string;
-  owner: boolean;
   changed: (goal: GoalRef | null) => void;
 }) {
   const [choice, setChoice] = useState(goal?.id ?? '');
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
   useEffect(() => { setChoice(goal?.id ?? ''); setNotice(''); }, [goal?.id, threadID]);
-  if (!owner) {
-    return goal ? <p className="thread-goal">Goal: <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`}>{goal.name}</a></p> : null;
-  }
   const unchanged = choice === (goal?.id ?? '');
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -370,7 +366,6 @@ export function ThreadGoalControl({ threadID, repository, goal, csrf, owner, cha
   }
   return (
     <form className="thread-goal" onSubmit={save} aria-label="Request goal">
-      {goal && <p>Goal: <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`}>{goal.name}</a></p>}
       <GoalSelect id="thread-goal-select" label="Change goal" csrf={csrf} repository={repository} value={choice} current={goal} onChange={setChoice} disabled={pending}/>
       <div className="goal-actions">
         <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={unchanged && !pending ? 'thread-goal-save-reason' : undefined}>{pending ? 'Saving…' : 'Save goal'}</button>

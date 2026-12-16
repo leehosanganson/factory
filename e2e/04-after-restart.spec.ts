@@ -8,6 +8,8 @@ test.describe("@after-restart", () => {
     await page.getByRole("region", { name: "Ready to review" }).getByRole("article").first().locator(".ticket-open").click();
 
     const review = page.getByRole("region", { name: "Request review" });
+    // The first reply now sits under the folded Earlier attempts.
+    await review.getByText("Earlier attempts", { exact: true }).click();
     await expect(review.getByText("Created hello.txt.", { exact: true })).toBeVisible();
     await expect(review.getByText("Earlier in this Thread: Created hello.txt.")).toBeVisible();
   });

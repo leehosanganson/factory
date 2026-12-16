@@ -159,11 +159,12 @@ test('a queued request says it is waiting to start', async ({ page }) => {
 test('the follow-up form preselects the thread agent and Any available agent clears it', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   const select = page.locator('#thread-append-agent');
   await expect(select).toHaveValue('codex');
   await shot(page, 'followup-agent-preselected-desktop');
   await page.locator('#thread-append-task').fill('Also check the notes.');
-  await page.getByRole('button', { name: 'Send follow-up' }).click();
+  await page.getByRole('button', { name: 'Send instructions' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
   expect(submitted.body).toMatchObject({ task: 'Also check the notes.', agent: 'codex' });
 });
@@ -171,9 +172,10 @@ test('the follow-up form preselects the thread agent and Any available agent cle
 test('a follow-up set to Any available agent sends an empty agent to clear the choice', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await page.locator('#thread-append-agent').selectOption('');
   await page.locator('#thread-append-task').fill('Use whichever agent is free.');
-  await page.getByRole('button', { name: 'Send follow-up' }).click();
+  await page.getByRole('button', { name: 'Send instructions' }).click();
   await expect.poll(() => submitted.body).not.toBeNull();
   expect(submitted.body).toMatchObject({ agent: '' });
 });
@@ -182,6 +184,7 @@ test('the job card and follow-up form fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openAgentThread(page, [finishedJob({ agent: 'Codex', agent_name: 'codex', requested_agent: 'codex' })], { body: null });
   await expect(page.locator('.job-agent', { hasText: 'Done by Codex' })).toBeVisible();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(page.locator('#thread-append-agent')).toBeVisible();
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);

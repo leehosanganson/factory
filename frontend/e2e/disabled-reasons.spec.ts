@@ -107,20 +107,20 @@ for (const width of widths) {
 test.describe(`at ${width}px`, () => {
 test.use({ viewport: { width, height: 800 } });
 
-test('Send answer names what is missing and hides the line once an answer is written', async ({ page }, testInfo) => {
+test('Answer uses a placeholder and stays disabled until an answer is written', async ({ page }, testInfo) => {
   const fixture = await runtime(testInfo);
   await openThread(page, fixture, 'needs_answer', {
     status: 'succeeded', specification: { repository: 'fixture', task: 'Update the notes.' },
     awaiting_answer: { question: 'Which file should I edit?' },
   });
   const form = page.locator('.answer-form');
-  const send = form.getByRole('button', { name: 'Send answer', exact: true });
-  const reason = form.locator('.disabled-reason');
-  await expectReason(send, reason, 'Write an answer to send it.');
+  const send = form.getByRole('button', { name: 'Answer', exact: true });
+  await expect(send).toBeDisabled();
+  await expect(form.getByLabel('Your answer')).toHaveAttribute('placeholder', 'Write an answer to send it.');
   // Capture the whole section so the heading above the form is in the picture.
   await shot(page, 'answer-reason', page.locator('section.answer-request'));
   await form.getByLabel('Your answer').fill('notes.md');
-  await expect(reason).toHaveCount(0);
+  await expect(form.locator('.disabled-reason')).toHaveCount(0);
   await expect(send).toBeEnabled();
   await expect(send).not.toHaveAttribute('aria-describedby', /.+/);
 });

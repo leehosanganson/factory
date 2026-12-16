@@ -102,9 +102,9 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await poll;
   await oldest.press('Enter');
   await expect(board.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
-  await board.locator('.thread-job').filter({ hasText: 'ID retained-job-1' }).getByText('More details', { exact: true }).click();
+  await board.locator('.technical-details').filter({ hasText: 'ID retained-job-1' }).getByText('More details', { exact: true }).click();
   await expect(board.getByText('ID retained-job-1')).toBeVisible();
-  await expect(board.getByText('Request status: Finished')).toBeVisible();
+  await expect(board.locator('.request-context .status')).toHaveText('Ready to review');
   await checkPrivacy();
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(oldest).toHaveCount(0);
@@ -299,10 +299,11 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await addDraft(page, 'First request for a follow-up');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Second request in the same Thread');
-  await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
+  await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
   await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
-  await expect(page.locator('.thread-job').nth(1).getByText('Follow-up request 1', { exact: true })).toBeVisible();
+  await expect(page.locator('.submitted-specification')).toContainText('Second request in the same Thread');
   await expect(page.locator('.thread-job')).toHaveCount(2);
 });
 
@@ -313,6 +314,7 @@ test('follow-up field borders contrast with the field and surrounding panel', as
   await addDraft(page, 'Inspect follow-up field boundaries');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   for (const name of ['Follow-up project', 'Follow-up task']) {
     const ratio = await page.getByLabel(name, { exact: true }).evaluate((field) => {
       function luminance(color: string) {
@@ -380,13 +382,14 @@ test('owner activity shows recorded stages without claiming live harness visibil
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator(`[data-thread-id="recorded-activity"]`).click();
+  await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
-  await expect(jobs.nth(0)).toContainText('Factory is working on this now. The result appears here when it finishes. Last recorded step: making the change, started.');
-  await expect(jobs.nth(1)).toContainText('Waiting to start. Factory will pick this up shortly.');
-  await expect(jobs.nth(2)).toContainText('Factory is working on this now. The result appears here when it finishes.');
-  await expect(jobs.nth(2)).not.toContainText('Last recorded step');
-  await expect(jobs.nth(3)).not.toContainText('Worker');
-  await expect(jobs.nth(3)).not.toContainText('writing up');
+  await expect(jobs.nth(1)).toContainText('Factory is working on this now. The result appears here when it finishes. Last recorded step: making the change, started.');
+  await expect(jobs.nth(2)).toContainText('Waiting to start. Factory will pick this up shortly.');
+  await expect(jobs.nth(3)).toContainText('Factory is working on this now. The result appears here when it finishes.');
+  await expect(jobs.nth(3)).not.toContainText('Last recorded step');
+  await expect(jobs.nth(0)).not.toContainText('Worker');
+  await expect(jobs.nth(0)).not.toContainText('writing up');
   await expect(page.getByText('No steps recorded yet.')).toHaveCount(0);
   await page.locator('.thread-result').screenshot({ path: testInfo.outputPath('request-progress.png') });
 });
@@ -409,13 +412,14 @@ test('finished project checks name the checks in plain words and say when none w
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator('[data-thread-id="named-checks"]').click();
+  await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
-  const outcome = jobs.nth(0).locator('.safe-outcome');
+  const outcome = jobs.nth(1).locator('.safe-outcome');
   await expect(outcome.getByText('Project tests passed.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Project lint check failed.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Go code check did not finish.', { exact: true })).toBeVisible();
   await expect(outcome.getByText('Project build was canceled.', { exact: true })).toBeVisible();
-  await expect(jobs.nth(1).locator('.safe-outcome').getByText('Factory found no tests or checks to run in this project.', { exact: true })).toBeVisible();
+  await expect(jobs.nth(0).locator('.safe-outcome').getByText('Factory found no tests or checks to run in this project.', { exact: true })).toBeVisible();
 });
 
 test('Thread ID search filters across lanes and clearing restores cards', async ({ page }) => {
@@ -610,12 +614,12 @@ test('a delayed Thread detail cannot undo a newer recorded status', async ({ pag
     await ticket.click();
     await request;
     await page.clock.runFor(5000);
-    await expect(page.getByText('Request status: Working')).toBeVisible();
+    await expect(page.locator('.request-context .status', { hasText: 'In progress' })).toBeVisible();
     const stale = page.waitForResponse(detailURL);
     release();
     await stale;
-    await expect(page.getByText('Request status: Finished')).not.toBeVisible({ timeout: 1000 });
-    await expect(page.getByText('Request status: Working')).toBeVisible();
+    await expect(page.locator('.request-context .status', { hasText: 'Ready to review' })).not.toBeVisible({ timeout: 1000 });
+    await expect(page.locator('.request-context .status', { hasText: 'In progress' })).toBeVisible();
     await expect(lane(page, 'In progress').locator(`[data-thread-id="${id}"]`)).toBeVisible();
   } finally { release(); }
 });
@@ -716,9 +720,9 @@ test('owner can read the retained specification after reloading', async ({ page 
   const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   await page.reload();
   await page.locator(`[data-thread-id="${id}"]`).click();
-  await expect(page.getByRole('heading', { name: 'What you asked for', exact: true })).toBeVisible();
+  await expect(page.locator('.submitted-specification summary')).toHaveText('What you asked');
   await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
-  await expect(page.locator('.submitted-specification')).toContainText('fixture');
+  await expect(page.locator('.request-context')).toContainText('Project: fixture');
   await expect(page.locator('.submitted-specification script')).toHaveCount(0);
 });
 
@@ -848,8 +852,9 @@ test('the Follow-up sent notice clears once the follow-up finishes, not before',
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator('[data-thread-id="follow-ticket"]').click();
+  await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Also fix the header');
-  await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
+  await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
   const notice = page.getByText('Follow-up sent. It appears below.', { exact: true });
   await expect(notice).toBeVisible();
   // The board still shows the request's earlier finished state: keep the notice.
@@ -881,10 +886,11 @@ test('a finished request without GitHub says why no pull request was opened', as
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator('[data-thread-id="delivery-ticket"]').click();
+  await page.getByText('Earlier attempts', { exact: true }).click();
   const jobs = page.locator('.thread-job');
   await expect(jobs).toHaveCount(4);
   const note = 'No pull request was opened for this project.';
-  await expect(jobs.nth(0)).toContainText(note);
-  await expect(jobs.nth(1).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
-  for (const index of [1, 2, 3]) await expect(jobs.nth(index)).not.toContainText(note);
+  await expect(jobs.nth(1)).toContainText(note);
+  await expect(jobs.nth(2).getByRole('link', { name: 'Open pull request #3' })).toBeVisible();
+  for (const index of [0, 2, 3]) await expect(jobs.nth(index)).not.toContainText(note);
 });

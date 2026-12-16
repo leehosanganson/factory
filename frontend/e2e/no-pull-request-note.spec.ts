@@ -86,7 +86,7 @@ test('operator: a public github.com link says so and offers Connect GitHub, whic
   const job = page.locator('.thread-job').first();
   await expect(note(job)).toContainText('No pull request was opened, because this project is a public link, not a GitHub project.');
   await expect(note(job)).toContainText('Download the changed files to copy them into your project');
-  await expect(page.locator('.delivery-line')).toHaveCount(0);
+  await expect(job.locator('.decision-block .download-link')).toBeVisible();
   const connect = note(job).getByRole('link', { name: 'Connect GitHub to get pull requests next time' });
   await expect(connect).toHaveAttribute('href', '#github');
   await shot(page, 'operator-github-link');
@@ -125,7 +125,7 @@ test('operator: a project without GitHub, with GitHub not connected, offers Conn
   const job = page.locator('.thread-job').first();
   await expect(note(job)).toContainText('No pull request was opened, because GitHub is not connected to Factory.');
   await expect(note(job).getByRole('link', { name: 'Connect GitHub to get pull requests next time' })).toHaveAttribute('href', '#github');
-  await expect(page.locator('.delivery-line')).toHaveCount(0);
+  await expect(job.locator('.decision-block .download-link')).toBeVisible();
   await shot(page, 'operator-not-connected');
 });
 
@@ -154,7 +154,7 @@ test('operator: a projects-folder change points to Apply to project, not to GitH
   const applyBox = await apply.boundingBox();
   const noteBox = await note(job).boundingBox();
   expect(applyBox && noteBox && applyBox.y < noteBox.y).toBe(true);
-  await expect(page.locator('.delivery-line').first()).toHaveText('Saved in your projects folder. Use Apply to project to copy it into the project.');
+  await expect(job.locator('.decision-block .folder-result-line')).toContainText('Your changes are saved');
   await shot(page, 'operator-folder');
 });
 
@@ -167,7 +167,7 @@ test('owner: a public github.com link says the change came back as a download, w
   await expect(note(job)).toContainText('Download the changed files to copy them into your project');
   await expect(note(job).getByRole('link')).toHaveCount(0);
   await expect(note(job)).not.toContainText('GitHub');
-  await expect(page.locator('.delivery-line')).toHaveCount(0);
+  await expect(job.locator('.decision-block .download-link')).toBeVisible();
   await shot(page, 'owner-download');
 });
 

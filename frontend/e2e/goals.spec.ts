@@ -216,7 +216,7 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   await expect.poll(() => attached).toEqual({ goal_id: 'goal_launch' });
   const control = page.getByRole('form', { name: 'Request goal' });
   await expect(control).toBeVisible();
-  await expect(control.getByRole('link', { name: 'Launch the spring menu' })).toBeVisible();
+  await expect(page.locator('.request-context').getByRole('link', { name: 'Launch the spring menu' })).toBeVisible();
   await expect(control.getByLabel('Change goal', { exact: true })).toBeVisible();
   await expect(control.getByRole('button', { name: 'Save goal', exact: true })).toBeDisabled();
   await expect(control.getByText('Pick a different goal to turn on Save.')).toBeVisible();

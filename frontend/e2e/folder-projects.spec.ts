@@ -193,7 +193,7 @@ test('the request page applies and undoes a folder result for an operator', asyn
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true });
   await page.locator('[data-thread-id="thread-1"]').click();
   await expect(page.getByText(`Your changes are saved in site as a separate saved copy named ${branch} (a branch).`)).toBeVisible();
-  const apply = page.getByRole('button', { name: 'Apply to project', exact: true });
+  const apply = page.locator('.decision-block').getByRole('button', { name: 'Apply to project', exact: true });
   const undo = page.getByRole('button', { name: 'Undo', exact: true });
   // At phone width the two buttons stack full width, are at least 44px tall, and keep an 8 to 12px gap.
   await page.setViewportSize({ width: 390, height: 844 });

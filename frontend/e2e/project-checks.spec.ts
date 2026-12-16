@@ -41,7 +41,7 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
 }
 
 test('the operator sees the check choice on an unchecked result and saves a preset', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Finished, not checked' });
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Ready to review, not checked' });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
   const open = page.getByRole('button', { name: checkButton, exact: true });
   await expect(open).toBeVisible();
@@ -52,14 +52,12 @@ test('the operator sees the check choice on an unchecked result and saves a pres
   await expect(page.locator('.project-checks-status')).toHaveText('Saved. Factory will use this for future requests in this project. This result stays as it is.');
 });
 
-// The operator is usually the only user, so they get the same one-click check as a submitter, as the main button and
-// before the longer-term check choice.
-test('the operator can ask Factory to check an unchecked result, as the main button before the check choice', async ({ page }, testInfo) => {
+test('the operator can ask Factory to check an unchecked result before the project check choice', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
   await expect(page.locator('.check-next')).toContainText('If you are unsure, ask Factory to check this work.');
   const ask = page.getByRole('button', { name: 'Ask Factory to check this work', exact: true });
   await expect(ask).toBeVisible();
-  await expect(ask).not.toHaveClass(/secondary/);
+  await expect(ask).toHaveClass(/secondary/);
   await expect(page.getByRole('button', { name: checkButton, exact: true })).toHaveClass(/secondary/);
   const askBox = await ask.boundingBox();
   const choiceBox = await page.getByRole('button', { name: checkButton, exact: true }).boundingBox();
@@ -108,8 +106,8 @@ test('a website check that failed names the first problem in plain words', async
 
 test('a website check that passed says so in plain words', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'submitter', { verification: { checks: [{ name: 'website', outcome: 'passed' }], limitations: [] } });
-  await expect(page.locator('.check-headline')).toHaveText('Finished, and its check passed.');
-  await expect(page.getByText('Website pages and links', { exact: false })).toBeVisible();
+  await expect(page.locator('.check-headline')).toHaveCount(0);
+  await expect(page.locator('.safe-outcome').getByText('Website pages and links passed.', { exact: true })).toBeVisible();
 });
 
 test('cancelling a settings change closes the form and returns focus to its button', async ({ page }, testInfo) => {

@@ -205,17 +205,13 @@ test('a failed saved requests load says so, and Try again loads them', async ({ 
   await expect(panel.getByText('Not loaded', { exact: true })).toHaveCount(0);
   failing = false;
   await panel.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(panel.getByText('Save a finished request to reuse its wording.', { exact: true })).toBeVisible();
-  await expect(panel.getByText('0 saved', { exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
 });
 
-test('an empty saved requests panel says how to save one', async ({ page }) => {
+test('an empty saved requests panel has no heading', async ({ page }) => {
   await mockTemplates(page, []);
   await mockJobs(page);
   await openWorkbench(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByText('Saved requests', { exact: true }).click();
-  await expect(page.getByText('Save a finished request to reuse its wording.', { exact: true })).toBeVisible();
-  await shot(page, 'saved-requests-empty-390', page.locator('.request-templates-panel'));
+  await expect(page.getByText('Saved requests', { exact: true })).toHaveCount(0);
 });
