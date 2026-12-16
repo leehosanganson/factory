@@ -81,7 +81,9 @@ test('with the required steps done, the checklist folds to one line that opens a
   await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
   await expect(summaryLine(page)).toHaveCount(0);
 
-  await openSettings(page);
+  await visitPage(page, 'Settings');
+  await expect(checklist(page)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#setup'; });
   const summary = checklist(page).locator('summary');
   await expect(summary).toContainText('2 of 5 done. Required steps done');
   await expect(summary).toContainText('Show steps');
@@ -101,7 +103,9 @@ test('with every step done, the checklist reads 5 of 5 done and each step is mar
   const { token } = await fixture();
   await mockSetup(page, { ready: true, repositories: ['local', 'fixture', 'acme-site', 'docs', 'shop'], github: 'connected', teammates: 2, phone: true });
   await signIn(page, token);
-  await openSettings(page);
+  await visitPage(page, 'Settings');
+  await expect(checklist(page)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#setup'; });
   const summary = checklist(page).locator('summary');
   await expect(summary).toContainText('5 of 5 done');
   await expect(checklist(page).locator('details')).not.toHaveAttribute('open', '');

@@ -1,5 +1,5 @@
+import { visitPage, visitSettings } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
-import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -78,11 +78,13 @@ test('the offer appears after the first passing model test, and the edited task 
   await expect(offer(page).getByText(offerText, { exact: true })).toBeVisible();
   await expect(offer(page).getByText(projectLine, { exact: true })).toBeVisible();
   await expect(taskField(page)).toHaveValue(readyTask);
+  await visitSettings(page, 'checks');
   // The check settings name the practice project the way the offer does, and read its current choice.
   const checks = page.locator('.project-checks-list li').first();
   await expect(checks.locator('.project-checks-name')).toHaveText('Practice project (empty)');
   await expect(checks.getByText('Currently: Automatic', { exact: true })).toBeVisible();
   await expect(checks.getByRole('button', { name: 'Change how Factory checks Practice project (empty)', exact: true })).toBeVisible();
+  await visitSettings(page, 'ai-model');
   if (shots) {
     await checkScreen(page, 'offer-settings', { tap: false, scope: '.first-request', dir: shots, dark: true });
     await cropScreen(page, offer(page), 'offer-settings', { dir: shots, dark: true });
@@ -224,7 +226,7 @@ test('an operator who already has a request is not offered a first request', asy
   await signIn(page, token);
   await expect(page.getByRole('button', { name: 'Fix the footer link', exact: true })).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
-  await visitPage(page, 'Settings');
+  await visitSettings(page, 'ai-model');
   await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
   await expect(page.getByText(/^Factory's helper: connected\./)).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
@@ -254,7 +256,7 @@ test('without the practice project there is no offer', async ({ page }) => {
   await signIn(page, token);
   await expect(page.locator('#new-request')).toBeVisible();
   await expect(page.getByRole('button', { name: sendButton, exact: true })).toHaveCount(0);
-  await visitPage(page, 'Settings');
+  await visitSettings(page, 'ai-model');
   await expect(page.getByText(/^Factory's helper: connected\./)).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
 });

@@ -125,7 +125,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
   if (hidden) return null;
 
   return <section className="panel narrow github-settings" aria-labelledby="folder-title">
-    <p className="eyebrow">Your code</p><h1 id="folder-title">Your projects folder</h1>
+    <p className="eyebrow">Your code</p><h2 id="folder-title">Your projects folder</h2>
     <p>Factory keeps the projects you work on in one folder on this computer. Each folder is a project. Factory saves each finished result as its own separate saved copy of the change in the project (a branch), so you can apply it or undo it.</p>
     {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <IconButton icon="copy" label="Copy" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))} /></p>}
     {!view && !loadError && <p role="status">Loading your projects folder...</p>}

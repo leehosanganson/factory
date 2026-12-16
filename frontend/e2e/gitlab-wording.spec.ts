@@ -41,6 +41,7 @@ for (const provider of ['gitlab', 'github']) {
       if (gitlab) {
         await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Close', exact: true }).click();
         await visitPage(page, 'Settings');
+        await page.evaluate(() => { location.hash = '#setup'; });
         const checklist = page.locator('#setup-checklist');
         await expect(checklist).toBeVisible();
         if (!await checklist.locator('details').evaluate(node => node.hasAttribute('open'))) await checklist.locator('summary').click();

@@ -5,7 +5,7 @@ type WorkerModel = { provider: string; model: string };
 type SavedKey = { provider: string; saved_at: string };
 // One named agent on the Worker. Agents with a name are listed only when the Worker runs more than one.
 type AgentView = { name: string; label: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[] };
-type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; agents?: AgentView[] };
+export type Snapshot = { settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; agents?: AgentView[] };
 
 // withLinks turns web addresses in plain text, such as platform.openai.com, into links.
 function withLinks(text: string) {
@@ -79,7 +79,7 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
   const agents = snapshot?.agents ?? [];
   const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
   return <section className={embedded ? 'harness-embedded' : 'panel narrow'} aria-labelledby="harness-title">
-    {embedded ? <h3 id="harness-title">AI model settings</h3> : <><p className="eyebrow">AI model setup</p><h1 id="harness-title">AI model settings</h1></>}
+    {embedded ? <h3 id="harness-title">AI model settings</h3> : <><p className="eyebrow">AI model setup</p><h2 id="harness-title">AI model settings</h2></>}
     {/* One agent keeps the single-agent wording; the per-agent wording appears only when there are several. */}
     <p>Factory's helper is the program on this computer that carries out your requests. {agents.length > 1 ? 'Choose the AI model each agent uses.' : 'Choose the AI model it uses.'}</p>
     {!snapshot && !pollError && <p role="status">Loading settings...</p>}
@@ -101,7 +101,7 @@ type AgentProps = { csrf: string; snapshot: Snapshot; agentName: string | undefi
 // Services the helper's agents use, named from their provider constants (Claude Code, Codex, OpenCode and Gemini CLI). Shown only when the helper has not reported its own list yet.
 const knownServices = ['anthropic', 'openai', 'google'];
 const serviceNames: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google' };
-const serviceLabel = (name: string) => serviceNames[name] ?? name;
+export const serviceLabel = (name: string) => serviceNames[name] ?? name;
 // typoDistance counts the single-letter edits (including swapping two neighbours) between two names, ignoring case.
 function typoDistance(a: string, b: string) {
   const x = a.toLowerCase(), y = b.toLowerCase();

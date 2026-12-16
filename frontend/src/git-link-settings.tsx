@@ -99,7 +99,7 @@ export function GitLinkSettings({ csrf, onProjectsChanged }: { csrf: string; onP
   if (hidden) return null;
 
   return <section className="panel narrow github-settings" aria-labelledby="git-link-title">
-    <p className="eyebrow">Your code</p><h1 id="git-link-title">Add a project from a link</h1>
+    <p className="eyebrow">Your code</p><h2 id="git-link-title">Add a project from a link</h2>
     <p>Paste the link to a public code project (a Git repository), for example from GitLab. Factory copies it and works on the copy. Finished work comes back as a download (.zip), not a {cr.noun} (a proposed change for review).</p>
     {!status && !loadError && <p role="status">Loading link projects...</p>}
     {loadError && <p className="error" role="alert">{loadError}</p>}

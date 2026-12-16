@@ -1,5 +1,5 @@
+import { visitPage, visitSettings } from './navigation.js';
 import { mockDue, overdueRow } from './due-date-fixtures.js';
-import { visitPage } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page, Route, TestInfo } from '@playwright/test';
@@ -96,7 +96,15 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
     open: async (page, fixture) => {
       await signIn(page, fixture, fixture.token);
       await visitPage(page, 'Settings');
-      await expect(page.getByRole('heading', { name: 'AI model settings', exact: true, level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Settings', exact: true, level: 1 })).toBeVisible();
+    },
+  },
+  {
+    name: 'AI model settings',
+    open: async (page, fixture) => {
+      await signIn(page, fixture, fixture.token);
+      await visitSettings(page, 'ai-model');
+      await expect(page.getByRole('heading', { name: 'AI model settings', exact: true, level: 2 })).toBeVisible();
     },
   },
   {
@@ -384,7 +392,8 @@ test('secondary pages share one content width on desktop', async ({ page }, test
     ['Tasks and schedules', '.layout'],
     ['Settings', 'section[aria-labelledby="harness-title"]'],
   ]) {
-    await visitPage(page, name);
+    if (name === 'Settings') await visitSettings(page, 'ai-model');
+    else await visitPage(page, name);
     const content = page.locator(selector);
     await expect(content).toBeVisible();
     widths.push(await content.evaluate((element) => element.getBoundingClientRect().width));
@@ -474,7 +483,7 @@ test('Settings in dark mode keeps disabled button edges and placeholder text rea
   const fixture = await runtimeFixture(testInfo);
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await pages.find((target) => target.name === 'settings')!.open(page, fixture);
+  await pages.find((target) => target.name === 'AI model settings')!.open(page, fixture);
   const save = page.getByRole('button', { name: 'Save, test and use this model', exact: true });
   await expect(save).toBeDisabled();
   const measured = await save.evaluate((button) => {

@@ -22,7 +22,8 @@ import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
-import { SetupChecklist, SetupSummary, setupNeeds } from './setup-checklist';
+import { SettingsOverview, SettingsSectionHeader, settingsSection } from './settings';
+import { SetupSummary, setupNeeds } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
 import { ChoosePasswordPage } from './choose-password';
@@ -146,7 +147,7 @@ function routeFromHash(hash: string): Route {
   if (hash === '#digest') return 'digest';
   if (hash === '#goals') return 'goals';
   if (hash.startsWith('#goal/')) return 'goal';
-  if (hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github' || hash === '#teammates') return 'harness';
+  if (hash === '#settings' || hash.startsWith('#settings/') || hash === '#harness' || hash === '#setup' || hash === '#ai-model' || hash === '#add-project' || hash === '#github' || hash === '#teammates') return 'harness';
   if (hash === '#notebooks' || hash === '#notebooks/new') return 'notebooks';
   if (hash.startsWith('#notebook/')) return 'notebook';
   if (hash === '#operations') return 'operations';
@@ -246,7 +247,8 @@ function App() {
   // A link to one setup control opens its page lower down, so the page scrolls to that control once it is drawn.
   useEffect(() => {
     const target = (scrollTargets[window.location.hash] ?? []).map((id) => document.getElementById(id)).find(Boolean);
-    target?.scrollIntoView({ block: 'start' });
+    if (target) target.scrollIntoView({ block: 'start' });
+    else if (route === 'harness') window.scrollTo(0, 0);
   }, [route, hash]);
   const [session, setSession] = useState<Session>({ authenticated: false });
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
@@ -296,7 +298,7 @@ function App() {
   // The operator's GitHub, public-link and notebook state decides what an open request's note offers and what the request forms say about where the result goes.
   // It is read again when GitHub settings connect or disconnect, so the setup checklist on the same page shows the change.
   const githubVersion = useIntakeStore().version;
-  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route}|${thread?.id ?? ''}|${githubVersion}`);
+  const projectSource = useProjectSource(!!session.authenticated && session.role === 'operator', session.csrf ?? '', `${route === 'harness' ? hash : route}|${thread?.id ?? ''}|${githubVersion}`);
   // Read notebook names when a request opens so a notebook job is labelled while it runs.
   const [, setNotebookListVersion] = useState(0);
   useEffect(() => {
@@ -908,7 +910,7 @@ function App() {
     ? <FirstRequestOffer onSend={async (task, key) => {
       setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key) ?? '');
     }}/> : null;
-  const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Next step: choose an AI model</h2><p>Tasks can start once an AI model is set up. <a href="#harness">Open AI model settings</a> to choose, check, and confirm it.</p><p className="muted">Never paste passwords or API keys (secret keys for online services) into a task.</p></section> : null;
+  const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Next step: choose an AI model</h2><p>Tasks can start once an AI model is set up. <a href="#settings/ai-model">Open AI model settings</a> to choose, check, and confirm it.</p><p className="muted">Never paste passwords or API keys (secret keys for online services) into a task.</p></section> : null;
 
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
@@ -990,8 +992,8 @@ function App() {
   const pages: ShellPage[] = session.role === 'submitter'
     ? [['workbench', 'Requests', 'threads-title'], ['inbox', 'Inbox', 'inbox-title'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week']]
     : notebookFirst
-    ? [['notebooks', 'Notebooks'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']]
-    : [['workbench', 'Requests'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings']];
+    ? [['notebooks', 'Notebooks'], ['digest', 'This week'], ['workbench', 'Requests'], ['goals', 'Goals'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']]
+    : [['workbench', 'Requests'], ['notebooks', 'Notebooks'], ['goals', 'Goals'], ['digest', 'This week'], ['operations', 'Tasks and schedules'], ['harness', 'Settings', 'settings']];
   pages.push(['notifications', 'Notifications']);
   // Every signed-in page shares one frame so navigation and styling stay consistent.
   const cr = changeRequest(session.provider);
@@ -1176,20 +1178,29 @@ function App() {
     </>,
   );
 
-  // Each card's key is its own, so React removes every card when the page changes; shared keys left cards behind.
-  if (current === 'harness') return frame(<>
-    {session.role === 'operator' && <SetupChecklist key={`setup-${session.csrf}`} csrf={session.csrf || ''} executionReady={session.execution_ready} repositories={session.repositories ?? []} folders={session.folder_projects ?? []} github={projectSource?.github} alertsOn={alerts.enabled}/>}
-    <HarnessSettings key={`harness-${session.csrf}`} csrf={session.csrf || ''} onReady={refreshReadiness} />
-    {firstRequest && <div className="narrow">{firstRequest}</div>}
-    <div id="add-project">
-    {session.role === 'operator' && <GitLinkSettings key={`link-${session.csrf}`} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
-    {session.role === 'operator' && <FolderSettings key={`folder-${session.csrf}`} csrf={session.csrf || ''} onProjectsChanged={() => void refreshReadiness()} />}
-    {session.role === 'operator' && <GitHubSettings key={`github-${session.csrf}`} csrf={session.csrf || ''} onRepositoriesChanged={() => void refreshReadiness()} />}
-    </div>
-    {session.role === 'operator' && <TeammatesSettings key={`teammates-${session.csrf}`} csrf={session.csrf || ''} />}
-    {session.role === 'operator' && <IssueIntakeSettings key={`intake-${session.csrf}`} csrf={session.csrf || ''} />}
-    {session.role === 'operator' && <ProjectChecksSettings key={`checks-${session.csrf}`} csrf={session.csrf || ''} projects={session.repositories ?? []} folders={session.folder_projects ?? []}/>}
-  </>);
+  if (current === 'harness') {
+    const section = settingsSection(hash);
+    // Keep the target of a GitHub link above the other code forms as they finish loading.
+    const githubFirst = hash === '#github' || hash.startsWith('#settings/code/');
+    const csrf = session.csrf || '';
+    return frame(<div className="settings-page" key={csrf}>
+      {section ? <SettingsSectionHeader section={section} />
+        : <SettingsOverview session={session} source={projectSource} alertsOn={alerts.enabled} showSetup={hash === '#setup'} />}
+      {section === 'ai-model' && <>
+        <HarnessSettings csrf={csrf} onReady={refreshReadiness} />
+        {firstRequest && <div className="narrow">{firstRequest}</div>}
+      </>}
+      {section === 'code' && <div id="add-project">
+        {githubFirst && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
+        <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />
+        <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />
+        {!githubFirst && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
+      </div>}
+      {section === 'teammates' && <TeammatesSettings csrf={csrf} />}
+      {(section === 'issues' || section === 'code') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code'} />}
+      {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} folders={folderNames} />}
+    </div>);
+  }
   return frame(
     <>
       {readiness}
