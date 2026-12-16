@@ -341,11 +341,11 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	return page, nil
 }
 
-// threadSummary projects a list row from a snapshot that already carries the
-// Thread's Jobs, so listing needs no extra per-Thread read.
 // SummarizeThread is the listing summary of one Thread, so a detail read can show the same card fields as the list.
 func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSummary(snapshot) }
 
+// threadSummary projects a list row from a snapshot that already carries the
+// Thread's Jobs, so listing needs no extra per-Thread read.
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
