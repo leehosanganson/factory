@@ -219,7 +219,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-      await page.getByRole('button', { name: 'Hand to an agent', exact: true }).click();
+      await page.getByRole('button', { name: 'Assign', exact: true }).click();
       await expect(page.getByLabel('What should the agent do?')).toBeVisible();
     },
   },

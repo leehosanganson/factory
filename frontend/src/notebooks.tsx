@@ -1,3 +1,4 @@
+import { Icon, IconButton, IconLink } from './icons';
 import { Component, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Markdown } from './markdown';
@@ -652,7 +653,7 @@ function NotebookPages({ name }: { name: string }) {
   };
   return (
     <section className="notebook-page" aria-labelledby="notebook-title">
-      <p><a className="back-link" href="#notebooks">Back to notebooks</a></p>
+      <p><IconLink icon="back" label="Back to notebooks" href="#notebooks" /></p>
       <h1 id="notebook-title">{title}</h1>
       <p className="muted">{notebookPrivacyWords}</p>
       {failed && <p role="alert" className="notebook-error">{failed}</p>}
@@ -670,9 +671,7 @@ function NotebookPages({ name }: { name: string }) {
             ))}
           </ul>
           <div className="actions notebook-download">
-            <button type="button" className="secondary" disabled={downloading} onClick={() => void downloadNotebook()}>
-              {downloading ? 'Preparing the zip…' : 'Download the whole notebook (.zip)'}
-            </button>
+            <IconButton icon="download" label={downloading ? 'Preparing the zip…' : 'Download the whole notebook (.zip)'} disabled={downloading} onClick={() => void downloadNotebook()} />
           </div>
           {downloadError && <p role="alert" className="notebook-error">{downloadError}</p>}
         </>
@@ -735,7 +734,7 @@ function PageHistory({ name, file }: { name: string; file: string }) {
   }, [pagePath]);
   return (
     <section className="notebook-page history-page" aria-labelledby="history-title">
-      <p><a className="back-link" href={pageHref(name, file)}>Back to page</a></p>
+      <p><IconLink icon="back" label="Back to page" href={pageHref(name, file)} /></p>
       <h1 id="history-title">History</h1>
       <p className="muted">{page?.page.title || file}</p>
       {failed && <p role="alert" className="notebook-error">{failed}</p>}
@@ -805,7 +804,7 @@ function OldVersion({ csrf, name, file, version }: { csrf: string; name: string;
   if (failed) {
     return (
       <section className="notebook-page" aria-labelledby="old-version-title">
-        <p><a className="back-link" href={historyHref(name, file)}>Back to History</a></p>
+        <p><IconLink icon="back" label="Back to History" href={historyHref(name, file)} /></p>
         <h1 id="old-version-title">Old version</h1>
         <p role="alert" className="notebook-error">{failed}</p>
       </section>
@@ -814,7 +813,7 @@ function OldVersion({ csrf, name, file, version }: { csrf: string; name: string;
   if (!page || !old) return <p className="muted" role="status">Loading old version…</p>;
   return (
     <section className="notebook-page page-view old-version" aria-labelledby="old-version-title">
-      <p><a className="back-link" href={historyHref(name, file)}>Back to History</a></p>
+      <p><IconLink icon="back" label="Back to History" href={historyHref(name, file)} /></p>
       <h1 id="old-version-title">Old version</h1>
       <section className="old-version-note" aria-label="Old version notice">
         <p><strong>Old version.</strong> This is not the current page. It was saved {whenText(old.version.time)} by {old.version.who}, and it is read only.</p>
@@ -901,7 +900,7 @@ function SeveralQuestions({ boxText, onUse, onStop }: { boxText: string; onUse: 
         <div className="several-row" key={field.id}>
           <label htmlFor={`several-question-${field.id}`}>{`Question ${index + 1}`}</label>
           <input id={`several-question-${field.id}`} type="text" ref={(element) => { if (element) inputs.current.set(field.id, element); else inputs.current.delete(field.id); }} value={field.text} onChange={(event) => type(field.id, event.target.value)} />
-          <button type="button" className="quiet" onClick={() => remove(index)} disabled={fields.length === 1} aria-label={`Remove question ${index + 1}`}>Remove</button>
+          <IconButton icon="trash" label={`Remove question ${index + 1}`} onClick={() => remove(index)} disabled={fields.length === 1} />
         </div>
       ))}
       <div className="several-actions">
@@ -1160,7 +1159,7 @@ function HandToAgent({ csrf, name, title, text, onText, onCancel, onClear, onSen
   return (
     <section className="hand-off" aria-labelledby="hand-off-title">
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
-        <h2 id="hand-off-title">{highlight ? 'Hand this to an agent' : 'Hand to an agent'}</h2>
+        <h2 id="hand-off-title">{highlight ? 'Hand this to an agent' : 'Assign to an agent'}</h2>
         <p className="muted">{highlight ? `Part of ${title}.` : `Started from ${title}.`}</p>
         <p className="muted">{notebookPrivacyWords}</p>
         {highlight && (
@@ -1280,6 +1279,29 @@ function HandStatus({ initial, quote, csrf, name, threadID }: { initial: JobStat
       )}
     </section>
   );
+}
+
+function PageDownload({ markdown, word, wordBusy }: { markdown: () => void; word: () => void; wordBusy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  function close() {
+    setOpen(false);
+    trigger.current?.focus();
+  }
+  return <div className="page-download" onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }} onKeyDown={event => {
+    if (open && event.key === 'Escape') {
+      event.preventDefault();
+      close();
+    }
+  }}>
+    <IconButton icon="download" label="Download" ref={trigger} aria-expanded={open} onClick={() => setOpen(!open)} />
+    {open && <div className="download-options">
+      <button type="button" onClick={() => { close(); markdown(); }}>Markdown (.md)</button>
+      <button type="button" disabled={wordBusy} onClick={() => { close(); word(); }}>{wordBusy ? 'Preparing the Word file…' : 'Word (.docx)'}</button>
+    </div>}
+  </div>;
 }
 
 // NotebookPage shows one page rendered from Markdown, and edits it in a textarea.
@@ -1467,7 +1489,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   if (failed) {
     return (
       <section className="notebook-page" aria-labelledby="notebook-page-title">
-        <p><a className="back-link" href={notebookHref(name)}>Back to pages</a></p>
+        <p><IconLink icon="back" label="Back to pages" href={notebookHref(name)} /></p>
         <h1 id="notebook-page-title">Page</h1>
         <p role="alert" className="notebook-error">{failed}</p>
       </section>
@@ -1615,7 +1637,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
 
   return (
     <section className={`notebook-page page-view${editing ? ' is-editing' : ''}`} aria-labelledby="notebook-page-title">
-      <a className="back-link" href={notebookHref(name)}>Back to pages</a>
+      <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
       <h1 id="notebook-page-title">{loaded.page.title || loaded.page.file}</h1>
       {notice && <p role="status" className="notebook-status">{notice}</p>}
       {offer !== null && (
@@ -1631,14 +1653,14 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
         <>
           <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
           <div className="actions page-tools">
-            <button type="button" className="page-tool primary-tool" onClick={startEditing} disabled={handing}>Edit page</button>
-            <a className="page-tool" href={historyHref(name, file)}>History</a>
-            <button type="button" className="page-tool" onClick={() => { if (loaded) saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file); }}>Download this page (.md)</button>
-            <button type="button" className="page-tool" disabled={wordBusy} onClick={() => void downloadWord()}>{wordBusy ? 'Preparing the Word file…' : 'Download as Word (.docx)'}</button>
-            <button type="button" className="page-tool" onClick={() => void copyPage()}>Copy formatted text</button>
-            <button type="button" className="page-tool" onClick={() => window.print()}>Print or save as PDF</button>
-            <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}>Hand to an agent</button>
+            <IconButton icon="edit" label="Edit page" onClick={startEditing} disabled={handing} />
+            <IconLink icon="history" label="History" href={historyHref(name, file)} />
+            <PageDownload word={downloadWord} wordBusy={wordBusy} markdown={() => { if (loaded) saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file); }} />
+            <IconButton icon="copy" label="Copy formatted text" onClick={() => void copyPage()} />
+            <IconButton icon="print" label="Print or save as PDF" onClick={() => window.print()} />
+            <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}><Icon name="assign" />Assign</button>
           </div>
+          {wordBusy && <p role="status" className="notebook-status">Preparing the Word file…</p>}
           {wordError && <p role="alert" className="notebook-error">{wordError}</p>}
           {copyNote && <p role={copyNote.ok ? 'status' : 'alert'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
           <p className="muted print-help">To make a PDF, choose Save as PDF as the destination in the print dialog.</p>
@@ -1723,7 +1745,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           </div>
           {saveError && <p role="alert" className="notebook-error">{saveError}</p>}
           <div className="actions">
-            <button type="submit" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save'}</button>
+            <button type="submit" disabled={saving || !dirty}><Icon name="save" />{saving ? 'Saving…' : 'Save'}</button>
             <button type="button" className="secondary" onClick={cancelEditing}>Cancel</button>
             {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
           </div>
@@ -2382,7 +2404,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
 export function ResultScreen({ csrf, name, jobID }: { csrf: string; name: string; jobID: string }) {
   return (
     <section className="notebook-page review-screen">
-      <p><a className="back-link" href={notebookHref(name)}>Back to notebook</a></p>
+      <p><IconLink icon="back" label="Back to notebook" href={notebookHref(name)} /></p>
       <NotebookReview name={name} jobID={jobID} csrf={csrf} level={1} standalone />
     </section>
   );

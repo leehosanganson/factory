@@ -85,7 +85,7 @@ async function expectNoHorizontalScroll(page: Page) {
 // The controls and links on a notebook screen are at least 44px tall, measured in one evaluate.
 async function expectTapTargets(page: Page) {
   // Controls hidden by the layout (display: none) are not tap targets, so they are left out.
-  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter((element) => element.getClientRects().length > 0).map((element) => ({
+  const heights = await page.evaluate(() => Array.from(document.querySelectorAll<HTMLElement>('.notebook-page button, .notebook-page a.icon-action, .notebook-page a.back-link, .notebook-page a.notebook-link, .notebook-page a.page-link, .notebook-page select, .notebook-page input')).filter((element) => element.getClientRects().length > 0).map((element) => ({
     label: element.textContent?.trim() || element.id || element.tagName,
     height: element.getBoundingClientRect().height,
   })));

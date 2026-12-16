@@ -277,7 +277,7 @@ test.describe('on a desktop', () => {
     await expect(page.getByText(/^Turn an idea into a task/)).toBeInViewport({ ratio: 1 });
     const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
     await expect(refresh).toBeVisible();
-    await expect(refresh).toHaveText('Refresh');
+    await expect(refresh).toHaveAccessibleName('Refresh');
     await expect(page.getByLabel('Owner', { exact: true })).toBeVisible();
     await expect(page.locator('#new-request')).toBeVisible();
     expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'done']);

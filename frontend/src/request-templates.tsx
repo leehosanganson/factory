@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
+import { Icon, IconButton } from './icons';
 import type { FormEvent, RefObject } from 'react';
 import { AgentField, type AgentChoice } from './agent-field';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
@@ -160,7 +161,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: s
 
   if (!open) {
     return <div className="save-template">
-      <button type="button" className="secondary" onClick={() => { setSaved(''); setOpen(true); }}>Save for reuse</button>
+      <button type="button" className="secondary" onClick={() => { setSaved(''); setOpen(true); }}><Icon name="save" />Save for reuse</button>
       {saved && <p className="muted" role="status">{saved}</p>}
     </div>;
   }
@@ -170,7 +171,7 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: s
     <p className="muted" id="save-template-help">Keep it short, like “Update opening hours”. Anyone who can start requests in {repositoryLabel(project, folders)} can use it.</p>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="actions">
-      <button type="submit" disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}>{busy ? 'Saving…' : 'Save'}</button>
+      <button type="submit" disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}><Icon name="save" />{busy ? 'Saving…' : 'Save'}</button>
       {!busy && !name.trim() && <p className="muted disabled-reason" id="save-template-reason">Enter a name to save it.</p>}
       <button type="button" className="secondary" disabled={busy} onClick={() => { setOpen(false); setError(''); }}>Cancel</button>
     </div>
@@ -264,7 +265,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
                 <textarea id={`template-task-${template.id}`} rows={4} maxLength={262144} required value={task} onChange={(event) => setTask(event.target.value)}/>
               </>}
               <div className="actions">
-                <button type="submit" disabled={busy || !name.trim() || (editing.mode === 'edit' && !task.trim())} aria-describedby={!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) ? `template-save-reason-${template.id}` : undefined}>{busy ? 'Saving…' : 'Save changes'}</button>
+                <button type="submit" disabled={busy || !name.trim() || (editing.mode === 'edit' && !task.trim())} aria-describedby={!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) ? `template-save-reason-${template.id}` : undefined}><Icon name="save" />{busy ? 'Saving…' : 'Save changes'}</button>
                 {!busy && (!name.trim() || (editing.mode === 'edit' && !task.trim())) && <p className="muted disabled-reason" id={`template-save-reason-${template.id}`}>{!name.trim() ? 'Enter a name to save it.' : 'Enter a task to save it.'}</p>}
                 <button type="button" className="secondary" disabled={busy} onClick={() => setEditing(null)}>Cancel</button>
               </div>
@@ -272,8 +273,8 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
               <p className="template-task">{template.task}</p>
               {template.can_edit ? <div className="actions">
                 <button type="button" className="secondary" disabled={busy} onClick={() => startEditing(template, 'rename')}>Rename</button>
-                <button type="button" className="secondary" disabled={busy} onClick={() => startEditing(template, 'edit')}>Edit</button>
-                <button type="button" className="danger" disabled={busy} onClick={() => void remove(template)}>Delete</button>
+                <IconButton icon="edit" label="Edit" disabled={busy} onClick={() => startEditing(template, 'edit')} />
+                <IconButton icon="trash" label="Delete" disabled={busy} onClick={() => void remove(template)} />
               </div> : <p className="muted">Saved by someone else. Ask them or an operator to change it.</p>}
             </>}
           </li>)}

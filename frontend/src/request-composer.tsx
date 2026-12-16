@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Icon } from './icons';
 import { AgentField, type AgentChoice } from './agent-field';
 import { setupBlockedReason } from './draft-setup';
 import { loadCompose, saveCompose, type StoredDraft } from './draft-storage';
@@ -95,8 +96,8 @@ export function RequestComposer({ repositories, agents, queueBlocked, pending, o
         {reason && <p className="muted disabled-reason" id="assign-reason">{reason}</p>}
         <div className="composer-actions">
           <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
-          <button type="submit" className="secondary">Save as draft</button>
-          <button type="submit" id="assign-request" aria-describedby={reason ? 'assign-reason' : undefined} disabled={!!reason}>Assign</button>
+          <button type="submit" className="secondary"><Icon name="save" />Save as draft</button>
+          <button type="submit" id="assign-request" aria-describedby={reason ? 'assign-reason' : undefined} disabled={!!reason}><Icon name="assign" />Assign</button>
         </div>
       </form>
     </dialog>
