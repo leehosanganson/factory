@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -37,6 +38,7 @@ const truncatedReason = 'The changed text is too long to show in full, so later 
 type Refusal = { status: number; code: string; message: string; pages?: string[] };
 type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: { before_start: number; before_end: number; after_start: number; after_end: number; before: string; after: string }[] };
 type Mock = {
+  trust?: { agent: string; run?: { service_label: string; isolation: string }; checks_skipped: boolean };
   kept: boolean;
   gone: boolean;
   truncated: boolean;
@@ -126,6 +128,7 @@ function reviewBody(mock: Mock) {
   return {
     kept: mock.kept,
     pages: mock.pages,
+    ...mock.trust,
     truncated: mock.truncated,
     ...(mock.truncated ? { truncated_reason: truncatedReason } : {}),
   };
@@ -681,11 +684,38 @@ async function askRoutes(page: Page, mock: Mock) {
   await page.route(`**/ui/api/v1/threads/${askThread}/jobs`, (route) => serveAsk(route, mock));
 }
 
+const sandboxed = { agent: 'Claude Code', run: { service_label: 'Anthropic', isolation: 'sandbox' }, checks_skipped: true };
+
+test('review names the agent and service and explains the skipped checks', async ({ page }) => {
+  await openResult(page, { ...keepableMock(), trust: sandboxed });
+  const line = page.locator('.review .trust-line');
+  await expect(line).toContainText('Done by');
+  await expect(line.getByRole('img', { name: 'Claude Code' })).toBeVisible();
+  await expect(line).toContainText('Anthropic');
+  await expect(line).toContainText('Sandboxed on your server');
+  await expect(line).toContainText('No automatic checks — read the changes before you keep them');
+  await expect(page.locator('.review')).not.toContainText(/passed/i);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(results.violations).toEqual([]);
+  }
+});
+
+test('older reviews omit unknown run details', async ({ page }) => {
+  await openResult(page, { ...keepableMock(), trust: { agent: 'Pi', checks_skipped: true } });
+  const line = page.locator('.review .trust-line');
+  await expect(line.getByRole('img', { name: 'Pi' })).toBeVisible();
+  await expect(line).not.toContainText(/on your server|Anthropic/i);
+});
+
 test('review decisions fit on the first phone screen before the end of the changes', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const mock = keepableMock();
   mock.handOffs = [reviewHandOff];
+  mock.trust = sandboxed;
   await openResult(page, mock);
+  await expect(page.locator('.trust-line')).toBeInViewport({ ratio: 1 });
   for (const name of ['Keep these changes', 'Discard these changes', 'Ask for changes']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
   }

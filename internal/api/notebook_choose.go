@@ -3,6 +3,7 @@ package restapi
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,28 +65,50 @@ func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name stri
 // reviewResult answers the review of an agent result. A combine result also says what it combined:
 // its review carries "combined" with the original request, so the review can say that it combines
 // the person's changes with Factory's. A result whose combine job is still queued or running also
-// names that job as "combine_job", so a reloaded review can show the combine in progress. The
-// Worker's review is otherwise passed on as it is.
+// names that job as "combine_job", so a reloaded review can show the combine in progress.
 func (h *Handler) reviewResult(w http.ResponseWriter, r *http.Request, name string, job restjobs.Snapshot, args map[string]string) {
 	data, ok := h.awaitNotebookCall(w, r, "review", name, args)
 	if !ok {
 		return
 	}
+	var review struct {
+		projectsfolder.ReviewResult
+		Agent         string            `json:"agent,omitempty"`
+		Run           *ownerRun         `json:"run,omitempty"`
+		ChecksSkipped bool              `json:"checks_skipped,omitempty"`
+		Combined      map[string]string `json:"combined,omitempty"`
+		Sources       []string          `json:"sources,omitempty"`
+		CombineJob    string            `json:"combine_job,omitempty"`
+	}
+	// Only the saved Job supplies run details, never the Worker's review payload.
+	if err := json.Unmarshal(data, &review.ReviewResult); err != nil {
+		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
+		return
+	}
+	// Everyone who can open this review sees the same labels. Notebooks are shared
+	// with all teammates and the hand-off already names the AI service for everyone.
+	if job.ClaimedAgent != "" {
+		h.harness.mu.Lock()
+		if agent := h.harness.agents[job.ClaimedAgent]; agent != nil && agent.adapter != "" {
+			review.Agent = HarnessAgentLabel(agent.adapter)
+		}
+		h.harness.mu.Unlock()
+	}
+	if evidence := job.Verification; evidence != nil {
+		review.Run = projectRun(evidence.Run)
+		review.ChecksSkipped = slices.Contains(evidence.Limitations, restjobs.LimitationNotebookChecksSkipped)
+	}
 	if combine := job.Request.Combine; combine != nil {
-		data = withReviewField(data, "combined", map[string]string{"request": combine.Request})
+		review.Combined = map[string]string{"request": combine.Request}
 	}
-	if len(job.Request.Sources) > 0 {
-		data = withReviewField(data, "sources", job.Request.Sources)
-	}
+	review.Sources = job.Request.Sources
 	pending, err := h.pendingCombine(r.Context(), name, job)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	if pending != "" {
-		data = withReviewField(data, "combine_job", pending)
-	}
-	writeNotebookAnswer(w, data)
+	review.CombineJob = pending
+	writeJSON(w, http.StatusOK, review)
 }
 
 // withReviewField adds one field to a review. Data that is not a JSON object is returned unchanged.

@@ -6,6 +6,7 @@ import { AgentField, type AgentChoice } from './agent-field';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { formatPage } from './page-format';
 import type { FormatAction } from './page-format';
+import { TrustLine, type RunDetails } from './trust-line';
 import { tableCsv } from './table-csv';
 
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
@@ -1789,7 +1790,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
 // Keep, Discard and Restore the version before this. The server authorizes each review and action.
 type ReviewRegion = { before_start: number; before_end: number; after_start: number; after_end: number; before: string; after: string };
 type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: ReviewRegion[] };
-type ReviewResult = { kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string }; combine_job?: string; sources?: string[] };
+type ReviewResult = RunDetails & { checks_skipped?: boolean; kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string }; combine_job?: string; sources?: string[] };
 // Keep, Discard and Restore each send one request. Combine starts an agent job; the three choices settle the result by hand.
 type ReviewAction = 'keep' | 'keep-rest' | 'discard' | 'restore' | 'combine' | 'mine' | 'factory' | 'both';
 type ReviewOutcome = '' | 'kept' | 'discarded' | 'restored' | 'settled' | 'superseded';
@@ -2304,6 +2305,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   return (
     <section className="review" aria-labelledby={headingID} ref={sectionRef}>
       {heading}
+      <TrustLine job={review} checks={review.checks_skipped ? 'No automatic checks — read the changes before you keep them' : undefined} />
       {!closed && <p className="review-intro muted">{kept ? reviewKeptHelp : keepNone && !clash && !elsewhere && !released ? reviewNoKeepHelp : reviewHelp}</p>}
       {review.combined && (
         <div className="review-combined">
