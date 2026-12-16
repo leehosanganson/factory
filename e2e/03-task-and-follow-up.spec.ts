@@ -79,10 +79,11 @@ test("a follow-up in the same Thread builds on the earlier work", async ({ page 
   await page.getByRole("region", { name: "Ready to review" }).getByRole("article").locator(".ticket-open").click();
 
   const review = page.getByRole("region", { name: "Request review" });
-  // The follow-up starts in the Thread's repository.
+  // Send back opens the follow-up form, which starts in the Thread's repository.
+  await review.getByRole("button", { name: "Send back", exact: true }).click();
   await expect(review.getByLabel("Follow-up project")).toHaveValue("local");
   await review.getByLabel("Follow-up task").fill("what did you create?");
-  await review.getByRole("button", { name: "Send follow-up" }).click();
+  await review.getByRole("button", { name: "Send instructions" }).click();
 
   await expect(review.getByText("Earlier in this Thread: Created hello.txt.")).toBeVisible({ timeout: 120_000 });
   await shot(page, "11-follow-up-reply");
