@@ -41,7 +41,15 @@ func TestThreadCardProjection(t *testing.T) {
 			}
 			h := &Handler{}
 			for _, viewer := range []string{"alice", "bob"} {
-				for _, row := range []dashboardThreadResponse{h.projectDashboardThreadSummaries(page.Threads, viewer)[0], h.projectTeammateThreadRow(page.Threads[0], viewer).dashboardThreadResponse} {
+				if listed := h.projectDashboardThreadSummaries(page.Threads, viewer)[0]; viewer != "alice" && listed.Project != "" {
+					t.Errorf("dashboard listing shows project %q to a non-owner", listed.Project)
+				}
+				snapshot, err := manager.GetThread(page.Threads[0].ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				detail := h.projectDashboardThread(snapshot, "", viewer)
+				for _, row := range []dashboardThreadResponse{h.projectDashboardThreadSummaries(page.Threads, viewer)[0], h.projectTeammateThreadRow(page.Threads[0], viewer).dashboardThreadResponse, detail} {
 					if row.Outcome != tc.outcome {
 						t.Errorf("outcome = %q, want %q", row.Outcome, tc.outcome)
 					}

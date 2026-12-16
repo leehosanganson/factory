@@ -150,7 +150,8 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await page.reload();
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests on this project', exact: true })).toBeVisible();
-  const failed = page.getByRole('region', { name: 'Needs you' });
+  // A teammate cannot act on someone else's failure, so it sits in Done for them.
+  const failed = page.getByRole('region', { name: 'Done' });
   await expect(failed.getByText('Failed', { exact: true })).toBeVisible();
   await expect(failed).not.toContainText('Private');
   await failed.getByText('Tidy the README').click();

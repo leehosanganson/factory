@@ -234,12 +234,20 @@ func threadTitleFor(snapshot restjobs.ThreadSnapshot, ownerID string) string {
 
 func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title, callerID string) dashboardThreadResponse {
 	thread := snapshot.Thread
-	return dashboardThreadResponse{
+	row := dashboardThreadResponse{
 		ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
 		Completed: thread.CompletedAt, Title: title, threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
 		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate},
 	}
+	// Keep the card fields the listing sends, so opening a request never moves its card to another lane.
+	summary := restjobs.SummarizeThread(snapshot)
+	mine := callerID != "" && summary.Submitter == callerID
+	row.setLatestJob(summary, mine)
+	if mine {
+		row.Project = summary.Repository
+	}
+	return row
 }
 
 func projectDashboardThreadJob(job restjobs.Snapshot) dashboardThreadJobResponse {

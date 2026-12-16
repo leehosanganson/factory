@@ -74,7 +74,7 @@ export function AppShell({ pages, current, theme, passwordLogin, signInOff, onNe
         setOpen(true);
       }}><Icon name="menu" /></button>
       <strong>{title}</strong>
-      <button id="new-request" aria-haspopup="dialog" className="shell-icon" aria-label="New request" onClick={onNewRequest}><Icon name="plus" /></button>
+      <button id="new-request" aria-haspopup="dialog" className="shell-icon phone-new" aria-label="New request" onClick={onNewRequest}><Icon name="plus" /><span aria-hidden="true">New</span></button>
     </header>
     <dialog id="page-menu" className="menu-drawer" aria-label="Menu" ref={drawer} onClose={() => setOpen(false)} onClick={event => {
       if (event.target === event.currentTarget) close();

@@ -37,8 +37,9 @@ function CardDelivery({ thread }: { thread: Thread }) {
   return null;
 }
 
-export function threadLane(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at'>) {
-  if (thread.outcome === 'failed') return 'attention';
+// A failed request needs its owner until they close it; a teammate cannot act on it, so it sits in Done for them.
+export function threadLane(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at' | 'mine'>) {
+  if (thread.outcome === 'failed') return thread.completed_at || thread.mine === false ? 'done' : 'attention';
   if (thread.outcome === 'stopped') return 'done';
   switch (thread.status) {
     case 'needs_answer':
@@ -79,7 +80,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   return <article className={`ticket${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}`}>
     <div className="ticket-context">
       {thread.project && <span>{repositoryLabel(thread.project, folders)}</span>}
-      <time className="ticket-when" dateTime={thread.updated_at} title={updated.toLocaleString()} aria-label={`Updated ${updated.toLocaleString()}`}>{updatedAgo(updated)}</time>
+      <time className="ticket-when" dateTime={thread.updated_at} title={updated.toLocaleString()}>{updatedAgo(updated)}</time>
     </div>
     <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => onSelect(thread.id)}><span>{threadLabel(thread)}</span></button>
     <div className="ticket-label">
@@ -90,7 +91,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     <DueLine due={thread.due_date} done={thread.status === 'done'} />
     <div className="ticket-people">
       <span className="ticket-owner">{owner && <Face name={owner}/>}<span>{owner ? owner + (thread.owner_mine ? ' (you)' : '') : 'No owner'}</span></span>
-      {agent && (lane === 'work' || (thread.status === 'done' && !thread.outcome)) && <span className="ticket-agent"><Face name={agent} agent/><span>{lane === 'work' ? agent : 'Done by ' + agent}</span></span>}
+      {agent && lane === 'work' && <span className="ticket-agent"><Face name={agent} agent/><span>{agent}</span></span>}
     </div>
     {onCheck && canAskCheck(thread) && <div className="ticket-actions ticket-check">
       <button type="button" className="secondary" aria-disabled={asking !== null} onClick={() => onCheck(thread.id)}>{asking === thread.id ? 'Asking…' : 'Ask Factory to check this'}</button>

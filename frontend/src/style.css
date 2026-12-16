@@ -95,6 +95,7 @@ input, progress { accent-color: var(--brand); }
 .shell-icon:hover { background: var(--hover); }
 .shell-icon svg { width: 20px; height: 20px; }
 .phone-bar .shell-icon:last-child { margin-left: auto; color: var(--accent); }
+.phone-bar .phone-new { display: inline-flex; gap: 4px; width: auto; padding: 0 12px; font-weight: 600; }
 .menu-drawer { position: fixed; inset: 0 auto 0 0; width: min(304px, 86vw); height: 100%; max-height: none; margin: 0; padding: 0; border: none; }
 .menu-drawer .sidebar { height: 100%; padding-top: max(8px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .menu-drawer select.theme { font-size: 1rem; }

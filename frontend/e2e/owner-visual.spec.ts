@@ -30,7 +30,7 @@ for (const width of [1440, 1024, 390]) {
     const card = page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`);
     await expect(card).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.ticket-owner .ticket-face')).toHaveText('AR');
-    await expect(page.locator('.ticket-agent')).toContainText('Done by Pi');
+    await expect(page.locator('.ticket-agent')).toHaveCount(0);
     await card.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();

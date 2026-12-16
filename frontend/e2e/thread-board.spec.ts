@@ -450,6 +450,8 @@ test('submitted cards follow recorded Thread status without treating Finished as
       { ...thread('active-ticket', 'in_progress'), agent: 'Pi' },
       thread('attention-ticket', 'need_attention'), thread('finished-ticket', 'done'),
       { ...thread('closed', 'done'), completed_at: now },
+      { ...thread('closed-failed', 'done'), outcome: 'failed', completed_at: now },
+      { ...thread('finished-by-agent', 'done'), agent: 'Codex' },
       { ...thread('stopped', 'done'), outcome: 'stopped' }, thread('unknown-ticket', 'future_state'),
     ],
   } }));
@@ -461,6 +463,8 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'In progress').locator('.ticket-agent .ticket-face')).toHaveText('P');
   await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs your attention', 'Failed: Sandbox or AI service unavailable']);
   await expect(lane(page, 'Done').locator('[data-thread-id="closed"]')).toBeVisible();
+  await expect(lane(page, 'Done').locator('[data-thread-id="closed-failed"]')).toContainText('Failed');
+  await expect(lane(page, 'Ready to review').locator('[data-thread-id="finished-by-agent"] .ticket-agent')).toHaveCount(0);
   await expect(lane(page, 'Done').getByText('Stopped')).toBeVisible();
   await expect(lane(page, 'Other')).toContainText('future_state');
   await expect(lane(page, 'Your requests').locator('[draggable="true"]')).toHaveCount(0);
