@@ -331,6 +331,7 @@ function App() {
   const mounted = useRef(true);
   const activeThreadID = useRef('');
   const threadHeading = useRef<HTMLHeadingElement>(null);
+  const boardScroll = useRef<number | null>(null);
   const threadSelection = useRef<{ id: string } | null>(null);
   const [threadFocus, setThreadFocus] = useState<typeof threadSelection.current>(null);
   const [schedulePending, setSchedulePending] = useState(false);
@@ -748,6 +749,7 @@ function App() {
     if (window.location.hash.startsWith('#request/')) history.replaceState(history.state, '', target);
     else {
       if (!window.location.hash) history.replaceState(null, '', '#workbench');
+      boardScroll.current = window.scrollY;
       history.pushState({ fromBoard: true }, '', target);
     }
     lastHash.current = target;
@@ -774,7 +776,10 @@ function App() {
     if (!session.authenticated || session.must_change_password) return;
     const previous = activeThreadID.current;
     if (requestID) {
-      if (fullPage) window.scrollTo(0, 0);
+      if (fullPage) {
+        boardScroll.current = null;
+        window.scrollTo(0, 0);
+      }
       if (previous !== requestID) openThread(requestID);
       else threadHeading.current?.focus({ preventScroll: true });
     } else if (previous) {
@@ -784,6 +789,8 @@ function App() {
       setThreadFocus(null);
       setThread(null);
       setThreadJobs([]);
+      if (route === 'workbench' && boardScroll.current !== null) window.scrollTo(0, boardScroll.current);
+      boardScroll.current = null;
       if (route === 'workbench') document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
     }
   }, [requestID, fullPage, session.authenticated, session.must_change_password, route]);
@@ -794,6 +801,10 @@ function App() {
     threadSelection.current = null;
     heading.focus({ preventScroll: true });
     heading.closest('.request-peek')?.scrollTo(0, 0);
+    // Narrowing the board can move the selected lane to a second row.
+    if (window.matchMedia('(min-width: 1200px)').matches) {
+      document.querySelector('.ticket.is-selected')?.scrollIntoView({ block: 'nearest' });
+    }
   }, [threadFocus, renderedThreadID, route]);
   async function appendThread(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1029,7 +1040,7 @@ function App() {
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
-    <section className="thread-review" aria-label="Request review">
+    <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>
       {notice && <div className={`notice ${noticeTone}`} role="status">{notice}</div>}
       {thread?.id === requestID ? <RequestReview
         key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}

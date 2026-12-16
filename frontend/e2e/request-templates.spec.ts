@@ -151,7 +151,7 @@ test('saving a finished request asks for a name and keeps its task', async ({ pa
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Save for reuse', exact: true }).click();
   await page.getByLabel('Name for this saved request', { exact: true }).fill('Tidy notes');

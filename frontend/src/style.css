@@ -48,6 +48,7 @@ input, progress { accent-color: var(--brand); }
 
 /* Personal workspace */
 .workbench {
+  --peek-width: clamp(520px, 44vw, 640px);
   min-height: 100vh;
   min-width: 0;
   display: flow-root;
@@ -162,17 +163,25 @@ body:has(#login-title) { min-height: 100vh; background: radial-gradient(ellipse 
 .workbench .draft-form > button[type="submit"]:hover { background: var(--action-strong); }
 .workbench .owner-board .section-heading { flex-wrap: wrap; }
 .workbench .thread-review { min-width: 0; padding: 24px; background: var(--panel); overflow-wrap: anywhere; }
-.request-peek { position: fixed; inset: 0 0 0 auto; z-index: 9; width: clamp(520px, 44vw, 640px); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -12px 0 40px #0716291c; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 64px; }
+.request-peek { position: fixed; inset: 0 0 0 auto; z-index: 11; width: var(--peek-width); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 28px rgb(0 0 0 / .16); overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 64px; }
 .request-peek:focus { outline: none; }
 .peek-actions { display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 2; padding: 4px 12px 4px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .peek-actions a, .request-back { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; color: var(--accent); font-size: .875rem; font-weight: 600; }
 .peek-actions a, .request-back { text-decoration: none; }
-.peek-actions a:hover, .request-back:hover { text-decoration: underline; }
+@media (hover: hover) {
+  .peek-actions a:hover, .request-back:hover { text-decoration: underline; }
+}
 .request-back { margin-bottom: 12px; }
-@media (width < 941px) { .request-peek { top: calc(53px + env(safe-area-inset-top)); } }
-@media (max-width: 700px) {
+.workbench main > .thread-review :is(h2, h3, h4, p, .task-reply) { max-width: 720px; }
+@media (min-width: 1200px) {
+  .workbench { transition: none; }
+  .workbench:has(.request-peek) { margin-right: var(--peek-width); }
+  .workbench:has(.request-peek) .ticket-board { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+}
+@media (width < 941px) {
   .request-peek { width: 100%; border: 0; }
-  .peek-actions { padding-inline: 16px 8px; }
+  .peek-actions { padding: calc(4px + env(safe-area-inset-top)) 8px 4px 16px; }
+  .peek-actions .shell-icon { min-width: 44px; }
 }
 .workbench .review-kicker { margin: 0; color: var(--brand); font-weight: 650; letter-spacing: .02em; font-size: .875rem; }
 .workbench .thread-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
@@ -252,7 +261,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); }
 .workbench .ticket:hover { border-color: var(--line-strong);  }
 .workbench .ticket:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-soft); }
-.workbench .ticket.is-selected { border-color: var(--accent); background: var(--accent-tint); box-shadow: inset 3px 0 var(--accent); }
+.workbench .ticket.is-selected { border-color: var(--accent); background: var(--accent-tint); box-shadow: inset 4px 0 var(--accent), 0 0 0 1px var(--accent); scroll-margin-block: 20px; }
 .workbench .draft-ticket { border-left: 3px solid var(--lane-accent); padding: 12px; }
 .workbench .draft-ticket[draggable="true"] { cursor: grab; }
 .workbench .draft-ticket.is-dragging { opacity: .55; }
@@ -412,6 +421,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .changed-files summary code { word-break: break-all; }
 .job-changes .diff-intro { margin: 0 0 4px; font-size: .9rem; }
 .job-changes .change-summary { margin: 4px 0 6px; font-size: .875rem; }
+.change-summary .path-part { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .job-changes .secondary-action { margin: 8px 0 0; }
 .job-changes .unfinished-caution { margin: 0 0 12px; font-size: .875rem; }
 .html-preview-row { margin: 4px 0 8px; }

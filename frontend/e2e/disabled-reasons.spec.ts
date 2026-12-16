@@ -69,7 +69,7 @@ async function openThread(page: Page, fixture: Runtime, status: string, job: Rec
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 // expectReason checks the empty state: the button is disabled and its description is the reason.

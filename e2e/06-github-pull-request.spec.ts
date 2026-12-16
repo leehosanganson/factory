@@ -48,7 +48,7 @@ test.describe("@github", () => {
     await expect(finished.getByRole("article").filter({ hasText: task })).toHaveCount(1, { timeout: 120_000 });
     await finished.getByRole("button", { name: task }).click();
 
-    const review = page.getByRole("region", { name: "Request review" });
+    const review = page.getByRole("dialog", { name: "Request review" });
     await expect(review.getByText("Created github-change.txt.")).toBeVisible();
     const pullRequest = review.getByRole("link", { name: /^Open pull request #\d+$/ });
     await expect(pullRequest).toBeVisible();

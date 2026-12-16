@@ -71,7 +71,7 @@ async function expectNoSidewaysScroll(page: Page) {
   expect(widths.scroll).toBeLessThanOrEqual(widths.inner);
 }
 
-const review = (page: Page) => page.getByRole('region', { name: 'Request review', exact: true });
+const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
 
 test.describe('on a phone', () => {
@@ -106,7 +106,9 @@ test.describe('on a phone', () => {
     const answer = review(page).getByRole('button', { name: 'Answer', exact: true });
     await expect(answer).toBeVisible();
     await expect(page.locator('.notify')).toHaveCount(0);
-    const peek = page.getByRole('dialog', { name: 'Request review' });
+    const peek = review(page);
+    await expect(peek).toHaveCSS('top', '0px');
+    await expect(peek.getByRole('region', { name: 'Request review' })).toHaveCount(0);
     expect(await peek.evaluate(el => [el.clientWidth, el.scrollWidth])).toEqual([390, 390]);
     await expect(review(page).getByText('Owner: No owner yet · Due date: Wed 16 Dec', { exact: true })).toBeVisible();
     await expect(review(page).getByLabel('Change owner')).toBeHidden();
@@ -174,7 +176,7 @@ test('the peek and full page reload the addressed request; missing requests have
   await page.getByRole('link', { name: 'Open full page' }).click();
   await expect(page).toHaveURL(/#request\/run-thread\/page$/);
   await page.reload();
-  await expect(title).toHaveText('Update the pricing page');
+  await expect(page.getByRole('region', { name: 'Request review' }).getByRole('heading', { level: 2 })).toHaveText('Update the pricing page');
   await expect(page.locator('.ticket-board')).toHaveCount(0);
   await page.getByRole('link', { name: '← Requests' }).click();
   await expect(page.locator('.ticket-board')).toBeVisible();
@@ -184,6 +186,16 @@ test('the peek and full page reload the addressed request; missing requests have
   await review(page).getByRole('link', { name: 'Back to Requests' }).click();
   await expect(review(page)).toHaveCount(0);
 });
+
+for (const id of ['%E0%A4%A', 'a%2Fb']) {
+  test(`invalid request address ${id} has a way back`, async ({ page }) => {
+    await signIn(page);
+    await page.evaluate(value => { location.hash = '#request/' + value; }, id);
+    await expect(review(page).getByRole('status')).toHaveText('This request is not available.');
+    await review(page).getByRole('link', { name: 'Back to Requests' }).click();
+    await expect(page).toHaveURL(/#workbench$/);
+  });
+}
 
 test('a late response cannot replace the next card’s review', async ({ page }) => {
   await signIn(page);
@@ -206,6 +218,22 @@ test('a late response cannot replace the next card’s review', async ({ page })
 
 test.describe('on a desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
+
+  test('the highlighted card stays visible when the board narrows', async ({ page }) => {
+    await signIn(page);
+    const selected = card(page, 'done-thread');
+    const button = selected.locator('.thread-select');
+    await button.focus();
+    const before = await page.evaluate(() => window.scrollY);
+    await button.press('Enter');
+    await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    const box = await selected.boundingBox();
+    expect(box!.x + box!.width).toBeLessThan((await review(page).boundingBox())!.x);
+    await review(page).getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(review(page)).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
+  });
 
   test('filters stay visible and owner and due date share a disclosure', async ({ page }) => {
     await signIn(page);

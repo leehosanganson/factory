@@ -270,16 +270,26 @@ function DiffPreview({ file }: { file: ChangedFile }) {
 
 export const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 // changeSentence says what the recorded counts mean in plain words, so the change reads without the +/- signs.
-function changeSentence(files: ChangedFile[], truncated?: boolean): string {
-  const parts = files.map((file) => {
-    if (file.binary) return `changed the binary file ${file.path}`;
+function changeSentence(files: ChangedFile[], truncated?: boolean) {
+  function action(file: ChangedFile) {
+    if (file.binary) return 'changed the binary file';
     if (file.added && file.deleted)
-      return `added ${plural(file.added, 'line')} and removed ${plural(file.deleted, 'line')} from ${file.path}`;
-    if (file.added) return `added ${plural(file.added, 'line')} to ${file.path}`;
-    if (file.deleted) return `removed ${plural(file.deleted, 'line')} from ${file.path}`;
-    return `changed ${file.path}`;
-  });
-  return `${truncated ? 'Changed at least' : 'Changed'} ${plural(files.length, 'file')}: ${parts.join(', ')}.`;
+      return `added ${plural(file.added, 'line')} and removed ${plural(file.deleted, 'line')} from`;
+    if (file.added) return `added ${plural(file.added, 'line')} to`;
+    if (file.deleted) return `removed ${plural(file.deleted, 'line')} from`;
+    return 'changed';
+  }
+  return <>
+    {truncated ? 'Changed at least' : 'Changed'} {plural(files.length, 'file')}:{' '}
+    {files.map((file, index) => (
+      <Fragment key={file.path}>
+        {index > 0 && ', '}{action(file)}{' '}
+        {file.path.split('/').map((part, i, parts) => (
+          <span className="path-part" key={i}>{part}{i < parts.length - 1 && '/'}</span>
+        ))}
+      </Fragment>
+    ))}.
+  </>;
 }
 
 // linkURLOf returns the public link of the job's project, or undefined when the project is not a link project.

@@ -56,7 +56,7 @@ async function signIn(page: Page, token: string, heading = 'Requests') {
 
 const offer = (page: Page) => page.getByRole('region', { name: offerName, exact: true });
 const taskField = (page: Page) => offer(page).getByLabel('Task', { exact: true });
-const review = (page: Page) => page.getByRole('region', { name: 'Request review', exact: true });
+const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
 
 test('the offer appears after the first passing model test, and the edited task is sent and opened', async ({ page }) => {
   const { token } = await fixture();

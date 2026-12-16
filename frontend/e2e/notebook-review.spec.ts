@@ -222,7 +222,7 @@ async function openThread(page: Page, token: string, mock: Mock, job: object = n
   await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
   await page.reload();
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 test('the review shows new, changed and removed pages as readable Before and After text, with a page it cannot keep', async ({ page }) => {

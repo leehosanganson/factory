@@ -101,7 +101,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await page.clock.runFor(5000);
   await poll;
   await oldest.press('Enter');
-  await expect(board.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(board.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
   await board.locator('.technical-details').filter({ hasText: 'ID retained-job-1' }).getByText('More details', { exact: true }).click();
   await expect(board.getByText('ID retained-job-1')).toBeVisible();
   await expect(board.locator('.request-context .status')).toHaveText('Ready to review');
@@ -157,7 +157,7 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
   } finally { release(); }
   await expect(ticket.getByRole('alert')).toBeVisible();
   await queue.click();
-  const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeFocused();
   await expect(ticket).toHaveCount(0);
   await expect(drafts).toContainText(otherTask);
@@ -198,7 +198,7 @@ test('a draft moves to In progress from its card with the keyboard alone, the sa
   await queue.focus();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
-  const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeVisible();
   await expect(ticket).toHaveCount(0);
   await expect(page.locator('.thread-job')).toHaveCount(1);
@@ -240,7 +240,7 @@ test('Queue keeps keyboard focus through a failed admission and can be retried i
   await expect(queue).toBeEnabled();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
   expect(writes).toHaveLength(2);
   expect(writes[0]).toBeTruthy();
   expect(writes[1]).toBe(writes[0]);
@@ -300,7 +300,7 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await signIn(page, submitterToken);
   await addDraft(page, 'First request for a follow-up');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Second request in the same Thread');
   await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
@@ -315,7 +315,7 @@ test('follow-up field borders contrast with the field and surrounding panel', as
   await signIn(page, submitterToken);
   await addDraft(page, 'Inspect follow-up field boundaries');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   for (const name of ['Follow-up project', 'Follow-up task']) {
     const ratio = await page.getByLabel(name, { exact: true }).evaluate((field) => {
@@ -540,7 +540,7 @@ for (const pollFails of [false, true]) {
       await poll;
       await failed;
       releaseSelection();
-      await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
+      await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();
       await expect(page.getByText(failure)).toHaveCount(0);
     } finally {
       releaseSelection();
@@ -717,7 +717,7 @@ test('owner can read the retained specification after reloading', async ({ page 
   await signIn(page, submitterToken);
   await addDraft(page, 'Retained specification <script>not executable</script>');
   await page.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
-  const heading = page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
+  const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeVisible();
   const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   await page.reload();
