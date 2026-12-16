@@ -20,7 +20,7 @@ async function signIn(page: Page, token: string, url: string) {
 }
 
 async function addDraft(page: Page, task: string) {
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).fill(task);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();

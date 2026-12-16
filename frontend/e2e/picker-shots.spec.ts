@@ -36,7 +36,7 @@ test('new request dialog, desktop and phone', async ({ page }) => {
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
   await shoot(page, 'new-request', desktop, dialog);
   await shoot(page, 'new-request', phone, dialog);

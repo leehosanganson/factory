@@ -2,8 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
 import { PhoneAlertsChoices, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
 import { QrCode } from './qr-code';
-import { threadLabel } from './thread-board';
-import type { Thread } from './thread-board';
+import { threadLabel, type Thread } from './thread-card';
 
 const storageKey = 'factory.alerts';
 const baseTitle = document.title;

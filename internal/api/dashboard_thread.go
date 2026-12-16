@@ -11,12 +11,16 @@ import (
 // set only when the caller owns the Thread's first Job; every other projection
 // leaves it empty so it is omitted.
 type dashboardThreadResponse struct {
-	ID        string                `json:"id"`
-	Status    restjobs.ThreadStatus `json:"status"`
-	CreatedAt time.Time             `json:"created_at"`
-	UpdatedAt time.Time             `json:"updated_at"`
-	Completed *time.Time            `json:"completed_at,omitempty"`
-	Title     string                `json:"title,omitempty"`
+	ID            string                `json:"id"`
+	Status        restjobs.ThreadStatus `json:"status"`
+	CreatedAt     time.Time             `json:"created_at"`
+	UpdatedAt     time.Time             `json:"updated_at"`
+	Completed     *time.Time            `json:"completed_at,omitempty"`
+	Title         string                `json:"title,omitempty"`
+	Project       string                `json:"project,omitempty"`
+	Outcome       string                `json:"outcome,omitempty"`
+	FailureReason string                `json:"failure_reason,omitempty"`
+	Agent         string                `json:"agent,omitempty"`
 	// Stopping is true while a stop the owner requested is still being applied.
 	Stopping bool `json:"stopping,omitempty"`
 	// Queued is true while the owner's latest Job is still waiting for a Worker.
@@ -155,6 +159,22 @@ type dashboardThreadAppendResponse struct {
 	Replayed bool                       `json:"replayed"`
 }
 
+// Redacted cards can show the outcome, never the agent or a failure reason.
+func (row *dashboardThreadResponse) setLatestJob(thread restjobs.ThreadSummary, mine bool) {
+	switch thread.LatestStatus {
+	case restjobs.StatusFailed:
+		row.Outcome = "failed"
+		if mine && thread.SandboxUnavailable {
+			row.FailureReason = "Sandbox or AI service unavailable"
+		}
+	case restjobs.StatusCanceled:
+		row.Outcome = "stopped"
+	}
+	if mine {
+		row.Agent = thread.LatestAgent
+	}
+}
+
 // projectDashboardThreadSummaries exposes a Thread title only to ownerID, the
 // principal whose Thread listing this is. Threads submitted by anyone else keep
 // the redacted ID-and-status projection. Every row names its owner.
@@ -162,7 +182,10 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
 		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, ownerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
-		if ownerID != "" && thread.Submitter == ownerID {
+		mine := ownerID != "" && thread.Submitter == ownerID
+		row.setLatestJob(thread, mine)
+		if mine {
+			row.Project = thread.Repository
 			row.Title = thread.Title
 			row.Stopping, row.Queued = thread.Stopping, thread.Queued
 			if thread.PullRequest != nil {

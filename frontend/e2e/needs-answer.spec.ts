@@ -116,16 +116,16 @@ for (const [label, viewport] of viewports) {
   test.describe(label, () => {
     test.use({ viewport });
 
-    test('a question sits first in Needs attention with an amber badge, and a jump line selects it', async ({ page }) => {
+    test('a question sits first in Needs you with a blue badge, and a jump line selects it', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openBoard(page, freshThreads(), seen);
       const attention = page.locator('[data-lane="attention"]');
       await expect(attention.locator('.ticket').first().locator('[data-thread-id]')).toHaveAttribute('data-thread-id', 'ask-thread');
       const badge = attention.locator('[data-thread-id="ask-thread"]').locator('xpath=..').locator('.ticket-state');
       await expect(badge).toHaveText('Needs your answer');
-      await expect(badge).toHaveCSS('color', amber);
-      await expect(attention.locator('.lane-caption')).toHaveText('Needs you: answer a question or check a problem.');
-      await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Stopping' })).toHaveCSS('color', amber);
+      await expect(badge).toHaveCSS('color', primaryBlue);
+      await expect(attention.getByRole('heading')).toHaveText('Needs you');
+      await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Stopping' })).toHaveCSS('color', primaryBlue);
       await expect(page.locator('[data-lane="answer"]')).toHaveCount(0);
       const jump = page.getByRole('button', { name: '1 request needs your answer', exact: true });
       await expect(jump).toBeVisible();

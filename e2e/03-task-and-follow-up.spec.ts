@@ -42,7 +42,7 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
   await draft.getByRole("button", { name: "Send", exact: true }).click();
   await shot(page, "08-queued");
 
-  const finished = page.getByRole("region", { name: "Finished" });
+  const finished = page.getByRole("region", { name: "Ready to review" });
   await expect(finished.getByRole("article")).toHaveCount(1, { timeout: 120_000 });
   await shot(page, "09-finished");
   // The Controller sends the finished request to the saved alert link, with no tab needed.
@@ -76,7 +76,7 @@ test("a queued draft runs on the Worker and the Thread shows the task and reply"
 
 test("a follow-up in the same Thread builds on the earlier work", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("region", { name: "Finished" }).getByRole("article").locator(".ticket-open").click();
+  await page.getByRole("region", { name: "Ready to review" }).getByRole("article").locator(".ticket-open").click();
 
   const review = page.getByRole("region", { name: "Request review" });
   // The follow-up starts in the Thread's repository.

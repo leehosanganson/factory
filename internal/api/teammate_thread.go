@@ -38,8 +38,7 @@ func (h *Handler) readableProjects() []string {
 // keep their owner projection when opened.
 type teammateThreadRow struct {
 	dashboardThreadResponse
-	Project string `json:"project"`
-	Mine    bool   `json:"mine"`
+	Mine bool `json:"mine"`
 }
 
 type teammateThreadPage struct {
@@ -85,13 +84,15 @@ func teammateStatus(status restjobs.ThreadStatus) restjobs.ThreadStatus {
 func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID string) teammateThreadRow {
 	mine := thread.Submitter == callerID
 	row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, Title: thread.PublicTitle, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
+	row.Project = thread.Repository
+	row.setLatestJob(thread, mine)
 	if mine {
 		row.Title = thread.Title
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
 	} else {
 		row.Status = teammateStatus(thread.Status)
 	}
-	return teammateThreadRow{dashboardThreadResponse: row, Project: thread.Repository, Mine: mine}
+	return teammateThreadRow{dashboardThreadResponse: row, Mine: mine}
 }
 
 func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, callerID string) teammateThreadDetailResponse {

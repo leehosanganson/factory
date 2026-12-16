@@ -68,6 +68,10 @@ type ThreadSummary struct {
 	// Stopping and Queued are owner-scoped projection inputs, never serialized here.
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
+	// Latest Job inputs for dashboard cards only. Never copy diagnostic text into listings.
+	LatestStatus       Status `json:"-"`
+	LatestAgent        string `json:"-"`
+	SandboxUnavailable bool   `json:"-"`
 	// PullRequest is the pull request the Result Job published, if any. Owner-scoped projection input.
 	PullRequest *ThreadPullRequest `json:"-"`
 	// Result is the newest succeeded Job that published a pull request or changed files: the result
@@ -347,6 +351,13 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	}
 	if len(snapshot.Jobs) > 0 {
 		summary.Repository = snapshot.Jobs[0].Request.Repository
+		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
+		summary.LatestStatus = latest.Status
+		summary.LatestAgent = latest.ClaimedAgent
+		if summary.LatestAgent == "" {
+			summary.LatestAgent = latest.Request.Agent
+		}
+		summary.SandboxUnavailable = latest.Verification != nil && slices.Contains(latest.Verification.Limitations, LimitationSandboxUnavailable)
 	}
 	summary.Check, summary.CheckCount = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
 	for index := len(snapshot.Jobs) - 1; index >= 0; index-- {

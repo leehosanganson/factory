@@ -1,7 +1,7 @@
 import { useChangeRequest } from './change-request';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { threadLabel } from './thread-board';
+import { threadLabel } from './thread-card';
 import { notebookPageHref, notebookResultHref } from './notebooks';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.

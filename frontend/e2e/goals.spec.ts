@@ -201,7 +201,7 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   });
   await page.setViewportSize({ width, height });
   await signIn(page, 'submitter');
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const picker = page.getByLabel('Goal', { exact: true });
   await expect(picker).toBeVisible();
   await expect(picker.locator('option', { hasText: 'Launch the spring menu' })).toHaveCount(1);
@@ -274,7 +274,7 @@ test('a failed goal attach keeps the request and says so', async ({ page }) => {
   await page.route('**/ui/api/v1/threads/*/goal', (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'boom' } } }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const picker = page.getByLabel('Goal', { exact: true });
   await expect(picker).toBeVisible();
   await picker.selectOption('goal_launch');
@@ -326,7 +326,7 @@ test('a failed goals load leaves the new-request form without a goal picker', as
   await page.route((url) => url.pathname.endsWith('/ui/api/v1/goals') && url.searchParams.has('project'), (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'boom' } } }));
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   await expect(page.getByLabel('Task', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Goal', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Factory could not load the goals for this project.')).toHaveCount(0);
@@ -340,7 +340,7 @@ test('a failed goal picker on a request says so, and Try again loads the goals',
     : route.fallback()));
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   await expect(page.getByLabel('Task', { exact: true })).toBeVisible();
   failing = true;
   await page.getByLabel('Task', { exact: true }).fill('Update the spring menu page.');

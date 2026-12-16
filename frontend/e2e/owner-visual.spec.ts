@@ -7,7 +7,7 @@ for (const width of [1440, 1024, 390]) {
     const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
     if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
     const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
-    const thread = { id: 'visual-owner-thread', status: 'done', created_at: '2026-01-01T12:00:00Z', updated_at: '2026-01-01T12:01:00Z' };
+    const thread = { id: 'visual-owner-thread', owner: 'Alice Ray', agent: 'Pi', status: 'done', created_at: '2026-01-01T12:00:00Z', updated_at: '2026-01-01T12:01:00Z' };
     const task = 'Change the release label from draft to ready. Preserve the other release settings and verify the exact file contents.';
     const reply = 'Synthetic visual fixture: changed the release label to ready. The exact-content check passed. No publication or deployment was performed.';
     await page.setViewportSize({ width, height: 900 });
@@ -29,6 +29,8 @@ for (const width of [1440, 1024, 390]) {
     await page.reload();
     const card = page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`);
     await expect(card).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('.ticket-owner .ticket-face')).toHaveText('AR');
+    await expect(page.locator('.ticket-agent')).toContainText('Done by Pi');
     await card.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('region', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeFocused();

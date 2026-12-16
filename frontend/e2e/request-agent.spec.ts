@@ -54,7 +54,7 @@ test('Assign sends the chosen available agent from the request dialog', async ({
   await openDashboard(page, agents, { body: null });
   await visitPage(page, 'Requests');
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
   const select = dialog.getByLabel('Assign to', { exact: true });
   await expect(select.locator('option').first()).toHaveText('Any available agent');
@@ -105,7 +105,7 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
   await expect(page.getByText('Assign to: Codex', { exact: true })).toBeVisible();
   await shot(page, 'agent-single-desktop');
   await visitPage(page, 'Requests');
-  await page.locator('.board-toolbar').getByRole('button', { name: 'New request' }).click();
+  await page.getByRole('button', { name: 'New request' }).click();
   await expect(page.getByRole('dialog').getByText('Assign to: Codex', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog').getByLabel('Assign to')).toHaveCount(0);
 });
