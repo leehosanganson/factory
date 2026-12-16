@@ -1660,6 +1660,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
             <IconButton icon="print" label="Print or save as PDF" onClick={() => window.print()} />
             <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}><Icon name="assign" />Assign</button>
           </div>
+          {wordBusy && <p role="status" className="notebook-status">Preparing the Word file…</p>}
           {wordError && <p role="alert" className="notebook-error">{wordError}</p>}
           {copyNote && <p role={copyNote.ok ? 'status' : 'alert'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
           <p className="muted print-help">To make a PDF, choose Save as PDF as the destination in the print dialog.</p>

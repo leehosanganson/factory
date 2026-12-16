@@ -113,6 +113,23 @@ test('a page downloads as its saved Markdown file', async ({ page }) => {
   }
 });
 
+test('the page says the Word file is being prepared after its menu closes', async ({ page }) => {
+  await openPage(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/ui/api/v1/folder/notebooks/house-plan/download/plan.docx', async (route) => {
+    await held;
+    await route.fulfill({ status: 200, headers: { 'content-type': wordType, 'content-disposition': 'attachment; filename="plan.docx"' }, body: wordBody });
+  });
+  await downloadMenu(page).click();
+  await page.getByRole('button', { name: wordControl, exact: true }).click();
+  await expect(page.getByRole('button', { name: wordControl, exact: true })).toHaveCount(0);
+  const status = page.getByRole('status').filter({ hasText: 'Preparing the Word file…' });
+  await expect(status).toBeVisible();
+  release();
+  await expect(status).toHaveCount(0);
+});
+
 test('a page downloads as a Word file named after its title, and the button is hidden while editing', async ({ page }) => {
   await openPage(page);
   await checkScreen(page, 'export-word', { shoot: false });
