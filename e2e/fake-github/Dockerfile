@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # The fake GitHub for the end-to-end suite. It is never part of the product image.
-FROM golang:1.26.3-alpine AS build
+FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 COPY main.go ./
 RUN CGO_ENABLED=0 go build -trimpath -o /out/fake-github main.go

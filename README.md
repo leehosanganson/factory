@@ -50,7 +50,7 @@ The CLI can run requirements, implementation, review, documentation, and configu
 
 ## Build and test
 
-Factory is a Go CLI. Go 1.26.3 or later is required; Linux and macOS are supported.
+Factory is a Go CLI. Go 1.26.12 or later is required; Linux and macOS are supported.
 
 ```sh
 make build
