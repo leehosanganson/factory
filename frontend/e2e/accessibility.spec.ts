@@ -1,3 +1,4 @@
+import { mockDue, overdueRow } from './due-date-fixtures.js';
 import { visitPage } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
@@ -83,7 +84,9 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
   {
     name: 'board',
     open: async (page, fixture) => {
+      await mockDue(page, { mine: [overdueRow] });
       await signIn(page, fixture, fixture.token);
+      await expect(page.locator('.ticket-due.is-overdue')).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
     },
   },
@@ -369,6 +372,33 @@ function describe(violations: Violation[]) {
   return violations.map((violation) => `${violation.impact ?? 'unknown'} ${violation.id}: ${violation.help} (${violation.nodes.map((node) => `${JSON.stringify(node.target)} ${node.failureSummary?.split('\n').pop() ?? ''}`).join('; ')})`);
 }
 
+test('secondary pages share one content width on desktop', async ({ page }, testInfo) => {
+  const fixture = await runtimeFixture(testInfo);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, fixture, fixture.token);
+  const widths = [];
+  for (const [name, selector] of [
+    ['Goals', '.goals-page'],
+    ['This week', '.digest-panel'],
+    ['Notifications', '.notifications-page'],
+    ['Tasks and schedules', '.layout'],
+    ['Settings', 'section[aria-labelledby="harness-title"]'],
+  ]) {
+    await visitPage(page, name);
+    const content = page.locator(selector);
+    await expect(content).toBeVisible();
+    widths.push(await content.evaluate((element) => element.getBoundingClientRect().width));
+  }
+  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(2);
+});
+
+test('desktop request peek casts a shadow in dark mode', async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openRequestResult(page, await runtimeFixture(testInfo));
+  await expect(page.locator('.request-peek')).not.toHaveCSS('box-shadow', 'none');
+});
+
 const schemes = ['light', 'dark'] as const;
 
 for (const scheme of schemes) {
@@ -396,6 +426,27 @@ for (const scheme of schemes) {
 
 // Keyboard focus must show a visible ring in both colour schemes. Focus is moved with Tab so the ring is the :focus-visible one.
 for (const scheme of schemes) {
+  test(`disabled Save goal remains readable in ${scheme} mode`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await openRequestResult(page, await runtimeFixture(testInfo));
+    const save = page.getByRole('button', { name: 'Save goal', exact: true });
+    await expect(save).toBeDisabled();
+    const contrast = await save.evaluate((button) => {
+      const style = getComputedStyle(button);
+      const luminance = (color: string) => {
+        const [r, g, b] = color.match(/[\d.]+/g)!.map((channel) => {
+          const v = Number(channel) / 255;
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const foreground = luminance(style.color);
+      const background = luminance(style.backgroundColor);
+      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    });
+    expect(contrast).toBeGreaterThanOrEqual(3);
+  });
+
   test(`keyboard focus shows a visible ring in ${scheme} mode`, async ({ page }, testInfo) => {
     const fixture = await runtimeFixture(testInfo);
     await page.emulateMedia({ colorScheme: scheme });

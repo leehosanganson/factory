@@ -95,9 +95,9 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       {teammate && <span className="teammate-pill">Teammate</span>}
       {!teammate && thread.status === 'done' && <CardDelivery thread={thread}/>}
     </div>
-    <DueLine due={thread.due_date} done={thread.status === 'done'} />
     <div className="ticket-people">
       <span className="ticket-owner">{owner && <Face name={owner}/>}<span>{owner ? owner + (thread.owner_mine ? ' (you)' : '') : 'No owner'}</span></span>
+      <DueLine due={thread.due_date} done={thread.status === 'done'} />
       {agent && lane === 'work' && <span className="ticket-agent"><Face name={agent} agent/><span>{agent}</span></span>}
     </div>
     {onCheck && canAskCheck(thread) && <div className="ticket-actions ticket-check">

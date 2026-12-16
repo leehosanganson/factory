@@ -162,6 +162,23 @@ async function openPlan(page: Page) {
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
 }
 
+test('reading width and phone toolbar insets', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page, freshMock());
+  await openPlan(page);
+  const text = page.getByRole('article', { name: 'Page' }).locator('.markdown');
+  expect((await text.boundingBox())!.width).toBeLessThanOrEqual(760);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const toolbar = (await page.locator('.page-tools').boundingBox())!;
+  const first = (await page.getByRole('button', { name: 'Edit page' }).boundingBox())!;
+  const last = (await page.getByRole('button', { name: 'Print or save as PDF' }).boundingBox())!;
+  const left = first.x - toolbar.x;
+  const right = toolbar.x + toolbar.width - last.x - last.width;
+  expect(left).toBeGreaterThan(0);
+  expect(Math.abs(left - right)).toBeLessThanOrEqual(2);
+});
+
 test('lists notebooks, creates one from a template, and opens it', async ({ page }) => {
   const mock = freshMock();
   await open(page, mock);

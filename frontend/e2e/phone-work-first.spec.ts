@@ -108,6 +108,13 @@ test.describe('on a phone', () => {
     await expectNoSidewaysScroll(page);
 
     await filters.click();
+    const [owner, due, sort, search] = await Promise.all(['Owner', 'Due', 'Sort', 'Search requests'].map(async name =>
+      (await page.getByLabel(name, { exact: true }).boundingBox())!));
+    expect(owner.y).toBe(due.y);
+    expect(sort.y).toBe(search.y);
+    expect(sort.y).toBeGreaterThan(owner.y);
+    expect(owner.x).toBeLessThan(due.x);
+    expect([sort.x, search.x]).toEqual([owner.x, due.x]);
     await page.getByLabel('Sort', { exact: true }).selectOption('due');
     await page.getByLabel('Search requests').fill('pricing');
     await filters.click();
