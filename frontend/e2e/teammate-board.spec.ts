@@ -106,6 +106,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const review = page.getByRole('dialog', { name: 'Request review', exact: true });
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
+      await expect(review.locator('.trust-line')).toHaveCount(0);
       const link = review.getByRole('link', { name: 'Open pull request #12', exact: true });
       await expect(link).toHaveAttribute('href', 'https://github.com/example/fixture/pull/12');
       await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();

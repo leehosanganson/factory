@@ -3,10 +3,14 @@ package restapi
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/server"
+	"github.com/leehosanganson/factory/internal/worker"
 )
 
 func TestRequestAgentIsValidatedAndStored(t *testing.T) {
@@ -69,19 +73,77 @@ func TestQueuedRequestSaysWhichAgentItWaitsFor(t *testing.T) {
 	}
 }
 
+func TestOwnerSeesLocalRunFromClaim(t *testing.T) {
+	for _, backend := range []string{restserver.PersistenceBackendMemory, restserver.PersistenceBackendSQLite} {
+		t.Run(backend, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Chmod(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			config := restserver.DefaultConfig()
+			config.Repositories = map[string]string{"widget": dir}
+			config.APIKeyFile = filepath.Join(dir, "api-key")
+			config.Harness = restserver.HarnessConfig{Executable: "/usr/bin/pi", Args: []string{"--provider", "openai", "{system_prompt}", "{task}"}}
+			config.Persistence.Backend = backend
+			if backend == restserver.PersistenceBackendSQLite {
+				config.Persistence.Path = filepath.Join(dir, "jobs.db")
+			}
+			store, err := restworker.NewLocalServerJobManager(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if db, ok := store.(*restjobs.SQLiteStore); ok {
+				defer db.CloseStore()
+			}
+			defer store.Close()
+			job, _, err := store.AdmitAs("run", "owner", restjobs.Request{Repository: "widget", Task: "Check it."})
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim, err := store.ClaimNextAttempt()
+			if err != nil || claim.Harness.Provider != "openai" {
+				t.Fatalf("claimed provider = %q, err = %v", claim.Harness.Provider, err)
+			}
+			config.Harness.Args[1] = "anthropic"
+			evidence := restjobs.VerificationEvidence{Run: claim.ProcessAttempt().ProcessRun()}
+			if err := store.RecordVerificationEvidenceForAttempt(claim.Attempt, evidence); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := store.GetForPrincipal(job.ID, "owner")
+			if err != nil || saved.Verification == nil || saved.Verification.Run == nil || *saved.Verification.Run != (restjobs.RunSummary{Service: "openai", Isolation: "process"}) {
+				t.Fatalf("stored evidence = %+v, err = %v", saved.Verification, err)
+			}
+			if run := projectSubmitterThreadJob(saved, nil).Run; run == nil || run.ServiceLabel != "OpenAI" || run.Isolation != "process" {
+				t.Fatalf("owner run = %+v", run)
+			}
+		})
+	}
+}
+
 func TestOwnerSeesWhichAgentRanTheJob(t *testing.T) {
 	ran := restjobs.Snapshot{Status: restjobs.StatusSucceeded, ClaimedAgent: "claude", Request: restjobs.Request{Repository: "widget", Task: "x"}}
 	statuses := map[string]agentStatus{"claude": {Label: "Claude Code", Ready: true}}
+	ran.Verification = &restjobs.VerificationEvidence{Run: &restjobs.RunSummary{Service: "anthropic", Isolation: restjobs.IsolationSandbox}}
 	got := projectSubmitterThreadJob(ran, statuses)
+	if got.Run == nil || got.Run.ServiceLabel != "Anthropic" || got.Run.Isolation != "sandbox" || got.Verification.Run != nil {
+		t.Fatalf("owner run = %+v, evidence = %+v", got.Run, got.Verification)
+	}
 	if got.Agent != "Claude Code" || got.AgentName != "claude" {
 		t.Fatalf("done-by projection = agent %q name %q", got.Agent, got.AgentName)
+	}
+	ran.Verification.Run.Service = "private-provider"
+	if run := projectSubmitterDashboardJob(ran, statuses).Run; run == nil || run.ServiceLabel != "the AI service set in Settings" {
+		t.Fatalf("unknown service: %+v", run)
 	}
 	redacted := projectDashboardOperatorThreadJobs([]restjobs.Snapshot{ran}, "someone-else", statuses)
 	encoded, err := json.Marshal(redacted)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(encoded), "claude") || strings.Contains(string(encoded), "Claude Code") {
+	if strings.Contains(string(encoded), "claude") || strings.Contains(string(encoded), "Claude Code") || strings.Contains(string(encoded), `"run"`) {
 		t.Fatalf("another operator saw the agent: %s", encoded)
 	}
 }
@@ -95,6 +157,7 @@ func TestAgentChoicesCarryNoModelsKeysOrWorkers(t *testing.T) {
 	}
 	h.harness.worker = "worker-secret"
 	h.harness.seen = h.now()
+	h.harness.agents["claude"].settings.Provider = "openrouter"
 	choices := h.AgentChoices()
 	if len(choices) != 2 || choices[0].Name != "claude" || choices[1].Name != "codex" || choices[0].Ready || !choices[1].Ready {
 		t.Fatalf("choices = %+v", choices)
@@ -111,7 +174,7 @@ func TestAgentChoicesCarryNoModelsKeysOrWorkers(t *testing.T) {
 			t.Fatalf("agent choices leaked %q: %s", leaked, encoded)
 		}
 	}
-	if string(encoded) != `[{"name":"claude","label":"Claude Code","ready":false},{"name":"codex","label":"Codex","ready":true}]` {
+	if string(encoded) != `[{"service_label":"OpenRouter","name":"claude","label":"Claude Code","ready":false},{"name":"codex","label":"Codex","ready":true}]` {
 		t.Fatalf("choices JSON = %s", encoded)
 	}
 }

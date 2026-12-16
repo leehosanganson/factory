@@ -328,13 +328,14 @@ func (h *Handler) claimableHarnessSelectionsLocked(workerReady func(string) bool
 	return selections
 }
 
-// agentStatus is what submitters may learn about an agent: a friendly label and readiness.
+// agentStatus includes only safe labels and readiness.
 type agentStatus struct {
-	Label string
-	Ready bool
+	ServiceLabel string
+	Label        string
+	Ready        bool
 }
 
-// agentStatuses maps each named agent the Controller knows to its label and readiness.
+// agentStatuses maps each named agent the Controller knows to its current status.
 func (h *Handler) agentStatuses() map[string]agentStatus {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
@@ -347,7 +348,7 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 		if agent.adapter != "" {
 			label = HarnessAgentLabel(agent.adapter)
 		}
-		statuses[name] = agentStatus{Label: label, Ready: h.agentReadyLocked(agent)}
+		statuses[name] = agentStatus{Label: label, ServiceLabel: serviceLabel(agent.settings.Provider), Ready: h.agentReadyLocked(agent)}
 	}
 	return statuses
 }
@@ -374,11 +375,25 @@ func (h *Handler) agentChoiceError(name string) string {
 	return fmt.Sprintf("Unknown agent %q. Choose one of: %s.", name, strings.Join(names, ", "))
 }
 
+func serviceLabel(provider string) string {
+	switch provider {
+	case "openai":
+		return "OpenAI"
+	case "anthropic":
+		return "Anthropic"
+	case "openrouter":
+		return "OpenRouter"
+	default:
+		return ""
+	}
+}
+
 // AgentChoice is one named agent a submitter may choose. It carries no models, keys, or Worker identity.
 type AgentChoice struct {
-	Name  string `json:"name"`
-	Label string `json:"label"`
-	Ready bool   `json:"ready"`
+	ServiceLabel string `json:"service_label,omitempty"`
+	Name         string `json:"name"`
+	Label        string `json:"label"`
+	Ready        bool   `json:"ready"`
 }
 
 // AgentChoices lists the named agents in default order for the request forms.
@@ -391,7 +406,7 @@ func (h *Handler) AgentChoices() []AgentChoice {
 	sortAgentNames(names)
 	choices := make([]AgentChoice, 0, len(names))
 	for _, name := range names {
-		choices = append(choices, AgentChoice{Name: name, Label: statuses[name].Label, Ready: statuses[name].Ready})
+		choices = append(choices, AgentChoice{Name: name, ServiceLabel: statuses[name].ServiceLabel, Label: statuses[name].Label, Ready: statuses[name].Ready})
 	}
 	return choices
 }

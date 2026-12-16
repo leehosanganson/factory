@@ -101,8 +101,8 @@ async function openHandOff(page: Page) {
 
 for (const multiple of [false, true]) {
   test(multiple ? 'hand-off sends the selected agent' : 'hand-off names the only agent', async ({ page }) => {
-    const agents = [{ name: 'codex', label: 'Codex', ready: true }];
-    if (multiple) agents.push({ name: 'pi', label: 'Pi', ready: true });
+    const agents = [{ name: 'codex', label: 'Codex', ready: true, service_label: 'OpenAI' }];
+    if (multiple) agents.push({ name: 'pi', label: 'Pi', ready: true, service_label: 'Anthropic' });
     for (const path of ['**/ui/session', '**/ui/login']) {
       await page.route(path, async route => {
         const response = await route.fetch();
@@ -115,7 +115,12 @@ for (const multiple of [false, true]) {
     await openHandOff(page);
     const form = page.getByRole('form', { name: 'Assign to an agent' });
     if (multiple) {
-      await form.getByLabel('Assign to', { exact: true }).selectOption('codex');
+      const picker = form.getByLabel('Assign to', { exact: true });
+      await expect(form.locator('#hand-off-help')).toContainText('sent to the AI service');
+      await picker.selectOption('pi');
+      await expect(form.locator('#hand-off-help')).toContainText('sent to Anthropic');
+      await picker.selectOption('codex');
+      await expect(form.locator('#hand-off-help')).toContainText('sent to OpenAI');
     } else {
       await expect(form.getByText('Assign to:', { exact: true })).toBeVisible();
       await expect(form.getByText('Codex')).toBeVisible();
@@ -126,6 +131,19 @@ for (const multiple of [false, true]) {
     await expect.poll(() => posted[0]?.body).toEqual({ repository: 'house-plan', task, ...(multiple ? { agent: 'codex' } : {}) });
   });
 }
+
+test('the hand-off names the configured AI service', async ({ page }) => {
+  for (const path of ['**/ui/session', '**/ui/login']) {
+    await page.route(path, async (route) => {
+      const response = await route.fetch();
+      const agents = [{ name: 'codex', label: 'Codex', ready: true, service_label: 'OpenAI' }];
+      await route.fulfill({ response, json: { ...await response.json(), agents } });
+    });
+  }
+  await openPage(page);
+  await openHandOff(page);
+  await expect(page.locator('#hand-off-help')).toContainText('sent to OpenAI');
+});
 
 test('the hand-off form explains what the agent may read and what is sent, and sends one job to this notebook', async ({ page }) => {
   const posted: Posted[] = [];

@@ -750,6 +750,7 @@ func (s *SQLiteStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	}
 	claim := AttemptClaim{Job: snapshot}
 	if attemptAware {
+		claim.Harness = s.config.LocalHarness
 		claim.Attempt = AttemptHandle{JobID: id, Generation: generation, OwnerToken: token}
 	}
 	return claim, nil
