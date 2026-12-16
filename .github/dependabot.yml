@@ -1,28 +1,47 @@
 # Weekly dependency updates. Titles use "build(deps): ..." so they match the
 # pull request format check; each PR still needs a green CI result to merge.
+# Major versions are upgraded deliberately by hand, not by Dependabot. The Go
+# image follows go.mod, and @playwright/test follows the Playwright image that
+# the Makefile and CI pin, so those move together in one hand-made change.
+# The Dependency vulnerabilities CI job still fails on known vulnerable versions.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule: { interval: weekly }
     commit-message: { prefix: build, include: scope }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       go-modules: { patterns: ["*"] }
   - package-ecosystem: npm
     directories: [/frontend, /e2e]
     schedule: { interval: weekly }
     commit-message: { prefix: build, include: scope }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@playwright/test"
     groups:
       npm-packages: { patterns: ["*"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
     commit-message: { prefix: ci, include: scope }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       actions: { patterns: ["*"] }
   - package-ecosystem: docker
     directories: [/, /e2e/fake-github, /examples/sandbox-image]
     schedule: { interval: weekly }
     commit-message: { prefix: build, include: scope }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: golang
+        update-types: ["version-update:semver-minor"]
     groups:
       docker-images: { patterns: ["*"] }
