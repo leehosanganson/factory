@@ -7,7 +7,7 @@ ARG CODEX_VERSION=0.175.0
 ARG OPENCODE_VERSION=1.19.6
 ARG GEMINI_CLI_VERSION=0.73.0
 
-FROM --platform=$BUILDPLATFORM golang:1.26.3-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
@@ -54,7 +54,7 @@ USER 65532:65532
 
 # The per-job sandbox images carry the sandbox helper. A remote worker uses
 # them when its sandbox is enabled; see docs/roadmap/docker-sandbox-execution.md.
-FROM --platform=$BUILDPLATFORM golang:1.26.3-alpine AS sandbox-helper-build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS sandbox-helper-build
 ARG TARGETOS
 ARG TARGETARCH
 WORKDIR /src

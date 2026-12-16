@@ -65,7 +65,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.3'
+          go-version: '1.26.12'
 
       - name: Check Go formatting
         run: test -z "$(find cmd internal -name '*.go' -type f -print0 | xargs -0 gofmt -l)"
@@ -98,7 +98,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.3'
+          go-version: '1.26.12'
 
       - name: Run dashboard browser E2E
         env:
@@ -176,7 +176,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.3'
+          go-version: '1.26.12'
 
       - name: Run PostgreSQL integration tests
         run: make test-postgres-run
@@ -194,7 +194,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26.3'
+          go-version: '1.26.12'
 
       # This job uses the classic image store, whatever the runner's default,
       # and the end-to-end suite uses the containerd store, so the sandbox's
