@@ -141,6 +141,8 @@ test.describe('on a phone', () => {
   });
 
   test('a chosen request shows its answer box over the board, with owner and due date on one line', async ({ page }) => {
+    // The due date must stay in the future, or the review shows it as overdue.
+    await page.clock.setFixedTime('2026-12-15T12:00:00Z');
     await signIn(page);
     await card(page, 'ask-thread').locator('.thread-select').click();
     const answer = review(page).getByRole('button', { name: 'Answer', exact: true });
