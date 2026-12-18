@@ -28,9 +28,9 @@ export function FirstRunCard({ quiet = false }: { quiet?: boolean }) {
     <h2 id="first-run-title">Work on your own website</h2>
     <p className="muted">Factory has only an empty practice project for now. To work on your own code, connect it first.</p>
     <div className="actions">
-      <a className={quiet ? 'secondary' : undefined} href="#harness">Paste a link to a public code project</a>
-      {!cr.gitlab && <a className="secondary" href="#harness">Connect GitHub</a>}
-      <a className="secondary" href="#harness">Use a folder in your projects folder</a>
+      <a className={quiet ? 'secondary' : undefined} href="#settings/code">Paste a link to a public code project</a>
+      {!cr.gitlab && <a className="secondary" href="#github">Connect GitHub</a>}
+      <a className="secondary" href="#settings/code">Use a folder in your projects folder</a>
     </div>
     <p className="muted">A public link works for code on GitLab or another host, and finished work comes back as a download. {cr.gitlab ? gitLabSetup : 'Connect GitHub for private projects and pull requests (proposed changes for review).'} A folder in your projects folder keeps each result as a separate saved copy (a branch) that you can apply or undo.</p>
   </section>;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { jumpTo, reportIntakeNeedsToken, useIntakeStore } from './github-settings';
+import { reportIntakeNeedsToken, useIntakeStore } from './github-settings';
 
 type IntakeSource = { alias: string; repository: string; label: string; enabled: boolean; last_checked_at?: string; last_error: string };
 type GitHubState = { available: boolean; connected: boolean };
@@ -45,8 +45,8 @@ function lastErrorText(code: string): string {
 function problemAction(code: string, repository: string): ReactNode {
   switch (code) {
     case 'issues_forbidden':
-    case 'token_rejected': return <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => jumpTo('github-new-token', 'github-title')}>Fix this in GitHub settings</button></div>;
-    case 'project_disconnected': return <div className="issue-intake-actions"><button type="button" onClick={() => jumpTo('github-repository', 'github-title')}>{`Add ${repository} again`}</button></div>;
+    case 'token_rejected': return <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => { window.location.hash = '#settings/code/github-new-token'; }}>Fix this in GitHub settings</button></div>;
+    case 'project_disconnected': return <div className="issue-intake-actions"><button type="button" onClick={() => { window.location.hash = '#settings/code/github-repository'; }}>{`Add ${repository} again`}</button></div>;
     default: return null;
   }
 }
@@ -61,7 +61,7 @@ function minutesAgo(iso: string, now: number): string {
 }
 
 // IssueIntakeSettings lets the operator start Factory work from labelled GitHub issues, one block per connected project.
-export function IssueIntakeSettings({ csrf }: { csrf: string }) {
+export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monitorOnly: boolean }) {
   const [sources, setSources] = useState<IntakeSource[]>();
   const [github, setGitHub] = useState<GitHubState>();
   const [unavailable, setUnavailable] = useState(false);
@@ -139,10 +139,11 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
 
   const heading = <>
     <p className="eyebrow">Issue intake</p>
-    <h1 id="issue-intake-title">Start work from GitHub issues</h1>
+    <h2 id="issue-intake-title">Start work from GitHub issues</h2>
   </>;
 
-  if (hidden) return null;
+  // Keep the token notice in sync on Code, without rendering the intake form there.
+  if (hidden || monitorOnly) return null;
 
   if (unavailable) {
     return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
@@ -181,10 +182,10 @@ export function IssueIntakeSettings({ csrf }: { csrf: string }) {
       <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </>}
     {!sources && !loadError && <p role="status">Loading issue settings...</p>}
-    {sources && sources.length === 0 && <p className="muted">Add a repository above to start work from its issues.</p>}
+    {sources && sources.length === 0 && <p className="muted">Add a repository in Code settings to start work from its issues.</p>}
     {sources && sources.length > 0 && !connected && <div className="issue-intake-help">
-      <p className="github-field-error" role="alert">Connect GitHub first, using the GitHub card above.</p>
-      <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => jumpTo('github-token', 'github-title')}>Fix this in GitHub settings</button></div>
+      <p className="github-field-error" role="alert">Connect GitHub first, in Code settings.</p>
+      <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => { window.location.hash = '#settings/code/github-token'; }}>Fix this in GitHub settings</button></div>
     </div>}
     {connected && sources?.map((item) => {
       const label = labels[item.alias] ?? item.label;

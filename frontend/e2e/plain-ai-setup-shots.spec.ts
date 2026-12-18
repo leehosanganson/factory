@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -38,7 +38,7 @@ async function open(page: Page, runtime: Runtime, workerModels: { provider: stri
 }
 
 async function openSettings(page: Page) {
-  await visitPage(page, 'Settings');
+  await visitSettings(page, 'ai-model');
   const section = page.getByRole('region', { name: 'AI model settings', exact: true });
   await expect(section.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
   return section;

@@ -1,3 +1,4 @@
+import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -24,7 +25,7 @@ async function signInOperator(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill(operatorPassword);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
-  await page.locator('a[href="#harness"]').first().click();
+  await visitSettings(page, 'teammates');
   await expect(teammateCard(page)).toBeVisible();
 }
 
@@ -94,7 +95,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
   await invited.context.close();
 
   await page.reload();
-  await page.locator('a[href="#harness"]').first().click();
+  await visitSettings(page, 'teammates');
   await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz' }).getByText('Active')).toBeVisible();
   await expect(pendingInvites(page)).toHaveCount(0);
 

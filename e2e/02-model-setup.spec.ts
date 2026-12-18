@@ -4,6 +4,7 @@ import { addDraft, shot, signIn } from "./helpers";
 async function openAiModelSettings(page: Page) {
   await signIn(page);
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
+  await page.locator('a[href="#settings/ai-model"]').click();
 }
 
 // Claude Code offers its tier aliases; Pi lists e2e/pi/models.json; Codex lists

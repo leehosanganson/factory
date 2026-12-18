@@ -1,3 +1,4 @@
+import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -28,11 +29,12 @@ async function signInOperator(page: Page, url: string, operatorPassword: string)
 }
 
 async function openTeammates(page: Page) {
-  await page.locator('a[href="#harness"]').first().click();
+  await visitSettings(page, 'teammates');
   await expect(teammateCard(page)).toBeVisible();
 }
 
 async function addTeammate(page: Page, name: string, username: string) {
+  await page.getByText('Add with a starting password', { exact: true }).click();
   await teammateCard(page).getByLabel('Name', { exact: true }).fill(name);
   await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill(username);
   await teammateCard(page).getByRole('button', { name: 'Add teammate', exact: true }).click();

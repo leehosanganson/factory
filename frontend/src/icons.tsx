@@ -15,6 +15,7 @@ export type PageIcon = keyof typeof pages;
 
 const icons = {
   ...pages,
+  code: 'M8 6l-6 6 6 6 M16 6l6 6-6 6 M14 3l-4 18',
   service: 'M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8z',
   server: 'M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2',
   edit: 'M4 16L17 3l4 4L8 20l-5 1z M14 6l4 4',

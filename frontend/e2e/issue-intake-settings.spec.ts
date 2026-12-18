@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -18,7 +18,7 @@ const shotDir = process.env.INTAKE_UI_SHOT_DIR;
 const viewports = [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const;
 const intakeRegion = (page: Page) => page.getByRole('region', { name: 'Start work from GitHub issues', exact: true });
 const projectSwitch = (region: Locator, repository: string) => region.getByRole('switch', { name: `Start work from issues in ${repository}`, exact: true });
-const openSettings = (page: Page) => visitPage(page, 'Settings');
+const openSettings = (page: Page) => page.evaluate(() => { location.hash = '#settings/issues'; });
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const githubConnected: GitHubStatus = { available: true, connected: true, login: 'octo-user', token_last_four: '1234', projects: [{ alias: 'widgets', repository: 'octo/widgets', base_branch: 'main' }] };
@@ -37,7 +37,9 @@ async function stubIntake(page: Page, answer: { sources: Source[] } | Reply, onS
     const request = route.request();
     if (request.method() === 'PUT' && onSave) {
       const body = JSON.parse(request.postData() || '{}') as { enabled: boolean; label: string };
-      return route.fulfill({ json: onSave(body) });
+      const saved = onSave(body);
+      if ('sources' in answer) answer.sources = answer.sources.map(item => item.alias === saved.alias ? saved : item);
+      return route.fulfill({ json: saved });
     }
     if ('status' in answer) return route.fulfill({ status: answer.status, json: answer.body });
     return route.fulfill({ json: { sources: answer.sources } });
@@ -82,7 +84,7 @@ const states: [string, { sources: Source[] } | Reply, GitHubStatus, boolean | nu
   ['intake-issues-forbidden', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'issues_forbidden' })] }, githubConnected, true, null, 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.'],
   ['intake-token-rejected', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, githubConnected, true, null, 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.'],
   ['intake-rate-limited', { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'rate_limited' })] }, githubConnected, true, 'Last checked 2 minutes ago.', 'GitHub asked Factory to slow down. It will try again later.'],
-  ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, null, null, 'Connect GitHub first, using the GitHub card above.'],
+  ['intake-github-not-connected', { sources: [project({ enabled: false })] }, githubNotConnected, null, null, 'Connect GitHub first, in Code settings.'],
   ['intake-github-not-set-up', { sources: [project({ enabled: false })] }, githubNotSetUp, null, null, notSetUpCopy],
   ['intake-not-available', { status: 503, body: { error: { code: 'durable_store_required', message: 'Issue intake needs the PostgreSQL store.' } } }, githubConnected, null, null, unavailableCopy],
 ];
@@ -151,9 +153,9 @@ test('Connect GitHub first has one control that focuses the token field', { tag:
   await stubIntake(page, { sources: [project({ enabled: false })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
+  await elementShot(page, region, 'intake-github-not-connected');
   await region.getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
   await expect(page.getByLabel('GitHub token', { exact: true })).toBeFocused();
-  await elementShot(page, region, 'intake-github-not-connected');
 });
 
 test('a rejected token has one control that moves to a new-token link in the GitHub card, and no token link in the intake card', { tag: '@core' }, async ({ page }) => {
@@ -181,7 +183,9 @@ test('an intake card with no GitHub routes on this copy is hidden, not left load
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await openSettings(page);
+  await visitPage(page, 'Settings');
+  await expect(page.locator('a[href="#settings/issues"]')).toHaveCount(0);
+  await visitSettings(page, 'code');
   await expect(page.locator('#github-title')).toBeVisible();
   await expect(intakeRegion(page)).toHaveCount(0);
   await expect(page.getByText('Loading issue settings...', { exact: false })).toHaveCount(0);
@@ -193,9 +197,9 @@ test('a repository that was disconnected has a control that focuses the Add repo
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'project_disconnected' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
+  await elementShot(page, region, 'intake-project-disconnected');
   await region.getByRole('button', { name: 'Add octo/widgets again', exact: true }).click();
   await expect(page.getByLabel('Add a repository', { exact: true })).toBeFocused();
-  await elementShot(page, region, 'intake-project-disconnected');
 });
 
 test('a label another copy already watches has a control that focuses the label field', { tag: '@core' }, async ({ page }) => {
@@ -314,13 +318,15 @@ test('each project has its own bordered block, switch and status', { tag: '@core
   await shoot(page, 'intake-two-projects', region);
 });
 
-test('the full Settings page shows the GitHub card above the issue section', { tag: '@core' }, async ({ page }) => {
+test('the GitHub card opens separately from issue intake', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   // The fixture does not proxy the AI model settings read, so the page stubs it, as the GitHub settings screenshots do.
   await page.route('**/ui/api/v1/harness', (route) => route.fulfill({ json: { settings: { revision: 0, validation: 0, provider: '', model: '', status: '', confirmed: false }, worker_online: false, execution_ready: false, worker_models: [] } }));
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2) })] });
   await signInAsOperator(page, fixture);
+  await visitSettings(page, 'code');
+  await expect(intakeRegion(page)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'GitHub connection', exact: true })).toBeVisible();
   if (shotDir) {
     await mkdir(shotDir, { recursive: true });
@@ -362,6 +368,7 @@ test('disconnecting GitHub clears the token notice and makes intake read again',
     return route.fulfill({ json: { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] } });
   });
   await signInAsOperator(page, fixture);
+  await visitSettings(page, 'code');
   const card = page.locator('section.github-settings').first();
   await expect(card.getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
   const before = intakeReads;
@@ -370,7 +377,8 @@ test('disconnecting GitHub clears the token notice and makes intake read again',
   await expect(card.getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toHaveCount(0);
   await expect(page.locator('#github-new-token')).toHaveCount(0);
   await expect.poll(() => intakeReads).toBeGreaterThan(before);
-  await expect(intakeRegion(page).getByText('Connect GitHub first, using the GitHub card above.', { exact: true })).toBeVisible();
+  await visitSettings(page, 'issues');
+  await expect(intakeRegion(page).getByText('Connect GitHub first, in Code settings.', { exact: true })).toBeVisible();
 });
 
 test('turning off the project with the token problem clears the GitHub card notice', { tag: '@core' }, async ({ page }) => {
@@ -378,27 +386,26 @@ test('turning off the project with the token problem clears the GitHub card noti
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] }, (body) => project({ enabled: body.enabled, label: body.label }));
   await signInAsOperator(page, fixture);
+  await visitSettings(page, 'code');
   await expect(page.locator('#github-new-token')).toBeVisible();
+  await visitSettings(page, 'issues');
   await projectSwitch(intakeRegion(page), 'octo/widgets').click();
   await expect(projectSwitch(intakeRegion(page), 'octo/widgets')).not.toBeChecked();
+  await visitSettings(page, 'code');
+  await expect(page.locator('#github-disconnect')).toBeVisible();
   await expect(page.locator('#github-new-token')).toHaveCount(0);
   await expect(page.locator('section.github-settings').first().getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toHaveCount(0);
 });
 
 test('Fix moves to the GitHub heading when the GitHub card cannot load', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
-  // The page's project read comes first and the GitHub card's read second; both fail. The issue section's read
-  // after them succeeds, so only the GitHub card cannot load.
-  let githubReads = 0;
-  await page.route(githubPath, (route) => {
-    githubReads += 1;
-    if (githubReads <= 2) return route.fulfill({ status: 500, json: {} });
-    return route.fulfill({ json: githubConnected });
-  });
+  await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] });
   await signInAsOperator(page, fixture);
-  await expect(page.getByRole('alert').filter({ hasText: 'Factory could not load your GitHub settings.' })).toBeVisible();
+  await expect(intakeRegion(page).getByRole('button', { name: 'Fix this in GitHub settings', exact: true })).toBeVisible();
+  await page.route(githubPath, route => route.fulfill({ status: 500, json: {} }));
   await intakeRegion(page).getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Factory could not load your GitHub settings.' })).toBeVisible();
   await expect(page.locator('#github-title')).toBeFocused();
 });
 
@@ -412,6 +419,7 @@ test('a disconnect that fails keeps the token notice and its new-token link', { 
   });
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'token_rejected' })] });
   await signInAsOperator(page, fixture);
+  await visitSettings(page, 'code');
   const card = page.locator('section.github-settings').first();
   await page.locator('#github-disconnect').click();
   await page.getByRole('button', { name: 'Yes, disconnect GitHub', exact: true }).click();
@@ -444,6 +452,7 @@ test('after GitHub is reconnected, the token notice does not come back', { tag: 
     return route.fulfill({ json: { sources: [project({ last_checked_at: minutesAgo(2), last_error: reconnected ? '' : 'token_rejected' })] } });
   });
   await signInAsOperator(page, fixture);
+  await visitSettings(page, 'code');
   const card = page.locator('section.github-settings').first();
   await expect(card.getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
   await page.locator('#github-disconnect').click();

@@ -1,3 +1,4 @@
+import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
@@ -63,7 +64,8 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   // The admin adds a teammate, who chooses their own password.
   await signInWithPassword(page, url, 'operator', operatorPassword);
   await expect(signOut(page)).toBeVisible();
-  await page.locator('a[href="#harness"]').first().click();
+  await visitSettings(page, 'teammates');
+  await page.getByText('Add with a starting password', { exact: true }).click();
   await teammateCard(page).getByLabel('Name', { exact: true }).fill('Sasha Okafor');
   await teammateCard(page).getByLabel('Username to sign in with', { exact: true }).fill('sasha');
   await teammateCard(page).getByRole('button', { name: 'Add teammate', exact: true }).click();
@@ -171,7 +173,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   // The admin resets the teammate's two-step sign-in after a confirm step.
   await signInWithPassword(page, url, 'operator', operatorPassword);
   await expect(signOut(page)).toBeVisible();
-  await page.locator('a[href="#harness"]').first().click();
+  await visitSettings(page, 'teammates');
   const row = teammateCard(page).locator('li', { hasText: 'Sasha Okafor' });
   await expect(row.getByText('Two-step sign-in on', { exact: true })).toBeVisible();
   await row.getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();

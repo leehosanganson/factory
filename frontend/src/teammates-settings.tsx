@@ -216,7 +216,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
 
   const heading = <>
     <p className="eyebrow">Teammates</p>
-    <h1 id="teammates-title">Teammate accounts</h1>
+    <h2 id="teammates-title">Teammate accounts</h2>
   </>;
 
   return <section className="panel narrow github-settings teammates-settings" aria-labelledby="teammates-title">
@@ -236,7 +236,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
       <div className="teammates-password"><code>{issued.password}</code><button type="button" className="secondary" onClick={() => copy(issued.password, 'password')}>{copied ? 'Copied' : 'Copy'}</button></div>
       <p className="teammates-copy-now"><strong>Copy it now. It won't be shown again.</strong></p>
       <p className="teammates-pass-on">Pass this on privately, in person or in a message only {issued.name} will read. {issued.name} must choose a new password at first sign-in. When you select Done, the password is gone from this page.</p>
-      <div className="actions"><button type="button" onClick={() => { setIssued(null); setCopied(false); focusAfterRender('name'); }}>Done, I have passed it on</button></div>
+      <div className="actions"><button type="button" onClick={() => { setIssued(null); setCopied(false); focusAfterRender(issued.kind === 'reset' && invites !== null ? 'invite-name' : 'name'); }}>Done, I have passed it on</button></div>
     </section>}
 
     {link && <section className="teammates-issued teammates-link" role="region" tabIndex={-1} ref={at('link')} aria-labelledby="teammates-link-title">
@@ -334,16 +334,18 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
     </>}
     </div>}
 
-    <form className="github-form teammates-form" onSubmit={add} noValidate>
-      <h2 className="github-subheading">{invites === null ? 'Add a teammate' : 'Add with a starting password'}</h2>
-      {invites !== null && <p className="muted">Or create the account yourself and pass on a starting password. The teammate chooses their own password at first sign-in.</p>}
-      <label htmlFor="teammate-name">Name</label>
-      <input id="teammate-name" ref={at('name')} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''}/>
-      <label htmlFor="teammate-username">Username to sign in with</label>
-      <input id="teammate-username" ref={at('username')} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} maxLength={200} readOnly={busy !== ''} aria-describedby="teammate-username-hint"/>
-      <p className="muted" id="teammate-username-hint">Letters, numbers, dashes or underscores, starting with a letter or number. Up to 64 characters.</p>
-      {formError && <p className="github-field-error" role="alert">{formError}</p>}
-      <div className="actions"><button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add teammate'}</button></div>
-    </form>
+    <details className="starting-password" open={invites === null}>
+      <summary>{invites === null ? 'Add a teammate' : 'Add with a starting password'}</summary>
+      <form className="github-form teammates-form" onSubmit={add} noValidate>
+        {invites !== null && <p className="muted">Or create the account yourself and pass on a starting password. The teammate chooses their own password at first sign-in.</p>}
+        <label htmlFor="teammate-name">Name</label>
+        <input id="teammate-name" ref={at('name')} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''}/>
+        <label htmlFor="teammate-username">Username to sign in with</label>
+        <input id="teammate-username" ref={at('username')} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} maxLength={200} readOnly={busy !== ''} aria-describedby="teammate-username-hint"/>
+        <p className="muted" id="teammate-username-hint">Letters, numbers, dashes or underscores, starting with a letter or number. Up to 64 characters.</p>
+        {formError && <p className="github-field-error" role="alert">{formError}</p>}
+        <div className="actions"><button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add teammate'}</button></div>
+      </form>
+    </details>
   </section>;
 }

@@ -6,3 +6,8 @@ export async function visitPage(page: Page, name: string) {
   }
   await page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name, exact: true }).click();
 }
+
+export async function visitSettings(page: Page, section: 'ai-model' | 'code' | 'teammates' | 'checks' | 'issues') {
+  await visitPage(page, 'Settings');
+  await page.locator(`.settings-list a[href="#settings/${section}"]`).click();
+}

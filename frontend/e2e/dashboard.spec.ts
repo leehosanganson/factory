@@ -1,11 +1,10 @@
+import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { visitPage } from './navigation.js';
 import type { Runtime } from './runtime.js';
 
-// The AI model settings link is found by its target so the test does not depend on the nav label.
-const openAiModelSettings = (page: Page) => page.locator('a[href="#harness"]').first().click();
+const openAiModelSettings = (page: Page) => visitSettings(page, 'ai-model');
 const sourceEditTask = 'Change RELEASE_LABEL in release.py from draft to ready.';
 const operatorReply = 'Fixture reply: the operator Thread reply is shown for the owned Job.';
 
@@ -119,6 +118,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await expect(queueJob).toHaveAccessibleDescription(/AI model setup is not finished, so this request cannot be sent yet/);
   await expect(page.locator('#task')).toHaveValue('Keep this draft');
   await page.getByRole('link', { name: 'Open AI model settings' }).first().click();
+  await expect(page).toHaveURL(/#settings\/ai-model$/);
   await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
 });
 
@@ -1029,7 +1029,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await expect(page.locator('.notice')).toContainText('Request sent.');
   await expect(page.locator('.notice')).toHaveClass(/success/);
   await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(9, 116, 82)');
-  await expect(page.locator('a[href="#harness"]').first()).toHaveCSS('color', 'rgb(57, 67, 82)');
+  await expect(page.locator('a[href="#settings"]').first()).toHaveCSS('color', 'rgb(57, 67, 82)');
   const jobID = (await (await admission).json() as { job: { id: string } }).job.id;
   expect(jobID).toBeTruthy();
   const jobLink = page.locator(`.job-link[title="${jobID}"]`);

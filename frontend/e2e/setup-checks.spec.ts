@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -58,9 +58,9 @@ async function mockLinks(page: Page) {
 }
 
 // openSettings opens the Settings page, where the link, folder and AI model cards live.
-async function openSettings(page: Page) {
-  await visitPage(page, 'Settings');
-  await expect(page.getByRole("heading", { name: "AI model settings", exact: true })).toBeVisible();
+async function openSettings(page: Page, section: 'ai-model' | 'code' = 'code') {
+  await visitSettings(page, section);
+  await expect(page.getByRole("heading", { name: section === 'code' ? "GitHub connection" : "AI model settings", exact: true })).toBeVisible();
 }
 
 async function addLink(page: Page) {
@@ -137,7 +137,7 @@ test('creating an empty project offers the check choice before its first request
 test('the main screens use plain words for Factory\'s helper', async ({ page }, testInfo) => {
   const runtime = await fixture(testInfo);
   await signIn(page, runtime);
-  await openSettings(page);
+  await openSettings(page, 'ai-model');
   await expect(page.getByText(helperSentence, { exact: false }).first()).toBeVisible();
   const settings = page.locator('section', { has: page.getByRole('heading', { name: 'AI model settings', exact: true }) });
   await expect(settings).not.toContainText('Worker');

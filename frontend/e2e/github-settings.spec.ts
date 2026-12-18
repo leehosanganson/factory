@@ -1,12 +1,11 @@
-import { visitPage } from './navigation.js';
+import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Runtime } from './runtime.js';
 
-// The Settings link is found by its target so the test does not depend on the nav label.
-const openSettings = (page: Page) => visitPage(page, 'Settings');
+const openSettings = (page: Page) => visitSettings(page, 'code');
 const githubPath = /\/ui\/api\/v1\/github(\/.*)?$/;
 const secret = 'github_pat_TEST_ONLY_SECRET_0001';
 // The exact link the card should produce; the page must match it, parameter by parameter.
@@ -65,6 +64,7 @@ async function signInAsOperator(page: Page, fixture: Runtime) {
 test('the operator sees the GitHub section on Settings', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await signInAsOperator(page, fixture);
+  await visitSettings(page, 'ai-model');
   await expect(aiRegion(page).getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
 });
 
@@ -74,7 +74,7 @@ test('a submitter does not see the GitHub section', { tag: '@core' }, async ({ p
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await expect(page.locator('a[href="#harness"]')).toHaveCount(0);
+  await expect(page.locator('a[href="#settings"]')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'GitHub connection', exact: true })).toHaveCount(0);
 });
 
@@ -155,12 +155,13 @@ test('connected: repositories can be added, and removal and disconnect ask first
   await expect(page.getByText('A repository is the GitHub folder that holds a project\'s files.', { exact: false })).toBeVisible();
   const remove = page.getByRole('button', { name: 'Remove octo/widgets', exact: true });
   const disconnect = page.getByRole('button', { name: 'Disconnect', exact: true });
-  // Plain buttons with at least a 44px tap height, and clear space between the cards.
+  // Plain buttons with at least a 44px tap height, and clear space below the back link.
   expect((await disconnect.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   expect((await remove.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
-  const aiBox = await aiRegion(page).boundingBox();
+  await expect(aiRegion(page)).toHaveCount(0);
+  const backBox = await page.getByRole('link', { name: 'Back to Settings' }).boundingBox();
   const githubBox = await githubRegion(page).boundingBox();
-  expect((githubBox?.y ?? 0) - ((aiBox?.y ?? 0) + (aiBox?.height ?? 0))).toBeGreaterThanOrEqual(16);
+  expect((githubBox?.y ?? 0) - ((backBox?.y ?? 0) + (backBox?.height ?? 0))).toBeGreaterThanOrEqual(16);
 
   // Disconnect asks first, and keeping the connection sends no request.
   await disconnect.click();
@@ -429,8 +430,10 @@ test('screenshots of the GitHub states for review', async ({ page }) => {
   for (const [label, viewport] of viewports) {
     await page.setViewportSize(viewport);
     await signInAsOperator(page, fixture);
+    await visitSettings(page, 'issues');
     await intakeRegion(page).scrollIntoViewIfNeeded();
     await shot(label, 'issue-intake');
+    await openSettings(page);
 
     await page.getByLabel('GitHub token', { exact: true }).fill('github_pat_example');
     await githubRegion(page).scrollIntoViewIfNeeded();
@@ -471,6 +474,7 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await page.route(githubPath, (route) => route.fulfill({ json: connected }));
   await page.route(intakePath, (route) => route.fulfill({ json: { sources: [{ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: true, last_checked_at: checked, last_error: 'issues_forbidden' }] } }));
   await signInAsOperator(page, fixture);
+  await visitSettings(page, 'issues');
   const region = intakeRegion(page);
   await expect(region.getByRole('heading', { name: 'Start work from GitHub issues', exact: true })).toBeVisible();
   await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
@@ -490,6 +494,7 @@ test('issue intake explains a label already owned by another process, and leaves
     return route.fulfill({ json: { sources: [{ alias: 'widgets', repository: 'octo/widgets', label: 'factory', enabled: false, last_error: '' }] } });
   });
   await signInAsOperator(page, fixture);
+  await visitSettings(page, 'issues');
   const region = intakeRegion(page);
   const toggle = region.getByRole('switch', { name: 'Start work from issues in octo/widgets' });
   await toggle.click();

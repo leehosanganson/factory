@@ -1,3 +1,4 @@
+import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -112,7 +113,7 @@ test('a website check that passed says so in plain words', async ({ page }, test
 
 test('cancelling a settings change closes the form and returns focus to its button', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } });
-  await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('link', { name: 'Settings', exact: true })).first().click();
+  await visitSettings(page, 'checks');
   const change = page.getByRole('button', { name: 'Change how Factory checks fixture', exact: true });
   await change.click();
   await expect(page.getByRole('radio', { name: /Automatic/ })).toBeVisible();
@@ -124,8 +125,8 @@ test('cancelling a settings change closes the form and returns focus to its butt
 });
 
 test('a current choice that cannot be read in Settings says so, and Try again reads it', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 1);
-  await page.getByRole('button', { name: 'Settings', exact: true }).or(page.getByRole('link', { name: 'Settings', exact: true })).first().click();
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 2);
+  await visitSettings(page, 'checks');
   const notice = page.getByRole('status').filter({ hasText: 'Factory could not read the current choice.' });
   await expect(notice).toBeVisible();
   await notice.getByRole('button', { name: 'Try again', exact: true }).click();
