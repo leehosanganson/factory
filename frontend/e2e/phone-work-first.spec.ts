@@ -73,8 +73,43 @@ async function expectNoSidewaysScroll(page: Page) {
 const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
 
+async function swipe(target: Locator, dx: number, dy = 0) {
+  await target.scrollIntoViewIfNeeded();
+  const box = (await target.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const mouse = target.page().mouse;
+  await mouse.move(x, y);
+  await mouse.down();
+  await mouse.move(x + dx, y + dy, { steps: 5 });
+  await mouse.up();
+}
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  test('horizontal swipes reveal or open, outside taps dismiss, the handle closes or expands', async ({ page }) => {
+    await signIn(page);
+    const request = card(page, 'ask-thread');
+    const answer = request.getByRole('button', { name: 'Answer' });
+    await expect(request).toHaveCSS('touch-action', 'pan-y');
+    await expect(answer).toBeHidden();
+    await swipe(request, -90);
+    await expect(answer).toBeVisible();
+    await expect(review(page)).toHaveCount(0);
+    await page.getByRole('heading', { name: 'Needs you' }).click();
+    await expect(answer).toBeHidden();
+    await swipe(request, -90);
+    await answer.click();
+    await expect(review(page).getByLabel('Your answer')).toBeFocused();
+    await swipe(review(page).locator('.peek-handle'), 0, 100);
+    await expect(review(page)).toHaveCount(0);
+    await swipe(request, 90);
+    await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
+    await swipe(review(page).locator('.peek-handle'), 0, -24);
+    await expect(page.getByRole('region', { name: 'Request review' })).toBeVisible();
+    await expect(page.locator('.ticket-board')).toHaveCount(0);
+  });
 
   test('the board shows its lanes early, with the filters folded and the empty review hidden', async ({ page }) => {
     await signIn(page);
@@ -151,6 +186,7 @@ test.describe('on a phone', () => {
     await expect(peek).toHaveCSS('top', '0px');
     await expect(peek.getByRole('region', { name: 'Request review' })).toHaveCount(0);
     expect(await peek.evaluate(el => [el.clientWidth, el.scrollWidth])).toEqual([390, 390]);
+    await review(page).getByText('Request details', { exact: true }).click();
     await expect(review(page).getByText('Owner: No owner yet · Due date: Wed 16 Dec', { exact: true })).toBeVisible();
     await expect(review(page).getByLabel('Change owner')).toBeHidden();
     await expectNoSidewaysScroll(page);
@@ -180,6 +216,10 @@ test.describe('on a 360px phone', () => {
 
     await card(page, 'ask-thread').locator('.thread-select').focus();
     expect(await laneOf(page)).toBe('attention');
+    for (const name of ['Answer', 'Set owner', 'Set due date']) {
+      await page.keyboard.press('Tab');
+      await expect(card(page, 'ask-thread').getByRole('button', { name })).toBeFocused();
+    }
     await page.keyboard.press('Tab');
     expect(await laneOf(page)).toBe('work');
     await expectNoSidewaysScroll(page);
@@ -260,6 +300,31 @@ test('a late response cannot replace the next card’s review', async ({ page })
 test.describe('on a desktop', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
+  test('hover and keyboard actions open the corresponding form without submitting', async ({ page }) => {
+    await signIn(page);
+    const request = card(page, 'run-thread');
+    const tray = request.getByRole('group', { name: 'Request actions' });
+    await expect(tray).toBeHidden();
+    await request.hover();
+    await expect(tray).toBeVisible();
+    await tray.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect(review(page).getByRole('group', { name: 'Confirm stop' })).toBeFocused();
+    await review(page).getByRole('button', { name: 'Keep going' }).click();
+    await page.mouse.move(0, 0);
+    await page.keyboard.press('Escape');
+    await expect(request.locator('.thread-select')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(tray.getByRole('button', { name: 'Send back' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(review(page).getByLabel('Follow-up task')).toBeFocused();
+    for (const [name, label] of [['Set owner', 'Change owner'], ['Set due date', 'Due date']]) {
+      await page.keyboard.press('Escape');
+      await request.hover();
+      await tray.getByRole('button', { name }).click();
+      await expect(review(page).getByLabel(label, { exact: true })).toBeFocused();
+    }
+  });
+
   test('the highlighted card stays visible when the board narrows', async ({ page }) => {
     await signIn(page);
     const selected = card(page, 'done-thread');
@@ -294,6 +359,7 @@ test.describe('on a desktop', () => {
     expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'done']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
+    await review(page).getByText('Request details', { exact: true }).click();
     await expect(review(page).getByText('Change owner or due date', { exact: true })).toBeVisible();
     await review(page).getByText('Change owner or due date', { exact: true }).click();
     await expect(review(page).getByLabel('Change owner')).toBeVisible();

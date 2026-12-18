@@ -939,6 +939,8 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     const controls = peek.getByRole('button', { name: 'Send back', exact: true });
     await expect(controls).toBeVisible();
     const complete = peek.getByRole('button', { name: 'Close request' });
+    await peek.getByLabel('More actions', { exact: true }).click();
+    page.once('dialog', dialog => dialog.accept());
     await complete.click();
     const completion = await completionRequest.request;
     await selection.press('Enter');

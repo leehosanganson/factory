@@ -100,8 +100,13 @@ test.describe('pull request state on results', () => {
       await expect(decision.locator('.outcome-sentence')).toHaveText(sentence);
       await expect(decision.getByRole('link', { name: link, exact: true })).toHaveAttribute('href', prLink);
       const help = 'Closes this request in Factory. It does not approve or merge the pull request.';
-      await expect(decision.getByRole('button', { name: 'Close request', exact: true })).toHaveAttribute('title', help);
-      await expect(decision.getByText(help)).toBeVisible();
+      const close = decision.getByRole('button', { name: 'Close request', exact: true });
+      await expect(close).toBeHidden();
+      await decision.getByLabel('More actions').click();
+      page.once('dialog', async dialog => { expect(dialog.message()).toBe(help); await dialog.dismiss(); });
+      await close.click();
+      await decision.getByLabel('More actions').click();
+      await expect(decision.getByText(help)).toHaveCount(0);
       if (state === 'merged') {
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme });
@@ -172,17 +177,37 @@ test.describe('pull request state on results', () => {
     await signIn(page, submitterToken);
     const lane = page.locator('section[data-lane="done"]');
     const card = (id: string) => lane.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
+    await card('card-pr').hover();
     const link = card('card-pr').getByRole('link', { name: 'Pull request #3', exact: true });
     await expect(link).toHaveAttribute('href', prLink);
     await expect(link).toHaveAttribute('target', '_blank');
     await expect(link).toHaveAttribute('rel', 'noreferrer noopener');
-    await expect(card('card-zip').getByText('Ready to download', { exact: true })).toBeVisible();
+    await expect(card('card-zip').getByRole('img', { name: 'Ready to download' })).toBeVisible();
     await expect(card('card-zip').getByRole('link')).toHaveCount(0);
-    await expect(card('card-folder').getByText('Saved in your projects folder', { exact: true })).toBeVisible();
+    await expect(card('card-folder').getByRole('img', { name: 'Saved in your projects folder' })).toBeVisible();
     await expect(card('card-unsafe').getByRole('link')).toHaveCount(0);
     await expect(card('card-none')).toBeVisible();
     await expect(card('card-none').getByRole('link')).toHaveCount(0);
     await expect(card('card-none').locator('.ticket-delivery')).toHaveCount(0);
+  });
+
+  test('on a phone, a long URL wraps under a single row of review actions', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { url, token } = await fixture();
+    const reply = 'https://example.org/' + 'preview'.repeat(50);
+    await mockRequest(page, 'wide', [job('with-pr', { pull_request: { url: prLink, number: 3 }, download: true, reply })], false);
+    await page.goto(url);
+    await signIn(page, token);
+    await page.locator('[data-thread-id="wide"]').click();
+    const sheet = page.getByRole('dialog', { name: 'Request review' });
+    await expect(sheet.locator('.task-reply')).toContainText(reply);
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const centers = await sheet.locator('.decision-actions > *').evaluateAll(items => items.map(item => {
+      const rect = item.getBoundingClientRect();
+      return Math.round(rect.y + rect.height / 2);
+    }));
+    expect(centers).toHaveLength(4);
+    expect(new Set(centers).size).toBe(1);
   });
 
   test('on a 360px phone the card pull request link is tall enough to tap', async ({ page }) => {
@@ -193,6 +218,7 @@ test.describe('pull request state on results', () => {
     ] } }));
     await page.goto(url);
     await signIn(page, submitterToken);
+    await page.locator('[data-thread-id="card-pr"]').focus();
     const link = page.locator('section[data-lane="done"]').getByRole('link', { name: 'Pull request #3', exact: true });
     await expect(link).toBeVisible();
     expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);

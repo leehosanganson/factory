@@ -1,8 +1,8 @@
-import { Fragment, useId, useRef, useState, type FormEvent, type Ref } from 'react';
+import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
 import { TrustLine, type RunDetails } from './trust-line';
-import { AgentChip, updatedAgo, threadLabel, threadLane, statusWords, type Thread } from './thread-card';
+import { AgentChip, updatedAgo, threadLabel, threadLane, statusWords, type CardAction, type Thread } from './thread-card';
 import { submittedLanes } from './thread-board';
 import { ThreadOwnerControl, ownerLabel, type Person, type OwnerFields } from './thread-owner';
 import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
@@ -598,7 +598,7 @@ function WebsiteSteps() {
   );
 }
 // AnswerBox shows the question the agent asked and sends the answer as a normal follow-up. The box clears only after the follow-up is accepted.
-function AnswerBox({ question, busy, send }: { question: string; busy: boolean; send: (text: string) => Promise<boolean> }) {
+function AnswerBox({ agent, question, busy, send }: { agent: string; question: string; busy: boolean; send: (text: string) => Promise<boolean> }) {
   const [text, setText] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -607,13 +607,12 @@ function AnswerBox({ question, busy, send }: { question: string; busy: boolean; 
   }
   return (
     <section className="answer-request" aria-labelledby="answer-request-title">
-      <h3 id="answer-request-title">The agent asked you:</h3>
+      <h3 id="answer-request-title"><AgentChip name={agent}/> asks</h3>
       <p className="answer-question">{question}</p>
       <form className="answer-form" onSubmit={submit}>
-        <label htmlFor="answer-request-text">Your answer</label>
+        <label className="visually-hidden" htmlFor="answer-request-text">Your answer</label>
         <textarea
           id="answer-request-text"
-          placeholder="Write an answer to send it."
           rows={3}
           maxLength={262144}
           required
@@ -713,6 +712,19 @@ export function outcomeSentence(thread: Thread, job: Job | undefined, provider?:
   return thread.status === 'done' ? 'Finished.' : 'This request needs attention.';
 }
 
+// Open only the form still offered after loading the request. Never activate a confirmation.
+export function focusCardAction(heading: HTMLElement, action: CardAction) {
+  const review = heading.closest('.thread-result');
+  if (!review) return;
+  if (action === 'followup') review.querySelector<HTMLButtonElement>('[data-open-followup][aria-expanded="false"]')?.click();
+  if (action === 'stop') review.querySelector<HTMLButtonElement>('[data-open-stop]')?.click();
+  if (action === 'owner' || action === 'due') {
+    review.querySelectorAll<HTMLDetailsElement>('.answer-options, .thread-meta-fold').forEach(details => { details.open = true; });
+  }
+  const target = { answer: '#answer-request-text', owner: '#thread-owner-select', due: '#thread-due-input', followup: '#thread-append-task', stop: '.stop-confirm' };
+  requestAnimationFrame(() => review.querySelector<HTMLElement>(target[action])?.focus());
+}
+
 export function RequestReview(props: ReviewProps) {
   const { thread, threadJobs, threadReadOnly, session, people, threadGoal, threadHeading, applyOwner, applyDueDate } = props;
   const threadRepository = threadReadOnly
@@ -724,6 +736,7 @@ export function RequestReview(props: ReviewProps) {
   const lane = threadLane(thread);
   const failed = thread.outcome === 'failed' || latest?.status === 'failed';
   const stopped = thread.outcome === 'stopped' || latest?.status === 'canceled';
+  const laneInfo = submittedLanes.find((item) => item.id === lane);
   const status = failed
     ? statusWords('failed')
     : stopped
@@ -732,37 +745,11 @@ export function RequestReview(props: ReviewProps) {
         ? 'Did not finish'
         : latest?.stopping
           ? 'Stopping'
-          : submittedLanes.find((item) => item.id === lane)?.title;
+          : laneInfo?.title;
   const agent = !threadReadOnly && (latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent));
   const working = latest?.status === 'running' && !latest.stopping && !latest.interrupted;
-  return (
-    <div className="thread-result" aria-live="polite">
-      <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
-        {threadLabel(thread)}
-      </h2>
-      <div className="request-context">
-        <p className={`status ${failed ? 'failed' : stopped ? 'stopped' : latest?.stopping ? 'stopping' : lane}`}>{status}</p>
-        {threadRepository && (
-          <span>
-            {isNotebookRepository(threadRepository) || (!threadReadOnly && latest && isNotebookJob(latest))
-              ? 'Notebook: ' + threadRepository
-              : 'Project: ' + repositoryLabel(threadRepository, session.folder_projects ?? [])}
-          </span>
-        )}
-        {agent && working && (
-          <span className="agent-byline">
-            <AgentChip name={agent}/> is working on this
-          </span>
-        )}
-        {threadGoal && (
-          <span>
-            Goal:{' '}
-            <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>
-              {threadGoal.name}
-            </a>
-          </span>
-        )}
-      </div>
+  const answering = !threadReadOnly && !!latest?.awaiting_answer && !thread.completed_at && session.role === 'submitter';
+  const metadata = <>
       <p className="thread-meta-line">
         Owner: {ownerLabel(thread)}
         {' · '}
@@ -796,12 +783,41 @@ export function RequestReview(props: ReviewProps) {
           showLabel={false}
         />
       </details>
-      {threadReadOnly ? <TeammateJobs jobs={threadJobs} /> : <OwnerReview {...props} threadRepository={threadRepository} />}
+  </>;
+  return (
+    <div className="thread-result" aria-live="polite">
+      <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
+        {threadLabel(thread)}
+      </h2>
+      <div className="request-context">
+        <p className={`status ${failed ? 'failed' : stopped ? 'stopped' : latest?.stopping ? 'stopping' : lane}`}><Icon name={failed ? 'failed' : stopped || latest?.stopping ? 'stop' : laneInfo?.icon ?? 'clock'}/>{status}</p>
+        {threadRepository && (
+          <span>
+            {isNotebookRepository(threadRepository) || (!threadReadOnly && latest && isNotebookJob(latest))
+              ? 'Notebook: ' + threadRepository
+              : 'Project: ' + repositoryLabel(threadRepository, session.folder_projects ?? [])}
+          </span>
+        )}
+        {agent && working && (
+          <span className="agent-byline">
+            <AgentChip name={agent}/> is working on this
+          </span>
+        )}
+        {threadGoal && (
+          <span>
+            Goal:{' '}
+            <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>
+              {threadGoal.name}
+            </a>
+          </span>
+        )}
+      </div>
+      {threadReadOnly ? <>{metadata}<TeammateJobs jobs={threadJobs} /></> : <OwnerReview {...props} threadRepository={threadRepository} answering={answering} details={metadata} />}
     </div>
   );
 }
 
-type OwnerProps = ReviewProps & { threadRepository: string };
+type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean; details: ReactNode };
 function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const {
     thread,
@@ -832,9 +848,9 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const step = job?.status === 'running' && !job.stopping && !job.interrupted && job.recorded_progress;
   return (
     <section className="decision-block" aria-label="Outcome and next action">
-      <p className="outcome-sentence" role="status">
+      {!review.answering && <p className="outcome-sentence" role="status">
         {outcomeSentence(thread, job, session.provider)}
-      </p>
+      </p>}
       {thread.id === firstRequestID && thread.status === 'in_progress' && (
         <p className="notice success" role="status">
           Sent. Factory will start shortly; progress shows here.
@@ -861,6 +877,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           {job.awaiting_answer && pendingAnswer && session.role === 'submitter' && (
             <AnswerBox
               key={'answer-' + job.id}
+              agent={job.agent || threadAgentLabel(session.agents, thread, job.agent_name || thread.agent || job.requested_agent) || 'Agent'}
               question={job.awaiting_answer.question}
               busy={threadPending}
               send={(text) =>
@@ -872,7 +889,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           {job.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
         </>
       )}
-      <div className="decision-actions">
+      <div className="decision-actions" data-finished={job?.status === 'succeeded'}>
         {canStartAgain && (
           <StartAgain
             key={job.id}
@@ -882,17 +899,17 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
         )}
         {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer} />}
         {!thread.completed_at && !pendingAnswer && (
-          <button type="button" className="secondary" aria-expanded={open} disabled={threadStopping} onClick={() => setOpen(!open)}>
-            <Icon name="reply" />Send back
-          </button>
+          <IconButton data-open-followup icon="reply" title="Send back" label="Send back" aria-expanded={open} disabled={threadStopping} onClick={() => setOpen(!open)}/>
         )}
         {canClose && (
-          <button type="button" className="secondary" title={closeHelp} disabled={threadPending} onClick={() => void completeThread()}>
-            Close request
-          </button>
+          <details className="close-options">
+            <summary className="icon-action" aria-label="More actions" title="More actions"><Icon name="more"/></summary>
+            <button type="button" className="secondary" disabled={threadPending} onClick={() => { if (window.confirm(closeHelp)) void completeThread(); }}>
+              Close request
+            </button>
+          </details>
         )}
       </div>
-      {canClose && job?.pull_request && <p className="muted">{closeHelp}</p>}
       {threadStopping && !open && <p className="muted">You can send new instructions once the request has stopped.</p>}
       {open && !thread.completed_at && !pendingAnswer && (
         <form key={`${thread.id}/${threadRepository}/${threadAgent}`} className="thread-form" onSubmit={appendThread}>
@@ -1062,12 +1079,9 @@ function OwnerReview(review: OwnerProps) {
       !!job?.awaiting_answer ||
       (job && !job.interrupted && (job.status === 'running' || job.status === 'queued')));
   const folderNames = session.folder_projects ?? [];
-  return (
-    <>
-      <article className="thread-job current-attempt" data-status={job?.status}>
-        <Decision review={review} job={job} />
-        {job && <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />}
-      </article>
+  const options = <>
+      {review.details}
+      {review.answering && job && <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />}
       {threadJobs.length > 1 && (
         <details className="earlier-attempts">
           <summary>Earlier attempts</summary>
@@ -1147,6 +1161,14 @@ function OwnerReview(review: OwnerProps) {
           </div>
         ))}
       </details>
+  </>;
+  return (
+    <>
+      <article className="thread-job current-attempt" data-status={job?.status}>
+        <Decision review={review} job={job} />
+        {!review.answering && job && <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />}
+      </article>
+      <details className="answer-options"><summary>Request details</summary>{options}</details>
     </>
   );
 }

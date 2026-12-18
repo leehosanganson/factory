@@ -82,7 +82,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(everyone).toHaveCSS('background-color', 'rgb(16, 77, 163)');
       const card = page.locator(`[data-thread-id="${otherThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(card).toHaveAccessibleName("Teammate's request");
-      await expect(card.getByText('fixture', { exact: true })).toBeVisible();
+      await expect(card.getByText('fixture', { exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
       await await shot(page, scope, testInfo.outputPath(`switch-everyone-${name}.png`));
       await await shot(page, card, testInfo.outputPath(`teammate-card-${name}.png`));
@@ -98,11 +98,11 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(page.getByText('send a follow-up', { exact: false })).toHaveCount(0);
       const waitingCard = page.locator(`[data-thread-id="${waitingThreadID}"]`).locator('xpath=ancestor::article[1]');
       await expect(waitingCard.locator('.ticket-open')).toHaveText(waitingThread.title);
-      await expect(waitingCard.locator('.ticket-owner')).toContainText('Carol Chen');
+      await expect(waitingCard.locator('.ticket-owner')).toHaveAccessibleName('Carol Chen');
       const progress = waitingCard.locator('.ticket-progress');
       await expect(progress.locator('.ticket-state')).toHaveText('Working');
       await expect(progress.getByRole('img', { name: 'Claude Code' })).toBeVisible();
-      await expect(progress.locator('.agent-name')).toBeVisible();
+      await expect(progress.locator('.agent-face')).toBeVisible();
       const label = waitingCard.locator('.ticket-label');
       expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 40)).toBe(true);
       await expect(waitingCard.getByText('Needs your answer', { exact: false })).toHaveCount(0);

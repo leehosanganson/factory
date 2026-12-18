@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { IconButton, IconLink } from './icons';
 
 export function RequestPeek({ id, close, children }: { id: string; close: () => void; children: ReactNode }) {
+  const drag = useRef<{ id: number; y: number } | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     panel.current?.focus({ preventScroll: true });
@@ -17,6 +18,20 @@ export function RequestPeek({ id, close, children }: { id: string; close: () => 
         close();
       }}>
       <header className="peek-actions">
+        <span className="peek-handle" aria-hidden="true"
+          onPointerDown={event => {
+            drag.current = { id: event.pointerId, y: event.clientY };
+            if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerCancel={() => { drag.current = null; }}
+          onPointerUp={event => {
+            const from = drag.current;
+            drag.current = null;
+            if (!from || from.id !== event.pointerId) return;
+            const distance = event.clientY - from.y;
+            if (distance >= 60) close();
+            if (distance <= -16) window.location.hash = '#request/' + encodeURIComponent(id) + '/page';
+          }}/>
         <IconLink icon="expand" label="Open full page" href={`#request/${encodeURIComponent(id)}/page`} />
         <IconButton icon="close" label="Close" onClick={close} />
       </header>

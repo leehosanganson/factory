@@ -160,6 +160,8 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
     await addDraft(page, task);
     await addDraft(page, otherTask);
     await expect(ticket).toBeVisible();
+    await expect(lane(page, 'Needs you').locator('.ticket-stack + .drafts-tray summary')).toHaveAttribute('title', 'Kept in this tab until you send, discard or sign out.');
+    await expect(ticket.getByRole('img', { name: 'Draft, not sent yet' })).toBeVisible();
     const anotherTab = await context.newPage();
     await anotherTab.goto(url);
     await expect(anotherTab.locator('#new-request')).toBeVisible();
@@ -499,7 +501,7 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
   await expect(lane(page, 'In progress').locator('.ticket-agent .ticket-face')).toHaveText('P');
-  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs your answer', 'Needs your attention', 'Failed: Sandbox or AI service unavailable']);
+  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Answer', 'Needs you', 'Failed']);
   await expect(lane(page, 'Done').locator('[data-thread-id="closed"]')).toBeVisible();
   const card = (id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
   await expect(lane(page, 'Done').locator('article.ticket', { has: page.locator('[data-thread-id="closed-failed"]') })).toContainText('Failed');
@@ -891,7 +893,7 @@ test('the Follow-up sent notice clears once the follow-up finishes, not before',
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator('[data-thread-id="follow-ticket"]').click();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Also fix the header');
   await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
   const notice = page.getByText('Follow-up sent. It appears below.', { exact: true });

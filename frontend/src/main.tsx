@@ -6,10 +6,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
-import { statusWords, threadLabel, type Thread } from './thread-card';
+import { statusWords, threadLabel, type CardAction, type Thread } from './thread-card';
 import { usePeople, type OwnerFields } from './thread-owner';
 import type { DueFields } from './thread-due-date';
-import { RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, workStatus, type Session, type Job } from './request-review';
+import { focusCardAction, RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, workStatus, type Session, type Job } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
@@ -336,7 +336,8 @@ function App() {
   const activeThreadID = useRef('');
   const threadHeading = useRef<HTMLHeadingElement>(null);
   const boardScroll = useRef<number | null>(null);
-  const threadSelection = useRef<{ id: string } | null>(null);
+  const cardAction = useRef<{ id: string; action: CardAction } | null>(null);
+  const threadSelection = useRef<{ id: string; action?: CardAction } | null>(null);
   const [threadFocus, setThreadFocus] = useState<typeof threadSelection.current>(null);
   const [schedulePending, setSchedulePending] = useState(false);
   const [scheduleFormKey, setScheduleFormKey] = useState(0);
@@ -745,7 +746,8 @@ function App() {
     setProjectThreads((rows) => rows.map((row) => row.id === id ? { ...row, ...fields } : row));
   }
 
-  function selectThread(id: string) {
+  function selectThread(id: string, action?: CardAction) {
+    cardAction.current = action ? { id, action } : null;
     const target = '#request/' + encodeURIComponent(id);
     if (window.location.hash === target) {
       openThread(id);
@@ -771,7 +773,8 @@ function App() {
   }
   function openThread(id: string) {
     setUnavailable('');
-    const selection = { id };
+    const selection = { id, action: cardAction.current?.id === id ? cardAction.current.action : undefined };
+    cardAction.current = null;
     threadSelection.current = selection;
     if (activeThreadID.current !== id) {
       activeThreadID.current = id;
@@ -813,6 +816,7 @@ function App() {
     threadSelection.current = null;
     heading.focus({ preventScroll: true });
     heading.closest('.request-peek')?.scrollTo(0, 0);
+    if (threadFocus.action) focusCardAction(heading, threadFocus.action);
     // Narrowing the board can move the selected lane to a second row.
     if (window.matchMedia('(min-width: 1200px)').matches) {
       document.querySelector('.ticket.is-selected')?.scrollIntoView({ block: 'nearest' });
