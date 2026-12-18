@@ -1725,7 +1725,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           <button type="button" disabled={wordBusy} onClick={() => void downloadWord()}><Icon name="download" />{wordBusy ? 'Preparing the Word file…' : 'Word (.docx)'}</button>
           <a href={historyHref(name, file)}><Icon name="history" />History</a>
           <button type="button" onClick={() => void copyPage()}><Icon name="copy" />Copy formatted text</button>
-          <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}><Icon name="print" />Print or save as PDF</button>
+          <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}><Icon name="print" />Print or save as PDF</button>
           <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); }}><Icon name="expand" />{preview ? 'Write' : 'Preview'}</button>
           <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}><Icon name="code" />Formatting</button>
           {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}><Icon name="edit" />{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
