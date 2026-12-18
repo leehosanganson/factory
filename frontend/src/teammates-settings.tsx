@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { IconButton } from './icons';
+import { Hint } from './hint';
+import { Icon, IconButton } from './icons';
 import type { FormEvent } from 'react';
 
 type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[] };
@@ -214,15 +215,10 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
 
   if (hidden) return null;
 
-  const heading = <>
-    <p className="eyebrow">Teammates</p>
-    <h2 id="teammates-title">Teammate accounts</h2>
-  </>;
-
   return <section className="panel narrow github-settings teammates-settings" aria-labelledby="teammates-title">
-    {heading}
-    <p>Teammates can send requests and read the team board. They cannot change settings. {invites === null ? 'Each teammate chooses their own password the first time they sign in.' : 'Invite a teammate with a one-time link: they choose their own username and password, and you never see their password.'}</p>
-    {loopback && <p className="teammates-reach" role="note">Teammates can't open this address from their own computers yet. Whoever set up Factory needs to give it a shared address first.</p>}
+    <h2 id="teammates-title">Teammate accounts</h2>
+    <p>Can send requests; can't change settings.</p>
+    {loopback && <div className="teammates-reach label-hint" role="note"><Icon name="warning"/>Teammates can't connect.<Hint id="shared-address" label="About shared addresses">This address works only on your computer. Ask whoever set up Factory for a shared address.</Hint></div>}
 
     {loadError && <>
       <p className="github-field-error" role="alert">{loadError}</p>
@@ -256,24 +252,28 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
         const inProgress = busy.endsWith(`:${teammate.username}`);
         const status = statusOf(teammate);
         return <li key={teammate.username}>
-          <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}>{status.words}</span>{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step">Two-step sign-in on</span>}{teammate.enabled && (teammate.sign_in_providers ?? []).map((provider) => <span key={provider} className="teammate-status" data-state="provider">{provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : provider}</span>)}</div>
-          {teammate.enabled && !removing && !resettingTwoStep && <div className="actions">
-            <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => { if (busy === '') void reset(teammate); }}>{inProgress && busy.startsWith('reset:') ? 'Resetting...' : 'Reset password'}</button>
-            {teammate.two_step && <button type="button" className="secondary" aria-disabled={busy !== ''} ref={at(`two-step:${teammate.username}`)} onClick={() => {
+          <span className="team-avatar" aria-hidden="true">{teammate.name.trim().split(/s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}</span>
+          <div className="teammate-identity"><strong>{teammate.name}</strong> <code className="muted">{teammate.username}</code> <span className="teammate-status" data-state={status.state}><Icon name={status.state === 'active' ? 'checkCircle' : status.state === 'choose' ? 'clock' : 'close'}/>{status.words}</span>{teammate.enabled && teammate.two_step && <span className="teammate-status" data-state="two-step"><Icon name="check"/>Two-step sign-in on</span>}{teammate.enabled && (teammate.sign_in_providers ?? []).map((provider) => <span key={provider} className="teammate-status" data-state="provider">{provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : provider}</span>)}</div>
+          {teammate.enabled && !removing && !resettingTwoStep && <>
+            <IconButton icon="more" label={`Actions for ${teammate.name}`} title={`Actions for ${teammate.name}`} popoverTarget={`actions-${teammate.username}`} ref={at(`actions:${teammate.username}`)}/>
+            <div className="team-actions" popover="auto" id={`actions-${teammate.username}`}>
+            <button type="button" className="secondary" popoverTarget={`actions-${teammate.username}`} popoverTargetAction="hide" aria-disabled={busy !== ''} onClick={() => { if (busy === '') void reset(teammate); }}>{inProgress && busy.startsWith('reset:') ? 'Resetting...' : 'Reset password'}</button>
+            {teammate.two_step && <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {
               if (busy !== '') return;
               setConfirming(`two-step:${teammate.username}`);
               setActionError('');
               setNotice('');
               focusAfterRender('confirm');
             }}>Reset two-step sign-in</button>}
-            <IconButton icon="trash" label={`Remove ${teammate.name}`} aria-disabled={busy !== ''} ref={at(`remove:${teammate.username}`)} onClick={() => {
+            <button type="button" className="github-danger" aria-label={`Remove ${teammate.name}`} aria-disabled={busy !== ''} onClick={() => {
               if (busy !== '') return;
               setConfirming(`remove:${teammate.username}`);
               setActionError('');
               setNotice('');
               focusAfterRender('confirm');
-            }} />
-          </div>}
+            }}>Remove</button>
+            </div>
+          </>}
           {teammate.enabled && resettingTwoStep && <div className="teammates-confirm" role="group" aria-label={`Reset two-step sign-in for ${teammate.name}`}>
             <p>Reset two-step sign-in for {teammate.name}? Do this only when you are sure it is them, for example if they lost their phone. They will be signed out, their password alone will sign them in, and their recovery codes stop working.</p>
             {actionError && <p className="github-field-error" role="alert">{actionError}</p>}
@@ -283,7 +283,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
                 if (busy !== '') return;
                 setConfirming('');
                 setActionError('');
-                focusAfterRender(`two-step:${teammate.username}`);
+                focusAfterRender(`actions:${teammate.username}`);
               }}>Cancel</button>
             </div>
           </div>}
@@ -294,7 +294,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
               <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {
                 if (busy !== '') return;
                 setConfirming('');
-                focusAfterRender(`remove:${teammate.username}`);
+                focusAfterRender(`actions:${teammate.username}`);
               }}>Keep teammate</button>
             </div>
           </div>}
@@ -307,17 +307,16 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
 
     {invites !== null && <div className="teammates-invite-box">
     <form className="github-form teammates-form teammates-invite-form" onSubmit={invite} noValidate>
-      <h2 className="github-subheading">Invite a teammate</h2>
-      <p className="muted">Factory makes a link that works once. The person who opens it chooses their own username and password and is signed in.</p>
-      <label htmlFor="invite-name">Their name (optional)</label>
+      <div className="label-hint"><h2 className="github-subheading">Invite a teammate</h2><Hint id="invite-link-info" label="About invite links">A one-time link lets a teammate choose a username and password. You never see their password.</Hint></div>
+      <div className="label-hint"><label htmlFor="invite-name">Their name (optional)</label><Hint id="invite-name-hint" label="About display names">Shown on the team board. Without one, their username is used.</Hint></div>
       <input id="invite-name" ref={at('invite-name')} value={inviteName} onChange={(event) => setInviteName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''} aria-describedby="invite-name-hint"/>
-      <p className="muted" id="invite-name-hint">Shown on the team board. Without one, their username is used.</p>
+
       <label htmlFor="invite-days">Link works for</label>
       <select id="invite-days" value={days} onChange={(event) => setDays(Number(event.target.value))} disabled={busy !== ''}>
         {inviteDays.map((count) => <option key={count} value={count}>{count === 1 ? '1 day' : `${count} days`}</option>)}
       </select>
       {inviteError && <p className="github-field-error" role="alert">{inviteError}</p>}
-      <div className="actions"><button type="submit" aria-disabled={busy !== ''}>{busy === 'invite' ? 'Creating link...' : 'Create invite link'}</button></div>
+      <div className="actions"><button type="submit" aria-describedby="invite-link-info" aria-disabled={busy !== ''}>{busy === 'invite' ? 'Creating link...' : 'Create invite link'}</button></div>
     </form>
 
     {invites && invites.length > 0 && <>
@@ -340,9 +339,9 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
         {invites !== null && <p className="muted">Or create the account yourself and pass on a starting password. The teammate chooses their own password at first sign-in.</p>}
         <label htmlFor="teammate-name">Name</label>
         <input id="teammate-name" ref={at('name')} value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''}/>
-        <label htmlFor="teammate-username">Username to sign in with</label>
+        <div className="label-hint"><label htmlFor="teammate-username">Username to sign in with</label><Hint id="teammate-username-hint" label="Username rules">Letters, numbers, dashes or underscores, starting with a letter or number. Up to 64 characters.</Hint></div>
         <input id="teammate-username" ref={at('username')} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} maxLength={200} readOnly={busy !== ''} aria-describedby="teammate-username-hint"/>
-        <p className="muted" id="teammate-username-hint">Letters, numbers, dashes or underscores, starting with a letter or number. Up to 64 characters.</p>
+
         {formError && <p className="github-field-error" role="alert">{formError}</p>}
         <div className="actions"><button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add teammate'}</button></div>
       </form>

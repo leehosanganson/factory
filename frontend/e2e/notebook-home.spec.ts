@@ -79,7 +79,7 @@ for (const [name, options] of [
 test('an operator with no projects and no notebooks still opens on Requests with both ways to begin', async ({ page }) => {
   await signIn(page, { repositories: ['local'], notebooks: [] });
   await expect(requestsHeading(page)).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'What would you like to work on?' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Start here' })).toBeVisible();
   expect(new URL(page.url()).hash).toBe('');
 });
 

@@ -108,7 +108,7 @@ test('first run: the Requests page offers the two ways to connect, and the picke
   await signInAsOperator(page, fixture);
   await keepOnlyPracticeProject(page);
   const card = page.getByRole('region', { name: 'Work on your own website', exact: true });
-  await expect(card.getByRole('link', { name: 'Paste a link to a public code project' })).toBeVisible();
+  await expect(card.getByRole('link', { name: 'Add a project' })).toHaveAttribute('href', '#settings/code');
   await expect(card.getByRole('link', { name: 'Connect GitHub' })).toBeVisible();
   await shot(page, 'first-run');
 });

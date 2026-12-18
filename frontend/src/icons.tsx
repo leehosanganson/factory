@@ -15,6 +15,12 @@ export type PageIcon = keyof typeof pages;
 
 const icons = {
   ...pages,
+  info: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 11v5 M12 8v.3',
+  warning: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 8v5 M12 16v.3',
+  clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M12 7v5l3 2',
+  progress: 'M21 12a9 9 0 1 1-9-9',
+  person: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0 M4 21a8 7 0 0 1 16 0',
+  bubble: 'M4 4h16v12H9l-5 4z',
   code: 'M8 6l-6 6 6 6 M16 6l6 6-6 6 M14 3l-4 18',
   service: 'M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8z',
   server: 'M3 4h18v6H3z M3 14h18v6H3z M6 7h2 M6 17h2',

@@ -43,7 +43,7 @@ test('an operator finishes AI model setup under the draft, then sends it with th
   await expect(settings.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
   await expect(page.locator('.draft-task', { hasText: 'Tidy the footer links' })).toBeVisible();
 
-  await settings.getByRole('button', { name: 'Save, test and use this model' }).click();
+  await settings.getByRole('button', { name: 'Use this model' }).click();
   await expect(send).toBeEnabled({ timeout: 15000 });
   await expect(page.locator('.draft-task', { hasText: 'Tidy the footer links' })).toBeVisible();
   const admitted = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/ui/api/v1/threads'));

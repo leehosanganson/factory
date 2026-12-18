@@ -55,7 +55,9 @@ test('with nothing set up, Requests names what is still needed and Settings show
   await mockSetup(page, { ready: false, repositories: ['local'], github: 'not_connected', teammates: 0, phone: false });
   await signIn(page, token);
 
-  await expect(summaryLine(page)).toHaveText('Setup is not finished. Still needed: an AI model and your own project. See all setup steps');
+  await expect(summaryLine(page)).toContainText('Still needed: an AI model and your own project.');
+  await expect(summaryLine(page).getByRole('link', { name: 'Choose an AI model' })).toHaveAttribute('href', '#settings/ai-model');
+  await expect(summaryLine(page).locator('.next')).toHaveText('AI model');
   await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();
   await expect(page).toHaveURL(/#setup$/);
   await expect(checklist(page)).toBeInViewport();

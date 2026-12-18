@@ -76,7 +76,7 @@ test.describe('notebook hand-offs in This week', () => {
   test('names the notebook, marks the waiting changes, and links to their review', async ({ page }) => {
     await signIn(page);
     await visitPage(page, 'This week');
-    await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Weekly summary' })).toBeVisible();
     const finished = page.locator('#digest-finished').locator('..');
     const waiting = finished.locator('li[data-digest-id="nb-review"]');
     await expect(waiting.getByText('Add the builder questions')).toBeVisible();

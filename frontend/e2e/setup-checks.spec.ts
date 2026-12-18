@@ -11,7 +11,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 const shotDir = process.env.SETUP_SHOT_DIR;
 const baseTime = '2026-12-12T09:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
-const helperSentence = "Factory's helper is the program on this computer that carries out your requests.";
+const helperSentence = "Factory's helper:";
 
 type Presets = { current: string; saves: string[] };
 

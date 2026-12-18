@@ -12,7 +12,7 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 const stepsText = ['Assign work to an agent.', 'It runs on your own servers.', 'Nothing changes until you approve it.'];
 const promise = stepsText.join(' ');
 const offerName = 'Try Factory with a practice task';
-const offerText = 'Send this ready-made task to the empty practice project and watch Factory work on it. You can change the words first. Nothing of yours is changed.';
+const offerText = 'Never include passwords or API keys.';
 const projectLine = 'Project: Practice project (empty)';
 const readyTask = 'Add a short welcome note to a new file called README.md.';
 const editedTask = 'Add a short welcome note to a new file called README.md, signed by the team.';
@@ -66,12 +66,12 @@ test('the offer appears after the first passing model test, and the edited task 
   await page.route('**/ui/api/v1/projects/*/checks', (route: Route) => route.fulfill({ json: { preset: 'automatic' } }));
   const posted = await mockRequests(page);
   await signIn(page, token);
-  await expect(page.getByRole('heading', { name: 'Next step: choose an AI model' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
   await expect(offer(page)).toHaveCount(0);
 
-  await page.getByRole('link', { name: 'Open AI model settings', exact: true }).click();
+  await page.getByRole('link', { name: 'Choose an AI model', exact: true }).click();
   await expect(offer(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Save, test and use this model', exact: true }).click();
+  await page.getByRole('button', { name: 'Use this model', exact: true }).click();
   await expect(offer(page)).toBeVisible({ timeout: 15000 });
   await expect(offer(page).getByText('Your AI model is ready', { exact: true })).toBeVisible();
   await expect(offer(page).getByText(offerText, { exact: true })).toBeVisible();
@@ -186,11 +186,11 @@ test('with a ready model and no requests, the Requests page offers the ready-mad
   const posted = await mockRequests(page);
   await signIn(page, token);
   await expect(offer(page)).toBeVisible();
-  await expect(page.locator('.promise-steps span')).toHaveText(stepsText);
+  await expect(page.locator('.promise-steps')).toHaveCount(0);
   await expect(page.getByText(promise, { exact: true })).toHaveCount(0);
-  await expect(page.locator('.promise-steps')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.setup-summary .done')).toHaveText('AI model');
   // The start choice below stays, with its cards drawn as secondary.
-  await expect(page.getByRole('link', { name: /^Change a software project/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Add a project/ })).toBeVisible();
   if (shots) {
     await checkScreen(page, 'offer-requests', { tap: false, scope: '.first-request', dir: shots, dark: true });
     await cropScreen(page, offer(page), 'offer-requests', { dir: shots, dark: true });
