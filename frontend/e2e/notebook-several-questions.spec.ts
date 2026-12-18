@@ -68,6 +68,7 @@ function form(page: Page) {
 async function openSeveral(page: Page) {
   await openPage(page);
   await openHandOff(page);
+  await page.getByRole('button', { name: 'Request options', exact: true }).click();
   await form(page).getByRole('button', { name: 'Ask several questions', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Several questions', exact: true, level: 3 })).toBeVisible();
 }

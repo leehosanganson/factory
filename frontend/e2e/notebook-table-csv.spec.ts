@@ -58,6 +58,8 @@ async function openPage(page: Page, content = twoTables) {
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Supplier comparison', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Supplier comparison', exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
 }
 
 async function download(page: Page, name: string): Promise<{ file: string; bytes: Buffer }> {
@@ -105,6 +107,7 @@ test('the CSV buttons stay out of copied text, the print view and the editor', a
     });
   });
   await openPage(page);
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: 'Copy formatted text', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible();
   const copied = await page.evaluate(() => (window as unknown as { __copied: Record<string, string>[] }).__copied);
@@ -124,14 +127,16 @@ test('the CSV buttons stay out of copied text, the print view and the editor', a
   await page.emulateMedia({ media: 'screen' });
   await expect(page.getByRole('button', { name: anyCsvButton })).toHaveCount(2);
 
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
   await expect(page.getByLabel('Page text')).toBeVisible();
   await expect(page.getByRole('button', { name: anyCsvButton })).toHaveCount(0);
-  // At desktop width the Preview shows next to the editor, with both tables and no CSV buttons.
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Preview' }).locator('table')).toHaveCount(2);
   await expect(page.getByRole('region', { name: 'Preview' }).locator('table').first()).toBeVisible();
-  await expect(page.getByRole('button', { name: anyCsvButton })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('button', { name: anyCsvButton })).toHaveCount(2);
+  await page.getByLabel('Page text').focus();
   await expect(page.getByRole('button', { name: anyCsvButton })).toHaveCount(2);
 });
 

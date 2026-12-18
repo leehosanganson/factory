@@ -207,7 +207,7 @@ for (const hash of ['', '#workbench']) {
 test('the Notebooks page says what notebooks are for and links to all requests', async ({ page }) => {
   await signIn(page, onlyNotebooks);
   await expect(notebooksHeading(page)).toBeVisible();
-  await expect(page.getByText('Pages you write and hand to Factory to check, research or draft.')).toBeVisible();
+  await expect(page.getByText('Pages you write and hand to Factory to check, research or draft.')).toHaveCount(0);
   await page.getByRole('link', { name: 'See all requests', exact: true }).click();
   await expect(requestsHeading(page)).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#workbench');

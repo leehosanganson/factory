@@ -49,10 +49,10 @@ test('the Working on list shows active hand-offs and the changes that wait for r
   await openNotebooks(page, handOffs);
   const list = page.getByRole('list', { name: 'Working on', exact: true });
   await expect(page.getByRole('heading', { name: 'Working on (3)', exact: true, level: 2 })).toBeVisible();
-  const running = list.locator('li').filter({ hasText: 'Working on it' });
+  const running = list.locator('li').filter({ hasText: 'Working' });
   await expect(running.getByRole('link', { name: 'Price the kitchen tiles', exact: true })).toHaveAttribute('href', '#notebook/house-plan');
   await expect(running.locator('.working-notebook')).toHaveText('House renovation plan');
-  const queued = list.locator('li').filter({ hasText: 'Waiting for a helper to pick it up.' });
+  const queued = list.locator('li').filter({ hasText: 'Queued' });
   await expect(queued.getByRole('link', { name: 'Draft the bathroom list', exact: true })).toBeVisible();
   const review = list.locator('li').filter({ hasText: 'Ready to review' }).getByRole('link', { name: 'Compare two roofers', exact: true });
   await expect(review).toHaveAttribute('href', /house-plan.*job-review-1|job-review-1/);

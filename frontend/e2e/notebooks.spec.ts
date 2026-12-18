@@ -165,13 +165,13 @@ test('reading width and phone toolbar insets', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, freshMock());
   await openPlan(page);
-  const text = page.getByRole('article', { name: 'Page' }).locator('.markdown');
+  const text = page.getByLabel('Page text');
   expect((await text.boundingBox())!.width).toBeLessThanOrEqual(760);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const toolbar = (await page.locator('.page-tools').boundingBox())!;
-  const first = (await page.getByRole('button', { name: 'Edit page' }).boundingBox())!;
-  const last = (await page.getByRole('button', { name: 'Print or save as PDF' }).boundingBox())!;
+  const first = (await page.getByRole('link', { name: 'Back to pages' }).boundingBox())!;
+  const last = (await page.getByRole('button', { name: 'Assign' }).boundingBox())!;
   const left = first.x - toolbar.x;
   const right = toolbar.x + toolbar.width - last.x - last.width;
   expect(left).toBeGreaterThan(0);
@@ -212,6 +212,8 @@ test('New notebook offers Compare options, and creates from it', async ({ page }
 test('a page renders from Markdown, hides the repeated title, and keeps each block source lines', async ({ page }) => {
   await open(page, freshMock());
   await openPlan(page);
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const blocks = await page.$$eval('.markdown [data-line-start]', (elements) => elements.map((element) => ({
     tag: element.tagName.toLowerCase(),
     start: (element as HTMLElement).dataset.lineStart,
@@ -241,7 +243,7 @@ test('a page renders from Markdown, hides the repeated title, and keeps each blo
   await expect(council).toHaveAttribute('target', '_blank');
   await expect(council).toHaveAttribute('rel', 'noopener noreferrer');
   const linkColor = await council.evaluate((element) => getComputedStyle(element).color);
-  const bodyColor = await page.locator('.notebook-page h1').evaluate((element) => getComputedStyle(element).color);
+  const bodyColor = await page.getByRole('heading', { level: 1 }).evaluate((element) => getComputedStyle(element).color);
   expect(linkColor).not.toBe(bodyColor);
   await checkAt(page, 'rendered-page');
 });
@@ -282,6 +284,8 @@ test('the rendered page refuses unsafe links and stays bounded on unusual input'
   await open(page, mock);
   await page.getByRole('link', { name: 'Render checks', exact: true }).click();
   await page.getByRole('link', { name: 'Link checks', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const markdown = page.locator('.markdown');
   await expect(markdown).toContainText('bad (JaVaScRiPt:alert(1))');
   await expect(markdown).toContainText('plain (http:foo)');
@@ -293,6 +297,8 @@ test('the rendered page refuses unsafe links and stays bounded on unusual input'
 
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
   await page.getByRole('link', { name: 'Stress checks', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Stress checks', exact: true, level: 1 })).toBeVisible();
   const stress = page.locator('.markdown');
   await expect(stress).toContainText('deep text');
@@ -331,6 +337,8 @@ test('a page shows a Markdown table as a table, and a wide one scrolls inside it
   await open(page, mock);
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Budget', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Budget', exact: true, level: 1 })).toBeVisible();
   const markdown = page.locator('.markdown');
   // The text line just above a table stays a paragraph; the table starts on its own line.
@@ -392,6 +400,8 @@ async function openScrollCueBudget(page: Page) {
   await open(page, mock);
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Budget', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Budget', exact: true, level: 1 })).toBeVisible();
 }
 
@@ -465,14 +475,13 @@ test('saving an edited page sends its base hash and shows the new text', async (
   const mock = freshMock();
   await open(page, mock);
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   // Opening the editor shows no banner or notice, only the text and the actions.
   await expect(page.getByRole('status')).toHaveCount(0);
   await checkAt(page, 'editor');
-  await page.getByLabel('Page text').fill('# Renovation plan\n\nNew kitchen plan.');
+  await page.getByLabel('Page text').fill('New kitchen plan.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
-  await expect(page.getByText('New kitchen plan.', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Page text')).toHaveValue('New kitchen plan.');
   expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: '# Renovation plan\n\nNew kitchen plan.' }]);
 });
 
@@ -480,7 +489,6 @@ test('a stale save keeps the typed text and offers Reload beside Cancel', async 
   const mock = freshMock();
   await open(page, mock);
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   const typed = 'My notes on the cabinets, typed while away.';
   await page.getByLabel('Page text').fill(typed);
   // Someone else changes the page after this person opened it.
@@ -518,7 +526,6 @@ test('save errors from the server show a plain message and keep the text', async
     }
     return route.fulfill({ status: failure.status, json: { error: { code: failure.code, message: failure.message } } });
   });
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   const typed = 'A plan I want to keep.';
   await page.getByLabel('Page text').fill(typed);
   for (const failure of failures) {
@@ -533,12 +540,12 @@ test('save errors from the server show a plain message and keep the text', async
 test('unsaved text asks before Cancel or leaving the page', async ({ page }) => {
   await open(page, freshMock());
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await page.getByLabel('Page text').fill('Half a thought');
   // A click that opens a confirm does not finish until the confirm is answered, so the click is started
   // first, the dialog is answered, and then the click is awaited.
   const cancelling = page.waitForEvent('dialog');
-  const cancelClick = page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  const cancelClick = page.getByRole('button', { name: 'Discard edits', exact: true }).click();
   const discard = await cancelling;
   expect(discard.message()).toBe(discardText);
   await discard.dismiss();
@@ -557,7 +564,6 @@ test('unsaved text asks before Cancel or leaving the page', async ({ page }) => 
 test('unsaved text survives leaving the page and is offered again on return', async ({ page }) => {
   await open(page, freshMock());
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await page.getByLabel('Page text').fill('Half a thought, typed before going back.');
   page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
@@ -570,21 +576,20 @@ test('unsaved text survives leaving the page and is offered again on return', as
   await expect(page.getByLabel('Page text')).toHaveValue('Half a thought, typed before going back.');
 });
 
-test('Edit page keeps an offered draft visible until it is restored or discarded', async ({ page }) => {
+test('opening the editor keeps an offered draft visible until it is restored or discarded', async ({ page }) => {
   await open(page, freshMock());
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await page.getByLabel('Page text').fill('Kept for later.');
   page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
   await expect(offer).toBeVisible();
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
-  await expect(offer).toBeVisible();
+  await expect(page.getByLabel('Page text')).not.toBeEditable();
   await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toHaveCount(0);
-  // Cancel with no edits leaves the offered draft in place.
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  // Closing the menu without choosing a draft action leaves the offer in place.
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(offer).toBeVisible();
   await page.reload();
   await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toBeVisible();
@@ -596,7 +601,6 @@ test('Edit page keeps an offered draft visible until it is restored or discarded
 test('a discarded draft is not offered again', async ({ page }) => {
   await open(page, freshMock());
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await page.getByLabel('Page text').fill('Something to throw away.');
   page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
@@ -612,7 +616,6 @@ test('a discarded draft is not offered again', async ({ page }) => {
 test('Sign out keeps the page open while unsaved text is not confirmed', async ({ page }) => {
   await open(page, freshMock());
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await page.getByLabel('Page text').fill('Keep me.');
   const signingOut = page.waitForEvent('dialog');
   const signOutClick = page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -721,9 +724,10 @@ test('the editor shows a formatted preview beside the text on a wide screen, and
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, freshMock());
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
-  await expect(page.getByLabel('Page text')).toHaveAccessibleDescription('Use the buttons to add headings, bold text and lists. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.');
+  await expect(page.getByLabel('Page text')).toHaveAccessibleDescription('Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.');
   await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeHidden();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = previewPane(page);
   await expect(preview).toBeVisible();
   await page.getByLabel('Page text').fill('# Garden notes\n\n- Buy soil\n- Plant **beans** with `care`');
@@ -738,8 +742,9 @@ test('the preview shows text as text, so raw HTML in a page is not injected', as
   await page.setViewportSize({ width: 1280, height: 900 });
   await open(page, freshMock());
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await page.getByLabel('Page text').fill('Notes <img src=x alt="injected"> and <b>bold</b>');
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = previewPane(page);
   await expect(preview).toContainText('<img src=x alt="injected">');
   await expect(preview.locator('img')).toHaveCount(0);
@@ -751,36 +756,38 @@ test('on a phone the editor switches between Write and Preview by keyboard, keep
   const mock = freshMock();
   await open(page, mock);
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   const write = page.getByRole('button', { name: 'Write', exact: true });
   const preview = page.getByRole('button', { name: 'Preview', exact: true });
-  await expect(write).toHaveAttribute('aria-pressed', 'true');
-  await expect(preview).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByLabel('Page text')).toBeVisible();
   await expect(previewPane(page)).toBeHidden();
   const typed = '# Kitchen\n\n- Oak cabinets\n- **Tiles** by May';
   await page.getByLabel('Page text').fill(typed);
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await expect(preview).toHaveAttribute('aria-pressed', 'false');
   await preview.focus();
   await page.keyboard.press('Enter');
-  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await expect(previewPane(page)).toBeVisible();
   await expect(page.getByLabel('Page text')).toBeHidden();
   await expect(previewPane(page).getByRole('heading', { name: 'Kitchen', exact: true })).toBeVisible();
   await expect(previewPane(page).getByRole('listitem')).toHaveCount(2);
   await expectNoHorizontalScroll(page);
   await expectTapTargets(page);
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await write.focus();
   await page.keyboard.press('Space');
-  await expect(write).toHaveAttribute('aria-pressed', 'true');
+  await expect(previewPane(page)).toBeHidden();
   await expect(page.getByLabel('Page text')).toHaveValue(typed);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
-  expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: typed }]);
+  expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: '# Renovation plan\n\n' + typed }]);
 });
 
 test('the editor with its preview is captured at 1280 and 390, in light and dark, for review', async ({ page }) => {
   await open(page, freshMock());
   await openPlan(page);
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
-  await page.getByLabel('Page text').fill(editorShotText);
+  await page.getByLabel('Page text').fill(editorShotText.replace(/^# Renovation plan\n+/, ''));
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const shoot = async (name: string) => {
     await expectNoBannedNotebookWords(page);
     mkdirSync(editorShotDir, { recursive: true });
@@ -794,9 +801,11 @@ test('the editor with its preview is captured at 1280 and 390, in light and dark
     await expectNoHorizontalScroll(page);
     await shoot(`1280-${scheme}`);
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Page options', exact: true }).click();
     await page.getByRole('button', { name: 'Write', exact: true }).click();
     await expectNoHorizontalScroll(page);
     await shoot(`390-write-${scheme}`);
+    await page.getByRole('button', { name: 'Page options', exact: true }).click();
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     await expectNoHorizontalScroll(page);
     await shoot(`390-preview-${scheme}`);

@@ -50,7 +50,7 @@ for (const width of [390, 1280]) {
     await checkControls(page, size);
     await checkFocusHint(page, page.locator('.peek-actions a'), 'Open full page');
     await page.evaluate(() => { location.hash = '#notebook/cafe/plan.md'; });
-    await checkFocusHint(page, page.getByRole('button', { name: 'Edit page', exact: true }), 'Edit page');
+    await checkFocusHint(page, page.getByRole('button', { name: 'Page options', exact: true }), 'Page options');
     await checkControls(page, size);
     await page.evaluate(() => { location.hash = '#harness'; });
     await expect(page.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();

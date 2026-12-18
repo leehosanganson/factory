@@ -168,6 +168,8 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+      await page.getByRole('button', { name: 'Page options', exact: true }).click();
+      await page.getByRole('button', { name: 'Preview', exact: true }).click();
     },
   },
   {
@@ -178,7 +180,6 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-      await page.getByRole('button', { name: 'Edit page', exact: true }).click();
       await expect(page.getByLabel('Page text')).toBeVisible();
     },
   },
@@ -190,8 +191,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-      await page.getByRole('button', { name: 'Edit page', exact: true }).click();
-      await page.getByLabel('Page text').fill('# Renovation plan\n\nA typed change.');
+      await page.getByLabel('Page text').fill('A typed change.');
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
     },
@@ -204,6 +204,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await page.getByRole('button', { name: 'Page options', exact: true }).click();
       await page.getByRole('link', { name: 'History', exact: true }).click();
       await expect(page.getByRole('list', { name: 'Versions' })).toBeVisible();
     },
@@ -216,6 +217,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await page.getByRole('button', { name: 'Page options', exact: true }).click();
       await page.getByRole('link', { name: 'History', exact: true }).click();
       await page.getByRole('link', { name: 'You edited Renovation plan', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Old version', exact: true, level: 1 })).toBeVisible();
@@ -241,6 +243,8 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await visitPage(page, 'Notebooks');
       await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
       await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+      await page.getByRole('button', { name: 'Page options', exact: true }).click();
+      await page.getByRole('button', { name: 'Preview', exact: true }).click();
       await page.locator('.page-body p').first().evaluate((paragraph) => {
         const range = document.createRange();
         range.selectNodeContents(paragraph);
