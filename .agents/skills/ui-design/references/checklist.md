@@ -28,8 +28,15 @@ Check each item on screenshots at 390px and 1280px, in light and dark. A "no" is
 16. Does spacing use the `--space-*` scale, with more space between groups than within them, and does reading text stay within about 70 characters per line?
 17. Are touch targets at least 44px on phone, inputs 16px text, and counts and times in tabular numbers?
 
+## Pattern
+
+18. Are cards compact: a title, then one row of chips and avatars, with no sentence on the card?
+19. Are agents and people shown as round avatars (initials for people), never a bare letter in a box?
+20. Are counts (checks, files, lines changed) shown as short iconed or coloured chips?
+
 ## Phone
 
-18. Is there no horizontal page scroll at 390px, and does wide content scroll in its own box with a cue?
-19. On long screens, is the main action reachable without scrolling (sticky bar inside the safe area)?
-20. Does motion respect reduced-motion settings?
+21. Is there no horizontal page scroll at 390px, and does wide content scroll in its own box with a cue?
+22. On long screens, is the main action reachable without scrolling (sticky bar inside the safe area)?
+23. Does motion respect reduced-motion settings?
+24. Does the phone layout have the bottom bar (icon navigation plus one New action), and on review screens a sticky bar with an icon-only Send back next to the labelled primary?

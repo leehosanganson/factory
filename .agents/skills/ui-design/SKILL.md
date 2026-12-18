@@ -21,7 +21,7 @@ Use [the review checklist](references/checklist.md) before you finish any screen
 
 - Name the single job of the screen in one short sentence before you design it (for example "approve or send back this result"). Everything on the first phone screen must serve that job.
 - One primary action per view. It is the only filled `--action` button. Every other action is secondary (outline or quiet) or lives behind More (`more` icon) or Filter.
-- De-emphasise rather than emphasise. Make secondary text `--muted`, smaller, or remove it. Do not add boxes, borders, or bold to make something stand out; take weight away from its neighbours instead.
+- De-emphasise rather than emphasise. Make secondary text `--muted`, smaller, or remove it. Do not add boxes, borders, or bold to make something stand out; take weight away from its neighbours instead. The one exception is the status tint in section 3a for the item that needs the person.
 - Borders, dividers, numbers, and labels must carry information. If removing one loses nothing, remove it.
 - Hide what is empty. An empty section, heading, or list does not render; show one empty state only for the screen's main list.
 - At most two levels of disclosure (screen, then one panel or `<details>`). Put rare options behind one clearly named link, not scattered toggles.
@@ -51,8 +51,8 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 
 - Use the shared set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). Add new glyphs there in the same 24-unit viewBox, 1.7 stroke style. No emoji, no second icon library.
 - Reach for an icon first. If a familiar glyph can say it, show the glyph and drop the word; keep the word in the `label` (tooltip and `aria-label`).
-- Icon only: secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete in a list, Send back in a sticky bar next to a labelled primary; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
-- Icon plus a short word: the one primary action (Assign, Answer, Open PR to approve) and destructive actions (Stop, Discard).
+- Icon only: secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete of one item in a list that can be undone or confirmed, Send back in a sticky bar next to a labelled primary; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
+- Icon plus a short word: the one primary action (Assign, Answer, Open PR #12 to approve) and actions that cannot be undone (Stop a running request, Discard a result, Delete a notebook).
 - Words only: setup, security, and sign-in screens, and dialog bodies.
 - Every status has an icon. Lane headings and status chips lead with their status icon, so a person can scan by shape before reading.
 
@@ -62,12 +62,12 @@ These are the parts of the chosen style; reuse them instead of inventing new one
 
 | State | Icon | Colour | Example |
 |---|---|---|---|
-| Needs you (agent asked, needs approval) | speech bubble | `--warn` on `--warn-tint`; the whole card is tinted | Card tinted amber with an "Answer →" action |
+| Needs you (agent asked, needs approval) | speech bubble | `--warn` on `--warn-tint`; the whole card is tinted | Card tinted amber with an Answer action and `next` icon |
 | In progress | partial ring | `--accent` | Lane heading icon; the agent avatar gets a live ring |
 | Ready to review | eye | `--accent` | Lane heading icon |
-| Checks passed | check in circle | `--ok` on `--ok-tint` chip | "✓ 4 passed" chip |
-| Check failed | cross in circle | `--bad` on `--bad-tint` chip | "✕ 1 failed" chip |
-| Not checked | clock | `--muted` | small muted chip |
+| Checks passed | check in circle | `--ok` on `--ok-tint` chip | `checkCircle` icon + "4 passed" |
+| Check failed | cross in circle | `--bad` on `--bad-tint` chip | cross icon + "1 failed" |
+| Waiting or not checked | clock | `--muted` | clock icon + "Unchecked" or "Queued" |
 | Done | check in circle | `--muted` | collapsed lane with a count |
 
 - **Cards are compact.** Title (one or two lines, weight 600), then one row of chips and avatars. No sentence on a card. The project name and owner are small, muted, and iconed (folder, person), or hidden on phone.
@@ -79,7 +79,7 @@ These are the parts of the chosen style; reuse them instead of inventing new one
 ## 4. Colour
 
 - One accent: `--accent` / `--action` blue for the primary action, links, focus, selection, and live work.
-- Status colour is the main way the board speaks: amber for "needs you", green for passed and done, red for failed or destructive, muted grey for waiting or unchecked. Use the tint (`--warn-tint`, `--ok-tint`, `--bad-tint`, `--accent-tint`) as a chip or card background and the strong colour for its icon and text.
+- Status colour is the main way the board speaks: amber for "needs you", green for passed and done, red for failed or destructive, muted grey (clock icon) for waiting or unchecked. Use the tint (`--warn-tint`, `--ok-tint`, `--bad-tint`, `--accent-tint`) as a chip or card background and the strong colour for its icon and text.
 - Status colours mean status only. Never use them for decoration, branding, or emphasis that is not a status.
 - Only the item that needs the person gets a tinted card. Everything else stays on neutral `--panel` so the tinted one stands out.
 - Neutral chrome: backgrounds `--paper`, `--panel`, `--sunk`; lines `--line`. No gradients; no shadows beyond `--shadow` for raised surfaces.

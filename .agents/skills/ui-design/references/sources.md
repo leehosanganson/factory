@@ -17,6 +17,6 @@ The skill paraphrases these sources and adds Factory's own rules. Word budgets a
 
 ## Choices where sources disagree
 
-- **Icon-only or labelled:** icon-only for a short list of universal secondary actions, each with a tooltip and accessible name; icon plus word for anything consequential. This matches the user's 2026-12 direction.
+- **Icon-only or labelled:** after the product owner chose the icons-and-colour style (2026-12-18), icons come first: secondary actions, including Send back in a sticky bar, are icon-only with a tooltip and accessible name; the one primary action and actions that cannot be undone keep a short word next to the icon.
 - **24px or 44px targets:** 44px on phone and for primary controls; 24px minimum on desktop.
 - **Bold or calm:** calm. At most one memorable element per screen.
