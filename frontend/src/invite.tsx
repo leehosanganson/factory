@@ -1,3 +1,4 @@
+import { Hint } from './hint';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import { ProviderButtons, inviteLanding, inviteOutcomeMessages, providerNames, startProviderSignIn } from './sign-in-providers';
@@ -187,13 +188,13 @@ export function InvitePage() {
     <section className="panel narrow invite-page" aria-labelledby="invite-title">
       <p className="eyebrow">Factory invite</p>
       <h1 id="invite-title">Join Factory</h1>
-      <p>You've been invited to send requests and follow the team board. Choose the username and password you'll sign in with{state.providers.length > 0 ? ', or a username and an account you already have' : ''}.</p>
+      <p>Join the team to send requests and follow the board.</p>
       {expires && <p className="muted invite-expiry">This link works once, until {expires}.</p>}
       <form onSubmit={submit} noValidate>
-        <label htmlFor="invite-username">Username</label>
+        <div className="label-hint"><label htmlFor="invite-username">Username</label><Hint id="invite-username-hint" label="Username rules">Letters, numbers, dashes or underscores, starting with a letter or number.</Hint></div>
         <input id="invite-username" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={64} value={username} onChange={(event) => { setUsername(event.target.value); edited('username'); }} readOnly={busy} {...fieldProps('username', 'invite-username-hint')} ref={usernameField}/>
         {fieldMessage('username')}
-        <p className="muted invite-hint" id="invite-username-hint">Letters, numbers, dashes or underscores, starting with a letter or number.</p>
+
         <label htmlFor="invite-password">Password</label>
         <input id="invite-password" name="password" type="password" autoComplete="new-password" maxLength={1024} value={password} onChange={(event) => { setPassword(event.target.value); edited('password'); }} readOnly={busy} {...fieldProps('password', 'invite-password-hint')} ref={passwordField}/>
         {fieldMessage('password')}

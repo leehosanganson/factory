@@ -75,7 +75,7 @@ async function openDigest(page: Page, respond: (weekStart: string | null) => obj
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await visitPage(page, 'This week');
-  await expect(page.getByRole('heading', { name: 'What got done' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Weekly summary' })).toBeVisible();
 }
 
 // shoot saves a full-page screenshot with animations off into the local review folder, creating it first.
@@ -117,7 +117,7 @@ test.describe('weekly digest reminders', () => {
   test('a previous week shows its dated lines without any Overdue tag', async ({ page }) => {
     await openDigest(page, currentWeek);
     await page.getByRole('button', { name: 'Previous week' }).click();
-    await expect(page.locator('.review-kicker')).toHaveText('Last week');
+    await expect(page.locator('.digest-week')).toHaveText(/Nov 30.*Dec 6, 2026/);
     await expect(comingUp(page).getByText('Pay the tiler deposit')).toBeVisible();
     await expect(page.locator('.digest-tag')).toHaveCount(0);
     await expect(comingUp(page)).not.toContainText('Plumber arrives');
@@ -164,7 +164,7 @@ test.describe('weekly digest reminders', () => {
   test('Group by owner keeps the Coming up list above the owner groups', async ({ page }) => {
     const owned = { ...thisWeek, counts: { ...emptyCounts, finished: 1 }, finished: [{ id: 'owned-1', status: 'done', created_at: '2026-12-08T09:00:00Z', finished_at: '2026-12-08T10:00:00Z', title: 'Book the tiler', owner: 'carol', owner_name: 'Carol Chen' }] };
     await openDigest(page, () => owned);
-    await page.getByLabel('Group by owner').check();
+    await page.getByLabel('Group by owner').click();
     await expect(page.getByRole('heading', { name: 'Carol Chen 1' })).toBeVisible();
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
     await shoot(page, 'digest-desktop-coming-up-group-by-owner.png');
@@ -189,7 +189,7 @@ test.describe('weekly digest reminders', () => {
   test('a phone with Group by owner on keeps the Coming up list above the owner groups without horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDigest(page, () => withRequests);
-    await page.getByLabel('Group by owner').check();
+    await page.getByLabel('Group by owner').click();
     await expect(page.getByRole('heading', { name: 'Carol Chen 1' })).toBeVisible();
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

@@ -86,11 +86,12 @@ export function RequestComposer({ repositories, agents, queueBlocked, pending, o
         <ResultDestination/>
         <StartFromTemplate id="draft-template"/>
         <label htmlFor="draft-task">Task</label>
-        <textarea ref={field} id="draft-task" name="task" rows={4} maxLength={262144} required value={task} placeholder="What should the agent do?" onChange={({ currentTarget }) => {
+        <textarea ref={field} id="draft-task" name="task" aria-describedby="draft-task-warning" rows={4} maxLength={262144} required value={task} placeholder="What should the agent do?" onChange={({ currentTarget }) => {
           setTask(currentTarget.value);
           saveCompose(currentTarget.value);
           currentTarget.setCustomValidity(currentTarget.value.trim() ? '' : 'Enter a task.');
         }}/>
+        <p className="muted field-note" id="draft-task-warning">Never paste passwords or API keys.</p>
         <AgentField id="draft-agent" agents={agents} value={agent} onChange={setAgent}/>
         <GoalSelect id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty help="Optional. Adds this request to a goal so you can track it with others."/>
         {reason && <p className="muted disabled-reason" id="assign-reason">{reason}</p>}

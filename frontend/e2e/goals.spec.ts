@@ -169,7 +169,18 @@ test('an empty goals list invites a first goal, and creating one opens it', asyn
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, 'submitter');
   await openGoals(page);
-  await expect(page.getByText("Goals group your requests toward one outcome, like 'Launch the spring menu'.")).toBeVisible();
+  await expect(page.getByText('No goals yet.')).toBeVisible();
+  const filter = page.getByRole('button', { name: 'Filter goals' });
+  await filter.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.getByLabel('Project', { exact: true })).toBeFocused();
+  await page.getByLabel('Show closed goals').check();
+  await page.keyboard.press('Escape');
+  await expect(filter).toBeFocused();
+  await filter.click();
+  await expect(page.getByLabel('Show closed goals')).toBeChecked();
+  await page.getByRole('heading', { name: 'Goals', exact: true }).click();
+  await expect(page.getByLabel('Show closed goals')).toBeHidden();
   await shot(page, 'goals-empty-desktop');
   await page.getByRole('button', { name: 'New goal', exact: true }).first().click();
   await expect(page.getByRole('form', { name: 'New goal' })).toBeVisible();
@@ -252,7 +263,13 @@ test('the empty goal list fits a 390px phone', async ({ page }) => {
   await mockGoals(page, []);
   await signIn(page, 'submitter');
   await openGoals(page);
-  await expect(page.getByText("Goals group your requests toward one outcome, like 'Launch the spring menu'.")).toBeVisible();
+  await expect(page.getByText('No goals yet.')).toBeVisible();
+  await page.getByRole('button', { name: 'About goals' }).click();
+  const hint = page.locator('#goal-definition');
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await expect(hint).toContainText('A goal groups related requests');
+  await page.keyboard.press('Escape');
+  await expect(hint).toBeHidden();
   await shot(page, 'goals-empty-phone');
 });
 
@@ -295,7 +312,9 @@ test('closing a goal hides it until closed goals are shown, and reopening brings
   await expect(page.getByRole('button', { name: 'Reopen goal', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'All goals', exact: true }).click();
   await expect(page.getByText('Every goal here is closed. Turn on Show closed goals to see them.')).toBeVisible();
+  await page.getByRole('button', { name: 'Filter goals' }).click();
   await page.getByLabel('Show closed goals').check();
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('link', { name: 'Launch the spring menu', exact: true })).toBeVisible();
   expect(writes).toEqual([{ method: 'PUT', path: '/goal_launch', body: { name: launch.goal.name, description: launch.goal.description, closed: true } }]);
 });

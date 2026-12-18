@@ -1,4 +1,4 @@
-import { gitLabSetup, useChangeRequest } from './change-request';
+import { useChangeRequest } from './change-request';
 import { Icon } from './icons';
 import { promiseSteps } from './promise';
 
@@ -18,20 +18,13 @@ export function EmptyRequests({ onNewRequest }: { onNewRequest: () => void }) {
   </div>;
 }
 
-// FirstRunCard shows on the Requests page while only the empty practice
-// project exists. It points the operator at the two ways to bring their own code. quiet makes every link secondary,
-// so a stronger offer above it keeps the one filled button.
-export function FirstRunCard({ quiet = false }: { quiet?: boolean }) {
+// Fallback when the notebook list could not load.
+export function FirstRunCard() {
   const cr = useChangeRequest();
-  return <section className="panel first-run" aria-labelledby="first-run-title">
-    <p className="eyebrow">Start here</p>
-    <h2 id="first-run-title">Work on your own website</h2>
-    <p className="muted">Factory has only an empty practice project for now. To work on your own code, connect it first.</p>
-    <div className="actions">
-      <a className={quiet ? 'secondary' : undefined} href="#settings/code">Paste a link to a public code project</a>
-      {!cr.gitlab && <a className="secondary" href="#github">Connect GitHub</a>}
-      <a className="secondary" href="#settings/code">Use a folder in your projects folder</a>
+  return <section className="start-choice" aria-label="Work on your own website">
+    <div className="start-choice-cards">
+      <a className="start-choice-card" href="#settings/code"><Icon name="code"/>Add a project</a>
+      {!cr.gitlab && <a className="start-choice-card" href="#github"><Icon name="external"/>Connect GitHub</a>}
     </div>
-    <p className="muted">A public link works for code on GitLab or another host, and finished work comes back as a download. {cr.gitlab ? gitLabSetup : 'Connect GitHub for private projects and pull requests (proposed changes for review).'} A folder in your projects folder keeps each result as a separate saved copy (a branch) that you can apply or undo.</p>
   </section>;
 }

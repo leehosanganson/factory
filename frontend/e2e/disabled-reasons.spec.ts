@@ -54,7 +54,10 @@ async function withRepositories(page: Page, repositories: string[]) {
     const body = await response.json();
     await route.fulfill({ response, json: { ...body, repositories } });
   });
-  await page.reload();
+  // A fresh navigation, not page.reload(): a reload right after adding a route sometimes fails with ERR_TOO_MANY_RETRIES.
+  const url = page.url();
+  await page.goto('about:blank');
+  await page.goto(url);
 }
 
 // openThread mocks one request, its job and the review, then opens it as a submitter.

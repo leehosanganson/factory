@@ -151,7 +151,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
   await expect(page.getByText('Connected as octo-user. Factory uses the GitHub token ending in 1234.', { exact: true })).toBeVisible();
   await expect(page.getByText('octo/widgets', { exact: true })).toBeVisible();
   await expect(page.getByText('Changes are proposed against: main', { exact: true })).toBeVisible();
-  await expect(page.getByText('A repository is the GitHub folder that holds a project\'s files.', { exact: false })).toBeVisible();
+  await expect(page.getByLabel('Add a repository')).toHaveAccessibleDescription(/owner\/repo/);
   const remove = page.getByRole('button', { name: 'Remove octo/widgets', exact: true });
   const disconnect = page.getByRole('button', { name: 'Disconnect', exact: true });
   // Plain buttons with at least a 44px tap height, and clear space below the back link.

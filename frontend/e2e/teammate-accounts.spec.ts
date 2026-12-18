@@ -58,7 +58,7 @@ test('an operator adds a teammate, passes the starting password on once, and the
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(url).origin });
   await signInOperator(page, url, operatorPassword);
   await openTeammates(page);
-  await expect(teammateCard(page).getByText("Teammates can't open this address from their own computers yet.")).toBeVisible();
+  await expect(teammateCard(page).getByText("Teammates can't connect.")).toBeVisible();
 
   const starting = await addTeammate(page, 'Riley Chen', 'riley');
   expect(starting.length).toBeGreaterThanOrEqual(16);
@@ -96,6 +96,13 @@ test('an operator resets a password, and removing a teammate ends their access',
   await addTeammate(page, 'Sam Ortiz', 'sam');
   await issuedPanel(page).getByRole('button', { name: 'Done, I have passed it on', exact: true }).click();
 
+  const menu = teammateCard(page).getByRole('button', { name: 'Actions for Sam Ortiz' });
+  await menu.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(teammateCard(page).getByRole('button', { name: 'Reset password' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await menu.click();
   await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Reset password', exact: true }).click();
   await expect(issuedPanel(page).getByRole('heading', { name: 'New starting password for Sam Ortiz' })).toBeVisible();
   await expect(issuedPanel(page)).toBeFocused();
@@ -103,14 +110,16 @@ test('an operator resets a password, and removing a teammate ends their access',
   expect(reset.length).toBeGreaterThanOrEqual(16);
   await issuedPanel(page).getByRole('button', { name: 'Done, I have passed it on', exact: true }).click();
 
+  await menu.click();
   await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   const confirm = teammateCard(page).getByRole('group', { name: 'Remove Sam Ortiz', exact: true });
   await expect(confirm.getByText('Their past requests keep their name.')).toBeVisible();
   await confirm.getByRole('button', { name: 'Keep teammate', exact: true }).click();
   await expect(confirm).toHaveCount(0);
-  await expect(teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true })).toBeFocused();
+  await expect(menu).toBeFocused();
   await expect(teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByText('Must choose a password')).toBeVisible();
 
+  await menu.click();
   await teammateCard(page).locator('li', { hasText: 'Sam Ortiz' }).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();
   await expect(teammateCard(page).getByRole('button', { name: 'Remove Sam Ortiz', exact: true })).toBeFocused();
   await teammateCard(page).getByRole('button', { name: 'Remove Sam Ortiz', exact: true }).click();

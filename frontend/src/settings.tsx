@@ -30,10 +30,10 @@ export function SettingsSectionHeader({ section }: { section: Section }) {
   </header>;
 }
 
-function Row({ section, status, label }: { section: Section; status: string; label?: string }) {
+function Row({ section, status, label, tone = 'idle' }: { section: Section; status: string; label?: string; tone?: 'ok' | 'todo' | 'idle' }) {
   const [name, icon] = sections[section];
   return <li><a href={`#settings/${section}`}>
-    <Icon name={icon}/><strong>{label ?? name}</strong><span className="muted">{status}</span><Icon name="next"/>
+    <Icon name={icon}/><strong>{label ?? name}</strong><span className="setting-state" data-tone={tone}><Icon name={tone === 'ok' ? 'checkCircle' : tone === 'todo' ? 'warning' : 'clock'}/>{status}</span><Icon name="next"/>
   </a></li>;
 }
 
@@ -70,11 +70,11 @@ function CodeRow({ source, folders }: { source?: ProjectSource; folders: string[
   const links = Object.keys(source.linkURLs).length;
   if (source.github === 'connected') {
     const login = source.login ? ` as ${source.login}` : '';
-    return <Row section="code" label="Code (GitHub)" status={`Connected${login} · ${count} ${count === 1 ? 'repository' : 'repositories'}`}/>;
+    return <Row section="code" tone="ok" label="Code (GitHub)" status={`Connected${login} · ${count} ${count === 1 ? 'repository' : 'repositories'}`}/>;
   }
-  if (folders.length) return <Row section="code" status={`Projects folder · ${plural(folders.length, 'project')}`}/>;
-  if (links) return <Row section="code" status={`Git links · ${plural(links, 'project')}`}/>;
-  return <Row section="code" label={source.github === 'not_connected' ? 'Code (GitHub)' : 'Code'} status="Not connected"/>;
+  if (folders.length) return <Row section="code" tone="ok" status={`Projects folder · ${plural(folders.length, 'project')}`}/>;
+  if (links) return <Row section="code" tone="ok" status={`Git links · ${plural(links, 'project')}`}/>;
+  return <Row section="code" label={source.github === 'not_connected' ? 'Code (GitHub)' : 'Code'} tone="todo" status="Not connected"/>;
 }
 
 type Props = { session: Session; source?: ProjectSource; alertsOn: boolean; showSetup: boolean };
@@ -89,13 +89,13 @@ export function SettingsOverview({ session, source, alertsOn, showSetup }: Props
   const check = useStatus<{ preset: ProjectCheckPreset }>(repositories.length === 1 ? projectChecksPath(repositories[0]) : undefined);
   const choice = presetChoices.find(option => option.value === check?.preset);
   return <>
-    <header className="welcome"><div><h1>Settings</h1><p className="muted">Choose the AI model, connect your code, and invite your team.</p></div></header>
+    <header className="welcome"><div><h1>Settings</h1></div></header>
     <ul className="settings-list">
-      <Row section="ai-model" status={modelStatus(model)}/>
+      <Row section="ai-model" tone={model === undefined ? 'idle' : model?.execution_ready ? 'ok' : 'todo'} status={modelStatus(model)}/>
       <CodeRow source={source} folders={folders}/>
-      {team.state !== 'hidden' && <Row section="teammates" status={team.state === 'known' ? `${team.teammates} active · ${plural(team.invites, 'invite')} pending` : team.state === 'checking' ? 'Checking…' : 'Status unavailable'}/>}
+      {team.state !== 'hidden' && <Row section="teammates" tone={team.state === 'known' ? team.teammates ? 'ok' : 'idle' : team.state === 'failed' ? 'todo' : 'idle'} status={team.state === 'known' ? `${team.teammates} active · ${plural(team.invites, 'invite')} pending` : team.state === 'checking' ? 'Checking…' : 'Status unavailable'}/>}
       <Row section="checks" status={plural(repositories.length, 'project') + (choice ? ` · ${choice.title}` : '')}/>
-      {intake && source && source.github !== 'unavailable' && <Row section="issues" status={source.github !== 'connected' ? 'Connect GitHub first' : enabled ? `On for ${plural(enabled, 'project')}` : 'Off'}/>}
+      {intake && source && source.github !== 'unavailable' && <Row section="issues" tone={source.github !== 'connected' ? 'todo' : enabled ? 'ok' : 'idle'} status={source.github !== 'connected' ? 'Connect GitHub first' : enabled ? `On for ${plural(enabled, 'project')}` : 'Off'}/>}
     </ul>
     {(showSetup || setupNeeds(ready, repositories).length > 0) && <SetupChecklist csrf={csrf} team={team} executionReady={ready} repositories={repositories} folders={folders} github={source?.github} alertsOn={alertsOn}/>}
   </>;

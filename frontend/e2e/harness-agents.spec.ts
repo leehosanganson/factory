@@ -58,8 +58,12 @@ test('two agents show an Agent select and keep their forms separate', { tag: '@c
   const agent = region.getByLabel('Agent', { exact: true });
   await expect(agent).toBeVisible();
   await expect(agent.locator('option')).toHaveText(['Claude Code', 'OpenCode', 'Pi']);
-  await expect(region.getByText('Each agent has its own settings.')).toBeVisible();
-  await expect(region.getByRole('button', { name: 'Save, test and use this model for Claude Code', exact: true })).toBeVisible();
+  await expect(agent).toHaveAccessibleDescription('Each agent has its own settings.');
+  await region.getByRole('button', { name: 'About agents' }).click();
+  await expect(region.locator('#agent-hint')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(region.locator('#agent-hint')).toBeHidden();
+  await expect(region.getByRole('button', { name: 'Use this model for Claude Code', exact: true })).toBeVisible();
 
   // Claude Code uses Anthropic, so its form asks for an Anthropic key.
   await expect(region.getByLabel('API key for anthropic', { exact: true })).toBeVisible();
@@ -67,12 +71,12 @@ test('two agents show an Agent select and keep their forms separate', { tag: '@c
 
   // OpenCode has its own model, and its key is the same Anthropic key.
   await agent.selectOption('opencode');
-  await expect(region.getByRole('button', { name: 'Save, test and use this model for OpenCode', exact: true })).toBeVisible();
+  await expect(region.getByRole('button', { name: 'Use this model for OpenCode', exact: true })).toBeVisible();
   await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('opus');
 
   // Pi reports no API key providers, so its form has no key box and nothing from Claude Code carries over.
   await agent.selectOption('pi');
-  await expect(region.getByRole('button', { name: 'Save, test and use this model for Pi', exact: true })).toBeVisible();
+  await expect(region.getByRole('button', { name: 'Use this model for Pi', exact: true })).toBeVisible();
   await expect(region.getByLabel('Model', { exact: true }).locator('option:checked')).toHaveText('gpt-5');
   await expect(region.getByLabel('API key for anthropic', { exact: true })).toHaveCount(0);
 

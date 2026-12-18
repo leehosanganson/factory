@@ -149,13 +149,13 @@ test('the projects folder card shows the path, each state, and the picker label'
   await expect(page.locator('.draft-ticket').filter({ hasText: 'Tidy the site footer' }).getByText('Project: site (projects folder)', { exact: true })).toBeVisible();
 });
 
-test('the first-run card offers a third option for the projects folder', async ({ page }) => {
+test('the first-run card links to code settings with the projects folder', async ({ page }) => {
   // With no notebook list the start choice is not offered, so the setup block is the one shown on Requests.
   await page.route('**/ui/api/v1/folder/notebooks**', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'No Worker is connected.' } } }));
   await open(page, { repositories: ['local'], folderProjects: [], mock: freshMock() });
   const firstRun = page.getByRole('region', { name: 'Work on your own website' });
   await expect(firstRun).toBeVisible();
-  await expect(firstRun.getByRole('link', { name: 'Use a folder in your projects folder' })).toBeVisible();
+  await expect(firstRun.getByRole('link', { name: 'Add a project' })).toHaveAttribute('href', '#settings/code');
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
     await expectNoHorizontalScroll(page);

@@ -1,3 +1,4 @@
+import { Hint } from './hint';
 import { useEffect, useState } from 'react';
 import { IconButton } from './icons';
 import type { FormEvent } from 'react';
@@ -284,7 +285,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       </>}
 
       <h2 className="github-subheading">Repositories</h2>
-      <p className="muted">A repository is the GitHub folder that holds a project's files. Factory can work in each repository you add here. When you ask for work, pick it in the Project list.</p>
+
       {status.projects.length === 0 && <p className="muted">No repositories yet. Add one below.</p>}
       <ul className="github-repositories">
         {status.projects.map((item) => <li key={item.alias}>
@@ -298,9 +299,9 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         </li>)}
       </ul>
       <form className="github-form" onSubmit={add}>
-        <label htmlFor="github-repository">Add a repository</label>
+        <div className="label-hint"><label htmlFor="github-repository">Add a repository</label><Hint id="github-repository-help" label="Repository format">Use owner/repo, for example acme/website, or paste the GitHub link.</Hint></div>
         <input id="github-repository" value={repository} onChange={(event) => setRepository(event.target.value)} placeholder="owner/repo" autoComplete="off" spellCheck={false} aria-describedby="github-repository-help" aria-invalid={errors.repository ? true : undefined} disabled={busy}/>
-        <p id="github-repository-help" className="muted">owner/repo, for example acme/website. You can paste the GitHub link.</p>
+
         {errors.repository && <p className="github-field-error" role="alert">{repositoryProblem(codes.repository, errors.repository)}</p>}
         {newTokenCodes.includes(codes.repository ?? '') && <div className="github-help">
           <div className="actions"><NewTokenLink label="Create a new GitHub token"/></div>

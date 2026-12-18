@@ -1,3 +1,4 @@
+import { Hint } from './hint';
 import { useChangeRequest } from './change-request';
 import { Icon, IconButton } from './icons';
 import { useEffect, useState } from 'react';
@@ -81,25 +82,27 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
   return (
     <section className="goals-page" aria-labelledby="goals-title">
       <div className="goal-heading">
-        <h1 id="goals-title">Goals</h1>
-        {!creating && <button type="button" onClick={() => setCreating(true)}>New goal</button>}
+        <div className="label-hint"><h1 id="goals-title">Goals</h1><Hint id="goal-definition" label="About goals">A goal groups related requests in one project so you can follow their progress together.</Hint></div>
+        {!creating && <div className="goal-actions">
+          <IconButton icon="filter" label="Filter goals" title="Filter goals" popoverTarget="goal-filters" className={project || showClosed ? 'filtered' : ''} aria-describedby={project || showClosed ? 'goal-filters-on' : undefined}/>
+          {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
+          <div id="goal-filters" className="goal-filters" popover="auto">
+            <label htmlFor="goal-filter">Project</label>
+            <select id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
+              <option value="">All projects</option>
+              {repositories?.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+            <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
+          </div>
+          <button type="button" onClick={() => setCreating(true)}>New goal</button>
+        </div>}
       </div>
-      <p className="muted">A goal groups related requests in one project so you can follow their progress together.</p>
       {creating && <GoalForm csrf={csrf} repositories={repositories} cancel={() => setCreating(false)}/>}
       {!creating && <>
-        <div className="goal-filters">
-          <label htmlFor="goal-filter">Project</label>
-          <select id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
-            <option value="">All projects</option>
-            {repositories?.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-          <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
-        </div>
         {failed && <p className="notice" role="status">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
         {!failed && !goals && <p className="muted" role="status">Loading goals…</p>}
         {goals && goals.length === 0 && <div className="empty">
-          <p>{"Goals group your requests toward one outcome, like 'Launch the spring menu'."}</p>
-          <p><button type="button" onClick={() => setCreating(true)}>New goal</button></p>
+          <p>{project ? 'No goals in this project.' : 'No goals yet.'}</p>
         </div>}
         {goals && goals.length > 0 && shown?.length === 0 && <p className="muted">Every goal here is closed. Turn on Show closed goals to see them.</p>}
         {shown && shown.length > 0 && (
@@ -142,8 +145,8 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
   return (
     <form className="goal-form" onSubmit={create} aria-label="New goal">
       <RepositoryField id="goal-project" label="Project" repositories={repositories} onChange={setProject}/>
-      <label htmlFor="goal-name">Goal name</label>
-      <input id="goal-name" name="name" maxLength={80} required autoComplete="off" aria-describedby="goal-visibility" value={name} onChange={(event) => setName(event.target.value)}/>
+      <div className="label-hint"><label htmlFor="goal-name">Goal name</label><Hint id="goal-example" label="Goal example">Name the outcome, like “Launch the spring menu”.</Hint></div>
+      <input id="goal-name" name="name" maxLength={80} required autoComplete="off" aria-describedby="goal-visibility goal-example" value={name} onChange={(event) => setName(event.target.value)}/>
       <p id="goal-visibility" className="muted">Everyone on this project can see this.</p>
       <label htmlFor="goal-description">What does done look like? (optional)</label>
       <textarea id="goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
@@ -221,7 +224,7 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
                 {detail.requests.map((request) => (
                   <li key={request.id}>
                     <span>{request.mine ? (request.title || 'Untitled request') : 'Teammate request'}</span>
-                    <span className={`status ${request.status}`}>{statusLabel(request.status)}</span>
+                    <span className={`status ${request.status}`}><Icon name={request.status === 'done' ? 'checkCircle' : request.status === 'in_progress' ? 'progress' : request.status === 'queued' ? 'clock' : 'bubble'}/>{statusLabel(request.status)}</span>
                   </li>
                 ))}
               </ul>

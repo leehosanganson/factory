@@ -1,3 +1,4 @@
+import { Hint } from './hint';
 import { useEffect, useState } from 'react';
 import { IconButton } from './icons';
 import type { FormEvent } from 'react';
@@ -125,8 +126,8 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
   if (hidden) return null;
 
   return <section className="panel narrow github-settings" aria-labelledby="folder-title">
-    <p className="eyebrow">Your code</p><h2 id="folder-title">Your projects folder</h2>
-    <p>Factory keeps the projects you work on in one folder on this computer. Each folder is a project. Factory saves each finished result as its own separate saved copy of the change in the project (a branch), so you can apply it or undo it.</p>
+    <h2 id="folder-title">Your projects folder</h2>
+    <p>Each folder is a project. Each result has its own branch to apply or undo.</p>
     {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <IconButton icon="copy" label="Copy" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))} /></p>}
     {!view && !loadError && <p role="status">Loading your projects folder...</p>}
     {loadError && <p className="error" role="alert">{loadError}</p>}
@@ -142,9 +143,9 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
         </li>)}
       </ul>
       <form className="github-form" onSubmit={create}>
-        <label htmlFor="folder-new-name">Name for a new empty project</label>
-        <input id="folder-new-name" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder="my-notes" autoComplete="off" spellCheck={false} disabled={busy}/>
-        <p className="muted">Use lowercase letters, numbers and dashes, up to 39 characters.</p>
+        <div className="label-hint"><label htmlFor="folder-new-name">Name for a new empty project</label><Hint label="Project name rules" id="folder-name-help">Use lowercase letters, numbers and dashes, up to 39 characters.</Hint></div>
+        <input id="folder-new-name" aria-describedby="folder-name-help" type="text" value={name} onChange={(event) => setName(event.target.value)} placeholder="my-notes" autoComplete="off" spellCheck={false} disabled={busy}/>
+
         <div className="actions reason-after-primary"><button type="submit" disabled={busy || name.trim() === ''} aria-describedby={!busy && name.trim() === '' ? 'folder-create-reason' : undefined}>Create empty project</button>{!busy && name.trim() === '' && <p className="muted disabled-reason" id="folder-create-reason">Enter a project name to create it.</p>}<button type="button" className="secondary" disabled={busy} onClick={refresh}>Check the folder again</button></div>
       </form>
     </>}

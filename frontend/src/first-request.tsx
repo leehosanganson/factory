@@ -22,11 +22,11 @@ export function FirstRequestOffer({ onSend }: { onSend: (task: string, key: stri
   return <section className="first-request" aria-labelledby="first-request-title">
     <p className="eyebrow">Your AI model is ready</p>
     <h2 id="first-request-title">Try Factory with a practice task</h2>
-    <p>Send this ready-made task to the empty practice project and watch Factory work on it. You can change the words first. Nothing of yours is changed.</p>
+    <p>Changes nothing of yours. <span id="practice-security">Never include passwords or API keys.</span></p>
     <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <p className="first-request-project">Project: {repositoryLabel(practiceProject)}</p>
       <label htmlFor="first-request-task">Task</label>
-      <textarea id="first-request-task" rows={2} maxLength={262144} required value={task} onChange={(event) => { setTask(event.currentTarget.value); key.current = crypto.randomUUID(); }}/>
+      <textarea id="first-request-task" aria-describedby="practice-security" rows={2} maxLength={262144} required value={task} onChange={(event) => { setTask(event.currentTarget.value); key.current = crypto.randomUUID(); }}/>
       <div className="actions"><button type="submit" aria-disabled={pending}>{pending ? 'Sending…' : 'Send a first request'}</button></div>
     </form>
     {error && <p className="error" role="alert">{error}</p>}

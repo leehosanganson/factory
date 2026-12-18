@@ -483,7 +483,7 @@ test('Settings in dark mode keeps disabled button edges and placeholder text rea
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.setViewportSize({ width: 1280, height: 800 });
   await pages.find((target) => target.name === 'AI model settings')!.open(page, fixture);
-  const save = page.getByRole('button', { name: 'Save, test and use this model', exact: true });
+  const save = page.getByRole('button', { name: 'Use this model', exact: true });
   await expect(save).toBeDisabled();
   const measured = await save.evaluate((button) => {
     const rgb = (value: string) => (value.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);

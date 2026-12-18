@@ -1,3 +1,4 @@
+import { Hint } from './hint';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { repositoryLabel } from './repository-field';
@@ -88,13 +89,13 @@ export function ProjectChecksForm({ project, csrf, onCancel, cancelLabel = 'Canc
       <fieldset className="project-checks-choices" disabled={busy}>
         <legend>How should Factory check this project?</legend>
         {presetChoices.map((option) => (
-          <label className="project-checks-choice" key={option.value}>
-            <input type="radio" name={`${groupID}-preset`} value={option.value} checked={choice === option.value} onChange={() => setChoice(option.value)} />
-            <span>
+          <div className="label-hint" key={option.value}>
+            <label className="project-checks-choice">
+              <input type="radio" aria-describedby={`${groupID}-${option.value}`} name={`${groupID}-preset`} value={option.value} checked={choice === option.value} onChange={() => setChoice(option.value)} />
               <strong>{option.title}</strong>
-              <span className="muted">{option.detail}</span>
-            </span>
-          </label>
+            </label>
+            <Hint id={`${groupID}-${option.value}`} label={`About ${option.title}`}>{option.detail}</Hint>
+          </div>
         ))}
       </fieldset>
       {failed && loaded === null && <p className="notice" role="status">Factory could not read the current choice. <button type="button" className="secondary" onClick={retryLoad} disabled={reading}>Try again</button></p>}

@@ -87,7 +87,7 @@ for (const viewport of [desktop, phone]) {
 test('AI model setup next step panel at 390', async ({ page }) => {
   const runtime = await fixture();
   await open(page, runtime, reported, 'light', phone);
-  const panel = page.locator('section.readiness');
-  await expect(panel.getByRole('heading', { name: 'Next step: choose an AI model' })).toBeVisible();
+  const panel = page.locator('.setup-summary');
+  await expect(panel.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
   await panel.screenshot({ path: `${folder}/crop-next-step-light-390.png` });
 });
