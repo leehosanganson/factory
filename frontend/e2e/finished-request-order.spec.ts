@@ -268,7 +268,7 @@ test('a multi-attempt request still shows each attempt status', async ({ page })
 // The screenshot spec is opt-in so normal runs write no files. Set FINISHED_REQUEST_SHOT_DIR to a directory to write them.
 const screenshotDir = process.env.FINISHED_REQUEST_SHOT_DIR;
 
-// shot captures the whole request review, including Send back and Mark request complete, at phone and desktop widths in light and dark colors.
+// shot captures the whole request review, including Send back and Close request, at phone and desktop widths in light and dark colors.
 async function shot(page: Page, name: string) {
   if (!screenshotDir) throw new Error('FINISHED_REQUEST_SHOT_DIR is not set');
   await mkdir(screenshotDir, { recursive: true });

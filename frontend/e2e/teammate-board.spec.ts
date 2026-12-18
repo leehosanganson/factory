@@ -115,6 +115,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
       await expect(review.getByText('Read only. A teammate made this request', { exact: false })).toBeVisible();
       await expect(review.locator('.trust-line')).toHaveCount(0);
+      await expect(review.locator('.outcome-sentence')).toHaveCount(0);
+      await expect(review).not.toContainText(/Waiting for your review|Approved by|Changes requested by|Merged by|closed without merging/);
       const link = review.getByRole('link', { name: 'Open pull request #12', exact: true });
       await expect(link).toHaveAttribute('href', 'https://github.com/example/fixture/pull/12');
       await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
@@ -187,7 +189,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await expect(review.locator('.changed-files')).toBeHidden();
   await review.getByText('Show the unfinished changes', { exact: true }).click();
   await expect(review.locator('.changed-files')).toContainText('hello.txt');
-  for (const control of ['Send back', 'Mark request complete', 'Stop', 'Ask Factory to check this work', 'Start again', 'Apply to project', 'Undo', 'Save for reuse']) {
+  for (const control of ['Send back', 'Close request', 'Stop', 'Ask Factory to check this work', 'Start again', 'Apply to project', 'Undo', 'Save for reuse']) {
     await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
   }
   await expect(review.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toHaveCount(0);

@@ -92,6 +92,7 @@ type githubConnect struct {
 	tokenPath    string
 	projectsPath string
 	static       map[string]struct{}
+	reviewer     *restprovider.GitHubPublisher
 	token        string
 	login        string
 	identity     gitHubIdentity
@@ -174,6 +175,7 @@ func (g *githubConnect) saveTokenLocked(token, login string, identity gitHubIden
 	if err := writePrivateFile(g.tokenPath, data); err != nil {
 		return err
 	}
+	g.reviewer = nil
 	g.token, g.login, g.identity, g.savedAt = token, login, identity, savedAt
 	return nil
 }
@@ -186,6 +188,7 @@ func (g *githubConnect) forgetToken() error {
 	if err := os.Remove(g.tokenPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+	g.reviewer = nil
 	g.token, g.login, g.identity, g.savedAt = "", "", gitHubIdentity{}, time.Time{}
 	return nil
 }
@@ -334,6 +337,20 @@ func (g *githubConnect) removeProject(alias string) (bool, error) {
 		return true, nil
 	}
 	return false, nil
+}
+
+// Scope the review cache to the current credential. Do not hold the lock during HTTP requests.
+func (g *githubConnect) projectReviewer(alias, repository string) *restprovider.GitHubPublisher {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	project, token, ok := g.projectLocked(alias)
+	if !ok || project.Repository != repository {
+		return nil
+	}
+	if g.reviewer == nil {
+		g.reviewer = restprovider.NewGitHubPublisherWithTokenPushAt(g.apiBase, token, g.client, nil)
+	}
+	return g.reviewer
 }
 
 // project returns a connected project and the token that serves it. A project

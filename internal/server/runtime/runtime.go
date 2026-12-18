@@ -453,12 +453,14 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		}
 		remoteWorkerAPI = &restapi.RemoteWorkerAPIConfig{Authenticate: secret.Authenticate, Store: remoteStore, PublicationPolicies: policies}
 	}
+	githubReviewer, _ := publisher.(*restprovider.GitHubPublisher)
 	apiHandler, err := restapi.New(manager, key, restapi.Config{
 		MaxRequestBodyBytes: config.Limits.RequestBodyBytes,
 		MaxTaskBytes:        config.Limits.TaskBytes,
 		RepositoryAliases:   repositoryAliases(config.Repositories),
 		DashboardOperatorID: dashboardOperatorID,
 		ProviderBackend:     config.Provider.Backend,
+		GitHubReviewer:      githubReviewer,
 		LivePeople: func() []restapi.Person {
 			people := principalPeople(config.Principals)
 			if accounts != nil {

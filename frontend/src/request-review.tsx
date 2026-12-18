@@ -2,7 +2,7 @@ import { Fragment, useId, useRef, useState, type FormEvent, type Ref } from 'rea
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
 import { TrustLine, type RunDetails } from './trust-line';
-import { AgentChip, threadLabel, threadLane, statusWords, type Thread } from './thread-card';
+import { AgentChip, updatedAgo, threadLabel, threadLane, statusWords, type Thread } from './thread-card';
 import { submittedLanes } from './thread-board';
 import { ThreadOwnerControl, ownerLabel, type Person, type OwnerFields } from './thread-owner';
 import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
@@ -38,6 +38,12 @@ export type Session = {
   csrf?: string;
   role?: 'operator' | 'submitter';
 };
+type PullRequestReview = {
+  state: 'waiting' | 'approved' | 'changes_requested' | 'merged' | 'closed';
+  by?: string;
+  at?: string;
+};
+
 export type Job = RunDetails & {
   title?: string;
   submitter_name?: string;
@@ -51,7 +57,7 @@ export type Job = RunDetails & {
   reply_truncated?: boolean;
   changes?: ChangedFile[];
   changes_truncated?: boolean;
-  pull_request?: { url: string; number: number };
+  pull_request?: { url: string; number: number; review?: PullRequestReview };
   download?: boolean;
   folder_result?: FolderResult;
   stopping?: boolean;
@@ -471,13 +477,29 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
     </div>
   );
 }
-function ResultLinks({ job, secondary = false }: { job: Job; secondary?: boolean }) {
+function ReviewLine({ review }: { review: PullRequestReview }) {
+  const { state, by, at } = review;
+  const actor = by ? ' by @' + by : '';
+  const when = at && new Date(at);
+  const time = when && <>, <time dateTime={at} title={when.toLocaleString()}>{updatedAgo(when).toLowerCase()}</time></>;
+  switch (state) {
+    case 'waiting': return <><Icon name="history" />Waiting for your review on GitHub.</>;
+    case 'approved': return <><Icon name="checkCircle" />Approved{actor} on GitHub{time}.</>;
+    case 'changes_requested': return <><Icon name="reply" />Changes requested{actor} on GitHub.</>;
+    case 'merged': return <span className="merged"><Icon name="checkCircle" />Merged{actor}{time}.</span>;
+    case 'closed': return <><Icon name="close" />Pull request closed without merging.</>;
+  }
+}
+
+function ResultLinks({ job, secondary = false, teammate = false }: { job: Job; secondary?: boolean; teammate?: boolean }) {
+  const state = !teammate && job.pull_request?.review?.state;
+  const needsReview = state === 'waiting' || state === 'changes_requested';
   const cr = useChangeRequest();
   return (
     <>
       {job.pull_request && /^https:\/\//.test(job.pull_request.url) && (
         <a className={secondary ? 'pr-link secondary' : 'pr-link'} href={job.pull_request.url} target="_blank" rel="noreferrer noopener">
-          <Icon name="external" />{cr.open(job.pull_request.number)}
+          <Icon name="external" />{needsReview ? `Review on GitHub (#${job.pull_request.number})` : cr.open(job.pull_request.number)}
         </a>
       )}
       {job.download && (secondary || job.pull_request || job.folder_result ? (
@@ -510,7 +532,7 @@ function ChangedFiles({
   const list = (
     <>
       <h3>What changed</h3>
-      {!promoted && <ResultLinks job={job} secondary={!teammate} />}
+      {!promoted && <ResultLinks job={job} secondary={!teammate} teammate={teammate} />}
       {/* With GitHub connected, a Job succeeds only once its pull request is published, so a succeeded Job with changes and no pull request ran without GitHub. */}
       {job.status === 'succeeded' && !job.pull_request && !!job.changes?.length && !isNotebookJob(job) && (
         <NoPullRequestNote job={job} teammate={teammate} operator={operator} source={source} />
@@ -682,6 +704,7 @@ export function outcomeSentence(thread: Thread, job: Job | undefined, provider?:
   if (job?.status === 'queued') return progressLine(job);
   if (job?.status === 'running' || (!job && thread.status === 'in_progress')) return 'Working on it.';
   if (job?.status === 'succeeded') {
+    if (job.pull_request?.review) return <ReviewLine review={job.pull_request.review} />;
     if (job.pull_request) return changeRequest(provider).label(job.pull_request.number) + ' is open.';
     if (job.folder_result) return 'Changes saved in your projects folder.';
     if (job.download) return 'Ready to download as a zip.';
@@ -798,6 +821,10 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const [open, setOpen] = useState(false);
   // The thread's last explicit choice: the latest Job's requested agent, or Any available agent when it asked for none.
   const threadAgent = threadJobs.at(-1)?.requested_agent ?? '';
+  const canClose = session.role === 'operator' && !thread.completed_at;
+  const closeHelp = job?.pull_request
+    ? 'Closes this request in Factory. It does not approve or merge the ' + (session.provider === 'gitlab' ? 'merge request.' : 'pull request.')
+    : 'Closes this request in Factory.';
   const threadStopping = threadJobs.some((row) => row.stopping);
   const pendingAnswer = !!job?.awaiting_answer && !thread.completed_at;
   const stoppedHere = job && (isUnfinishedJob(job) || job.interrupted);
@@ -859,12 +886,13 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
             <Icon name="reply" />Send back
           </button>
         )}
-        {session.role === 'operator' && !thread.completed_at && (
-          <button type="button" className="secondary" disabled={threadPending} onClick={() => void completeThread()}>
-            <Icon name="check" />Mark request complete
+        {canClose && (
+          <button type="button" className="secondary" title={closeHelp} disabled={threadPending} onClick={() => void completeThread()}>
+            Close request
           </button>
         )}
       </div>
+      {canClose && job?.pull_request && <p className="muted">{closeHelp}</p>}
       {threadStopping && !open && <p className="muted">You can send new instructions once the request has stopped.</p>}
       {open && !thread.completed_at && !pendingAnswer && (
         <form key={`${thread.id}/${threadRepository}/${threadAgent}`} className="thread-form" onSubmit={appendThread}>
