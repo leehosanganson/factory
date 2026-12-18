@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { checkScreen } from './notebook-screens.js';
 
 // The several-questions hand-off on a notebook page, against mocked routes. The helpers follow notebook-handoff.spec.ts.
@@ -15,8 +15,7 @@ const shotDir = resolve(process.cwd(), '..', '.local', 'several-questions-shots'
 const intro = 'Answer each of these questions about this notebook. Add one section to the notebook for each question, in the same order. Each section has a heading that repeats the question, a Markdown table with one row per fact and a source link for each fact, a one-line answer, and a line saying what you could not check.';
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

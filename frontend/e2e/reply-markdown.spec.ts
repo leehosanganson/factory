@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The agent's reply on a finished request is shown with the notebook Markdown renderer: headings, lists, tables and
 // code are elements, HTML in the reply stays text, and wide tables and code scroll inside their own box on a phone.
@@ -39,8 +39,7 @@ const reply = [
 ].join('\n');
 
 async function runtime(): Promise<Runtime> {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 

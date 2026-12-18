@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // A finished card that was not checked offers the request page's check follow-up on the board.
 // The thread responses are the only mocked parts; the sign-in is the real runtime.
@@ -23,9 +23,8 @@ const detail = (thread: typeof own) => ({
   jobs: [{ id: `${thread.id}-job`, status: 'succeeded', created_at: created, updated_at: created, specification: { repository: 'fixture', task: thread.title }, verification: { checks: [] } }],
 });
 
-async function signIn(page: Page, testInfo: { config: { metadata: Record<string, unknown> } }) {
-  const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+async function signIn(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number }) {
+  const runtimeFile = dashboardRuntimeFile(testInfo);
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);

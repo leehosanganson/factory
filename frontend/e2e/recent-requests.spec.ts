@@ -2,7 +2,7 @@ import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Recent requests on Tasks and schedules shows the 10 newest requests first, and Show more requests adds 10 more
 // each press, so a long history does not make the page very long. The job listing is mocked with 25 requests, oldest first
@@ -16,8 +16,7 @@ const jobs = Array.from({ length: total }, (_, index) => {
 const label = (n: number) => `Task number ${n}`;
 
 async function runtime(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

@@ -4,7 +4,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Automated WCAG 2.0 A and AA checks on the main pages, at desktop and phone widths.
 // The pages use the same mocked fixtures as the feature specs. No axe rules are disabled.
@@ -16,8 +16,7 @@ const created = '2026-01-01T12:00:00Z';
 type Violation = { id: string; impact?: string | null; help: string; nodes: { target: unknown[]; failureSummary?: string }[] };
 
 async function runtimeFixture(testInfo: TestInfo): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

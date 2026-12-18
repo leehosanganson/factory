@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { mockAISetup } from './ai-setup-mocks.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 
@@ -23,8 +23,7 @@ const created = '2026-12-14T09:00:00Z';
 const shots = process.env.FIRST_REQUEST_SHOT_DIR;
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

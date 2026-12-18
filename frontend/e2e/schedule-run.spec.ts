@@ -1,13 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 const scheduleID = 'fixture-schedule-run';
 const occurrence = '2025-01-01T00:00:00Z';
 
 test('operator opens the recorded outcome from a scheduled run', async ({ page }) => {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 
   await page.goto(fixture.url);
@@ -48,8 +47,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
 });
 
 test('operator runs a schedule now once and sees the new run under Recent runs', async ({ page }) => {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const runsURL = `${fixture.url}/ui/api/v1/schedules/${scheduleID}/runs?limit=5`;
   const jobIDs = async () => {

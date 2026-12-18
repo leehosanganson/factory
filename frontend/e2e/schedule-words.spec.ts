@@ -1,12 +1,11 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Schedules are chosen in plain words in the viewer's own time and stored as UTC cron.
 async function openSchedules(page: Page, listed: object[]) {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const posted: string[] = [];
   await page.route('**/ui/api/v1/schedules', (route) => {

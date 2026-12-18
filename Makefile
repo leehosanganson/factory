@@ -1,4 +1,4 @@
-.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage fmt vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
+.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e e2e-spec container-build test test-coverage fmt vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
 build:
 	mkdir -p bin
@@ -24,6 +24,19 @@ test-dashboard-e2e: build
 	npm ci --prefix frontend
 	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
 	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend
+
+# Run dashboard browser specs in the Playwright image the end-to-end suite uses, so no local browser is needed:
+# `make e2e-spec SPEC=e2e/theme.spec.ts`. GREP picks tests by title, PLAYWRIGHT_ARGS adds options such as
+# --repeat-each=20, and FACTORY_E2E_WORKERS sets how many workers (and fixture servers) run. A spec with its own
+# fixture needs its variable, such as FACTORY_E2E_SETUP_DIR=1 for teammate-accounts.
+PLAYWRIGHT_IMAGE = mcr.microsoft.com/playwright:v1.58.2-noble
+e2e-spec:
+	mkdir -p bin
+	CGO_ENABLED=0 go build -o bin/factory ./cmd/factory
+	docker run --rm --init --ipc=host --user "$$(id -u):$$(id -g)" --env HOME=/tmp --env NPM_CONFIG_UPDATE_NOTIFIER=false --env CI --env FACTORY_E2E_WORKERS \
+		--env FACTORY_E2E_SETUP_DIR --env FACTORY_E2E_SIGN_IN_PROVIDERS --env FACTORY_E2E_PASSWORD_LOGIN \
+		--volume "$(CURDIR):/work" --workdir /work/frontend $(PLAYWRIGHT_IMAGE) \
+		sh -c '[ -d node_modules ] || npm ci --no-audit --no-fund --silent; exec npx playwright test "$$@"' sh $(SPEC) $(if $(GREP),--grep '$(GREP)') $(PLAYWRIGHT_ARGS)
 
 # Local three-service stack. The Worker runs Claude Code; with SANDBOX=off it
 # mounts your Claude Code login (~/.claude/.credentials.json) when it exists,
@@ -217,7 +230,7 @@ E2E_PLAYWRIGHT = docker run --rm --init --ipc=host --network container:$(E2E_PRO
 	--env E2E_MODEL_IP="$$(docker inspect -f '{{(index .NetworkSettings.Networks "$(E2E_PROJECT)_web").IPAddress}}' $(E2E_PROJECT)-model-1)" \
 	--env E2E_GITHUB_IP="$$(docker inspect -f '{{(index .NetworkSettings.Networks "$(E2E_PROJECT)_web").IPAddress}}' $(E2E_PROJECT)-github-fake-1)" \
 	--env E2E_BASE_URL=https://localhost --env E2E_RUNTIME=/work/.local/e2e/runtime --env E2E_HARNESS=$(HARNESS) --env E2E_TOUR=$(E2E_TOUR) --env E2E_SANDBOX=$(E2E_SANDBOX) \
-	--volume "$(CURDIR):/work" --workdir /work/e2e mcr.microsoft.com/playwright:v1.58.2-noble
+	--volume "$(CURDIR):/work" --workdir /work/e2e $(PLAYWRIGHT_IMAGE)
 
 e2e:
 	@$(MAKE) --no-print-directory e2e-run || { echo 'E2E failed; stack left running at https://localhost:$(E2E_PORT). Report: e2e/report. Logs: make e2e-logs. Clean up: make e2e-down' >&2; exit 1; }
@@ -383,6 +396,7 @@ help:
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \
 		frontend-check 'Type-check dashboard e2e tests, build React assets and verify the checked-in assets are current' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
+		e2e-spec 'Run dashboard browser specs in the Playwright Docker image: SPEC=e2e/theme.spec.ts GREP=title PLAYWRIGHT_ARGS=--repeat-each=20' \
 		container-build 'Build the Compose controller, Pi worker, and UI images' \
 		compose-check 'Check the Compose contract: required DB password, only the UI publishes a port, the sandbox overlay, and how make up picks sandbox mode' \
 		e2e 'Run the end-to-end suite against a disposable stack with a fake model; HARNESS=pi, codex, opencode or gemini tests that agent; SANDBOX=on tests the sandbox' \

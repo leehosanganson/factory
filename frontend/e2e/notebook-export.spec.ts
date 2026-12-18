@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 
 // Downloading one page as Markdown and a whole notebook as a zip, and printing a page, against mocked folder routes.
@@ -28,8 +28,7 @@ const printControl = 'Print or save as PDF';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

@@ -2,15 +2,14 @@ import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Screenshots for the phone layout tidy: the top navigation, the Tasks and schedules page top, and the
 // Working on list, at 1280 and 390 wide in light and dark. They are written only when TIDY_SHOT_DIR is set.
 const shotDir = process.env.TIDY_SHOT_DIR;
 
 async function runtime(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

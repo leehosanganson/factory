@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The server is mocked: this checks the words, the requests the page sends, and the
 // layout. The mocked status reports the host of the link that was saved, as the server does.
@@ -12,8 +12,7 @@ type Status = { available: boolean; configured: boolean; service?: string; host?
 // reported replaces the host and service the mock returns after a save, to check how
 // the page words a host the server reports as it was written, not normalised.
 async function openNotifications(page: Page, reported?: { service: string; host: string }) {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const posted: Record<string, string>[] = [];
   let saved: Status = { available: true, configured: false };

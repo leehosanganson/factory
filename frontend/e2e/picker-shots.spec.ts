@@ -2,7 +2,7 @@ import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Screenshot-only checks for the setup pickers, the schedule form and a finished request.
 // They run only when E2E_TOUR names a folder; E2E_SHOT_STATE prefixes the file names (for example before or after).
@@ -16,8 +16,7 @@ const created = '2026-12-09T10:00:00Z';
 const changes = [{ path: 'hello.txt', added: 1, deleted: 0, preview: '@@ -0,0 +1 @@\n+hello from e2e\n' }];
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

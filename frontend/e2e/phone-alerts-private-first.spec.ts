@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 
 // At a loopback address the phone card offers the choices whose alerts name the request first, and the
@@ -14,8 +14,7 @@ type Status = { available: boolean; configured: boolean; service?: string; host?
 const shots = process.env.PHONE_SHOTS_DIR || join(process.cwd(), '..', '.local', 'private-alerts-shots');
 
 async function openNotifications(page: Page) {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const posted: Record<string, string>[] = [];
   let saved: Status = { available: true, configured: false };

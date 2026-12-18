@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Repeat on a schedule: a finished request carries its project and first task to the schedule form.
 // The thread and job responses are mocked so the result is fixed; the schedule create call is caught.
@@ -9,9 +9,8 @@ const threadID = 'repeat-schedule-thread';
 const created = '2026-01-01T12:00:00Z';
 const firstTask = 'Write a short summary of this week\'s changes in notes/weekly.md.';
 
-async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> } }, role: 'operator' | 'submitter', jobs: Record<string, unknown>[]) {
-  const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number }, role: 'operator' | 'submitter', jobs: Record<string, unknown>[]) {
+  const runtimeFile = dashboardRuntimeFile(testInfo);
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const thread = { id: threadID, status: 'done', created_at: created, updated_at: created };
   const full = jobs.map((job, index) => ({ id: `repeat-job-${index}`, status: 'succeeded', created_at: created, updated_at: created, reply: 'Done.', verification: { checks: [{ name: 'exact-content', outcome: 'passed' }] }, ...job }));
