@@ -1179,7 +1179,7 @@ function OwnerReview(review: OwnerProps) {
         <Decision review={review} job={job} />
         {!review.answering && job && <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />}
       </article>
-      <details className="answer-options"><summary>Request details</summary>{options}</details>
+      {review.answering ? <details className="answer-options"><summary>Request details</summary>{options}</details> : options}
     </>
   );
 }
