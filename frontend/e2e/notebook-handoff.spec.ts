@@ -32,7 +32,7 @@ async function serveFolder(route: Route) {
   if (path === '') return route.fulfill({ json: { notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] } });
   if (path === '/house-plan/pages') return route.fulfill({ json: { pages: [pageInfo()], truncated: false, skipped: [] } });
   // The finished notebook job's result: one new page, with no regions to show.
-  if (path === '/house-plan/results/notebook-job-1') {
+  if (path === '/house-plan/results/notebook-job-1' || path === '/house-plan/results/hand-job-1') {
     return route.fulfill({ json: { kept: false, pages: [{ path: 'pages/notebook-j-questions.md', title: 'Questions for the builder', status: 'added', regions: [{ before_start: 1, before_end: 0, after_start: 1, after_end: 4, before: '', after: '# Questions\n\n- Who is the builder?' }] }], truncated: false } });
   }
   return route.fulfill({ json: { page: pageInfo(), content: pageText } });
@@ -76,8 +76,8 @@ test('a teammate can open Notebooks, edit and save a page, then hand it to an ag
     saved = route.request().postDataJSON();
     return route.fulfill({ json: { page: { ...pageInfo(), hash: sha(content), size: Buffer.byteLength(content) } } });
   });
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
-  await page.getByLabel('Page text').fill(content);
+
+  await page.getByLabel('Page text').fill(content.replace(/^# Renovation plan\n+/, ''));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
   expect(saved).toEqual({ content, base_hash: sha(pageText) });
@@ -86,6 +86,50 @@ test('a teammate can open Notebooks, edit and save a page, then hand it to an ag
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted.map(({ body }) => body)).toEqual([{ repository: 'house-plan', task }]);
+});
+
+test('a named mention needs confirmation and removes only the sent line', async ({ page }) => {
+  for (const path of ['**/ui/session', '**/ui/login']) {
+    await page.route(path, async route => {
+      const response = await route.fetch();
+      const agents = [{ name: 'pi', label: 'Pi', ready: true }, { name: 'anthropic', label: 'Claude', ready: true, service_label: 'Anthropic' }];
+      await route.fulfill({ response, json: { ...await response.json(), agents } });
+    });
+  }
+  const posted: Posted[] = [];
+  await mockJobs(page, posted);
+  await openPage(page);
+  const area = page.getByLabel('Page text');
+  await expect(area).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Edit page' })).toHaveCount(0);
+  const draft = 'Notes\n@Claude Add questions\nKeep this too';
+  await area.fill(draft);
+  await area.press('ArrowUp');
+  await area.press('End');
+  await area.press('Enter');
+  const prompt = page.getByPlaceholder('What should Claude do?');
+  await expect(prompt).toBeFocused();
+  await expect(prompt).toHaveValue('Add questions');
+  await expect(page.locator('#hand-off-help')).toContainText('sent to Anthropic');
+  await expect(area).toHaveValue(draft);
+  expect(posted).toHaveLength(0);
+  await prompt.press('Enter');
+  await expect(area).toHaveValue('Notes\nKeep this too');
+  expect(posted.map(post => post.body)).toEqual([{ repository: 'house-plan', task: 'Add questions', agent: 'anthropic' }]);
+  await expect(page.locator('.review-after')).toContainText('Who is the builder?', { timeout: 10_000 });
+});
+
+test('a keyboard selection in the editor sends its original line and quote', async ({ page }) => {
+  const posted: Posted[] = [];
+  await mockJobs(page, posted);
+  await openPage(page);
+  const area = page.getByLabel('Page text');
+  await area.press('Control+a');
+  await page.getByRole('button', { name: 'Hand this to an agent' }).click();
+  await page.getByLabel('What should the agent do with this part?').fill('Explain');
+  await page.getByRole('button', { name: 'Send to the agent' }).click();
+  await expect.poll(() => posted[0]?.body.task).toContain('Source lines: 3-3');
+  expect(posted[0].body.task).toContain('> The kitchen needs new cabinets.');
 });
 
 async function openHandOff(page: Page) {
@@ -133,6 +177,26 @@ test('the request and Send fit on the first phone screen', async ({ page }) => {
   await openHandOff(page);
   await expect(page.getByLabel('What should the agent do?')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeInViewport({ ratio: 1 });
+  // The page stays readable below the request, so the person still sees what they are asking about.
+  const panel = await page.locator('.hand-off').boundingBox();
+  const text = page.getByLabel('Page text');
+  await expect(text).toHaveValue(/kitchen/);
+  await expect(text).toBeInViewport();
+  const area = await text.boundingBox();
+  expect(area!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height);
+});
+
+test('on a wide screen the request opens below the title bar and the page text stays below it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openPage(page);
+  const title = page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 });
+  const before = await title.boundingBox();
+  await openHandOff(page);
+  expect((await title.boundingBox())!.height).toBe(before!.height);
+  const panel = await page.locator('.hand-off').boundingBox();
+  expect(panel!.y).toBeGreaterThanOrEqual(before!.y + before!.height);
+  const area = await page.getByLabel('Page text').boundingBox();
+  expect(area!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height);
 });
 
 test('the hand-off names the configured AI service', async ({ page }) => {
@@ -168,11 +232,11 @@ test('the hand-off form explains what the agent may read and what is sent, and s
   expect(posted[0].key).toMatch(/^[0-9a-f-]{36}$/);
   const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });
   await expect(status).toContainText('Waiting for an agent to pick it up.');
-  await expect(status).toContainText('Nothing on your page changes until you keep them.');
+  await expect(page.locator('.page-agent.live')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'What should the agent do?' })).toHaveCount(0);
   // The job is checked again while it is queued, so the finished state appears without a reload.
   await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
-  await expect(status.getByRole('link', { name: 'Requests', exact: true })).toHaveAttribute('href', '#threads-title');
+  await expect(status.getByRole('link')).toHaveAttribute('href', '#threads-title');
   await expectNoBannedNotebookWords(page);
 });
 
@@ -184,6 +248,7 @@ test('the Compare options quick start fills an empty hand-off box, and sends not
   await mockJobs(page, posted);
   await openPage(page);
   await openHandOff(page);
+  await page.getByRole('button', { name: 'Request options', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   const box = form.getByLabel('What should the agent do?');
   await form.getByRole('button', { name: 'Compare options', exact: true }).click();
@@ -197,6 +262,7 @@ test('the Compare options quick start is disabled while the hand-off box has tex
   await mockJobs(page, []);
   await openPage(page);
   await openHandOff(page);
+  await page.getByRole('button', { name: 'Request options', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent', exact: true });
   const box = form.getByLabel('What should the agent do?');
   await box.fill(task);
@@ -210,6 +276,7 @@ test('the Compare options quick start fits at 390 and 1280, in light and dark', 
   await mockJobs(page, []);
   await openPage(page);
   await openHandOff(page);
+  await page.getByRole('button', { name: 'Request options', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Compare options', exact: true })).toBeVisible();
   await checkScreen(page, 'compare-options-hand-off', { dark: true, dir: compareShotDir });
 });
@@ -379,6 +446,7 @@ test('a finished hand-off takes more instructions in the same thread, and the fo
   await form.getByRole('button', { name: 'Send to the agent', exact: true }).click();
   const status = page.getByRole('region', { name: 'Sent to the agent', exact: true });
   await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
+  await status.locator('summary').click();
   const more_form = status.getByRole('form', { name: 'Send more instructions on this hand-off', exact: true });
   await expect(more_form).toBeVisible();
   await checkScreen(page, 'follow-up-form', { tap: false, dark: true });
@@ -392,5 +460,6 @@ test('a finished hand-off takes more instructions in the same thread, and the fo
   await expect(status.getByRole('form', { name: 'Send more instructions on this hand-off', exact: true })).toHaveCount(0);
   followJob = 'succeeded';
   await expect(status).toContainText('Finished. Review the changes before you keep them.', { timeout: 10_000 });
+  await status.locator('summary').click();
   await expect(status.getByRole('form', { name: 'Send more instructions on this hand-off', exact: true })).toBeVisible();
 });

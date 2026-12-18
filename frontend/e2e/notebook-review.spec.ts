@@ -291,7 +291,7 @@ test('each reason a page cannot be kept gives its sentence, and the result offer
   const summary = page.locator('.review-cannot-keep');
   await expect(summary).toHaveText("4 pages and 1 file can't be kept, so this result can't be kept. Discard these changes, then hand the work to an agent again.");
   await expect(summary).toContainText("so this result can't be kept.");
-  await expect(page.locator('.review-intro')).toHaveText('Review what the agent changed. Nothing in this result has changed your notebook.');
+  await expect(page.locator('.review-intro')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Keep/ })).toHaveCount(0);
   const discard = page.getByRole('button', { name: 'Discard these changes', exact: true });
   await expect(discard).toBeVisible();
@@ -715,7 +715,7 @@ test('review decisions fit on the first phone screen before the end of the chang
   mock.trust = sandboxed;
   await openResult(page, mock);
   await expect(page.locator('.trust-line')).toBeInViewport({ ratio: 1 });
-  for (const name of ['Keep these changes', 'Discard these changes', 'Ask for changes']) {
+  for (const name of ['Keep these changes', 'Discard these changes', 'Review options']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
   }
   await expect(page.locator('.review-page').first().getByRole('heading').first()).toBeInViewport({ ratio: 1 });
@@ -730,7 +730,7 @@ test('the sticky bar leaves the last diff and decision panels visible on a phone
   mock.handOffs = [reviewHandOff];
   await openResult(page, mock);
   const bar = page.locator('.review-actions');
-  const ask = bar.getByRole('button', { name: 'Ask for changes' });
+  const ask = bar.getByRole('button', { name: 'Review options' });
   await expect(ask).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const last = page.locator('.review-page').last();
@@ -748,6 +748,7 @@ test('the sticky bar leaves the last diff and decision panels visible on a phone
     await confirm.getByRole('button', { name: 'Cancel' }).click();
   }
   await ask.click();
+  await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   const form = page.getByRole('form', { name: 'Ask for changes' });
   await expect(form).toBeInViewport({ ratio: 1 });
   const actions = (await bar.boundingBox())!;
@@ -759,6 +760,7 @@ test('an operator can ask for changes on an open result, and the change goes to 
   mock.handOffs = [reviewHandOff];
   await askRoutes(page, mock);
   await openResult(page, mock);
+  await page.getByRole('button', { name: 'Review options', exact: true }).click();
   const ask = page.getByRole('button', { name: 'Ask for changes', exact: true });
   await expect(ask).toBeVisible();
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
@@ -784,11 +786,12 @@ test('Cancel closes the change form and returns focus to Ask for changes', async
   mock.handOffs = [reviewHandOff];
   await askRoutes(page, mock);
   await openResult(page, mock);
+  await page.getByRole('button', { name: 'Review options', exact: true }).click();
   await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByLabel('What should change?', { exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Ask for changes', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Review options', exact: true })).toBeFocused();
   expect(mock.asks).toHaveLength(0);
 });
 
@@ -798,6 +801,7 @@ test('a refused change keeps its text, and an identical retry reuses the same Id
   mock.ask = { status: 503, code: 'queue_full', message: 'Job queue is full.' };
   await askRoutes(page, mock);
   await openResult(page, mock);
+  await page.getByRole('button', { name: 'Review options', exact: true }).click();
   await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   const field = page.getByLabel('What should change?', { exact: true });
   await field.fill(askInstruction);
@@ -821,7 +825,7 @@ test('a result that is kept no longer offers Ask for changes', async ({ page }) 
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Ask for changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Review options', exact: true })).toHaveCount(0);
   expect(mock.asks).toHaveLength(0);
 });
 
@@ -831,6 +835,7 @@ test('the review on a request offers Ask for changes to the operator', async ({ 
   await askRoutes(page, mock);
   await openThread(page, runtime.token, mock);
   const review = page.locator('.thread-result');
+  await page.getByRole('button', { name: 'Review options', exact: true }).click();
   await review.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await review.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await review.getByRole('button', { name: 'Send', exact: true }).click();
@@ -844,6 +849,7 @@ test('a submitter can ask for changes on their own request review', async ({ pag
   const runtime = await fixture();
   await askRoutes(page, mock);
   await openThread(page, runtime.submitterToken, mock);
+  await page.getByRole('button', { name: 'Review options', exact: true }).click();
   await page.locator('.thread-result').getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -857,6 +863,7 @@ test('a follow-up refused because the request is finished says so in plain words
   mock.ask = { status: 409, code: 'thread_closed', message: 'Thread is already completed.' };
   await askRoutes(page, mock);
   await openResult(page, mock);
+  await page.getByRole('button', { name: 'Review options', exact: true }).click();
   await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   const field = page.getByLabel('What should change?', { exact: true });
   await field.fill(askInstruction);
@@ -872,6 +879,7 @@ test('Keep after a sent change shows no Sent line, and reopening the form clears
   mock.handOffs = [reviewHandOff];
   await askRoutes(page, mock);
   await openResult(page, mock);
+  await page.getByRole('button', { name: 'Review options', exact: true }).click();
   await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -888,10 +896,12 @@ test('reopening Ask for changes after a sent change clears the Sent line', async
   mock.handOffs = [reviewHandOff];
   await askRoutes(page, mock);
   await openResult(page, mock);
+  await page.getByRole('button', { name: 'Review options', exact: true }).click();
   await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await page.getByRole('button', { name: 'Review options', exact: true }).click();
   await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await expect(page.getByLabel('What should change?', { exact: true })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: askSent })).toHaveCount(0);
@@ -902,7 +912,7 @@ test('a result with no matching hand-off in Working on offers no Ask for changes
   mock.handOffs = [{ ...reviewHandOff, job_id: 'other-job-9' }];
   await askRoutes(page, mock);
   await openResult(page, mock);
-  await expect(page.getByRole('button', { name: 'Ask for changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Review options', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
   expect(mock.asks).toHaveLength(0);
 });
@@ -912,7 +922,7 @@ test('a failed Working on lookup offers no Ask for changes, and the review still
   mock.working = { status: 503, code: 'working_unavailable', message: 'Could not read what is being worked on. Try again.' };
   await askRoutes(page, mock);
   await openResult(page, mock);
-  await expect(page.getByRole('button', { name: 'Ask for changes', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Review options', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
   expect(mock.asks).toHaveLength(0);
 });

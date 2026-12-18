@@ -89,6 +89,7 @@ async function open(page: Page, mock: Mock) {
 }
 
 async function openHistory(page: Page) {
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('link', { name: 'History', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'History', exact: true, level: 1 })).toBeVisible();
 }
@@ -193,7 +194,6 @@ test('a stale Restore is refused, writes nothing, and offers Reload History', as
 
 test('leaving an unsaved notebook for a request prompts only once', async ({ page }) => {
   await open(page, freshMock());
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await page.getByLabel('Page text').fill('Half a thought before review.');
   const prompts: string[] = [];
   page.on('dialog', async dialog => {
@@ -211,11 +211,10 @@ test('leaving an unsaved notebook for a request prompts only once', async ({ pag
 
 test('unsaved text on the page still asks before leaving for History', async ({ page }) => {
   await open(page, freshMock());
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
   await page.getByLabel('Page text').fill('Half a thought before history.');
-  // While the editor is open, the History link is not offered; leaving the page by its own link asks first.
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   const leaving = page.waitForEvent('dialog');
-  const backClick = page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  const backClick = page.getByRole('link', { name: 'History', exact: true }).click();
   const leave = await leaving;
   expect(leave.message()).toBe(leaveText);
   await leave.dismiss();
