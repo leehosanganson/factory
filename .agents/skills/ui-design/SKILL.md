@@ -13,6 +13,8 @@ license: MIT
 
 Factory's dashboard should feel like a calm, Linear-like workspace where people assign work to agents and approve the results. The most common failure is too much: too many words, too many sections, too many equal-weight buttons. Each rule below removes something. When in doubt, remove.
 
+**House style: icons and colour.** On 2026-12-18 the product owner compared three styles side by side (quiet words, icons and colour, big and bold) and chose icons and colour as "the obvious choice". Meaning is carried by icons, status colour, and avatars first; words label only what a picture cannot. Section 3a describes the pattern.
+
 Use [the review checklist](references/checklist.md) before you finish any screen change. Sources and the reasoning behind each rule are in [sources](references/sources.md).
 
 ## 1. One job per view
@@ -48,18 +50,40 @@ These budgets are Factory's own rules, not industry numbers. Exceed one only wit
 ## 3. Icons
 
 - Use the shared set in `frontend/src/icons.tsx` (`Icon`, `IconButton`, `IconLink`). Add new glyphs there in the same 24-unit viewBox, 1.7 stroke style. No emoji, no second icon library.
-- Icon only: universal secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete in a list; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
-- Icon plus word: consequential actions (Assign, Send back, Approve, Stop, Save, Discard) and anything a new user could misread.
+- Reach for an icon first. If a familiar glyph can say it, show the glyph and drop the word; keep the word in the `label` (tooltip and `aria-label`).
+- Icon only: secondary actions (close, back, more, refresh, filter, copy, download, expand, edit, delete in a list, Send back in a sticky bar next to a labelled primary; add a glyph such as search to the set before using it). `IconButton` gives the `aria-label` and tooltip from `label`; the label is the text the button would otherwise show.
+- Icon plus a short word: the one primary action (Assign, Answer, Open PR to approve) and destructive actions (Stop, Discard).
 - Words only: setup, security, and sign-in screens, and dialog bodies.
-- An icon replaces a word; it does not decorate one. Do not put an icon next to a heading unless it is the page's navigation icon.
+- Every status has an icon. Lane headings and status chips lead with their status icon, so a person can scan by shape before reading.
+
+## 3a. The icons-and-colour pattern
+
+These are the parts of the chosen style; reuse them instead of inventing new ones. On 2026-12-18 `icons.tsx` already has `checkCircle`, `check`, `reply`, `assign`, `plus`, `filter`, and `server`. The speech bubble, partial ring, eye, cross in circle, clock, shield, folder, and person glyphs still need to be added to it, in the same style, by the first change that uses them.
+
+| State | Icon | Colour | Example |
+|---|---|---|---|
+| Needs you (agent asked, needs approval) | speech bubble | `--warn` on `--warn-tint`; the whole card is tinted | Card tinted amber with an "Answer →" action |
+| In progress | partial ring | `--accent` | Lane heading icon; the agent avatar gets a live ring |
+| Ready to review | eye | `--accent` | Lane heading icon |
+| Checks passed | check in circle | `--ok` on `--ok-tint` chip | "✓ 4 passed" chip |
+| Check failed | cross in circle | `--bad` on `--bad-tint` chip | "✕ 1 failed" chip |
+| Not checked | clock | `--muted` | small muted chip |
+| Done | check in circle | `--muted` | collapsed lane with a count |
+
+- **Cards are compact.** Title (one or two lines, weight 600), then one row of chips and avatars. No sentence on a card. The project name and owner are small, muted, and iconed (folder, person), or hidden on phone.
+- **Agents are avatars.** Show the agent as a round avatar with its name; a coloured ring shows it is working. People are avatars with initials. Never a bare letter in a box.
+- **Counts are chips.** Numbers (checks, files, +lines −lines) are short chips with an icon or colour: green for additions and passes, red for removals and failures, in tabular numbers.
+- **Review screens are a short stack of iconed rows:** checks, files changed, where it ran (shield icon, "Sandboxed on your server"). One line each; tap a row for detail.
+- **Phone has a bottom bar:** icon-only page navigation plus one filled New (+) action; on review screens, a sticky bar with an icon-only Send back and the labelled primary.
 
 ## 4. Colour
 
-- One accent: `--accent` / `--action` blue. Use it for the primary action, links, focus, the selected item, and live "working" state. Nothing else is blue.
-- Status colours mean status only: `--ok` done or passed, `--warn` waiting on a person or a risk, `--bad` failed or destructive. Never use them for decoration or emphasis.
-- Let colour carry meaning words would otherwise carry: a red dot plus "Check failed" beats a sentence about the check.
-- Neutral chrome: backgrounds `--paper`, `--panel`, `--sunk`; lines `--line`. No gradients, tints, or shadows beyond `--shadow` for raised surfaces.
-- Every colour comes from the tokens at the top of `frontend/src/style.css` (`light-dark()` pairs), so light and dark stay matched. Text contrast at least 4.5:1 in both themes; never grey text on a tinted background.
+- One accent: `--accent` / `--action` blue for the primary action, links, focus, selection, and live work.
+- Status colour is the main way the board speaks: amber for "needs you", green for passed and done, red for failed or destructive, muted grey for waiting or unchecked. Use the tint (`--warn-tint`, `--ok-tint`, `--bad-tint`, `--accent-tint`) as a chip or card background and the strong colour for its icon and text.
+- Status colours mean status only. Never use them for decoration, branding, or emphasis that is not a status.
+- Only the item that needs the person gets a tinted card. Everything else stays on neutral `--panel` so the tinted one stands out.
+- Neutral chrome: backgrounds `--paper`, `--panel`, `--sunk`; lines `--line`. No gradients; no shadows beyond `--shadow` for raised surfaces.
+- Every colour comes from the tokens at the top of `frontend/src/style.css` (`light-dark()` pairs), so light and dark stay matched. Never rely on colour alone: each coloured state also has its icon and a label in text or `aria-label`. Text contrast at least 4.5:1 in both themes, including text on tints.
 
 ## 5. Size and space
 
