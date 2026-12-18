@@ -32,6 +32,7 @@ async function openHandOff(page: Page, available: boolean) {
   await page.evaluate(() => { window.location.hash = '#notebook/house/plan.md'; });
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   const form = page.getByRole('form', { name: 'Assign to an agent' });
+  await page.getByRole('button', { name: 'Request options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
   await form.getByLabel('What should the agent do?').fill(task);
@@ -52,6 +53,7 @@ test('canceling or switching notebooks clears the web research choice', async ({
   await form.getByRole('button', { name: 'Cancel' }).click();
   await expect(form).toBeHidden();
   await open.click();
+  await page.getByRole('button', { name: 'Request options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
   await expect(box).toBeVisible();
   await expect(box).not.toBeChecked();
@@ -60,6 +62,7 @@ test('canceling or switching notebooks clears the web research choice', async ({
   await page.evaluate(() => { window.location.hash = '#notebook/garden/plan.md'; });
   await expect(form).toBeHidden();
   await open.click();
+  await page.getByRole('button', { name: 'Request options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
   await expect(form.getByText('No files to choose yet.')).toBeVisible();
   await expect(box).toHaveCount(0);

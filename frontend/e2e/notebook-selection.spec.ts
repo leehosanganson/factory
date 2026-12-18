@@ -64,6 +64,8 @@ async function openPage(page: Page, content: string) {
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
 }
 
 // selectText selects the whole rendered block that contains the needle, as a drag across it would.
@@ -165,6 +167,7 @@ test('the keyboard reaches the action right after the page tools, and the form t
   await mockJobs(page, posted);
   await openPage(page, pageText);
   await selectText(page, highlighted);
+  await expect(action(page)).toBeVisible();
   await page.getByRole('button', { name: 'Assign', exact: true }).focus();
   await page.keyboard.press('Tab');
   await expect(action(page)).toBeFocused();
@@ -302,13 +305,13 @@ test('Cancel returns focus to the button that opened the form, and sends nothing
   expect(posted).toHaveLength(0);
 });
 
-test('Edit page is disabled while the hand-off form is open, so the request keeps the page version it started on', async ({ page }) => {
+test('The editor is locked while the hand-off form is open, so the request keeps the page version it started on', async ({ page }) => {
   const posted: Posted[] = [];
   await mockJobs(page, posted);
   await openPage(page, pageText);
   await selectText(page, highlighted);
   await action(page).click();
-  await expect(page.getByRole('button', { name: 'Edit page', exact: true })).toBeDisabled();
+  await expect(page.getByLabel('Page text')).toHaveAttribute('readonly', '');
   await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
   await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
@@ -329,7 +332,8 @@ test('editing a page hides the selection action, so the editor is unchanged', as
   await openPage(page, pageText);
   await selectText(page, highlighted);
   await expect(action(page)).toBeVisible();
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Write', exact: true }).click();
   await expect(page.getByLabel('Page text')).toBeVisible();
   await expect(action(page)).toHaveCount(0);
 });

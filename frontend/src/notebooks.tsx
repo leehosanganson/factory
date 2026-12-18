@@ -1,6 +1,7 @@
 import { Icon, IconButton, IconLink } from './icons';
 import { Component, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { AgentChip } from './thread-card';
 import { Markdown } from './markdown';
 import { AgentField, type AgentChoice } from './agent-field';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
@@ -535,9 +536,9 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
     <section className="notebook-page" aria-labelledby="notebooks-title">
       <div className="notebook-heading">
         <h1 id="notebooks-title">Notebooks</h1>
+        <IconLink icon="workbench" label="See all requests" href="#workbench" />
         {!creating && <button type="button" onClick={() => setCreating(true)}>New notebook</button>}
       </div>
-      <p className="muted notebook-lede">Pages you write and hand to Factory to check, research or draft. <a href="#workbench">See all requests</a></p>
       {creating && <NewNotebook csrf={csrf} cancel={() => setCreating(false)} />}
       {failed && <p role="alert" className="notebook-error">{failed} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
       {!failed && !notebooks && <p className="muted" role="status">Loading notebooks…</p>}
@@ -569,7 +570,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
             {working.map((item) => {
               const title = notebooks?.find((notebook) => notebook.name === item.notebook)?.title || item.notebook;
               // A queued hand-off has no helper yet; Factory does not record a wait beyond that, so the reason says only that.
-              const label = item.changes_waiting ? 'Ready to review' : item.status === 'queued' ? 'Waiting for a helper to pick it up.' : 'Working on it';
+              const label = item.changes_waiting ? 'Ready to review' : item.status === 'queued' ? 'Queued' : 'Working';
               const href = item.changes_waiting ? notebookResultHref(item.notebook, item.job_id) : notebookHref(item.notebook);
               return (
                 <li key={item.job_id}>
@@ -577,7 +578,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
                     <a href={href}>{item.request || title}</a>
                     {item.request && <span className="working-notebook">{title}</span>}
                   </div>
-                  <span className={`status ${item.changes_waiting ? 'succeeded' : item.status}`}>{label}</span>
+                  <span className={`status ${item.changes_waiting ? 'ready' : item.status}`}><Icon name={item.changes_waiting ? 'checkCircle' : item.status === 'queued' ? 'history' : 'refresh'} />{label}</span>
                 </li>
               );
             })}
@@ -1097,7 +1098,9 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, web, onWeb }: { we
 // HandToAgent asks for one job on this notebook. Its text stays in the page until it is sent or the person cancels.
 // With a highlight, the form is in selection mode: the highlighted words are shown read-only and the request
 // names them. Without one, the form asks for work on the whole page.
-function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, highlight, setup }: {
+function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, highlight, setup, initialAgent, unsaved }: {
+  initialAgent: string;
+  unsaved: boolean;
   csrf: string;
   setup: HandSetup;
   name: string;
@@ -1105,14 +1108,16 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
   onText: (value: string) => void;
   onCancel: () => void;
   onClear: () => void;
-  onSent: (threadID: string, job: JobStatus, quote: string | null) => void;
+  onSent: (threadID: string, job: JobStatus, agent: string, quote: string | null) => void;
   highlight: Highlight | null;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [sources, setSources] = useState<string[]>([]);
   const [web, setWeb] = useState(false);
-  const [selectedAgent, setSelectedAgent] = useState('');
+  const [selectedAgent, setSelectedAgent] = useState(initialAgent);
+  const [options, setOptions] = useState(false);
+  const agentLabel = setup.agents?.find(agent => agent.name === selectedAgent)?.label || (setup.agents?.length === 1 ? setup.agents[0].label : 'the agent');
   const serviceLabel = handService(setup.agents, selectedAgent);
   // The key stays the same while the same request is retried, so a send whose reply was lost does not
   // queue a second job. A changed request gets a new key.
@@ -1126,11 +1131,6 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
     if (!several && returnFocus.current) askButton.current?.focus();
     returnFocus.current = false;
   }, [several]);
-  useEffect(() => {
-    if (!highlight && window.matchMedia('(max-width: 640px)').matches) area.current?.form?.scrollIntoView({ block: 'start' });
-    // Scrolls once when the form first appears; a later highlight change must not scroll the page again.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const hadHighlight = useRef(highlight !== null);
   const sourceSummary = [sources.length || '', web ? 'web' : ''].filter(Boolean).join(' + ');
   const hint = text.trim() === '' ? 'hand-off-hint' : undefined;
@@ -1143,6 +1143,7 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
   }, [highlight]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || !instruction || setup.blocked) return;
     const task = highlight ? selectionTask({ instruction, highlight }) : instruction;
     const form = new FormData(event.currentTarget);
     const agent = form.get('agent');
@@ -1161,7 +1162,7 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
       // The hand-off starts a Thread, so the person can send more instructions on it later.
       const created = await jobCall<{ thread: { id: string }; job: JobStatus }>('/v1/threads', 'POST', csrf, body, key);
       attempt.current = null;
-      onSent(created.thread.id, created.job, highlight ? shortened(highlight.text, quoteLimit) : null);
+      onSent(created.thread.id, created.job, agentLabel, highlight ? shortened(highlight.text, quoteLimit) : null);
     } catch (caught) {
       // A not_ready answer may also mean AI model setup is not finished after all, so readiness is re-read and the reason shows if so.
       if (caught instanceof NotebookError && caught.code === 'not_ready') setup.refresh();
@@ -1179,9 +1180,9 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
     else if (shownText !== highlight.text) note = 'Shortened here. The full highlight is sent.';
   }
   return (
-    <section className="hand-off" aria-labelledby="hand-off-title">
+    <section className="hand-off" aria-labelledby="hand-off-title" onKeyDown={event => { if (!busy && event.key === 'Escape') onCancel(); }}>
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
-        <h2 id="hand-off-title">{highlight ? 'Hand this to an agent' : 'Assign to an agent'}</h2>
+        <h2 id="hand-off-title" className="sr-only">{highlight ? 'Hand this to an agent' : 'Assign to an agent'}</h2>
         {highlight && (
           <div className="hand-excerpt">
             <p id="hand-excerpt-label" className="muted">Highlighted words</p>
@@ -1190,33 +1191,43 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
           </div>
         )}
         <AgentField id="hand-off-agent" agents={setup.agents} value={selectedAgent} onChange={setSelectedAgent} disabled={busy}/>
-        <label htmlFor="hand-off-task">{highlight ? 'What should the agent do with this part?' : 'What should the agent do?'}</label>
-        <textarea id="hand-off-task" ref={area} className="page-textarea" rows={3} value={text} disabled={busy} autoFocus={highlight !== null} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
+        <label className="sr-only" htmlFor="hand-off-task">{highlight ? 'What should the agent do with this part?' : 'What should the agent do?'}</label>
+        <textarea id="hand-off-task" ref={area} className="page-textarea" rows={3} value={text} disabled={busy} autoFocus placeholder={`What should ${agentLabel} do?`} onKeyDown={event => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !event.repeat) {
+            event.preventDefault();
+            event.currentTarget.form?.requestSubmit();
+          }
+        }} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
         <p id="hand-off-help" className="muted" aria-live="polite">{handHelp(!!highlight, sources.length > 0, serviceLabel)}{web && <span id="search-privacy"> {searchPrivacy}</span>}</p>
+        {unsaved && <p className="muted">The agent reads the saved page, not your draft.</p>}
         {hint && <p id="hand-off-hint" className="sr-only">Describe the work first.</p>}
         {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
         {error && <p role="alert" className="notebook-error">{error}</p>}
         <div className="actions">
-          <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-describedby={described}>{busy ? 'Sending…' : 'Send to the agent'}</button>
+          <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-label="Send to the agent" aria-describedby={described}>{busy ? 'Sending…' : 'Send'}</button>
           <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
+          <IconButton icon="more" label="Request options" title="Request options" aria-expanded={options} onClick={() => setOptions(!options)} />
+          {!options && sourceSummary && <span>{sourceSummary}</span>}
           {highlight && <button type="button" className="quiet" onClick={onClear} disabled={busy}>Clear the selection</button>}
         </div>
-        <details className="hand-options">
-          <summary><Icon name="plus" />Add sources{sourceSummary && ' (' + sourceSummary + ')'}</summary>
-          <SourcePicker web={web} onWeb={setWeb} csrf={csrf} name={name} picked={sources} onPick={setSources} disabled={busy} />
-        </details>
-        {!highlight && (
-          <div className="hand-quick">
-            {/* Filling the box disables this button, so focus moves to the box to keep the keyboard in place. */}
-            <button type="button" className="quiet" onClick={() => { onText(compareInstruction); area.current?.focus(); }} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Compare options</button>
-            {/* The list replaces this button while it is open, so the button does not look unavailable beside it. */}
-            {!several && <button ref={askButton} type="button" className="quiet" onClick={() => setSeveral(true)} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Ask several questions</button>}
-            {text.trim() !== '' && <p id="hand-quick-hint" className="muted">Clear the box first to use this.</p>}
-          </div>
-        )}
-        {!highlight && several && (
-          <SeveralQuestions boxText={text} onUse={(instruction) => { onText(instruction); setSeveral(false); area.current?.focus(); }} onStop={() => { returnFocus.current = true; setSeveral(false); }} />
-        )}
+        <div hidden={!options}>
+          <details className="hand-options">
+            <summary><Icon name="plus" />Add sources{sourceSummary && ' (' + sourceSummary + ')'}</summary>
+            <SourcePicker web={web} onWeb={setWeb} csrf={csrf} name={name} picked={sources} onPick={setSources} disabled={busy} />
+          </details>
+          {!highlight && (
+            <div className="hand-quick">
+              {/* Filling the box disables this button, so focus moves to the box to keep the keyboard in place. */}
+              <button type="button" className="quiet" onClick={() => { onText(compareInstruction); area.current?.focus(); }} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Compare options</button>
+              {/* The list replaces this button while it is open, so the button does not look unavailable beside it. */}
+              {!several && <button ref={askButton} type="button" className="quiet" onClick={() => setSeveral(true)} disabled={busy || text.trim() !== ''} aria-describedby={text.trim() !== '' ? 'hand-quick-hint' : undefined}>Ask several questions</button>}
+              {text.trim() !== '' && <p id="hand-quick-hint" className="muted">Clear the box first to use this.</p>}
+            </div>
+          )}
+          {!highlight && several && (
+            <SeveralQuestions boxText={text} onUse={(instruction) => { onText(instruction); setSeveral(false); area.current?.focus(); }} onStop={() => { returnFocus.current = true; setSeveral(false); }} />
+          )}
+        </div>
       </form>
       {setup.blocked && <DraftSetup role={setup.role} csrf={csrf} onReady={setup.refresh} kept="Your text stays here." />}
     </section>
@@ -1238,8 +1249,7 @@ function refusalMessage(caught: unknown, task: string): string {
 // It takes focus when it appears, so a keyboard user is not left at the top of the page. Once the job has
 // settled, the person can send more instructions in the same Thread; the agent starts again from the notebook
 // as it is now, and the earlier change waits for review as before.
-function HandStatus({ initial, quote, csrf, name, threadID }: { initial: JobStatus; quote: string | null; csrf: string; name: string; threadID: string }) {
-  const [job, setJob] = useState(initial);
+function HandStatus({ job, setJob, quote, csrf, name, threadID }: { job: JobStatus; setJob: (job: JobStatus) => void; quote: string | null; csrf: string; name: string; threadID: string }) {
   const [sentMore, setSentMore] = useState(false);
   const [more, setMore] = useState('');
   const [sending, setSending] = useState(false);
@@ -1255,10 +1265,10 @@ function HandStatus({ initial, quote, csrf, name, threadID }: { initial: JobStat
     const timer = window.setTimeout(() => {
       jobCall<JobStatus>(`/v1/jobs/${encodeURIComponent(job.id)}`)
         .then((latest) => { if (active) setJob(latest); })
-        .catch(() => undefined);
+        .catch(() => { if (active) setJob({ ...job }); });
     }, 3000);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [job.id, job.status]);
+  }, [job, setJob]);
   const settled = job.status !== 'queued' && job.status !== 'running';
   async function sendMore(event: FormEvent) {
     event.preventDefault();
@@ -1283,16 +1293,16 @@ function HandStatus({ initial, quote, csrf, name, threadID }: { initial: JobStat
   }
   return (
     <section className="hand-status" aria-labelledby="hand-status-title">
-      <h2 id="hand-status-title" ref={heading} tabIndex={-1}>Sent to the agent</h2>
-      {quote !== null && !sentMore && <p className="hand-status-quote">“{quote}”</p>}
-      <p>{jobWords[job.status] ?? 'Factory is working on it.'}</p>
-      {settled
-        ? <p className="muted">Your new instructions start a new run. Its changes will wait under <a className="hand-status-link" href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>
-        : <p className="muted">When it is done, its changes wait under <a className="hand-status-link" href="#threads-title">Requests</a> for you to review. Nothing on your page changes until you keep them.</p>}
-      {settled && (
+      <h2 className="sr-only" id="hand-status-title" ref={heading} tabIndex={-1}>Sent to the agent</h2>
+      <a href="#threads-title" className="hand-status-link" aria-live="polite" title={jobWords[job.status]}>
+        <span className="sr-only">{jobWords[job.status]}{quote !== null && !sentMore && ' “' + quote + '”'}</span>
+        {settled ? (job.status === 'succeeded' ? 'Finished' : job.status === 'failed' ? 'Failed' : 'Canceled') : job.status === 'queued' ? 'Queued' : 'Working'}
+      </a>
+      {settled && <details>
+        <summary><Icon name="reply" />Send more instructions</summary>
         <form className="notebook-form hand-more" onSubmit={sendMore} aria-labelledby="hand-more-title">
           <h3 id="hand-more-title">Send more instructions on this hand-off</h3>
-          <p className="muted">This continues the earlier hand-off. The agent starts from the notebook as it is now and sees what it changed last time. Nothing is kept until you review it.</p>
+          <p className="muted">Starts a new run with this notebook and the last result.</p>
           <label htmlFor="hand-more-task">What should the agent do next?</label>
           <textarea id="hand-more-task" className="page-textarea" rows={4} value={more} disabled={sending} aria-invalid={moreError ? true : undefined} onChange={(event) => setMore(event.target.value)} />
           {moreError && <p role="alert" className="notebook-error">{moreError}</p>}
@@ -1300,12 +1310,12 @@ function HandStatus({ initial, quote, csrf, name, threadID }: { initial: JobStat
             <button type="submit" disabled={sending || more.trim() === ''}>{sending ? 'Sending…' : 'Send more instructions'}</button>
           </div>
         </form>
-      )}
+      </details>}
     </section>
   );
 }
 
-function PageDownload({ markdown, word, wordBusy }: { markdown: () => void; word: () => void; wordBusy: boolean }) {
+function PageMenu({ children, label = 'Page options' }: { children: ReactNode; label?: string }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   function close() {
@@ -1320,11 +1330,8 @@ function PageDownload({ markdown, word, wordBusy }: { markdown: () => void; word
       close();
     }
   }}>
-    <IconButton icon="download" label="Download" ref={trigger} aria-expanded={open} onClick={() => setOpen(!open)} />
-    {open && <div className="download-options">
-      <button type="button" onClick={() => { close(); markdown(); }}>Markdown (.md)</button>
-      <button type="button" disabled={wordBusy} onClick={() => { close(); word(); }}>{wordBusy ? 'Preparing the Word file…' : 'Word (.docx)'}</button>
-    </div>}
+    <IconButton icon="more" label={label} title={label} ref={trigger} aria-expanded={open} onClick={() => setOpen(!open)} />
+    {open && <div className="download-options" onClick={close}>{children}</div>}
   </div>;
 }
 
@@ -1332,7 +1339,9 @@ function PageDownload({ markdown, word, wordBusy }: { markdown: () => void; word
 function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
   const [loaded, setLoaded] = useState<PageRead>();
   const [failed, setFailed] = useState('');
-  const [editing, setEditing] = useState(false);
+  const [mention, setMention] = useState<{ agent: string; remaining: string }>();
+  const [formatting, setFormatting] = useState(false);
+  const [raw, setRaw] = useState(false);
   const [draft, setDraft] = useState('');
   const [baseHash, setBaseHash] = useState('');
   const [saving, setSaving] = useState(false);
@@ -1344,13 +1353,15 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   const [handing, setHanding] = useState(false);
   const [handText, setHandText] = useState('');
   const [handJob, setHandJob] = useState<JobStatus>();
+  const [revision, setRevision] = useState(0);
   // highlight is the text selected on the page now, and handHighlight is the one the open form was started with.
   const [highlight, setHighlight] = useState<Highlight | null>(null);
   const [handHighlight, setHandHighlight] = useState<Highlight | null>(null);
+  const [handAgent, setHandAgent] = useState('');
   const [handQuote, setHandQuote] = useState<string | null>(null);
   const [handThread, setHandThread] = useState('');
-  // view picks Write or Preview on a narrow screen. On a wide one both panes show, and the choice is not used.
-  const [view, setView] = useState<'write' | 'preview'>('write');
+  const [preview, setPreview] = useState(false);
+  const [selection, setSelection] = useState<Highlight | null>(null);
   const pageArea = useRef<HTMLTextAreaElement>(null);
   // pendingSelection is a selection to restore after the draft changes without the browser's undo, such as in a fallback.
   const pendingSelection = useRef<[number, number] | null>(null);
@@ -1370,7 +1381,13 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   const holdRef = useRef(false);
   const holdTimer = useRef<number | undefined>(undefined);
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
-  const dirty = editing && !!loaded && draft !== loaded.content;
+  const dirty = !!loaded && draft !== loaded.content;
+  const title = loaded?.page.title || file;
+  // Hide only the repeated Markdown title. Keep its exact spacing in saves and line references.
+  const heading = '# ' + title + '\n';
+  const savedHeading = loaded?.content.startsWith(heading + '\n') ? heading + '\n' : heading;
+  const prefix = !raw && loaded?.content.startsWith(heading) && draft.startsWith(savedHeading) ? savedHeading : '';
+  const body = draft.slice(prefix.length);
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
   const unsaved = dirty || (handing && handText.trim() !== '');
   const key = draftKey(name, file, baseHash);
@@ -1387,14 +1404,21 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     notebookCall<PageRead>(pagePath)
       .then((value) => {
         if (!active) return;
+        // A review can update this page. Never replace text typed while the update loaded.
+        if (revision && dirtyRef.current) return;
         setLoaded(value);
+        setDraft(value.content);
         setBaseHash(value.page.hash);
         const stored = readDraft(draftKey(name, file, value.page.hash));
         setOffer(stored !== null && stored !== value.content ? stored : null);
       })
-      .catch((caught) => { if (active) setFailed(messageOf(caught)); });
+      .catch((caught) => {
+        if (!active) return;
+        if (revision) setSaveError(messageOf(caught));
+        else setFailed(messageOf(caught));
+      });
     return () => { active = false; };
-  }, [pagePath, name, file]);
+  }, [pagePath, name, file, revision]);
 
   // The App checks this before any hash change, so a navigation with unsaved text asks first.
   useEffect(() => {
@@ -1406,10 +1430,10 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   // A stored draft the person has not chosen to restore or discard is left alone, so typing cannot overwrite it.
   // Text edited back to match the page clears the stored draft.
   useEffect(() => {
-    if (!editing || !loaded || !baseHash || offer !== null) return;
+    if (!loaded || !baseHash || offer !== null) return;
     if (dirty) writeDraft(key, draft);
     else clearDraft(key);
-  }, [editing, loaded, baseHash, dirty, draft, key, offer]);
+  }, [loaded, baseHash, dirty, draft, key, offer]);
 
   useEffect(() => {
     if (!unsaved) return;
@@ -1421,10 +1445,8 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     return () => window.removeEventListener('beforeunload', warnOnClose);
   }, [unsaved]);
 
-  // The selection is read only while the page is shown for reading. The editor, the hand-off form and the
-  // other screens take no highlight, so their text and selection are left alone.
   useEffect(() => {
-    if (editing || handing) {
+    if (!preview || handing) {
       setHighlight(null);
       return;
     }
@@ -1438,16 +1460,39 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     update();
     document.addEventListener('selectionchange', update);
     return () => document.removeEventListener('selectionchange', update);
-  }, [editing, handing, loaded, pagePath, file]);
+  }, [preview, handing, loaded, pagePath, file]);
+
+  // React's onSelect skips some programmatic selections, including setSelectionRange after formatting.
+  useEffect(() => {
+    const area = pageArea.current;
+    if (!area || handing) return;
+    const update = () => {
+      const selected = area.value.slice(area.selectionStart, area.selectionEnd);
+      const text = selected.trim();
+      if (!text) {
+        setSelection(null);
+        return;
+      }
+      const start = (prefix + area.value.slice(0, area.selectionStart + selected.indexOf(text))).split('\n').length;
+      const next = { text, file, title, hash: baseHash, start, end: start + text.split('\n').length - 1 };
+      setSelection(current => sameHighlight(current, next) ? current : next);
+    };
+    area.addEventListener('select', update);
+    area.addEventListener('selectionchange', update);
+    return () => {
+      area.removeEventListener('select', update);
+      area.removeEventListener('selectionchange', update);
+    };
+  }, [loaded, handing, prefix, file, title, baseHash]);
 
   // A new highlight is announced once. The reference only changes for a different selection, so repeated
   // selectionchange events with the same words do not announce again.
   useEffect(() => {
-    if (!highlight) return;
+    if (!highlight && !selection) return;
     setAnnouncement('');
     const timer = window.setTimeout(() => setAnnouncement(selectionAnnounced), 50);
     return () => window.clearTimeout(timer);
-  }, [highlight]);
+  }, [highlight, selection]);
 
   // Focus returns to the button that opened the form once it closes after a cancel.
   useEffect(() => {
@@ -1472,6 +1517,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     if (handText.trim() !== '' && !window.confirm(discardWarning)) return;
     returnFocus.current = true;
     setHanding(false);
+    setMention(undefined);
     setHandText('');
     setHandHighlight(null);
   }
@@ -1498,9 +1544,8 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
 
   // startHighlightHandOff opens the form for the highlight the person selected, and keeps it for the whole form.
   function startHighlightHandOff() {
-    if (!highlight) return;
     holdRef.current = false;
-    setHandHighlight(highlight);
+    setHandHighlight(highlight || selection);
     setHanding(true);
   }
 
@@ -1525,7 +1570,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   // command where it works, so Undo reverts it. Where it does not, the draft is set directly.
   function applyFormat(action: FormatAction) {
     const area = pageArea.current;
-    if (!area || saving) return;
+    if (!area || area.readOnly) return;
     const edit = formatPage(area.value, area.selectionStart, area.selectionEnd, action);
     const next = area.value.slice(0, edit.from) + edit.insert + area.value.slice(edit.to);
     area.focus();
@@ -1537,11 +1582,11 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     const inserted = document.execCommand('insertText', false, edit.insert);
     if (inserted && area.value === next) {
       area.setSelectionRange(edit.selectStart, edit.selectEnd);
-      setDraft(next);
+      setDraft(prefix + next);
       return;
     }
     pendingSelection.current = [edit.selectStart, edit.selectEnd];
-    setDraft(next);
+    setDraft(prefix + next);
   }
 
   // downloadWord saves the saved page as a Word file, which Factory makes from the page's Markdown.
@@ -1589,11 +1634,24 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     }
   }
 
-  function startEditing() {
-    setDraft(loaded!.content);
-    setSaveError('');
-    setNotice('');
-    setEditing(true);
+  function offerMention(area: HTMLTextAreaElement) {
+    const end = area.selectionEnd;
+    if (area.selectionStart !== end || (end < body.length && body[end] !== '\n')) return false;
+    const start = body.lastIndexOf('\n', end - 1) + 1;
+    const line = body.slice(start, end);
+    if (!line.startsWith('@')) return false;
+    const command = line.slice(1).toLowerCase();
+    for (const agent of setup.agents ?? []) {
+      for (const alias of [agent.label, agent.name]) {
+        if (!alias || !(command === alias.toLowerCase() || command.startsWith(alias.toLowerCase() + ' '))) continue;
+        const remaining = prefix + body.slice(0, start) + body.slice(end + 1);
+        setMention({ agent: agent.name, remaining });
+        setHandText(line.slice(alias.length + 1).trim());
+        setHanding(true);
+        return true;
+      }
+    }
+    return false;
   }
 
   function restoreOffer() {
@@ -1602,7 +1660,6 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     setOffer(null);
     setSaveError('');
     setNotice('');
-    setEditing(true);
   }
 
   function discardOffer() {
@@ -1612,27 +1669,23 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
 
   function cancelEditing() {
     if (dirty && !window.confirm(discardWarning)) return;
-    // Cancel clears only the draft this visit wrote. A draft still offered above is kept.
-    if (offer === null) clearDraft(key);
-    setEditing(false);
+    clearDraft(key);
     setDraft(loaded!.content);
     setStale(false);
     setSaveError('');
     setLatest(undefined);
   }
 
-  async function save(event: FormEvent) {
-    event.preventDefault();
+  async function save() {
+    if (saving || !dirty || handing) return;
     setSaving(true);
     setSaveError('');
     setNotice('');
     try {
       const value = await notebookCall<{ page: PageInfo }>(pagePath, 'PUT', csrf, { content: draft, base_hash: baseHash });
-      // Like Cancel, Save clears only the draft this visit wrote. A draft still offered above is kept.
-      if (offer === null) clearDraft(key);
+      clearDraft(key);
       setLoaded({ page: value.page, content: draft });
       setBaseHash(value.page.hash);
-      setEditing(false);
       setStale(false);
       setLatest(undefined);
       setNotice('Saved.');
@@ -1659,10 +1712,52 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     }
   }
 
+  const live = handJob?.status === 'running' || handJob?.status === 'queued';
+  const agent = live && handAgent ? handAgent : setup.agents?.length === 1 ? setup.agents[0].label : 'Agent';
   return (
-    <section className={`notebook-page page-view${editing ? ' is-editing' : ''}`} aria-labelledby="notebook-page-title">
-      <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
-      <h1 id="notebook-page-title">{loaded.page.title || loaded.page.file}</h1>
+    <section className={`notebook-page page-view writing-page${preview ? ' with-preview' : ''}`} aria-labelledby="notebook-page-title">
+      <div className="page-tools">
+        <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
+        <h1 id="notebook-page-title">{title}</h1>
+        {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
+        <PageMenu>
+          <button type="button" onClick={() => saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}><Icon name="download" />Markdown (.md)</button>
+          <button type="button" disabled={wordBusy} onClick={() => void downloadWord()}><Icon name="download" />{wordBusy ? 'Preparing the Word file…' : 'Word (.docx)'}</button>
+          <a href={historyHref(name, file)}><Icon name="history" />History</a>
+          <button type="button" onClick={() => void copyPage()}><Icon name="copy" />Copy formatted text</button>
+          <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}><Icon name="print" />Print or save as PDF</button>
+          <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); }}><Icon name="expand" />{preview ? 'Write' : 'Preview'}</button>
+          <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}><Icon name="edit" />Formatting</button>
+          {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
+          {dirty && <button type="button" disabled={saving || handing} onClick={cancelEditing}>Discard edits</button>}
+        </PageMenu>
+        <IconButton icon="assign" label="Assign" title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>
+          <AgentChip name={agent} avatarOnly />
+        </IconButton>
+        {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={cancelHanding}
+          onClear={clearHighlight} highlight={handHighlight} setup={setup} initialAgent={mention?.agent || ''}
+          unsaved={(mention?.remaining ?? draft) !== loaded.content}
+          onSent={(threadID, job, agentLabel, quote) => {
+            setHandAgent(agentLabel === 'the agent' ? 'Agent' : agentLabel);
+            if (mention) setDraft(mention.remaining);
+            setMention(undefined);
+            setHandThread(threadID);
+            setHandJob(job);
+            setHandQuote(quote);
+            setHanding(false);
+            setHandText('');
+            setHandHighlight(null);
+            setSelection(null);
+          }} />}
+      </div>
+      <h1 className="print-title">{title}</h1>
+      {announcement && <p role="status" aria-live="polite" className="sr-only">{announcement}</p>}
+      {highlight && !handing && <div className="selection-action" role="region" aria-label="Selected text">
+        <p className="selection-words" aria-hidden="true">{shortened(highlight.text, 60)}</p>
+        <button type="button" onMouseDown={event => event.preventDefault()} onPointerDown={holdSelection} onClick={startHighlightHandOff}>Hand this to an agent</button>
+      </div>}
+      {handJob && <HandStatus key={handThread} job={handJob} setJob={setHandJob} quote={handQuote} csrf={csrf} name={name} threadID={handThread} />}
+      {handJob?.status === 'succeeded' && <NotebookReview key={handJob.id} name={name} jobID={handJob.id} csrf={csrf} level={2} threadID={handThread} onUpdate={() => setRevision(n => n + 1)} />}
       {notice && <p role="status" className="notebook-status">{notice}</p>}
       {offer !== null && (
         <section className="draft-offer" aria-label="Unsaved text from earlier">
@@ -1673,116 +1768,63 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           </div>
         </section>
       )}
-      {!editing && (
-        <>
-          <p role="status" aria-live="polite" className="sr-only">{announcement}</p>
-          <div className="actions page-tools">
-            <IconButton icon="edit" label="Edit page" onClick={startEditing} disabled={handing} />
-            <IconLink icon="history" label="History" href={historyHref(name, file)} />
-            <PageDownload word={downloadWord} wordBusy={wordBusy} markdown={() => { if (loaded) saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file); }} />
-            <IconButton icon="copy" label="Copy formatted text" onClick={() => void copyPage()} />
-            <IconButton icon="print" label="Print or save as PDF" onClick={() => window.print()} />
-            <button ref={toolRef} type="button" className="page-tool" aria-expanded={handing} onClick={() => setHanding(true)}><Icon name="assign" />Assign</button>
-          </div>
-          {wordBusy && <p role="status" className="notebook-status">Preparing the Word file…</p>}
-          {wordError && <p role="alert" className="notebook-error">{wordError}</p>}
-          {copyNote && <p role={copyNote.ok ? 'status' : 'alert'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
-          <p className="muted print-help">To make a PDF, choose Save as PDF as the destination in the print dialog.</p>
-          {highlight && !handing && (
-            // The action sits right after the page tools in the tab order, so a keyboard user reaches it with one Tab.
-            // It is fixed to the bottom of the screen, so it does not move the text when it appears.
-            <div className="selection-action" role="region" aria-label="Selected text">
-              <p className="selection-words" aria-hidden="true">{shortened(highlight.text, 60)}</p>
-              <button
-                type="button"
-                onMouseDown={(event) => event.preventDefault()}
-                onPointerDown={holdSelection}
-                onClick={startHighlightHandOff}
-              >
-                Hand this to an agent
-              </button>
+      {wordBusy && <p role="status" className="notebook-status">Preparing the Word file…</p>}
+      {wordError && <p role="alert" className="notebook-error">{wordError}</p>}
+      {copyNote && <p role={copyNote.ok ? 'status' : 'alert'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
+      {saveError && <p role="alert" className="notebook-error">{saveError}</p>}
+      {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
+      <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
+        <div className="page-editor">
+          <label className="sr-only" htmlFor="page-text">Page text</label>
+          <p id="page-text-hint" className="sr-only">Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
+          <textarea id="page-text" ref={pageArea} autoFocus className="page-textarea" aria-describedby="page-text-hint"
+            value={body} rows={18} readOnly={saving || handing || offer !== null}
+            onChange={event => { setDraft(prefix + event.target.value); setSelection(null); setNotice(''); }}
+            onKeyDown={event => {
+              if (event.currentTarget.readOnly || event.nativeEvent.isComposing || event.shiftKey || event.altKey) return;
+              if (!(event.ctrlKey || event.metaKey)) {
+                if (event.key === 'Enter' && offerMention(event.currentTarget)) event.preventDefault();
+                return;
+              }
+              const key = event.key.toLowerCase();
+              if (key === 's') {
+                event.preventDefault();
+                void save();
+              } else if (key === 'b' || key === 'i') {
+                event.preventDefault();
+                applyFormat(key === 'b' ? 'bold' : 'italic');
+              }
+            }} />
+          {!handing && !offer && (selection || formatting) && (
+            <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('heading')}>Heading</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')}>Bold</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+I Meta+I" onClick={() => applyFormat('italic')}>Italic</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('bullet')}>Bulleted list</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('numbered')}>Numbered list</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('checklist')}>Checklist item</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('link')}>Link</button>
+              {selection && <button type="button" onClick={startHighlightHandOff}>Hand this to an agent</button>}
             </div>
           )}
-          {handing && (
-            <HandToAgent
-              csrf={csrf}
-              name={name}
-              text={handText}
-              onText={setHandText}
-              onCancel={cancelHanding}
-              onClear={clearHighlight}
-              highlight={handHighlight}
-              setup={setup}
-              onSent={(threadID, job, quote) => { setHandThread(threadID); setHandJob(job); setHandQuote(quote); setHanding(false); setHandText(''); setHandHighlight(null); }}
-            />
-          )}
-          {handJob && <HandStatus key={handJob.id} initial={handJob} quote={handQuote} csrf={csrf} name={name} threadID={handThread} />}
+        </div>
+        <section className="page-preview" aria-label="Preview">
           <article className="page-body" aria-label="Page" ref={bodyRef}>
             <PageBoundary>
-              <Markdown source={loaded.content} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} />
+              <Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} />
             </PageBoundary>
           </article>
-        </>
-      )}
-      {editing && (
-        <form className="page-editor" onSubmit={save}>
-          <label htmlFor="page-text">Page text</label>
-          <p id="page-text-hint" className="muted page-text-hint">Use the buttons to add headings, bold text and lists. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
-          <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
-            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('heading')}>Heading</button>
-            <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')}>Bold</button>
-            <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+I Meta+I" onClick={() => applyFormat('italic')}>Italic</button>
-            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('bullet')}>Bulleted list</button>
-            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('numbered')}>Numbered list</button>
-            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('checklist')}>Checklist item</button>
-            <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('link')}>Link</button>
+        </section>
+      </div>
+      {latest && (
+        <section className="latest-version" aria-label="Latest version">
+          <h2>Latest version</h2>
+          <div className="page-body">
+            <PageBoundary>
+              <Markdown source={latest.content} shift={1} />
+            </PageBoundary>
           </div>
-          <div className="page-editor-tabs" role="group" aria-label="Editor view">
-            <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'write'} onClick={() => setView('write')}>Write</button>
-            <button type="button" className="secondary page-view-toggle" aria-pressed={view === 'preview'} onClick={() => setView('preview')}>Preview</button>
-          </div>
-          <div className="page-editor-panes" data-view={view}>
-            <textarea
-              id="page-text"
-              ref={pageArea}
-              className="page-textarea"
-              aria-describedby="page-text-hint"
-              value={draft}
-              rows={18}
-              readOnly={saving}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-                const key = event.key.toLowerCase();
-                if (key === 'b' || key === 'i') {
-                  event.preventDefault();
-                  applyFormat(key === 'b' ? 'bold' : 'italic');
-                }
-              }}
-            />
-            <section className="page-preview" aria-label="Preview">
-              <PageBoundary>
-                <Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} />
-              </PageBoundary>
-            </section>
-          </div>
-          {saveError && <p role="alert" className="notebook-error">{saveError}</p>}
-          <div className="actions">
-            <button type="submit" disabled={saving || !dirty}><Icon name="save" />{saving ? 'Saving…' : 'Save'}</button>
-            <button type="button" className="secondary" onClick={cancelEditing}>Cancel</button>
-            {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
-          </div>
-          {latest && (
-            <section className="latest-version" aria-label="Latest version">
-              <h2>Latest version</h2>
-              <div className="page-body">
-                <PageBoundary>
-                  <Markdown source={latest.content} shift={1} />
-                </PageBoundary>
-              </div>
-            </section>
-          )}
-        </form>
+        </section>
       )}
     </section>
   );
@@ -1873,8 +1915,6 @@ function reviewSummaryWords(pages: ReviewPage[]): string {
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
 const reviewMissingWords = 'This result is no longer saved. It may have been discarded.';
-const reviewHelp = 'Review what the agent changed. Nothing changes in your notebook until you choose Keep.';
-const reviewNoKeepHelp = 'Review what the agent changed. Nothing in this result has changed your notebook.';
 const reviewKeptHelp = 'You kept these changes. You can restore the version before this from here or from History.';
 const reviewRestoreHelp = 'This puts the changed pages back the way they were before you kept them.';
 const keepWords = 'Keep these changes in your notebook. You can restore the version before this from History.';
@@ -2016,8 +2056,8 @@ function ReviewRegionBlocks({ region }: { region: ReviewRegion }) {
   );
 }
 
-// NotebookReview shows one agent result. Level 1 is the result's own page; level 3 is inside a request.
-export function NotebookReview({ name, jobID, csrf, level, standalone = false, threadID = '' }: { name: string; jobID: string; csrf: string; level: 1 | 3; standalone?: boolean; threadID?: string }) {
+// NotebookReview shows one agent result. Level 1 stands alone, level 2 sits below the page title and level 3 is inside a request.
+export function NotebookReview({ name, jobID, csrf, level, standalone = false, threadID = '', onUpdate }: { name: string; jobID: string; csrf: string; level: 1 | 2 | 3; standalone?: boolean; threadID?: string; onUpdate?: () => void }) {
   const [review, setReview] = useState<ReviewResult>();
   const [loadError, setLoadError] = useState<ReviewLoad>('');
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -2043,7 +2083,6 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const [changesSent, setChangesSent] = useState(false);
   const [lookedUpThread, setLookedUpThread] = useState('');
   const changeAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
-  const askButton = useRef<HTMLButtonElement>(null);
   const changesField = useRef<HTMLTextAreaElement>(null);
   const inFlight = useRef(false);
   // An Idempotency-Key is kept until its request is answered, so a retry after a lost reply does not run twice.
@@ -2051,8 +2090,8 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const sectionRef = useRef<HTMLElement>(null);
   const resultPath = `/${encodeURIComponent(name)}/results/${encodeURIComponent(jobID)}`;
   const headingID = `review-heading-${jobID}`;
-  const Heading = level === 1 ? 'h1' : 'h3';
-  const Subheading = level === 1 ? 'h2' : 'h4';
+  const Heading = level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3';
+  const Subheading = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4';
 
   const askable = !!review && outcome === '' && !review.kept && !released && !elsewhere;
   useEffect(() => {
@@ -2119,7 +2158,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     return () => { active = false; window.clearTimeout(timer); };
   }, [combineJob]);
 
-  const heading = <Heading id={headingID}>Review</Heading>;
+  const heading = <Heading id={headingID} className={level === 2 ? 'sr-only' : undefined}>Review</Heading>;
   if (loadError === 'failed') {
     return (
       <section className="review" aria-labelledby={headingID}>
@@ -2208,6 +2247,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
           setReview((current) => current && { ...current, kept: false });
         }
       }
+      if (action !== 'combine' && action !== 'discard' && action !== 'mine') onUpdate?.();
     } catch (caught) {
       setPending('');
       if (!(caught instanceof NotebookError)) {
@@ -2297,7 +2337,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   }
   const cancelChanges = () => {
     setAskOpen(false);
-    askButton.current?.focus();
+    sectionRef.current?.querySelector<HTMLButtonElement>('.review-actions .icon-action')?.focus();
   };
 
   const asks: Record<ReviewAction, string> = { keep: keepWords, 'keep-rest': keepSomeAsk(keepablePages.length, cannotKeepPages), discard: discardWords, restore: restoreWords, combine: combineWords, ...choiceAsks };
@@ -2308,7 +2348,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     <section className="review" aria-labelledby={headingID} ref={sectionRef}>
       {heading}
       <TrustLine job={review} checks={review.checks_skipped ? 'No automatic checks — read the changes before you keep them' : undefined} />
-      {!closed && <p className="review-intro muted">{kept ? reviewKeptHelp : keepNone && !clash && !elsewhere && !released ? reviewNoKeepHelp : reviewHelp}</p>}
+      {!closed && kept && <p className="review-intro muted">{reviewKeptHelp}</p>}
       {review.combined && (
         <div className="review-combined">
           <p>{combinedWords}</p>
@@ -2318,7 +2358,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
       {noticeText && <p role="status" tabIndex={-1} data-outcome className="review-notice">{noticeText}</p>}
       {review.sources && review.sources.length > 0 && <ReviewSources sources={review.sources} pages={review.pages} />}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
-      {review.pages.length > 0 && !closed && !kept && !combining && <p className="review-summary">{reviewSummaryWords(review.pages)}</p>}
+      {review.pages.length > 0 && !closed && !kept && !combining && (level !== 2 || review.pages.length > 1) && <p className="review-summary">{reviewSummaryWords(review.pages)}</p>}
       {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
       {review.pages.length > 0 && !combining && (
         <ul className="review-pages" aria-label="Changed pages">
@@ -2401,12 +2441,14 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         <>
           {kept && <p className="muted review-restore-help">{reviewRestoreHelp}</p>}
           <div className="review-actions actions">
-            {!kept && !released && !clash && !elsewhere && !keepSome && !keepNone && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy} aria-label="Keep these changes">Keep<span> these changes</span></button>}
+            {!kept && !released && !clash && !elsewhere && !keepSome && !keepNone && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy} aria-label="Keep these changes" title="Keep these changes"><Icon name="check" />Keep</button>}
             {!kept && !released && !clash && !elsewhere && keepSome && <button type="button" data-action="keep-rest" onClick={() => setPending('keep-rest')} disabled={busy}>Keep the {pageCount(keepablePages.length)} that can be kept</button>}
             {!kept && !released && clash && !elsewhere && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
-            {!kept && <button type="button" className={keepNone && !clash && !elsewhere && !released ? undefined : 'secondary'} data-action="discard" onClick={() => setPending('discard')} disabled={busy} aria-label="Discard these changes">Discard<span> these changes</span></button>}
+            {!kept && <button type="button" className={keepNone && !clash && !elsewhere && !released ? undefined : 'secondary'} data-action="discard" onClick={() => setPending('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes"><Icon name="close" />Discard</button>}
             {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
-            {askable && askThread && <button type="button" className="secondary" data-action="ask" ref={askButton} aria-expanded={askOpen} onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Ask for changes</button>}
+            {askable && askThread && <PageMenu label="Review options">
+              <button type="button" data-action="ask" onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Ask for changes</button>
+            </PageMenu>}
           </div>
           {changesSent && askable && <p role="status" className="notebook-status">Sent. When the new result is ready, find it under Working on or on the Requests page.</p>}
           {askOpen && askable && askThread && (
@@ -2424,7 +2466,8 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
           )}
         </>
       )}
-      {!standalone && <p className="review-open"><a href={notebookResultHref(name, jobID)}>Open this review on its own page</a></p>}
+      {level === 2 && <IconLink className="inline-review-link" icon="expand" label="Open this review on its own page" href={notebookResultHref(name, jobID)} />}
+      {!standalone && level !== 2 && <p className="review-open"><a href={notebookResultHref(name, jobID)}>Open this review on its own page</a></p>}
     </section>
   );
 }

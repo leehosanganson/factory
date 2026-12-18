@@ -62,6 +62,7 @@ async function openHandOff(page: Page, listed: { sources: object[]; skipped: obj
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Assign to an agent', exact: true, level: 2 })).toBeVisible();
   await expect(page.getByText('Sources (optional)', { exact: true })).toBeHidden();
+  await page.getByRole('button', { name: 'Request options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
 }
 
@@ -178,6 +179,7 @@ async function openHandOffWith(page: Page, handler: (route: Route) => Promise<vo
   await page.evaluate(() => { window.location.hash = '#notebook/thesis/notes.md'; });
   await expect(page.getByRole('heading', { name: 'Thesis notes', exact: true, level: 1 })).toBeVisible();
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
+  await page.getByRole('button', { name: 'Request options', exact: true }).click();
   await page.getByText('Add sources', { exact: true }).click();
   return page.getByRole('form', { name: 'Assign to an agent', exact: true }).getByRole('group', { name: 'Sources (optional)' });
 }

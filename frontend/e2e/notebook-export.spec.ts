@@ -19,7 +19,7 @@ const pageControl = 'Markdown (.md)';
 const wordControl = 'Word (.docx)';
 
 function downloadMenu(page: Page) {
-  return page.getByRole('button', { name: 'Download', exact: true });
+  return page.getByRole('button', { name: 'Page options', exact: true });
 }
 const wordType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const wordBody = Buffer.from('PK\u0003\u0004 word/document.xml');
@@ -129,7 +129,7 @@ test('the page says the Word file is being prepared after its menu closes', asyn
   await expect(status).toHaveCount(0);
 });
 
-test('a page downloads as a Word file named after its title, and the button is hidden while editing', async ({ page }) => {
+test('a page downloads as a Word file named after its title, and the menu closes while editing', async ({ page }) => {
   await openPage(page);
   await checkScreen(page, 'export-word', { shoot: false });
   await downloadMenu(page).click();
@@ -147,10 +147,9 @@ test('a page downloads as a Word file named after its title, and the button is h
   const box = await control.boundingBox();
   expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
 
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(page.getByLabel('Page text')).toBeVisible();
-  await expect(downloadMenu(page)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(downloadMenu(page)).toHaveAttribute('aria-expanded', 'false');
   await downloadMenu(page).click();
   await expect(control).toBeVisible();
 });
@@ -219,15 +218,15 @@ test('a page prints or saves as PDF from the page tools', async ({ page }) => {
   });
   await openPage(page);
   await checkScreen(page, 'print-page', { shoot: false });
-  await expect(page.getByText('To make a PDF, choose Save as PDF as the destination in the print dialog.')).toBeVisible();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   const control = page.getByRole('button', { name: printControl, exact: true });
-  await expect(control).toBeVisible();
+  await expect(control).toHaveAttribute('title', 'To make a PDF, choose Save as PDF as the destination in the print dialog.');
   await control.click();
   expect(await page.evaluate(() => (window as unknown as { __printCalls: number }).__printCalls)).toBe(1);
 
   mkdirSync(printShotDir, { recursive: true });
   // The screen view: the tools and the help line at 1280 and 390, in light and dark, with animations off and focus cleared.
-  const help = page.getByText('To make a PDF, choose Save as PDF as the destination in the print dialog.');
+  const help = downloadMenu(page);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ media: 'screen', colorScheme: scheme });
     for (const size of [{ name: '1280', width: 1280, height: 900 }, { name: '390', width: 390, height: 844 }]) {
@@ -255,20 +254,20 @@ test('a page prints or saves as PDF from the page tools', async ({ page }) => {
   await expect(page.locator('.page-tools')).toBeHidden();
   await expect(page.getByRole('button', { name: printControl, exact: true })).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByText('The kitchen needs new cabinets.')).toBeVisible();
+  await expect(page.locator('.page-body').getByText('The kitchen needs new cabinets.')).toBeVisible();
   await expect(page.locator('.page-body table')).toBeVisible();
   await expect(page.getByRole('cell', { name: '$8,400' })).toBeVisible();
   await page.screenshot({ path: `${printShotDir}/print-media-1280.png`, fullPage: true, animations: 'disabled' });
   await page.emulateMedia({ media: 'screen' });
 
-  // Printing while the page is being edited is not changed: the app chrome and the editor stay as they are.
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
-  await expect(page.getByLabel('Page text')).toBeVisible();
+  // Printing includes draft edits, not the app chrome.
+  await page.getByLabel('Page text').fill('Draft paragraph');
   await page.emulateMedia({ media: 'print' });
-  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
-  await expect(page.getByLabel('Page text')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Pages' })).toBeHidden();
+  await expect(page.getByLabel('Page text')).toBeHidden();
+  await expect(page.locator('.page-body')).toContainText('Draft paragraph');
   await page.emulateMedia({ media: 'screen' });
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByLabel('Page text').fill('Printable page');
   await page.emulateMedia({ media: 'print' });
 
   const pdfPath = `${printShotDir}/page.pdf`;

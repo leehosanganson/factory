@@ -39,10 +39,9 @@ async function openEditor(page: Page, text = pageText) {
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
-  await page.getByRole('button', { name: 'Edit page', exact: true }).click();
+
   const area = page.getByLabel('Page text');
-  await expect(area).toBeVisible();
-  await area.fill(text);
+  await area.fill(text.replace(/^# Renovation plan\n+/, ''));
   return area;
 }
 
@@ -58,6 +57,7 @@ async function select(page: Page, words: string) {
 
 test('the formatting toolbar has named buttons that are at least 44 px tall', async ({ page }) => {
   await openEditor(page);
+  await select(page, 'kitchen');
   const toolbar = page.getByRole('group', { name: 'Formatting', exact: true });
   for (const name of ['Heading', 'Bold', 'Italic', 'Bulleted list', 'Numbered list', 'Checklist item', 'Link']) {
     const button = toolbar.getByRole('button', { name, exact: true });
@@ -72,7 +72,7 @@ test('Bold wraps the selected words and keeps them selected', async ({ page }) =
   await select(page, 'kitchen');
   await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Bold', exact: true }).click();
   const area = page.getByLabel('Page text');
-  await expect(area).toHaveValue('# Renovation plan\n\nThe **kitchen** needs new cabinets.\n');
+  await expect(area).toHaveValue('The **kitchen** needs new cabinets.\n');
   expect(await area.evaluate((node) => (node as HTMLTextAreaElement).value.slice(
     (node as HTMLTextAreaElement).selectionStart, (node as HTMLTextAreaElement).selectionEnd))).toBe('kitchen');
 });
@@ -81,15 +81,17 @@ test('Ctrl+B and Ctrl+I format the selection from the keyboard', async ({ page }
   await openEditor(page);
   await select(page, 'cabinets');
   await page.getByLabel('Page text').press('Control+b');
-  await expect(page.getByLabel('Page text')).toHaveValue('# Renovation plan\n\nThe kitchen needs new **cabinets**.\n');
+  await expect(page.getByLabel('Page text')).toHaveValue('The kitchen needs new **cabinets**.\n');
   await select(page, 'needs');
   await page.getByLabel('Page text').press('Control+i');
-  await expect(page.getByLabel('Page text')).toHaveValue('# Renovation plan\n\nThe kitchen *needs* new **cabinets**.\n');
+  await expect(page.getByLabel('Page text')).toHaveValue('The kitchen *needs* new **cabinets**.\n');
 });
 
 test('an empty selection inserts a placeholder that is selected for typing', async ({ page }) => {
   const area = await openEditor(page, 'Start here\n');
   await area.evaluate((node) => { const a = node as HTMLTextAreaElement; a.focus(); a.setSelectionRange(a.value.length, a.value.length); });
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Formatting', exact: true }).click();
   await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Link', exact: true }).click();
   await expect(area).toHaveValue('Start here\n[link text](https://)');
   await page.keyboard.type('Plans');
@@ -120,9 +122,11 @@ test('the preview shows the formatting as the page will read it', async ({ page 
   await openEditor(page);
   await select(page, 'kitchen');
   await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Bold', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = page.getByRole('region', { name: 'Preview', exact: true });
   await expect(preview.locator('strong')).toHaveText('kitchen');
-  await expect(page.getByLabel('Page text')).toHaveValue('# Renovation plan\n\nThe **kitchen** needs new cabinets.\n');
+  await expect(page.getByLabel('Page text')).toHaveValue('The **kitchen** needs new cabinets.\n');
 });
 
 test.describe('on a phone', () => {
@@ -132,11 +136,15 @@ test.describe('on a phone', () => {
     await openEditor(page);
     const write = page.getByRole('button', { name: 'Write', exact: true });
     const preview = page.getByRole('button', { name: 'Preview', exact: true });
-    await expect(write).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByLabel('Page text')).toBeVisible();
+    await select(page, 'kitchen');
     await expect(page.getByRole('group', { name: 'Formatting', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Page options', exact: true }).click();
     await preview.click();
     await expect(page.getByRole('group', { name: 'Formatting', exact: true })).toBeHidden();
+    await page.getByRole('button', { name: 'Page options', exact: true }).click();
     await write.click();
+    await select(page, 'kitchen');
     await expect(page.getByRole('group', { name: 'Formatting', exact: true })).toBeVisible();
   });
 });
@@ -171,6 +179,7 @@ test('Copy formatted text puts HTML and plain text on the clipboard', async ({ p
   await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: copyControl, exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible();
   const copied = await page.evaluate(() => (window as unknown as { __copied: Record<string, string>[] }).__copied);
@@ -195,6 +204,7 @@ test('Copy formatted text says so when the browser has no clipboard', async ({ p
   await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: copyControl, exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: "won't let Factory copy the page" })).toBeVisible();
 });
@@ -259,7 +269,10 @@ test('Copy formatted text leaves out the sideways-scroll cue of a wide table on 
   await visitPage(page, 'Notebooks');
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.getByText('Scroll sideways to see more columns')).toBeVisible();
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: copyControl, exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible();
   const copied = await page.evaluate(() => (window as unknown as { __copied: Record<string, string>[] }).__copied);
