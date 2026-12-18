@@ -15,11 +15,6 @@ function shots() {
   return process.env.POLISH_SHOTS ?? 'test-results/polish-shots';
 }
 
-async function capture(page: Page, label: string, name: string) {
-  await mkdir(shots(), { recursive: true });
-  await page.screenshot({ path: `${shots()}/${name}-${label}.png` });
-}
-
 async function openTasks(page: Page, width: number) {
   await mkdir(shots(), { recursive: true });
   const fixture = await runtime();

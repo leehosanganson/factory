@@ -289,7 +289,7 @@ export function PhoneAlertsChoices({ s }: { s: PhoneAlertsState }) {
 // characters outside ASCII, which a browser or the server may turn into ntfy.sh.
 export function publicNtfyHost(raw: string) {
   const host = raw.toLowerCase().replace(/:\d+$/, '').replace(/\.+$/, '');
-  return host === 'ntfy.sh' || host.endsWith('.ntfy.sh') || /[^\x00-\x7f]/.test(host);
+  return host === 'ntfy.sh' || host.endsWith('.ntfy.sh') || /[\u0080-\uffff]/.test(host);
 }
 
 // ownServerPrivacy names the operator's own ntfy server by its name. A bare IP address means

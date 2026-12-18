@@ -14,6 +14,7 @@ frontend-build:
 
 frontend-check:
 	npm ci --prefix frontend
+	npm run lint --prefix frontend
 	cd frontend && npx tsc -p e2e/tsconfig.json --noEmit
 	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; FACTORY_ASSET_OUT_DIR="$$output" npm run build --prefix frontend; for file in index.html dashboard.css dashboard.js sw.js manifest.webmanifest icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do cmp "internal/web/assets/$$file" "$$output/$$file"; done; test "$$(find "$$output" -type f | wc -l)" -eq 12
 

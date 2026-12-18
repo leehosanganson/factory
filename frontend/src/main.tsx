@@ -302,7 +302,7 @@ function App() {
   // Read notebook names when a request opens so a notebook job is labelled while it runs.
   const [, setNotebookListVersion] = useState(0);
   useEffect(() => {
-    if (!session.authenticated || !thread) return;
+    if (!session.authenticated || !thread?.id) return;
     let active = true;
     void refreshNotebookRepositories().then(() => { if (active) setNotebookListVersion((version) => version + 1); });
     return () => { active = false; };
@@ -368,6 +368,8 @@ function App() {
     setNotice(text, 'success');
     sentNotice.current = { id, text, since: threads.find((item) => item.id === id)?.updated_at, working: false };
   };
+  // Runs after every render on purpose: it only reads refs and the latest threads, and its guarded update cannot loop.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     const sent = sentNotice.current;
     const row = sent && threads.find((item) => item.id === sent.id);
@@ -393,7 +395,9 @@ function App() {
       setLoading('');
       if (activeSelection.current) await inspect(activeSelection.current, false);
     } catch (error) { if (generation === jobRefreshGeneration.current && mounted.current) { setLoading(''); setNotice((error as Error).message); } }
-  }, [session.csrf]);
+    // inspect is a new function each render; depending on it would rebuild this callback and restart polling every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.csrf, setNotice]);
 
   const refreshThreads = useCallback(async (mode: ThreadReadMode = 'reset') => {
     const owner = session.role === 'submitter';
@@ -469,7 +473,7 @@ function App() {
       if (current()) setScheduleLoading('');
       return rows;
     } catch (error) { if (current() && mounted.current) { setScheduleLoading(''); setNotice((error as Error).message); } return []; }
-  }, [session.csrf]);
+  }, [session.csrf, setNotice]);
 
   async function inspect(id: string, scroll = true) {
     const changed = activeSelection.current !== id;
@@ -579,7 +583,9 @@ function App() {
       window.removeEventListener('focus', refreshReadiness);
       window.clearInterval(timer);
     };
-  }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, refreshReadiness]);
+    // inspectThread is a new function each render; depending on it would restart the session timers every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, refreshReadiness, setNotice]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -797,6 +803,8 @@ function App() {
       boardScroll.current = null;
       if (route === 'workbench') document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
     }
+    // openThread is a new function each render; only a route or session change should open or close a request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestID, fullPage, session.authenticated, session.must_change_password, route]);
   const renderedThreadID = thread?.id;
   useEffect(() => {
@@ -829,7 +837,7 @@ function App() {
     try {
       await postFollowup(id, body, boardCheckAttempt.current.key);
     } catch (error) {
-      if ((error as ApiError).code === 'thread_closed') { void refreshThreads('quiet'); throw new Error('This request is already completed.'); }
+      if ((error as ApiError).code === 'thread_closed') { void refreshThreads('quiet'); throw new Error('This request is already completed.', { cause: error }); }
       throw error;
     }
     boardCheckAttempt.current = null;
