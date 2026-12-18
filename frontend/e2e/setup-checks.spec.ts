@@ -2,7 +2,7 @@ import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Choosing how Factory checks a project when it is added or first set up, and the plain
 // words on the main screens. The session, link, folder, thread and check-preset calls are
@@ -15,9 +15,8 @@ const helperSentence = "Factory's helper is the program on this computer that ca
 
 type Presets = { current: string; saves: string[] };
 
-async function fixture(testInfo: { config: { metadata: Record<string, unknown> } }): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+async function fixture(testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number }): Promise<Runtime> {
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

@@ -2,14 +2,13 @@ import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { mockAISetup } from './ai-setup-mocks.js';
 
 // The operator's setup checklist at the top of Settings, and its one line on Requests. Readiness, projects, GitHub,
 // teammates and phone alerts are mocked, so each test sets a known setup state. No model is called.
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

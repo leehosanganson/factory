@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Chrome fetches service workers outside the page, so the test server's own
 // certificate needs the browser-wide flag. Playwright's lighter headless shell
@@ -11,8 +11,7 @@ test.use({ ...(executable ? {} : { channel: 'chromium' }), launchOptions: { ...(
 
 // The real service worker is served at /ui/sw.js and shows a pushed message.
 test('the service worker shows a pushed notification', async ({ page, context }) => {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   await context.grantPermissions(['notifications'], { origin: new URL(fixture.url).origin });
   await page.goto(fixture.url);

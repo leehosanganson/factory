@@ -4,7 +4,7 @@ import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // A disabled primary action names what is missing. The line is muted, linked from the button with
 // aria-describedby, and shown only while the button is disabled for that reason.
@@ -14,8 +14,7 @@ const threadID = 'reason-thread';
 const created = '2026-01-01T12:00:00Z';
 
 async function runtime(testInfo: TestInfo): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Teammates use Factory as the web app their team's server hosts. Browsers that can
 // install it fire beforeinstallprompt; Factory then offers one "Install Factory"
@@ -12,8 +12,7 @@ const iPhoneLine = 'To install, tap Share, then Add to Home Screen.';
 type InstallWindow = Window & { installPrompts: number; answerInstall: (outcome: 'accepted' | 'dismissed') => void };
 
 async function runtime() {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 

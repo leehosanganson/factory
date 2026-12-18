@@ -1,13 +1,13 @@
 import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 for (const provider of ['gitlab', 'github']) {
   for (const [width, height] of [[1280, 800], [390, 844]]) {
     test(`${provider} names the published change at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height });
-      const runtime: Runtime = JSON.parse(await readFile(test.info().config.metadata.dashboardRuntimeFile, 'utf8'));
+      const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
       const gitlab = provider === 'gitlab';
       const label = gitlab ? 'Merge request !12' : 'Pull request #12';
       const link = gitlab ? 'https://gitlab.example.com/team/site/-/merge_requests/12' : 'https://github.com/team/site/pull/12';

@@ -2,7 +2,7 @@ import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The agent choice is shown only when two or more agents are configured. The
 // agent list comes from the real session response; the request calls are mocked so
@@ -14,8 +14,7 @@ const agents = [
 const baseTime = '2026-12-09T10:00:00Z';
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

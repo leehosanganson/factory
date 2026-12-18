@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // These specs mock the thread listing, one request and the digest so each state is fixed:
 // a delivered pull request, a zip without GitHub, and a change with no delivery at all.
@@ -16,8 +16,7 @@ const changes = [{ path: 'footer.html', added: 1, deleted: 1 }];
 const prLink = 'https://github.com/example/site/pull/3';
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

@@ -1,14 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { mockAISetup } from './ai-setup-mocks.js';
 
 // A first run whose AI model setup is not finished. A draft's Send is disabled, and the operator finishes setup under
 // the drafts without leaving the page, then sends the same draft. A submitter reads a sentence and sees no settings form.
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

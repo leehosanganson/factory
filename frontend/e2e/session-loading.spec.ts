@@ -1,14 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 const sessionURL = '**/ui/session';
 const opening = 'Opening Factory…';
 
 async function runtime(testInfo: TestInfo): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 
@@ -30,14 +29,18 @@ test('a signed-in reload shows the opening line, never the sign-in form, then th
 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  const held = new Promise<void>((resolve) => {
-    page.route(sessionURL, async (route: Route) => {
-      resolve();
-      await gate;
-      await route.continue();
-    }, { times: 1 });
-  });
-  await page.reload();
+  let markHeld!: () => void;
+  const held = new Promise<void>((resolve) => { markHeld = resolve; });
+  // Reloading the open page just after interception is switched on sometimes failed the page navigation itself with
+  // net::ERR_TOO_MANY_RETRIES (about 1 run in 10 with 4 workers). Leaving the page first and opening it again is the
+  // same signed-in page load without that race.
+  await page.goto('about:blank');
+  await page.route(sessionURL, async (route: Route) => {
+    markHeld();
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  await page.goto(fixture.url);
   await held;
 
   await expect(page.getByText(opening)).toBeVisible();

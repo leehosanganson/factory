@@ -1,14 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The combine and choose routes are not mocked here. The request goes through the dashboard
 // proxy to the real server, so a refusal by the proxy shows as its plain 404 text, while the
 // notebook API answers with its JSON error. The notebook does not exist in this fixture, so no
 // job is admitted and no model runs.
 test('combine and choose reach the notebook API through the dashboard proxy', async ({ page }) => {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 
   await page.goto(fixture.url);

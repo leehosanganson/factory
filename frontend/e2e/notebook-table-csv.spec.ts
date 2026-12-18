@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { checkScreen, expectNoHorizontalScroll, settle } from './notebook-screens.js';
 
 // Downloading one table of a saved notebook page as a CSV file, made in the browser, against mocked folder routes.
@@ -36,8 +36,7 @@ const sha = (content: string) => createHash('sha256').update(content).digest('he
 const anyCsvButton = /as CSV$/;
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

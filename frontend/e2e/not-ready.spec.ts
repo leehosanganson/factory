@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // A not_ready answer means the server refused before it ran the request. Reads retry on their own;
 // writes never retry, so the person decides whether to send again.
@@ -12,8 +12,7 @@ const threadsURL = '**/ui/api/v1/threads?limit=50';
 const created = '2026-01-01T12:00:00Z';
 
 async function runtime(testInfo: TestInfo): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

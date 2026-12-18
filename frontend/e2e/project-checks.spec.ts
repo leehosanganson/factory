@@ -2,7 +2,7 @@ import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Project check presets: the operator can tell Factory how to check a project from an unchecked result.
 // The thread, job and preset API are mocked so each state is fixed.
@@ -11,9 +11,8 @@ const created = '2026-01-01T12:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
 const checkButton = 'Tell Factory how to check this project';
 
-async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> } }, role: 'operator' | 'submitter', job: Record<string, unknown>, preset = 'automatic', failedReads = 0, boardCheck?: { check: string; pill: string }) {
-  const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+async function openResult(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number }, role: 'operator' | 'submitter', job: Record<string, unknown>, preset = 'automatic', failedReads = 0, boardCheck?: { check: string; pill: string }) {
+  const runtimeFile = dashboardRuntimeFile(testInfo);
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const thread = { id: threadID, status: 'done', created_at: created, updated_at: created, ...(boardCheck ? { check: boardCheck.check } : {}) };
   const saved = { current: preset };

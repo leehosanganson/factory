@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The one-tap setup runs at a loopback address, where a phone cannot reach the page.
 // The server is mocked: this checks the words, the requests the page sends, and the
@@ -12,8 +12,7 @@ const linkStatus = { available: true, configured: true, service: 'ntfy', host: '
 const topicPattern = /^https:\/\/ntfy\.sh\/factory-[A-Za-z0-9_-]{22,}$/;
 
 async function openNotifications(page: Page, onPost: (body: Record<string, string>) => { status?: number; json: object }, initial = { available: true, configured: false }) {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const posted: Record<string, string>[] = [];
   await page.route('**/ui/api/v1/phone-alerts', (route) => {

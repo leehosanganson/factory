@@ -2,15 +2,14 @@ import { expect, test } from '@playwright/test';
 import type { Route, TestInfo } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Captures the opening line while the first session read is held. Runs only when FACTORY_SESSION_SHOTS_DIR is set.
 const outDir = process.env.FACTORY_SESSION_SHOTS_DIR;
 const sessionURL = '**/ui/session';
 
 async function runtime(testInfo: TestInfo): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

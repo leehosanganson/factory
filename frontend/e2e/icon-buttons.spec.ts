@@ -1,9 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 async function board(page: Page) {
-  const fixture: Runtime = JSON.parse(await readFile(test.info().config.metadata.dashboardRuntimeFile, 'utf8'));
+  const fixture: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   const created = '2026-12-10T09:00:00Z';
   const thread = { id: 'menu', title: 'Update the spring menu', project: 'fixture', mine: true, status: 'done', created_at: created, updated_at: created };
   const job = { id: 'menu-job', status: 'succeeded', created_at: created, updated_at: created, specification: { repository: 'fixture', task: thread.title }, reply: 'Updated the lunch specials and added the new desserts.' };

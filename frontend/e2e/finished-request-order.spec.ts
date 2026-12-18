@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Exercise the decision block with mocked threads and real sign-in.
 const created = '2026-01-01T12:00:00Z';
@@ -15,8 +15,7 @@ type Job = Record<string, unknown>;
 type Role = 'submitter' | 'operator';
 
 async function runtime(): Promise<Runtime> {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 

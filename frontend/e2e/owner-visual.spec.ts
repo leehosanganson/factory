@@ -1,11 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 for (const width of [1440, 1024, 390]) {
   test(`owner outcome after reload at ${width}px (synthetic response)`, async ({ page }, testInfo) => {
-    const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
-    if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+    const runtimeFile = dashboardRuntimeFile(testInfo);
     const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
     const thread = { id: 'visual-owner-thread', owner: 'Alice Ray', agent: 'Pi', status: 'done', created_at: '2026-01-01T12:00:00Z', updated_at: '2026-01-01T12:01:00Z' };
     const task = 'Change the release label from draft to ready. Preserve the other release settings and verify the exact file contents.';

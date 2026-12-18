@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 const task = 'Find kitchen counter materials and compare their prices.';
 const refusal = 'Web research is not turned on for any Worker. Ask your administrator.';
@@ -10,7 +10,7 @@ const label = 'Also search the web';
 const shots = resolve(process.cwd(), '..', '.local', 'web-research-ui');
 
 async function openHandOff(page: Page, available: boolean) {
-  const runtime: Runtime = JSON.parse(await readFile(test.info().config.metadata.dashboardRuntimeFile, 'utf8'));
+  const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   const posted: unknown[] = [];
   await page.route('**/ui/api/v1/folder/notebooks**', (route) => {
     const path = new URL(route.request().url()).pathname;

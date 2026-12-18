@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { TestInfo } from '@playwright/test';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // A request's due date is a calendar day. These helpers mock the board, request and due-date routes; the sign-in is the real runtime.
 // The mock keeps each request's due date between polls, so a saved date stays on the card as it would on the server.
@@ -46,8 +46,7 @@ export const teammateDatedRow: DueRow = { ...stamp, id: 'due-teammate', title: '
 export const mineRows = [overdueRow, todayRow, futureRow, doneLateRow, undatedRow];
 
 export async function runtimeFixture(testInfo: TestInfo): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

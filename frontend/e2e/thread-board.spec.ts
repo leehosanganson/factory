@@ -2,11 +2,10 @@ import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 
@@ -326,8 +325,14 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Second request in the same Thread');
+  // The notice is dropped once a board refresh shows the request has moved on. The fixture's follow-up can finish
+  // before the first refresh after sending, so board refreshes wait until the notice has been seen.
+  let showBoard!: () => void;
+  const noticeSeen = new Promise<void>((resolve) => { showBoard = resolve; });
+  await page.route(firstPage, async (route) => { await noticeSeen; await route.fallback(); });
   await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
   await expect(page.getByText('Follow-up sent. It appears below.', { exact: true })).toBeVisible();
+  showBoard();
   await expect(page.locator('.submitted-specification')).toContainText('Second request in the same Thread');
   await expect(page.locator('.thread-job')).toHaveCount(2);
 });

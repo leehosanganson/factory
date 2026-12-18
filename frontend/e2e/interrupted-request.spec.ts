@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // After a restart, a request that was running is interrupted: the server still records it as running and marks
 // it interrupted. The page says so plainly and offers the same next steps as a stopped request. The threads are
@@ -11,8 +11,7 @@ const threadID = 'interrupted-thread';
 const restartWords = 'Factory lost track of this while it was running, for example after a restart, so it did not finish.';
 
 async function runtime(): Promise<Runtime> {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 

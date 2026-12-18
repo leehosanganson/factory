@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The first page after sign-in: an operator whose only projects are notebooks opens on Notebooks, and anyone with
 // a code project opens on Requests as before. Session, notebook and request routes are mocked so each state is exact.
@@ -11,8 +11,7 @@ const request = { id: 'home-request', title: 'Check the kitchen budget', status:
 const renovation: Notebooks = [{ name: 'home-reno', title: 'Home renovation' }];
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

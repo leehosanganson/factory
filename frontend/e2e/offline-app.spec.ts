@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Chrome fetches service workers outside the page, so the test server's own
 // certificate needs the browser-wide flag, as in service-worker.spec.ts.
@@ -10,8 +10,7 @@ const executable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 test.use({ ...(executable ? {} : { channel: 'chromium' }), launchOptions: { ...(executable ? { executablePath: executable } : {}), args: ['--ignore-certificate-errors'] } });
 
 async function runtime() {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 

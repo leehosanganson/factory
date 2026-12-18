@@ -2,7 +2,7 @@ import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Alerts that already work fold into one line on Notifications, and Change alerts opens the full choices.
 // When nothing is set up, or a saved alert has a problem, the full choices show as before. The server's
@@ -26,8 +26,7 @@ async function browserOn(page: Page) {
 }
 
 async function openNotifications(page: Page, initial: Status) {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   let saved = initial;
   await page.route('**/ui/api/v1/browser-push', (route) => route.fulfill({ json: { available: false } }));

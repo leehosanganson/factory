@@ -3,7 +3,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { checkScreen, cropScreen } from './notebook-screens.js';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Before sending, the request form says where the result will come back for the chosen project. After a website
 // change, the result offers Preview first and the zip second. The session, the operator's GitHub, link and notebook
@@ -19,8 +19,7 @@ const folderLine = 'The result is saved in your projects folder. Use Apply to pr
 const downloadLine = "No pull request: you'll download the changed files from the result.";
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

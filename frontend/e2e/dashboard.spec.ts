@@ -2,15 +2,14 @@ import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 const openAiModelSettings = (page: Page) => visitSettings(page, 'ai-model');
 const sourceEditTask = 'Change RELEASE_LABEL in release.py from draft to ready.';
 const operatorReply = 'Fixture reply: the operator Thread reply is shown for the owned Job.';
 
 async function runtime(): Promise<Runtime> {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 

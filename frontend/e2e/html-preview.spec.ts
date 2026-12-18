@@ -3,7 +3,7 @@ import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // A finished request that changed web pages shows a Preview for each .html or .htm change. The page is
 // loaded into an empty sandbox with a policy that blocks every request except inline styles and data: pictures
@@ -27,8 +27,7 @@ const changes = [
 type Options = { overrides?: Record<string, unknown>; failAbout?: boolean; indexBody?: string };
 
 async function runtime(testInfo: TestInfo): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

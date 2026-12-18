@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Issue intake Settings states. Each state answers the intake read and the GitHub status read
 // so the page shows a believable combination, as a real Controller would. Screenshots are
@@ -26,8 +26,7 @@ const githubNotConnected: GitHubStatus = { available: true, connected: false, pr
 const githubNotSetUp: GitHubStatus = { available: false, connected: false, projects: [] };
 
 async function runtime(): Promise<Runtime> {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 

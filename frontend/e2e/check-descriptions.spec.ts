@@ -4,7 +4,7 @@ import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // "How it was checked" leads every check with plain words ("Project check 1 passed."). The server sends
 // the command only to operators, who find it under "Show the commands these checks ran". The mocked responses
@@ -23,8 +23,7 @@ const checkedJob = (checks: Record<string, unknown>[]) => ({
 });
 
 async function runtime(testInfo: TestInfo): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

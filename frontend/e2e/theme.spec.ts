@@ -1,10 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 test('Theme overrides the system, persists on reload and can follow system changes again', async ({ page }, testInfo) => {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(testInfo);
   const { url, token }: Runtime = JSON.parse(await readFile(path, 'utf8'));
   await page.emulateMedia({ colorScheme: 'light' });
   await page.goto(url);

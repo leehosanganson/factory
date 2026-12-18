@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The page editor's formatting toolbar, its Preview, and the page's Copy formatted text button, against mocked folder routes.
 const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.\n';
@@ -12,8 +12,7 @@ const sha = (content: string) => createHash('sha256').update(content).digest('he
 const copyControl = 'Copy formatted text';
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

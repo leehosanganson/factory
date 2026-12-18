@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The operator's dated notebook lines show in a "Coming up" list. These specs mock /ui/api/v1/digest, so the
 // viewer's current week is 2026-12-07 and the lines are fixed.
@@ -65,8 +65,7 @@ const currentWeek = (weekStart: string | null) => (weekStart ? weeks[weekStart] 
 
 // openDigest signs in with the fixture token and opens This week. respond maps week_start (null for the current week) to a digest.
 async function openDigest(page: Page, respond: (weekStart: string | null) => object) {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   await page.route('**/ui/api/v1/digest**', (route: Route) => {
     const weekStart = new URL(route.request().url()).searchParams.get('week_start');

@@ -2,16 +2,15 @@ import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Captures the check choice offered when a link project is added, where Automatic
 // says it checks the pages and links of a website with no tests. Runs only when
 // FACTORY_WEBSITE_CHECK_SHOTS_DIR is set; the git link and check calls are mocked.
 const outDir = process.env.FACTORY_WEBSITE_CHECK_SHOTS_DIR;
 
-async function runtime(testInfo: { config: { metadata: Record<string, unknown> } }): Promise<Runtime> {
-  const path = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+async function runtime(testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number }): Promise<Runtime> {
+  const path = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

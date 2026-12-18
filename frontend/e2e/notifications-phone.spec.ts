@@ -4,7 +4,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import qrcode from 'qrcode-generator';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Chromium resolves factory.test to the local server, so the page is at a
 // secure, non-loopback address that a phone could also open. The page is HTTPS.
@@ -15,8 +15,7 @@ const phoneAlertsStatus = { available: true, configured: false };
 const homeScreenHint = 'On iPhone or iPad, add Factory to your Home Screen first: tap Share, then Add to Home Screen.';
 
 async function runtime() {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 

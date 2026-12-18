@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The digest is computed on the server; these specs mock /ui/api/v1/digest so each week's content is fixed.
 // The viewer's current week is 2026-12-07, so the next week after it is in the future.
@@ -60,8 +60,7 @@ const currentWeek = (weekStart: string | null) => (weekStart ? weeks[weekStart] 
 // openDigest signs in with the fixture token and opens This week. respond maps week_start (null for the current week) to a digest.
 // failFirst makes the first digest request fail with that status.
 async function openDigest(page: Page, respond: (weekStart: string | null) => object, failFirst: number | false = false) {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const requests: (string | null)[] = [];
   await page.route('**/ui/api/v1/digest**', (route: Route) => {
