@@ -129,6 +129,29 @@ test('the preview shows the formatting as the page will read it', async ({ page 
   await expect(page.getByLabel('Page text')).toHaveValue('The **kitchen** needs new cabinets.\n');
 });
 
+test('every page menu item has an icon, the same text size, and lines up with the others', async ({ page }) => {
+  await openEditor(page, 'The kitchen needs new cabinets and taps.\n');
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  const menu = page.locator('.page-tools .download-options');
+  await expect(menu.getByRole('link', { name: 'History', exact: true })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Edit Markdown title', exact: true })).toBeVisible();
+  await expect(menu.getByRole('button', { name: 'Discard edits', exact: true })).toBeVisible();
+  const items = await menu.locator(':scope > :is(a, button)').evaluateAll(nodes => nodes.map(node => {
+    const icon = node.querySelector(':scope > svg');
+    const range = document.createRange();
+    range.selectNodeContents(node.lastChild as Node);
+    return { name: node.textContent, size: getComputedStyle(node).fontSize, icon: icon?.innerHTML ?? '', textLeft: Math.round(range.getBoundingClientRect().left) };
+  }));
+  expect(items.length).toBeGreaterThan(8);
+  for (const item of items) {
+    expect(item.icon, item.name ?? '').not.toBe('');
+    expect(item.size, item.name ?? '').toBe(items[0].size);
+    expect(item.textLeft, item.name ?? '').toBe(items[0].textLeft);
+  }
+  const iconOf = (name: string) => items.find(item => item.name === name)?.icon;
+  expect(iconOf('Edit Markdown title')).not.toBe(iconOf('Formatting'));
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

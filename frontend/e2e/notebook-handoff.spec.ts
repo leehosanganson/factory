@@ -177,6 +177,26 @@ test('the request and Send fit on the first phone screen', async ({ page }) => {
   await openHandOff(page);
   await expect(page.getByLabel('What should the agent do?')).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Send to the agent', exact: true })).toBeInViewport({ ratio: 1 });
+  // The page stays readable below the request, so the person still sees what they are asking about.
+  const panel = await page.locator('.hand-off').boundingBox();
+  const text = page.getByLabel('Page text');
+  await expect(text).toHaveValue(/kitchen/);
+  await expect(text).toBeInViewport();
+  const area = await text.boundingBox();
+  expect(area!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height);
+});
+
+test('on a wide screen the request opens below the title bar and the page text stays below it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openPage(page);
+  const title = page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 });
+  const before = await title.boundingBox();
+  await openHandOff(page);
+  expect((await title.boundingBox())!.height).toBe(before!.height);
+  const panel = await page.locator('.hand-off').boundingBox();
+  expect(panel!.y).toBeGreaterThanOrEqual(before!.y + before!.height);
+  const area = await page.getByLabel('Page text').boundingBox();
+  expect(area!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height);
 });
 
 test('the hand-off names the configured AI service', async ({ page }) => {

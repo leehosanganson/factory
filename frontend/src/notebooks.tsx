@@ -1727,9 +1727,9 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           <button type="button" onClick={() => void copyPage()}><Icon name="copy" />Copy formatted text</button>
           <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}><Icon name="print" />Print or save as PDF</button>
           <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); }}><Icon name="expand" />{preview ? 'Write' : 'Preview'}</button>
-          <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}><Icon name="edit" />Formatting</button>
-          {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}>{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
-          {dirty && <button type="button" disabled={saving || handing} onClick={cancelEditing}>Discard edits</button>}
+          <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}><Icon name="code" />Formatting</button>
+          {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}><Icon name="edit" />{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
+          {dirty && <button type="button" disabled={saving || handing} onClick={cancelEditing}><Icon name="trash" />Discard edits</button>}
         </PageMenu>
         <IconButton icon="assign" label="Assign" title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>
           <AgentChip name={agent} avatarOnly />
