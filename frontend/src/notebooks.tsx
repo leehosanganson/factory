@@ -1781,6 +1781,8 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
             value={body} rows={18} readOnly={saving || handing || offer !== null}
             onChange={event => { setDraft(prefix + event.target.value); setSelection(null); setNotice(''); }}
             onKeyDown={event => {
+              // While the text is read-only, Ctrl/Cmd+S still must not open the browser's own Save page dialog.
+              if (event.currentTarget.readOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault();
               if (event.currentTarget.readOnly || event.nativeEvent.isComposing || event.shiftKey || event.altKey) return;
               if (!(event.ctrlKey || event.metaKey)) {
                 if (event.key === 'Enter' && offerMention(event.currentTarget)) event.preventDefault();

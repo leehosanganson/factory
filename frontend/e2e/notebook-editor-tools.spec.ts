@@ -87,6 +87,25 @@ test('Ctrl+B and Ctrl+I format the selection from the keyboard', async ({ page }
   await expect(page.getByLabel('Page text')).toHaveValue('The kitchen *needs* new **cabinets**.\n');
 });
 
+test('Ctrl+S saves the typed text and the Save button goes away', async ({ page }) => {
+  const saves: { content: string; base_hash: string }[] = [];
+  await openEditor(page, pageText);
+  await page.route('**/ui/api/v1/folder/notebooks/house-plan/pages/plan.md', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    const body = route.request().postDataJSON() as { content: string; base_hash: string };
+    saves.push(body);
+    return route.fulfill({ json: { page: { ...pageInfo(), hash: sha(body.content), size: Buffer.byteLength(body.content) } } });
+  });
+  const area = page.getByLabel('Page text');
+  await area.fill('The kitchen needs new cabinets and a sink.\n');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+  await area.press('Control+s');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+  expect(saves).toHaveLength(1);
+  expect(saves[0].content).toContain('The kitchen needs new cabinets and a sink.');
+  expect(saves[0].base_hash).toBe(sha(pageText));
+});
+
 test('an empty selection inserts a placeholder that is selected for typing', async ({ page }) => {
   const area = await openEditor(page, 'Start here\n');
   await area.evaluate((node) => { const a = node as HTMLTextAreaElement; a.focus(); a.setSelectionRange(a.value.length, a.value.length); });
