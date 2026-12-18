@@ -695,6 +695,8 @@ test('review names the agent and service and explains the skipped checks', async
   await expect(page.locator('.review')).not.toContainText(/passed/i);
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
+    // Buttons fade between theme colours; check contrast only once the fade has finished.
+    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(results.violations).toEqual([]);
   }
