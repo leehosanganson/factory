@@ -938,7 +938,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     const peek = threads.getByRole('dialog', { name: 'Request review' });
     const controls = peek.getByRole('button', { name: 'Send back', exact: true });
     await expect(controls).toBeVisible();
-    const complete = peek.getByRole('button', { name: 'Mark request complete' });
+    const complete = peek.getByRole('button', { name: 'Close request' });
     await complete.click();
     const completion = await completionRequest.request;
     await selection.press('Enter');

@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
@@ -70,8 +71,8 @@ for (const width of [1280, 390]) {
 }
 
 // mockRequest serves one finished request whose jobs are given, and lists it on the board.
-async function mockRequest(page: Page, id: string, jobs: object[]) {
-  const thread = { id, title: 'Fix the footer', status: 'done', created_at: now, updated_at: now, completed_at: now };
+async function mockRequest(page: Page, id: string, jobs: object[], completed = true) {
+  const thread = { id, title: 'Fix the footer', status: 'done', created_at: now, updated_at: now, completed_at: completed ? now : undefined };
   await page.route(threadsPage, (route: Route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route(`**/ui/api/v1/threads/${id}`, (route: Route) => route.fulfill({ json: { thread, jobs } }));
 }
@@ -80,6 +81,38 @@ const job = (id: string, extra: object) => ({ id, status: 'succeeded', created_a
 
 test.describe('pull request state on results', () => {
   test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+  for (const [state, sentence, link] of [
+    ['waiting', 'Waiting for your review on GitHub.', 'Review on GitHub (#3)'],
+    ['approved', 'Approved by @maya on GitHub, 5m ago.', 'Open pull request #3'],
+    ['changes_requested', 'Changes requested by @maya on GitHub.', 'Review on GitHub (#3)'],
+    ['merged', 'Merged by @maya, 5m ago.', 'Open pull request #3'],
+    ['closed', 'Pull request closed without merging.', 'Open pull request #3'],
+  ]) {
+    test(`owner sees the GitHub decision: ${state}`, async ({ page }) => {
+      const { url, token } = await fixture();
+      const review = state === 'waiting' || state === 'closed' ? { state } : { state, by: 'maya', at: new Date(Date.now() - 300000).toISOString() };
+      const pull_request = { url: prLink, number: 3, review };
+      await mockRequest(page, 'pr-review', [job('with-pr', { changes, pull_request, reply: 'Updated the footer links.' })], false);
+      await page.goto(url);
+      await signIn(page, token);
+      await page.locator('[data-thread-id="pr-review"]').click();
+      const decision = page.locator('.thread-result .decision-block');
+      await expect(decision.locator('.outcome-sentence')).toHaveText(sentence);
+      await expect(decision.getByRole('link', { name: link, exact: true })).toHaveAttribute('href', prLink);
+      const help = 'Closes this request in Factory. It does not approve or merge the pull request.';
+      await expect(decision.getByRole('button', { name: 'Close request', exact: true })).toHaveAttribute('title', help);
+      await expect(decision.getByText(help)).toBeVisible();
+      if (state === 'merged') {
+        for (const colorScheme of ['light', 'dark'] as const) {
+          await page.emulateMedia({ colorScheme });
+          await page.waitForFunction(() => document.getAnimations().every(animation => animation.playState !== 'running'));
+          const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+          expect(results.violations).toEqual([]);
+        }
+      }
+    });
+  }
 
   test('a result names its pull request near the top, and links to it', async ({ page }) => {
     const { url, submitterToken } = await fixture();

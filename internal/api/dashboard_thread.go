@@ -1,10 +1,12 @@
 package restapi
 
 import (
+	"context"
 	"slices"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
 
 // dashboardThreadResponse is the Thread projection for dashboard callers. Title is
@@ -148,8 +150,24 @@ func agentWords(name string, statuses map[string]agentStatus) string {
 
 // ownerPullRequest is the published pull request a Job's owner can open.
 type ownerPullRequest struct {
-	URL    string `json:"url"`
-	Number int    `json:"number"`
+	URL    string                          `json:"url"`
+	Number int                             `json:"number"`
+	Review *restprovider.PullRequestReview `json:"review,omitempty"`
+}
+
+// Enrich only the latest owner result, never board rows, shared links or earlier attempts.
+func (h *Handler) loadReview(ctx context.Context, job restjobs.Snapshot, pr *ownerPullRequest) {
+	if pr == nil || job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub {
+		return
+	}
+	repository := job.Provider.Repository
+	reviewer := h.config.GitHubReviewer
+	if h.github != nil {
+		if _, static := h.config.RepositoryAliases[job.Request.Repository]; !static {
+			reviewer = h.github.projectReviewer(job.Request.Repository, repository)
+		}
+	}
+	pr.Review = reviewer.Review(ctx, repository, pr.Number)
 }
 
 type ownerSpecification struct {

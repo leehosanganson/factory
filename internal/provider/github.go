@@ -13,6 +13,7 @@ import (
 )
 
 type GitHubPublisher struct {
+	reviews       reviewCache
 	token         string
 	client        *http.Client
 	apiURL        string

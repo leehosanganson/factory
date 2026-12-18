@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/provider"
 	"github.com/leehosanganson/factory/internal/server"
 )
 
@@ -78,6 +79,7 @@ type Config struct {
 	CancelJob              func(context.Context, string) (restjobs.Snapshot, error)
 	DashboardOperatorID    string
 	ProviderBackend        string
+	GitHubReviewer         *restprovider.GitHubPublisher
 	GitHubWebhook          GitHubWebhookConfig
 	RemoteWorkerAPI        *RemoteWorkerAPIConfig
 	WorkerMappingStatus    func() restserver.WorkerMappingStatus
@@ -1304,8 +1306,14 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		return
 	}
 	if isDashboardOperator(r) {
+		jobs := projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses())
+		if last := len(jobs) - 1; last >= 0 {
+			if owned, ok := jobs[last].(submitterThreadJobResponse); ok {
+				h.loadReview(r.Context(), snapshot.Jobs[last], owned.PullRequest)
+			}
+		}
 		writeJSON(w, http.StatusOK, dashboardThreadDetailResponse{
-			Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: h.markDownloads(h.markInterrupted(projectDashboardOperatorThreadJobs(snapshot.Jobs, caller.ID, h.agentStatuses()), snapshot.Jobs)), Goal: goal,
+			Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: h.markDownloads(h.markInterrupted(jobs, snapshot.Jobs)), Goal: goal,
 		})
 		return
 	}
@@ -1317,6 +1325,9 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 			projected.Download = h.jobHasDownload(job)
 			projected.Interrupted = h.interrupted(job)
 			jobs = append(jobs, projected)
+		}
+		if last := len(jobs) - 1; last >= 0 && snapshot.Jobs[last].Submitter == caller.ID {
+			h.loadReview(r.Context(), snapshot.Jobs[last], jobs[last].PullRequest)
 		}
 		writeJSON(w, http.StatusOK, submitterDashboardJobPageResponse{Thread: h.projectDashboardThread(snapshot, threadTitleFor(snapshot, caller.ID), caller.ID), Jobs: jobs, Goal: goal})
 		return
