@@ -30,7 +30,6 @@ const keptNotice = 'Kept. These changes are now in your notebook.';
 const keptStateNotice = 'These changes are in your notebook.';
 const discardedNotice = "Discarded. These changes are not in your notebook.";
 const restoredNotice = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
-const clashLead = 'Your pages changed while Factory was working, so these changes can\'t be kept as they are.';
 const staleMessage = 'These pages changed after this was kept, so nothing was restored. Open History on each page to choose a version:';
 const goneMessage = 'This result is no longer saved. It may have been discarded.';
 const truncatedReason = 'The changed text is too long to show in full, so later regions are left out. Keep or Discard still applies to the whole result.';
@@ -59,7 +58,6 @@ type Mock = {
 const reviewKeptHelp = 'You kept these changes. You can restore the version before this from here or from History.';
 const restoreHelp = 'This puts the changed pages back the way they were before you kept them.';
 const loadFailure = "Factory couldn't load this review. Try again.";
-const actionFailure = "Factory couldn't finish that. Try again.";
 
 // cantKeepSentences are the server's sentence for each reason a page cannot be kept. Each says what happened and
 // the next step, and each is the text the review shows under Can't keep.
@@ -697,6 +695,8 @@ test('review names the agent and service and explains the skipped checks', async
   await expect(page.locator('.review')).not.toContainText(/passed/i);
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
+    // Buttons fade between theme colours; check contrast only once the fade has finished.
+    await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(results.violations).toEqual([]);
   }

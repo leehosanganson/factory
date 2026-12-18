@@ -1,0 +1,28 @@
+import js from '@eslint/js';
+import reactHooks from 'eslint-plugin-react-hooks';
+import globals from 'globals';
+import { defineConfig } from 'eslint/config';
+import tseslint from 'typescript-eslint';
+
+export default defineConfig(
+  // Build output and Playwright reports; the dashboard bundle itself is written outside frontend/.
+  { ignores: ['node_modules/', 'test-results/', 'playwright-report/', 'e2e/report/'] },
+  js.configs.recommended,
+  tseslint.configs.recommended,
+  {
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
+    },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    plugins: { 'react-hooks': reactHooks },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'error',
+    },
+  },
+  { files: ['public/sw.js'], languageOptions: { globals: globals.serviceworker } },
+  { files: ['public/offline.js'], languageOptions: { globals: globals.browser } },
+  { files: ['*.{js,mjs,ts}', 'e2e/**/*.{ts,mjs}'], languageOptions: { globals: globals.node } },
+);

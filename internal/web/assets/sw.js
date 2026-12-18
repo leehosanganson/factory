@@ -49,7 +49,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  let message = {};
+  let message;
   try { message = event.data ? event.data.json() : {}; } catch { message = { body: event.data ? event.data.text() : '' }; }
   event.waitUntil(self.registration.showNotification(message.title || 'Factory', {
     body: message.body || '',

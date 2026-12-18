@@ -59,6 +59,7 @@ make build
 make test
 make vet
 make lint  # staticcheck, pinned in the Makefile
+make frontend-check  # dashboard lint (ESLint), type checks and committed-asset check
 make e2e   # browser tests against a disposable Compose stack with a fake model
 ```
 

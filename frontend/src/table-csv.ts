@@ -6,7 +6,7 @@ export function tableCsv(table: HTMLTableElement): string {
   const rows = Array.from(table.rows, (row) => Array.from(row.cells, (cell) => cell.textContent ?? ''));
   const width = Math.max(0, ...rows.map((row) => row.length));
   const lines = rows.map((row) => Array.from({ length: width }, (_, column) => csvField(row[column] ?? '')).join(','));
-  return `﻿${lines.map((line) => `${line}\r\n`).join('')}`;
+  return `\uFEFF${lines.map((line) => `${line}\r\n`).join('')}`;
 }
 
 // A plain number such as -12 or -3.5 stays a number. Any other cell that starts with =, +, -, @, tab or CR gets a

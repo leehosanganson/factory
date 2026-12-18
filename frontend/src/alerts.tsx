@@ -152,6 +152,8 @@ export function useDoneAlerts(threads: Thread[], onOpen: (id: string) => void, c
   // visit, so the server still has it after a restart or a key change.
   useEffect(() => {
     if (enabled && permission() === 'granted') void startPush();
+    // Renews once per visit (and per sign-in); turning alerts on starts push from its own handler.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [csrf]);
 
   useEffect(() => {

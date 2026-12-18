@@ -1128,6 +1128,8 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
   }, [several]);
   useEffect(() => {
     if (!highlight && window.matchMedia('(max-width: 640px)').matches) area.current?.form?.scrollIntoView({ block: 'start' });
+    // Scrolls once when the form first appears; a later highlight change must not scroll the page again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const hadHighlight = useRef(highlight !== null);
   const sourceSummary = [sources.length || '', web ? 'web' : ''].filter(Boolean).join(' + ');
