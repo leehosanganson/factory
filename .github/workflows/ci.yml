@@ -99,6 +99,9 @@ jobs:
       - name: Vet
         run: make vet
 
+      - name: Staticcheck
+        run: make lint
+
   dashboard-browser-e2e:
     name: Dashboard browser E2E
     runs-on: ubuntu-24.04

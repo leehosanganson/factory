@@ -26,7 +26,7 @@ func TestDashboardOwnerGitHubReview(t *testing.T) {
 			fmt.Fprint(w, `{"state":"open","merged":false,"body":"secret details"}`)
 		case "/repos/example/widget/pulls/21/reviews":
 			if deny.Load() {
-				http.Error(w, "secret error", 403)
+				http.Error(w, "secret error", http.StatusForbidden)
 				return
 			}
 			fmt.Fprint(w, `[{"state":"APPROVED","user":{"login":"Ada"},"submitted_at":"2026-01-02T11:00:00Z"}]`)

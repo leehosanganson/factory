@@ -747,14 +747,12 @@ func (a *parallelWorkflowAgent) RunWithOutputContext(ctx context.Context, stage,
 			if a.cancellationBarrier {
 				close(a.siblingStarted)
 			}
-			select {
-			case <-ctx.Done():
-				atomic.AddInt32(&a.siblingCanceled, 1)
-				if a.cancellationBarrier {
-					close(a.siblingCanceledCh)
-				}
-				return "", ctx.Err()
+			<-ctx.Done()
+			atomic.AddInt32(&a.siblingCanceled, 1)
+			if a.cancellationBarrier {
+				close(a.siblingCanceledCh)
 			}
+			return "", ctx.Err()
 		}
 		select {
 		case <-time.After(50 * time.Millisecond):

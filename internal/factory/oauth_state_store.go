@@ -86,8 +86,7 @@ func newOAuthStateStore(root string, now func() time.Time) (*OAuthStateStore, er
 	if err := ensureRealDirectory(filepath.Dir(root), root); err != nil {
 		return nil, err
 	}
-	info, err = os.Stat(root)
-	if err != nil {
+	if _, err := os.Stat(root); err != nil {
 		return nil, fmt.Errorf("stat OAuth state store: %w", err)
 	}
 	return &OAuthStateStore{root: root, now: now}, nil

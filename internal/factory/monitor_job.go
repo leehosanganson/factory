@@ -34,27 +34,6 @@ func appendMonitorAgentLog(dir, id string, data []byte) error {
 	return monitorSessionLogAppend(store, id, data)
 }
 
-func createMonitorJobRecord(cfg Config, monitor *monitorJob) error {
-	root, err := JobStateRoot(cfg.StateDir)
-	if err != nil {
-		return err
-	}
-	store, err := NewJobStore(root)
-	if err != nil {
-		return err
-	}
-	copy := *monitor
-	job := JobRecord{ID: monitor.ID, Type: monitorJobType, TaskDescription: monitor.Description, TargetPath: monitor.RepoRoot, Status: "queued", Monitor: &copy}
-	if err := store.CreateJob(job); err != nil {
-		return err
-	}
-	if _, err := store.CreateSession(monitor.ID, monitorSessionID, "queued"); err != nil {
-		_ = os.RemoveAll(filepath.Join(store.Root(), monitor.ID))
-		return err
-	}
-	return nil
-}
-
 func syncMonitorJobEvent(dir string, monitor *monitorJob) error {
 	return syncMonitorJob(dir, monitor, true)
 }
@@ -74,24 +53,6 @@ func syncMonitorJob(dir string, monitor *monitorJob, recordEvent bool) error {
 		}
 	}
 	return store.UpdateMonitorAggregate(monitor, recordEvent)
-}
-
-func storeMonitorSessionRunning(id, dir string) error {
-	store, exists, err := monitorJobStore(dir)
-	if err != nil || !exists {
-		return err
-	}
-	job, err := store.GetJob(id)
-	if err != nil || job.Monitor == nil {
-		if err != nil {
-			return err
-		}
-		return fmt.Errorf("invalid canonical monitor job record")
-	}
-	monitor := job.Monitor
-	monitor.Status = "running"
-	monitor.LastEvent = "Detached PR monitor worker registered."
-	return store.UpdateMonitorAggregate(monitor, true)
 }
 
 func registerMonitorWorkerIfMissing(id, dir string, pid int) error {

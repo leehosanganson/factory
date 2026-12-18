@@ -1058,6 +1058,7 @@ func TestLocalManagerOperationalSummaryIsBoundedAndAggregated(t *testing.T) {
 	if err != nil || before.RetainedRecords != 2 || before.RecordLimit != 3 || before.QueueCapacity != 1 || before.Queued != 1 || before.Running != 1 || !before.QueueSaturated {
 		t.Fatalf("summary with active and queued jobs = (%+v, %v)", before, err)
 	}
+	//lint:ignore SA1012 tests the nil-context guard
 	if _, err := store.OperationalSummary(nil); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("OperationalSummary(nil) error = %v, want ErrInvalidInput", err)
 	}

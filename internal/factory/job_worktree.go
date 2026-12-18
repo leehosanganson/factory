@@ -24,14 +24,6 @@ func repositoryOrTarget(repository, target string) string {
 	return target
 }
 
-func createImplementationWorktree(stateRoot, repository, target, head, description, id string) (string, string, error) {
-	return createImplementationWorktreeWithSlug(stateRoot, repository, target, head, implementationJobSlug(description), id)
-}
-
-func createImplementationWorktreeWithSlug(stateRoot, repository, target, head, slug, id string) (string, string, error) {
-	return createImplementationWorktreeAtParent(repository, target, head, slug, id, stateRoot)
-}
-
 func createImplementationWorktreeAtParent(repository, target, head, slug, id, parent string) (string, string, error) {
 	branch := "factory-job-" + implementationJobSlug(slug) + "-" + id
 	primary, err := primaryWorktree(repository)
@@ -94,10 +86,6 @@ func proposeImplementationJobSlug(ctx context.Context, runner Runner, descriptio
 		return "", fmt.Errorf("agent slug did not contain any ASCII letters or digits")
 	}
 	return implementationJobSlug(output), nil
-}
-
-func implementationJobName(description, id string) string {
-	return implementationJobSlug(description) + "-" + id
 }
 
 func implementationJobSlug(description string) string {

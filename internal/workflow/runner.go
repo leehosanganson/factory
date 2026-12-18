@@ -270,9 +270,3 @@ func stdoutFirstLinePasses(output string) bool {
 	}
 	return false
 }
-
-func copyOutput(dst io.Writer, content string) {
-	if content != "" {
-		fmt.Fprintln(dst, content)
-	}
-}

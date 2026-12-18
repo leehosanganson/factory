@@ -791,18 +791,6 @@ func principalPeople(principals []restserver.PrincipalConfig) []restapi.Person {
 	return people
 }
 
-func principalsConfigured(config restserver.Config) bool {
-	if len(config.Principals) == 0 {
-		return false
-	}
-	for _, principal := range config.Principals {
-		if principal.Enabled && principal.Role == "operator" {
-			return true
-		}
-	}
-	return false
-}
-
 func shutdownHTTPServers(ctx context.Context, servers ...*http.Server) []error {
 	errorsByServer := make([]error, len(servers))
 	var wg sync.WaitGroup

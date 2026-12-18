@@ -227,7 +227,7 @@ func TestASealedSecretOnlyWorksForItsOwnAccount(t *testing.T) {
 
 func TestTurningTwoStepOffNeedsThePasswordAndACode(t *testing.T) {
 	store, _, now := twoStepStore(t)
-	secret, recovery := enableTwoStep(t, store, "owner", operatorPassword, *now)
+	secret, _ := enableTwoStep(t, store, "owner", operatorPassword, *now)
 	*now = now.Add(30 * time.Second)
 	if _, err := store.DisableTwoStep("owner", "not the password at all", codeAt(secret, *now)); accountCode(err) != "wrong_password" {
 		t.Fatalf("wrong password: %v", err)
@@ -248,7 +248,7 @@ func TestTurningTwoStepOffNeedsThePasswordAndACode(t *testing.T) {
 	}
 	// A recovery code also works to turn it off.
 	*now = now.Add(time.Minute)
-	_, recovery = enableTwoStep(t, store, "owner", operatorPassword, *now)
+	_, recovery := enableTwoStep(t, store, "owner", operatorPassword, *now)
 	if _, err := store.DisableTwoStep("owner", operatorPassword, recovery[0]); err != nil {
 		t.Fatalf("turning off with a recovery code: %v", err)
 	}

@@ -235,6 +235,7 @@ for required in \
   '  linux-build:' \
   '      - name: Test coverage gate' \
   '        run: make test-coverage' \
+  '        run: make lint' \
   '  dashboard-browser-e2e:' \
   'run: make test-dashboard-e2e' \
   '  sandbox-docker:' \
