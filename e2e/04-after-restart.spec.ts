@@ -16,7 +16,7 @@ test.describe("@after-restart", () => {
 
   test("the confirmed model still runs new work", async ({ page }) => {
     await signIn(page);
-    await expect(page.getByRole("heading", { name: "Next step: choose an AI model" })).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Choose an AI model" })).toHaveCount(0);
     const draft = await addDraft(page, 'create after-restart.txt containing "still works"');
     await draft.getByRole("button", { name: "Send", exact: true }).click();
 
