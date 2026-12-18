@@ -29,6 +29,7 @@ const maxWait = 10 * 60_000;
 const alreadyEndedNotice = 'It had already finished, so your message was sent as a follow-up.';
 
 export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refresh }: StopRequestProps) {
+  const trigger = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
   const [instructions, setInstructions] = useState('');
@@ -165,17 +166,17 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
   return (
     <div className="stop-request">
       {confirming ? (
-        <div className="stop-confirm" role="group" aria-label="Confirm stop">
+        <div className="stop-confirm" tabIndex={-1} role="group" aria-label="Confirm stop">
           <p><strong>Stop now?</strong></p>
           <p className="muted">{job.status === 'queued' ? 'The request will not start. Nothing is deleted, and you can send new instructions afterwards.' : 'The agent stops. Nothing is deleted, and you can send new instructions afterwards.'}</p>
           <div className="actions">
             <button type="button" className="secondary" disabled={busy} onClick={() => void stopOnly()}>Stop</button>
-            <button type="button" className="secondary" onClick={() => setConfirming(false)}>Keep going</button>
+            <button type="button" className="secondary" onClick={() => { setConfirming(false); requestAnimationFrame(() => trigger.current?.focus()); }}>Keep going</button>
           </div>
         </div>
       ) : (
         <div className="actions">
-          <button type="button" className="secondary" disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}><Icon name="stop" />Stop</button>
+          <button type="button" className="secondary" ref={trigger} data-open-stop disabled={busy || redirecting} onClick={() => { setError(''); setConfirming(true); }}><Icon name="stop" />Stop</button>
           <button type="button" className="secondary stop-trigger" disabled={busy} aria-expanded={redirecting} onClick={() => { setError(''); setRedirecting(!redirecting); }}><Icon name="stop" />Stop and send new instructions</button>
         </div>
       )}

@@ -18,10 +18,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const today = card(page, todayRow.id);
       const due = today.getByText('Due today', { exact: true });
       await expect(due).toBeVisible();
-      const ownerBox = (await today.getByText('No owner', { exact: true }).boundingBox())!;
-      const dueBox = (await due.boundingBox())!;
-      expect(Math.abs(ownerBox.y - dueBox.y)).toBeLessThanOrEqual(3);
-      expect(ownerBox.x + ownerBox.width).toBeLessThan(dueBox.x);
+      await expect(today.locator('.ticket-owner')).toHaveCount(0);
+      expect(await today.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await expect(card(page, todayRow.id).getByText(/Overdue/)).toHaveCount(0);
       await expect(card(page, futureRow.id).getByText(`Due ${dayWords(futureRow.due_date!)}`, { exact: true })).not.toHaveClass(/is-overdue/);
       // A finished request shows its day without the overdue warning, and an undated request shows no due line.

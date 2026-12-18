@@ -160,6 +160,8 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
     await addDraft(page, task);
     await addDraft(page, otherTask);
     await expect(ticket).toBeVisible();
+    await expect(lane(page, 'Needs you').locator('.ticket-stack + .drafts-tray summary')).toHaveAttribute('title', 'Kept in this tab until you send, discard or sign out.');
+    await expect(ticket.getByRole('img', { name: 'Draft, not sent yet' })).toBeVisible();
     const anotherTab = await context.newPage();
     await anotherTab.goto(url);
     await expect(anotherTab.locator('#new-request')).toBeVisible();
@@ -169,8 +171,8 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
     await ticket.dragTo(page.getByRole('heading', { name: 'In progress', exact: true }));
     await expect(ticket).toBeVisible();
     expect(writes).toHaveLength(0);
-    // Start on the card header, not an interactive control in the card body.
-    await ticket.dragTo(lane(page, 'In progress drop zone'), { sourcePosition: { x: 12, y: 12 } });
+    // Start on the card's drag grip, not an interactive control or icon in the card.
+    await ticket.locator('.drag-grip').dragTo(lane(page, 'In progress drop zone'));
     await expect(queue).toBeDisabled();
     await expect(drafts.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await expect(ticket).not.toHaveAttribute('draggable', 'true');
@@ -477,6 +479,40 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   await expect(page.locator('[data-thread-id]')).toHaveCount(3);
 });
 
+// The project only tells cards apart when the board mixes projects, so one project shows no label.
+for (const projects of [['alpha', 'beta'], ['alpha', 'alpha']]) {
+  test(`cards ${projects[0] === projects[1] ? 'hide' : 'name'} the project when the board has ${new Set(projects).size} project(s)`, async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    const now = new Date().toISOString();
+    await page.route(firstPage, (route) => route.fulfill({ json: { threads: projects.map((project, index) => (
+      { id: `project-${index}`, title: `Task ${index}`, mine: true, project, status: 'in_progress', created_at: now, updated_at: now })) } }));
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    const labels = lane(page, 'In progress').locator('.ticket-people');
+    await expect(lane(page, 'In progress').locator('[data-thread-id]')).toHaveCount(2);
+    if (projects[0] === projects[1]) await expect(labels).toHaveCount(0);
+    else await expect(labels).toHaveText(projects);
+  });
+}
+
+// The working agent's face pulses, unless the person asked the system for less motion.
+for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test(`the working agent face ${reducedMotion === 'reduce' ? 'stays still with reduced motion' : 'pulses without a motion preference'}`, async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    const now = new Date().toISOString();
+    await page.emulateMedia({ reducedMotion });
+    await page.route(firstPage, (route) => route.fulfill({ json: { threads: [
+      { id: 'working', title: 'Working task', mine: true, agent: 'Pi', status: 'in_progress', created_at: now, updated_at: now }] } }));
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    const face = lane(page, 'In progress').locator('[data-live="true"] .agent-face');
+    await expect(face).toBeVisible();
+    const running = () => face.evaluate(el => el.getAnimations().filter(animation => animation.playState === 'running').length);
+    if (reducedMotion === 'reduce') expect(await running()).toBe(0);
+    else await expect.poll(running).toBe(1);
+  });
+}
+
 test('submitted cards follow recorded Thread status without treating Finished as approval', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
@@ -499,7 +535,7 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
   await expect(lane(page, 'In progress').locator('.ticket-agent .ticket-face')).toHaveText('P');
-  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs your answer', 'Needs your attention', 'Failed: Sandbox or AI service unavailable']);
+  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Answer', 'Needs you', 'Failed']);
   await expect(lane(page, 'Done').locator('[data-thread-id="closed"]')).toBeVisible();
   const card = (id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
   await expect(lane(page, 'Done').locator('article.ticket', { has: page.locator('[data-thread-id="closed-failed"]') })).toContainText('Failed');
@@ -891,7 +927,7 @@ test('the Follow-up sent notice clears once the follow-up finishes, not before',
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.locator('[data-thread-id="follow-ticket"]').click();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Also fix the header');
   await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
   const notice = page.getByText('Follow-up sent. It appears below.', { exact: true });
