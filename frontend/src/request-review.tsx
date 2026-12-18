@@ -613,6 +613,7 @@ function AnswerBox({ agent, question, busy, send }: { agent: string; question: s
         <label className="visually-hidden" htmlFor="answer-request-text">Your answer</label>
         <textarea
           id="answer-request-text"
+          placeholder="Write an answer to send it."
           rows={3}
           maxLength={262144}
           required

@@ -757,14 +757,14 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', /.+/);
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   const followUp = page.getByLabel('Follow-up task', { exact: true });
   await followUp.fill('Keep this follow-up text');
   await followUp.press('Escape');
   await expect(followUp).toHaveValue('Keep this follow-up text');
   await page.reload();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toHaveValue('Keep this follow-up text');
 
   await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
@@ -773,7 +773,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await expect(followUp).toHaveValue('');
   await page.reload();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toBeVisible();
   await expect(followUp).toHaveValue('');
 });
