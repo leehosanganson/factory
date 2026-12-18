@@ -309,7 +309,7 @@ test-coverage:
 	go run ./cmd/factory-coverage-gate -root . -profile coverage.out
 
 fmt:
-	gofmt -w $$(find . -name '*.go' -type f)
+	gofmt -w $$(find . -name node_modules -prune -o -name '*.go' -type f -print)
 
 vet:
 	go vet ./...
