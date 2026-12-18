@@ -479,6 +479,40 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   await expect(page.locator('[data-thread-id]')).toHaveCount(3);
 });
 
+// The project only tells cards apart when the board mixes projects, so one project shows no label.
+for (const projects of [['alpha', 'beta'], ['alpha', 'alpha']]) {
+  test(`cards ${projects[0] === projects[1] ? 'hide' : 'name'} the project when the board has ${new Set(projects).size} project(s)`, async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    const now = new Date().toISOString();
+    await page.route(firstPage, (route) => route.fulfill({ json: { threads: projects.map((project, index) => (
+      { id: `project-${index}`, title: `Task ${index}`, mine: true, project, status: 'in_progress', created_at: now, updated_at: now })) } }));
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    const labels = lane(page, 'In progress').locator('.ticket-people');
+    await expect(lane(page, 'In progress').locator('[data-thread-id]')).toHaveCount(2);
+    if (projects[0] === projects[1]) await expect(labels).toHaveCount(0);
+    else await expect(labels).toHaveText(projects);
+  });
+}
+
+// The working agent's face pulses, unless the person asked the system for less motion.
+for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+  test(`the working agent face ${reducedMotion === 'reduce' ? 'stays still with reduced motion' : 'pulses without a motion preference'}`, async ({ page }) => {
+    const { url, submitterToken } = await fixture();
+    const now = new Date().toISOString();
+    await page.emulateMedia({ reducedMotion });
+    await page.route(firstPage, (route) => route.fulfill({ json: { threads: [
+      { id: 'working', title: 'Working task', mine: true, agent: 'Pi', status: 'in_progress', created_at: now, updated_at: now }] } }));
+    await page.goto(url);
+    await signIn(page, submitterToken);
+    const face = lane(page, 'In progress').locator('[data-live="true"] .agent-face');
+    await expect(face).toBeVisible();
+    const running = () => face.evaluate(el => el.getAnimations().filter(animation => animation.playState === 'running').length);
+    if (reducedMotion === 'reduce') expect(await running()).toBe(0);
+    else await expect.poll(running).toBe(1);
+  });
+}
+
 test('submitted cards follow recorded Thread status without treating Finished as approval', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();

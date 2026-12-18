@@ -73,17 +73,37 @@ async function expectNoSidewaysScroll(page: Page) {
 const review = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true });
 const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`).locator('xpath=ancestor::article[1]');
 
+// A finger swipe: touch pointer events from the middle of the target, moved by dx and dy.
 async function swipe(target: Locator, dx: number, dy = 0) {
   await target.scrollIntoViewIfNeeded();
   const box = (await target.boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
-  const mouse = target.page().mouse;
-  await mouse.move(x, y);
-  await mouse.down();
-  await mouse.move(x + dx, y + dy, { steps: 5 });
-  await mouse.up();
+  const touch = { pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0 };
+  await target.dispatchEvent('pointerdown', { ...touch, buttons: 1, clientX: x, clientY: y });
+  await target.dispatchEvent('pointermove', { ...touch, button: -1, buttons: 1, clientX: x + dx, clientY: y + dy });
+  await target.dispatchEvent('pointerup', { ...touch, buttons: 0, clientX: x + dx, clientY: y + dy });
 }
+
+// Mouse users get the tray on hover, so a mouse drag is not a swipe. The whole card is the title
+// button, so a press and release inside the card is a click; these drags end off the card.
+test('a mouse drag off a card neither opens the request nor reveals its actions', async ({ page }) => {
+  await signIn(page);
+  const request = card(page, 'ask-thread');
+  await request.scrollIntoViewIfNeeded();
+  const box = (await request.boundingBox())!;
+  const y = box.y + box.height / 2;
+  for (const [x, dx] of [[box.x + 4, -90], [box.x + box.width - 4, 90]]) {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y, { steps: 5 });
+    await page.mouse.up();
+    await page.mouse.move(0, 0);
+    // The pressed title keeps focus, so the desktop focus tray may show; the swipe reveal must not.
+    await expect(request).toHaveAttribute('data-revealed', 'false');
+    await expect(review(page)).toHaveCount(0);
+  }
+});
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });

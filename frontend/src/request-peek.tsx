@@ -21,7 +21,7 @@ export function RequestPeek({ id, close, children }: { id: string; close: () => 
         <span className="peek-handle" aria-hidden="true"
           onPointerDown={event => {
             drag.current = { id: event.pointerId, y: event.clientY };
-            if (event.isTrusted) event.currentTarget.setPointerCapture(event.pointerId);
+            try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
           }}
           onPointerCancel={() => { drag.current = null; }}
           onPointerUp={event => {

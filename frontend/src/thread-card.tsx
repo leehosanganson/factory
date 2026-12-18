@@ -128,10 +128,11 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}`} data-revealed={revealed}
     onPointerDown={event => {
       swiped.current = false;
-      if (event.button !== 0 || (event.target as Element).closest('.card-tools')) return;
+      // A mouse gets the tray on hover, so only touch and pen swipe.
+      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools')) return;
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       const button = event.currentTarget.querySelector('button')!;
-      if (event.isTrusted) button.setPointerCapture(event.pointerId);
+      try { button.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
     }}
     onPointerCancel={() => { start.current = null; }}
     onPointerUp={event => {
