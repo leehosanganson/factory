@@ -902,9 +902,20 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           <IconButton data-open-followup icon="reply" title="Send back" label="Send back" aria-expanded={open} disabled={threadStopping} onClick={() => setOpen(!open)}/>
         )}
         {canClose && (
-          <details className="close-options">
+          <details className="close-options"
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !event.currentTarget.open) return;
+              event.preventDefault();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }}
+            onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
             <summary className="icon-action" aria-label="More actions" title="More actions"><Icon name="more"/></summary>
-            <button type="button" className="secondary" disabled={threadPending} onClick={() => { if (window.confirm(closeHelp)) void completeThread(); }}>
+            <button type="button" className="secondary" disabled={threadPending} onClick={(event) => {
+              const menu = event.currentTarget.closest('details');
+              if (window.confirm(closeHelp)) void completeThread();
+              else if (menu) menu.open = false;
+            }}>
               Close request
             </button>
           </details>

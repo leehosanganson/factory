@@ -105,8 +105,14 @@ test.describe('pull request state on results', () => {
       await decision.getByLabel('More actions').click();
       page.once('dialog', async dialog => { expect(dialog.message()).toBe(help); await dialog.dismiss(); });
       await close.click();
-      await decision.getByLabel('More actions').click();
+      await expect(close).toBeHidden();
       await expect(decision.getByText(help)).toHaveCount(0);
+      const more = decision.getByLabel('More actions');
+      await more.click();
+      await expect(close).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(close).toBeHidden();
+      await expect(more).toBeFocused();
       if (state === 'merged') {
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme });
