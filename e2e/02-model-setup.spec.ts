@@ -58,7 +58,7 @@ test("a model the Worker cannot use fails with a specific reason and is not used
   // Saving the typo anyway is tested, so the failure reason is plain and the model is not used.
   await page.getByLabel("Model name", { exact: true }).fill("gpt-4o");
   await page.getByRole("button", { name: "Use this model", exact: true }).click();
-  await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
+  await expect(readiness(page)).toHaveText(/(^|: )Failed$/, { timeout: 30_000 });
   await expect(page.getByText(`does not know an AI service named ${typo}.`, { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Use this model for new work" })).toHaveCount(0);
   await shot(page, "05b-model-check-failed");
@@ -72,7 +72,7 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
   await pickWorkerModel(page);
   await page.getByLabel(`API key for ${keyProvider}`).fill("sk-e2e-not-the-fake-key");
   await page.getByRole("button", { name: "Use this model", exact: true }).click();
-  await expect(readiness(page)).toHaveText("The test failed. Read the reason below, fix it, then test again.", { timeout: 30_000 });
+  await expect(readiness(page)).toHaveText(/(^|: )Failed$/, { timeout: 30_000 });
   await expect(page.getByText(/did not accept the login or key that Factory's helper uses/)).toBeVisible();
   await expect(page.getByText(/^A key is saved \(since/)).toBeVisible();
   await expect(page.getByLabel(`API key for ${keyProvider}`)).toHaveValue("");
@@ -87,7 +87,7 @@ test("the operator picks an installed model and one press saves, tests and uses 
   await pickWorkerModel(page);
   if (sandboxed) await page.getByLabel(`API key for ${keyProvider}`).fill("fake-key");
   await page.getByRole("button", { name: "Use this model", exact: true }).click();
-  await expect(readiness(page)).toHaveText(/^Ready\. New tasks use .+ \/ .+\.$/, { timeout: 30_000 });
+  await expect(readiness(page)).toHaveText(/(^|: )In use$/, { timeout: 30_000 });
   await shot(page, "06-model-confirmed");
 
   await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: /Factory/ }).click();
