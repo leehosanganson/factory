@@ -84,7 +84,8 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
       <div className="goal-heading">
         <div className="label-hint"><h1 id="goals-title">Goals</h1><Hint id="goal-definition" label="About goals">A goal groups related requests in one project so you can follow their progress together.</Hint></div>
         {!creating && <div className="goal-actions">
-          <IconButton icon="filter" label="Filter goals" title="Filter goals" popoverTarget="goal-filters" className={project || showClosed ? 'filtered' : ''}/>
+          <IconButton icon="filter" label="Filter goals" title="Filter goals" popoverTarget="goal-filters" className={project || showClosed ? 'filtered' : ''} aria-describedby={project || showClosed ? 'goal-filters-on' : undefined}/>
+          {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
           <div id="goal-filters" className="goal-filters" popover="auto">
             <label htmlFor="goal-filter">Project</label>
             <select id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
