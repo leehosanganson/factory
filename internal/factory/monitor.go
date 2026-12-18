@@ -34,7 +34,6 @@ var (
 	monitorWorkerLauncher    = launchMonitorWorker
 	monitorAcquireWorkerLock = acquireOwnedLock
 	monitorRetryDelay        = snapshotRetryDelay
-	monitorLogOpenFile       = os.OpenFile
 	monitorSessionLogAppend  = func(store *JobStore, id string, data []byte) error {
 		return store.AppendSessionLog(id, monitorSessionID, data)
 	}
@@ -773,164 +772,6 @@ func findMonitorJob(root, id string) (*monitorJob, string, error) {
 	return job, dir, nil
 }
 
-func startMonitorLegacy(args []string, cfg Config, workdir, root string, out io.Writer) error {
-	description := strings.TrimSpace(strings.Join(args, " "))
-	if description == "" {
-		return fmt.Errorf("description cannot be empty")
-	}
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	poll := os.Getenv("FACTORY_MONITOR_POLL_INTERVAL")
-	if poll != "" {
-		if parsed, err := time.ParseDuration(poll); err != nil || parsed < time.Second {
-			return fmt.Errorf("FACTORY_MONITOR_POLL_INTERVAL must be at least 1s")
-		}
-	}
-	rootRepo, err := runGit(context.Background(), workdir, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return fmt.Errorf("not inside a git repository: %w", err)
-	}
-	rootRepo, err = resolvedPath(rootRepo)
-	if err != nil {
-		return err
-	}
-	statePath, err := resolvedPath(root)
-	if err != nil {
-		return err
-	}
-	if isWithin(rootRepo, statePath) {
-		return fmt.Errorf("monitor state must be outside target repository")
-	}
-	branch, err := runGit(context.Background(), rootRepo, "branch", "--show-current")
-	if err != nil || branch == "" {
-		return fmt.Errorf("current branch must be checked out")
-	}
-	status, err := runGit(context.Background(), rootRepo, "status", "--porcelain")
-	if err != nil {
-		return err
-	}
-	if status != "" {
-		return fmt.Errorf("working tree must be clean before starting")
-	}
-	origin, err := runGit(context.Background(), rootRepo, "remote", "get-url", "origin")
-	if err != nil {
-		return fmt.Errorf("origin remote is required: %w", err)
-	}
-	data, err := runGH(context.Background(), "pr", "view", "--json", "number,state,url,headRefName,headRefOid,headRepository,baseRefName,baseRefOid")
-	if err != nil {
-		return fmt.Errorf("cannot identify current PR: %w", err)
-	}
-	var info monitorSnapshot
-	if err := json.Unmarshal(data, &info); err != nil {
-		return err
-	}
-	baseRepo, prNumber, err := parsePRURL(info.URL)
-	if info.Number <= 0 || prNumber != info.Number || !strings.EqualFold(info.State, "OPEN") || info.HeadRefName != branch || info.HeadRefOID == "" || info.BaseRefOID == "" || info.HeadRepository == nil || err != nil {
-		return fmt.Errorf("current PR metadata is incomplete or branch does not match")
-	}
-	headName, err := runGit(context.Background(), rootRepo, "config", "--get", "remote.origin.url")
-	if err != nil {
-		return err
-	}
-	if !sameRepoURL(origin, headName) {
-		return fmt.Errorf("origin URL validation failed")
-	}
-	headRepo := info.HeadRepository.NameWithOwner
-	repoData, err := runGH(context.Background(), "repo", "view", headRepo, "--json", "url,sshUrl")
-	if err != nil {
-		return fmt.Errorf("cannot validate PR head repository URL: %w", err)
-	}
-	var repoURL ghRepository
-	if err := json.Unmarshal(repoData, &repoURL); err != nil {
-		return err
-	}
-	if !sameRepoURL(origin, repoURL.URL) && !sameRepoURL(origin, repoURL.SSHURL) {
-		return fmt.Errorf("origin does not point to PR head repository %s", headRepo)
-	}
-	localHead, err := runGit(context.Background(), rootRepo, "rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
-	if localHead != info.HeadRefOID {
-		return fmt.Errorf("local branch is not at validated PR head")
-	}
-	unlock, err := acquireMonitorLock(root)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	store, err := NewJobStore(root)
-	if err != nil {
-		return err
-	}
-	unlockCapacity, err := lockDetachedJobCapacity(store, cfg)
-	if err != nil {
-		return err
-	}
-	defer unlockCapacity()
-	jobs, _ := loadJobs(root)
-	for _, j := range jobs {
-		if j.Repo == baseRepo && j.PR == info.Number && isMonitorActive(j.Status) && (j.Status == "queued" || workerFresh(j) && processAlive(j.PID)) {
-			return fmt.Errorf("an active monitor already monitors %s#%d (%s)", j.Repo, j.PR, j.ID)
-		}
-	}
-	id, err := monitorID()
-	if err != nil {
-		return err
-	}
-	dir := filepath.Join(root, id)
-	if err := os.MkdirAll(filepath.Join(store.Root(), id), 0o700); err != nil {
-		return err
-	}
-	dir = filepath.Join(store.Root(), id)
-	workerBranch := "factory-monitor/" + id
-	worktree := filepath.Join(dir, "checkout")
-	if _, err := runGit(context.Background(), rootRepo, "worktree", "add", "-b", workerBranch, worktree, localHead); err != nil {
-		_ = os.RemoveAll(dir)
-		return fmt.Errorf("create isolated worker worktree: %w", err)
-	}
-	job := &monitorJob{ID: id, Description: description, RepoRoot: rootRepo, Repo: baseRepo, PR: info.Number, HeadRepo: headRepo, HeadBranch: branch, BaseRepo: baseRepo, BaseBranch: info.BaseRefName, BaseSHA: info.BaseRefOID, OriginURL: origin, HeadRepoURL: repoURL.URL, HeartbeatPath: filepath.Join(dir, "heartbeat"), BaselineHead: localHead, TargetBaseline: localHead, Worktree: worktree, WorkerBranch: workerBranch, Status: "queued", CreatedAt: time.Now().UTC()}
-	if err := store.CreateJob(JobRecord{ID: id, Type: monitorJobType, TaskDescription: description, TargetPath: rootRepo, Status: "queued"}); err != nil {
-		_, _ = runGit(context.Background(), rootRepo, "worktree", "remove", "--force", worktree)
-		_ = os.RemoveAll(dir)
-		return err
-	}
-	if _, err := store.CreateSession(id, monitorSessionID, "queued"); err != nil {
-		_, _ = runGit(context.Background(), rootRepo, "worktree", "remove", "--force", worktree)
-		_ = os.RemoveAll(dir)
-		return err
-	}
-	if err := saveMonitorJob(dir, job); err != nil {
-		_, _ = runGit(context.Background(), rootRepo, "worktree", "remove", "--force", worktree)
-		_ = os.RemoveAll(dir)
-		return err
-	}
-	_ = appendMonitorLog(dir, "Watcher metadata registered; starting detached monitor.")
-	pid, err := monitorWorkerLauncher(id, root)
-	if err != nil {
-		job.Status = "failed"
-		_ = saveMonitorJob(dir, job)
-		_ = appendMonitorLog(dir, "Could not launch worker: "+err.Error())
-		return err
-	}
-	if err := registerMonitorWorkerIfMissing(job.ID, dir, pid); err != nil {
-		return err
-	}
-	registered, readErr := readMonitorJob(dir)
-	if readErr != nil {
-		return readErr
-	}
-	if registered.PID == 0 {
-		registered.PID = pid
-		if err := saveMonitorJob(dir, registered); err != nil {
-			return err
-		}
-	}
-	fmt.Fprintf(out, "Started monitor %s for %s#%d (%s).\n", id, job.Repo, job.PR, job.HeadBranch)
-	return nil
-}
-
 func isMonitorActive(status string) bool {
 	return status == "queued" || status == "running"
 }
@@ -1453,10 +1294,6 @@ func finishMonitorLifecycle(dir string, job *monitorJob, ctx context.Context, ex
 		return monitorEvent(dir, job, "Monitor lifetime timeout reached; monitoring stopped.")
 	}
 	return monitorEvent(dir, job, explicitMessage)
-}
-
-func sleepMonitor(dir string, interval time.Duration) {
-	_ = sleepMonitorContext(context.Background(), dir, interval)
 }
 
 func sleepMonitorContext(ctx context.Context, dir string, interval time.Duration) bool {
@@ -2146,8 +1983,7 @@ func guardedCommitPushCaptured(ctx context.Context, dir string, job *monitorJob,
 	if signature == "" || snapshot.HeadRefOID != job.BaselineHead {
 		return errors.New("job baseline or snapshot changed")
 	}
-	pushURL, err := validatedPushURL(job.Worktree, job)
-	if err != nil {
+	if _, err := validatedPushURL(job.Worktree, job); err != nil {
 		return err
 	}
 	if err := validateWorker(job, dir); err != nil {
@@ -2291,7 +2127,7 @@ func guardedCommitPushCaptured(ctx context.Context, dir string, job *monitorJob,
 	if stopped, _ := jobStopped(dir); stopped {
 		return errors.New("stop requested immediately before push")
 	}
-	pushURL, err = validatedPushURL(job.Worktree, job)
+	pushURL, err := validatedPushURL(job.Worktree, job)
 	if err != nil {
 		return err
 	}
@@ -2375,16 +2211,4 @@ func validatedPushURL(worktree string, job *monitorJob) (string, error) {
 
 func sameRepoURL(a, b string) bool {
 	return strings.TrimSuffix(strings.TrimSpace(a), ".git") == strings.TrimSuffix(strings.TrimSpace(b), ".git")
-}
-
-func repoURLMatches(url, repo string) bool {
-	clean := strings.TrimSuffix(strings.TrimSpace(url), ".git")
-	clean = strings.TrimSuffix(clean, "/")
-	if i := strings.LastIndex(clean, ":"); i > 0 && strings.Contains(clean[:i], "@") && !strings.Contains(clean, "://") {
-		clean = clean[i+1:]
-	}
-	clean = strings.TrimPrefix(clean, "https://github.com/")
-	clean = strings.TrimPrefix(clean, "http://github.com/")
-	clean = strings.TrimPrefix(clean, "ssh://git@github.com/")
-	return strings.EqualFold(strings.Trim(clean, "/"), repo)
 }

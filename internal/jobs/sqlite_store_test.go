@@ -657,6 +657,7 @@ func TestSQLiteOperationalSummaryCountsStatusesAndRecoveryNeeded(t *testing.T) {
 	if err != nil || summary.RetainedRecords != 2 || summary.Queued != 1 || summary.Running != 1 || summary.RecoveryNeeded != 1 || !summary.QueueSaturated {
 		t.Fatalf("summary = (%+v, %v)", summary, err)
 	}
+	//lint:ignore SA1012 tests the nil-context guard
 	if _, err := store.OperationalSummary(nil); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("OperationalSummary(nil) error = %v, want ErrInvalidInput", err)
 	}

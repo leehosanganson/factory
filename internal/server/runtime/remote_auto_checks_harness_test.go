@@ -19,7 +19,7 @@ import (
 // runAutoCheckHarness runs one harness attempt in a repository whose Makefile
 // defines a test target. A fake make on PATH records its environment, writes
 // build output into the worktree, and exits with exitCode.
-func runAutoCheckHarness(t *testing.T, config restserver.RemoteWorkerConfig, exitCode int) (remoteWorkerFinish, *remotePublisherFake, error, string) {
+func runAutoCheckHarness(t *testing.T, config restserver.RemoteWorkerConfig, exitCode int) (remoteWorkerFinish, *remotePublisherFake, string, error) {
 	t.Helper()
 	root := resolvedTempDir(t)
 	initE2ERepository(t, root)
@@ -63,11 +63,11 @@ func runAutoCheckHarness(t *testing.T, config restserver.RemoteWorkerConfig, exi
 	config.CommitName, config.CommitEmail = "Human Operator", "human@example.test"
 	err := runRemoteHarnessAttempt(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, remoteFileRunner{}, root, resolvedTempDir(t), client.publisher, "")
 	env, _ := os.ReadFile(filepath.Join(out, "env.txt"))
-	return finished, publisher, err, string(env)
+	return finished, publisher, string(env), err
 }
 
 func TestAdvisoryCheckFailureStillPublishesAndKeepsArtifactsOut(t *testing.T) {
-	finished, publisher, err, _ := runAutoCheckHarness(t, configRemoteWithChecks(nil, nil), 1)
+	finished, publisher, _, err := runAutoCheckHarness(t, configRemoteWithChecks(nil, nil), 1)
 	if err != nil || finished.Status != restjobs.StatusSucceeded {
 		t.Fatalf("advisory failure changed job outcome: status=%s err=%v", finished.Status, err)
 	}
@@ -86,7 +86,7 @@ func TestAdvisoryCheckFailureStillPublishesAndKeepsArtifactsOut(t *testing.T) {
 }
 
 func TestAutoChecksRunWithoutSecretsAndDoNotPolluteCommit(t *testing.T) {
-	finished, publisher, err, env := runAutoCheckHarness(t, configRemoteWithChecks(nil, nil), 0)
+	finished, publisher, env, err := runAutoCheckHarness(t, configRemoteWithChecks(nil, nil), 0)
 	if err != nil || finished.Status != restjobs.StatusSucceeded || publisher.calls != 1 {
 		t.Fatalf("passing auto check: status=%s err=%v calls=%d", finished.Status, err, publisher.calls)
 	}
@@ -104,7 +104,7 @@ func TestAutoChecksRunWithoutSecretsAndDoNotPolluteCommit(t *testing.T) {
 }
 
 func TestConfiguredChecksBeatAutoChecksAndOptOutReportsMissingConfiguration(t *testing.T) {
-	finished, _, err, env := runAutoCheckHarness(t, configRemoteWithChecks([][]string{{"test", "-f", "verified-result"}}, nil), 1)
+	finished, _, env, err := runAutoCheckHarness(t, configRemoteWithChecks([][]string{{"test", "-f", "verified-result"}}, nil), 1)
 	if err != nil || finished.Status != restjobs.StatusSucceeded || env != "" {
 		t.Fatalf("configured checks did not replace auto checks: status=%s err=%v env=%q", finished.Status, err, env)
 	}
@@ -113,7 +113,7 @@ func TestConfiguredChecksBeatAutoChecksAndOptOutReportsMissingConfiguration(t *t
 	}
 
 	off := false
-	finished, _, err, env = runAutoCheckHarness(t, configRemoteWithChecks(nil, &off), 1)
+	finished, _, env, err = runAutoCheckHarness(t, configRemoteWithChecks(nil, &off), 1)
 	if err != nil || env != "" || len(finished.Evidence.Checks) != 0 {
 		t.Fatalf("auto_checks=false ran checks: err=%v env=%q checks=%+v", err, env, finished.Evidence.Checks)
 	}

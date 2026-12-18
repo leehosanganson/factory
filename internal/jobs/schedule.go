@@ -291,7 +291,7 @@ func NextScheduleOccurrence(expression string, after time.Time) (time.Time, erro
 			continue
 		}
 		dom, dow := cron.dom.values[day.Day()], cron.dow.values[int(day.Weekday())]
-		dayMatches := dom && dow
+		var dayMatches bool
 		if !cron.dom.wildcard && !cron.dow.wildcard {
 			dayMatches = dom || dow
 		} else if cron.dom.wildcard {

@@ -58,6 +58,7 @@ Factory is a Go CLI. Go 1.26.12 or later is required; Linux and macOS are suppor
 make build
 make test
 make vet
+make lint  # staticcheck, pinned in the Makefile
 make e2e   # browser tests against a disposable Compose stack with a fake model
 ```
 

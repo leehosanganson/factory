@@ -62,7 +62,8 @@ func TestPrincipalResolverResolvesNamedRolesAndLegacyOperator(t *testing.T) {
 	}
 	for label, rendered := range map[string]string{
 		"resolver format": fmt.Sprintf("%#v", resolver),
-		"resolver JSON":   func() string { data, _ := json.Marshal(resolver); return string(data) }(),
+		//lint:ignore SA9005 tests that the resolver is not marshalled
+		"resolver JSON": func() string { data, _ := json.Marshal(resolver); return string(data) }(),
 	} {
 		if strings.Contains(rendered, operatorToken) || strings.Contains(rendered, submitterToken) {
 			t.Errorf("%s exposed raw bearer token: %s", label, rendered)
@@ -223,6 +224,7 @@ func TestAPIKeyIsRedactedFromFormattingAndJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	//lint:ignore SA9005 tests that the secret is not marshalled
 	encoded, err := json.Marshal(key)
 	if err != nil {
 		t.Fatal(err)

@@ -39,6 +39,7 @@ func TestSQLiteWorkerMappingLookupReflectsCommittedState(t *testing.T) {
 	if principal, found, err := store.LookupWorkerMapping(ctx, fingerprint); err != nil || found || principal != "" {
 		t.Fatalf("revoked lookup=(%q,%v,%v), want absent", principal, found, err)
 	}
+	//lint:ignore SA1012 tests the nil-context guard
 	if _, _, err := store.LookupWorkerMapping(nil, fingerprint); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("nil context lookup error=%v, want invalid input", err)
 	}
@@ -242,6 +243,7 @@ func TestSQLiteWorkerMappingsPersistChangesAndPermanentRevocation(t *testing.T) 
 	if err := reopened.db.QueryRow(`SELECT count(*) FROM factory_worker_mapping_audit WHERE fingerprint=?`, fingerprint).Scan(&audit); err != nil || audit != 3 {
 		t.Fatalf("audit rows=%d, err=%v; want accepted, changed, revoked", audit, err)
 	}
+	//lint:ignore SA1012 tests the nil-context guard
 	if _, err := reopened.ReconcileWorkerMappings(nil, map[string]string{}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("nil context error=%v", err)
 	}

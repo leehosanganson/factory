@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -249,15 +247,6 @@ func TestGitHubPublisherUpdatesExistingJobPROnce(t *testing.T) {
 	out, err := publisher.Publish(context.Background(), PublishRequest{JobID: testJobID, Repository: "acme/widget", Worktree: "/tmp/worktree", Commit: "commit-sha", Title: "Updated title", Summary: "Updated summary", BaseBranch: "main"})
 	if err != nil || out.Number != 19 || patches != 1 {
 		t.Fatalf("out=%+v err=%v attempts=%d", out, err, patches)
-	}
-}
-
-func runTestGit(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	command := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	command.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Factory", "GIT_AUTHOR_EMAIL=factory@localhost", "GIT_COMMITTER_NAME=Factory", "GIT_COMMITTER_EMAIL=factory@localhost")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v: %s", args, err, output)
 	}
 }
 

@@ -75,8 +75,6 @@ type WorkflowEventRecord struct {
 	EndedAt    *time.Time `json:"ended_at,omitempty"`
 }
 
-type workflowEventRecord = WorkflowEventRecord
-
 // WorkflowObserver receives durable-session lifecycle events. Implementations
 // should return an error when an event could not be recorded.
 type WorkflowObserver interface {

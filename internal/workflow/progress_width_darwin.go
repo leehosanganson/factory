@@ -25,8 +25,3 @@ func queryTerminalSize(fd uintptr) (int, int, error) {
 	}
 	return int(size.columns), int(size.rows), nil
 }
-
-func queryTerminalWidth(fd uintptr) (int, error) {
-	width, _, err := queryTerminalSize(fd)
-	return width, err
-}

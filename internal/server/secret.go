@@ -22,7 +22,6 @@ import (
 )
 
 const apiKeyFileLimit = 4096
-const principalTokenFileLimit = 4096
 const workerClientKeyFileLimit = 1 << 20
 
 // APIKey is an immutable in-memory shared API key. Its value is never
@@ -176,7 +175,7 @@ func LoadWebhookSecret(path string) (WebhookSecret, error) {
 		return WebhookSecret{}, errors.New("webhook secret file must be a private, owner-readable regular file with at least 32 bytes")
 	}
 	value, err := io.ReadAll(io.LimitReader(file, apiKeyFileLimit+1))
-	if err != nil || len(value) < 32 || len(value) > apiKeyFileLimit || !utf8.Valid(value) || bytes.IndexAny(value, "\x00\r\n") >= 0 {
+	if err != nil || len(value) < 32 || len(value) > apiKeyFileLimit || !utf8.Valid(value) || bytes.ContainsAny(value, "\x00\r\n") {
 		return WebhookSecret{}, errors.New("webhook secret file must contain one nonempty secret of at most 4096 bytes")
 	}
 	return WebhookSecret{value: bytes.Clone(value)}, nil
@@ -556,7 +555,7 @@ func LoadSignInClientSecret(path string) (SignInClientSecret, error) {
 	if err != nil {
 		return SignInClientSecret{}, errors.New("sign-in client secret file must be a private, owner-readable regular file owned by the effective user, holding one secret without whitespace")
 	}
-	return SignInClientSecret{value: token.value}, nil
+	return SignInClientSecret(token), nil
 }
 
 func (secret SignInClientSecret) Value() string { return secret.value }

@@ -775,12 +775,6 @@ func parseWorkflowOptions(args []string) (bool, bool, []string, error) {
 	return gate, detached, task, nil
 }
 
-func runPipeline(args []string, gate bool, in io.Reader, out io.Writer) error {
-	ctx, stop := foregroundContext()
-	defer stop()
-	return runPipelineContext(ctx, args, gate, in, out)
-}
-
 func runPipelineContext(ctx context.Context, args []string, gate bool, in io.Reader, out io.Writer) error {
 	return runPipelineContextWithTerminalCheck(ctx, args, gate, in, out, isTerminal)
 }
@@ -866,12 +860,6 @@ func startDetachedTidy(task string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "Started tidy job %s. Changes will remain unpublished; use factory job attach %s to follow progress.\n", id, id)
 	return nil
-}
-
-func runClean(gate bool, in io.Reader, out, errOut io.Writer) error {
-	ctx, stop := foregroundContext()
-	defer stop()
-	return runCleanContext(ctx, gate, in, out, errOut)
 }
 
 func runCleanContext(ctx context.Context, gate bool, in io.Reader, out, errOut io.Writer) error {
