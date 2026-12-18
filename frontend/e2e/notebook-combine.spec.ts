@@ -14,7 +14,6 @@ const combineJobID = 'combine-job-1';
 const reviewHash = `#notebook/house-plan/result/${jobID}`;
 const combinedHash = `#notebook/house-plan/result/${combineJobID}`;
 const task = 'Add the builder questions and the kitchen sink to the plan.';
-const created = '2026-12-10T09:00:00Z';
 const shots = resolve(process.cwd(), '..', '.local', 'notebooks-f2');
 const combineStarting = "Combining your changes with Factory's…";
 const combinedWords = "This combines your changes with Factory's.";

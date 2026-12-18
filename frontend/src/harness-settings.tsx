@@ -211,7 +211,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
         return await response.json();
       } catch (cause) {
         if (signal.aborted) throw cause;
-        if (attempt === 3) throw new Error('Could not check the test result. The test may still be running; its result will appear after you refresh the page.');
+        if (attempt === 3) throw new Error('Could not check the test result. The test may still be running; its result will appear after you refresh the page.', { cause });
         await pause(attempt * 1000, signal);
       }
     }

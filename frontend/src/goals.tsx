@@ -177,6 +177,8 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
     setConfirmDelete(false);
     setNotice('');
     void load();
+    // load is a new function each render; the Goal is read again only when its id changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   async function remove() {
     try {

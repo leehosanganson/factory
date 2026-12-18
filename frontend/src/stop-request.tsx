@@ -61,6 +61,7 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
     });
     return () => { active = false; };
     // Only the job identity and its stopping flag decide when this wait starts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job.id, job.stopping]);
 
   // waitUntilEnded polls until the job reaches an ended state. It gives up when the
