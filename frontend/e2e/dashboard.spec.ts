@@ -93,8 +93,10 @@ test('setup that cannot sign in says so on the Sign in page and clears after sig
 test('blocked submissions explain setup and preserve input', async ({ page }) => {
   const fixture = await runtime();
   await page.route('**/ui/session', async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), execution_ready: false } });
+    let response, body;
+    try { response = await route.fetch(); body = await response.json(); }
+    catch { return; } // The page closed or navigated while this read was in flight, so nothing waits for it.
+    await route.fulfill({ response, json: { ...body, execution_ready: false } });
   });
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
