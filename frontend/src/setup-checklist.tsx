@@ -29,7 +29,7 @@ type Team = { state: 'checking' | 'hidden' | 'failed' } | { state: 'known'; team
 
 // useTeam counts the enabled teammates and the invites not used yet. A server without teammate accounts has no such
 // route, so the step is left out, as the Teammate accounts card is. It reads again when the window gets focus.
-function useTeam(csrf: string): Team {
+export function useTeam(csrf: string): Team {
   const [team, setTeam] = useState<Team>({ state: 'checking' });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -87,9 +87,8 @@ function teamStep(team: Team): Pick<Step, 'state' | 'detail'> {
 // SetupChecklist shows the operator, at the top of Settings, each setup step with a plain done or not done state and a
 // link to its control. While a required step is not done, the list is open. When every required step is done, it folds to
 // one line that opens it again. github is the operator's GitHub state, and alertsOn is true when this browser shows Factory's notifications.
-export function SetupChecklist({ csrf, executionReady, repositories, folders, github, alertsOn }: { csrf: string; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
+export function SetupChecklist({ csrf, team, executionReady, repositories, folders, github, alertsOn }: { csrf: string; team: Team; executionReady?: boolean; repositories: string[]; folders: string[]; github?: GitHubReady; alertsOn: boolean }) {
   const cr = useChangeRequest();
-  const team = useTeam(csrf);
   const phone = usePhoneAlerts(csrf, true);
   const projects = ownProjects(repositories);
   const steps: Step[] = [

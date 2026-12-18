@@ -1,3 +1,4 @@
+import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
@@ -94,7 +95,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(signOut(page)).toBeVisible();
 
   // A teammate accepts an invite through GitHub: they choose a username, and the account is created linked to GitHub.
-  await page.locator('a[href="#harness"]').first().click();
+  await visitSettings(page, 'teammates');
   await teammateCard(page).getByLabel('Their name (optional)', { exact: true }).fill('Noor Haddad');
   await teammateCard(page).getByRole('button', { name: 'Create invite link', exact: true }).click();
   const link = (await page.getByRole('region', { name: /^Invite link/ }).locator('code').textContent()) ?? '';

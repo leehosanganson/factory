@@ -1,3 +1,4 @@
+import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -49,7 +50,7 @@ test('AI model settings card before and after the pickers, desktop and phone', a
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.locator('a[href="#harness"]').first().click();
+  await visitSettings(page, 'ai-model');
   const region = page.getByRole('region', { name: 'AI model settings', exact: true });
   await expect(region.getByRole('heading', { name: 'AI model settings', exact: true })).toBeVisible();
   await shoot(page, 'ai-settings', desktop, region);

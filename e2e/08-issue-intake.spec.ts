@@ -48,6 +48,7 @@ test.describe("@github", () => {
     test.setTimeout(300_000);
     await signIn(page);
     await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Settings", exact: true }).click();
+    await page.locator('a[href="#settings/issues"]').click();
 
     const intake = page.getByRole("region", { name: "Start work from GitHub issues", exact: true });
     await expect(intake.getByRole("heading", { level: 2, name: repository })).toBeVisible();

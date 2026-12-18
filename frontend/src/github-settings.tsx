@@ -170,6 +170,12 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     return () => controller.abort();
   }, [csrf, attempt]);
 
+  useEffect(() => {
+    const target = window.location.hash.split('/')[2];
+    if (!target || !(status || missing || starting || loadError)) return;
+    jumpTo(target, 'github-title');
+  }, [status, missing, starting, loadError]);
+
   // run shows a failure under the field that caused it, so the message sits next to what to fix.
   const run = async (field: Field, fallback: string, task: () => Promise<string>) => {
     setBusy(true); setNote(''); setConfirm(null); setErrors((current) => ({ ...current, [field]: '' })); setCodes((current) => ({ ...current, [field]: '' }));
@@ -224,7 +230,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
 
   if (missing || status?.available === false) {
     return <section className="panel narrow github-settings" aria-labelledby="github-title">
-      <p className="eyebrow">GitHub setup</p><h1 id="github-title" tabIndex={-1}>GitHub connection</h1>
+      <p className="eyebrow">GitHub setup</p><h2 id="github-title" tabIndex={-1}>GitHub connection</h2>
       <p>This copy of Factory was started without GitHub support. Start Factory with the desktop launcher, or ask the person who set it up to turn on GitHub.</p>
       <OtherWays/>
     </section>;
@@ -232,14 +238,14 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
 
   if (starting) {
     return <section className="panel narrow github-settings" aria-labelledby="github-title">
-      <p className="eyebrow">GitHub setup</p><h1 id="github-title" tabIndex={-1}>GitHub connection</h1>
+      <p className="eyebrow">GitHub setup</p><h2 id="github-title" tabIndex={-1}>GitHub connection</h2>
       <p role="status">{startingText}</p>
       <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </section>;
   }
 
   return <section id="github-connection" className="panel narrow github-settings" aria-labelledby="github-title">
-    <p className="eyebrow">GitHub setup</p><h1 id="github-title" tabIndex={-1}>GitHub connection</h1>
+    <p className="eyebrow">GitHub setup</p><h2 id="github-title" tabIndex={-1}>GitHub connection</h2>
     {!status && !loadError && <p role="status">Loading GitHub settings...</p>}
     {loadError && <>
       <p className="github-field-error" role="alert">{loadError}</p>

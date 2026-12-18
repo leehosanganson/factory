@@ -10,7 +10,7 @@ export const noProjectChecksLimitation = 'Factory found no tests or checks to ru
 export const noWebPagesLimitation = 'Factory found no web pages (.html files) in this project.';
 export const chosenNoChecksLimitation = 'You chose to check this project yourself.';
 
-const presetChoices: { value: ProjectCheckPreset; title: string; detail: string }[] = [
+export const presetChoices: { value: ProjectCheckPreset; title: string; detail: string }[] = [
   { value: 'automatic', title: 'Automatic', detail: 'Run the project\'s own tests and checks; if it has none but has web pages, check the pages and links instead.' },
   { value: 'website', title: "Check the website's pages and links", detail: 'Make sure every page opens and every link to a file in the project points to a file that exists.' },
   { value: 'none', title: "I'll check it myself", detail: 'Factory runs no checks for this project. Results say that you chose this.' },

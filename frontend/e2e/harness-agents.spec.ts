@@ -1,3 +1,4 @@
+import { visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -8,7 +9,7 @@ import type { Runtime } from './runtime.js';
 const harnessPath = '**/ui/api/v1/harness';
 const screenshotDir = process.env.HARNESS_UI_SHOT_DIR;
 const aiRegion = (page: Page) => page.getByRole('region', { name: 'AI model settings', exact: true });
-const openSettings = (page: Page) => page.locator('a[href="#harness"]').first().click();
+const openSettings = (page: Page) => visitSettings(page, 'ai-model');
 
 async function runtime(): Promise<Runtime> {
   const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;

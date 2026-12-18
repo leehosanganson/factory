@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { visitPage, visitSettings } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
@@ -161,7 +161,7 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     const fixture = await runtime(testInfo);
     await page.route(linkPath, (route: Route) => route.fulfill({ json: { available: true, projects: [] } }));
     await signInAsOperator(page, fixture);
-    await visitPage(page, 'Settings');
+    await visitSettings(page, 'code');
     const form = page.locator('form.git-link-form');
     const add = form.getByRole('button', { name: 'Add link', exact: true });
     const reason = form.locator('.disabled-reason');
@@ -192,7 +192,7 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     const fixture = await runtime(testInfo);
     await page.route('**/ui/api/v1/folder/projects', (route: Route) => route.fulfill({ json: { path: '~/.factory/projects', available: true, projects: [], truncated: false, refresh_pending: false } }));
     await signInAsOperator(page, fixture);
-    await visitPage(page, 'Settings');
+    await visitSettings(page, 'code');
     const form = page.locator('form.github-form').filter({ has: page.locator('#folder-new-name') });
     const create = form.getByRole('button', { name: 'Create empty project', exact: true });
     const reason = form.locator('.disabled-reason');
@@ -214,7 +214,7 @@ test('Save for reuse names what is missing and hides the line once a name is wri
     await page.route(/\/ui\/api\/v1\/intake(\/.*)?$/, (route: Route) => route.fulfill({ json: { sources: [{ alias: 'fixture', repository: 'fixture', label: 'factory', enabled: false, last_error: '' }] } }));
     await page.route(/\/ui\/api\/v1\/github(\/.*)?$/, (route: Route) => route.fulfill({ json: { available: true, connected: true, login: 'octo-user', token_last_four: '1234', projects: [{ alias: 'fixture', repository: 'fixture', base_branch: 'main' }] } }));
     await signInAsOperator(page, fixture);
-    await visitPage(page, 'Settings');
+    await visitSettings(page, 'issues');
     const label = page.locator('#issue-label-fixture');
     const form = label.locator('xpath=ancestor::form');
     const save = form.getByRole('button', { name: 'Save label', exact: true });
