@@ -890,10 +890,6 @@ func cleanContextCheck(ctx context.Context) error {
 	return nil
 }
 
-func inspectCleanBaseline(git func(string, ...string) ([]byte, error)) (cleanBaseline, error) {
-	return inspectCleanBaselineForWorkflow(git, true)
-}
-
 func inspectCleanBaselineForWorkflow(git func(string, ...string) ([]byte, error), publishing bool) (cleanBaseline, error) {
 	status, err := git("git", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all")
 	if err != nil {
@@ -1207,14 +1203,6 @@ func cleanConfigValues(git func(string, ...string) ([]byte, error), key string) 
 	return nulPaths(data), false, nil
 }
 
-func lineValues(data []byte) []string {
-	trimmed := strings.TrimSpace(string(data))
-	if trimmed == "" {
-		return nil
-	}
-	return strings.Split(trimmed, "\n")
-}
-
 func snapshotCleanPaths(git func(string, ...string) ([]byte, error), root string, paths []string) (map[string]cleanFileSnapshot, error) {
 	snapshot := make(map[string]cleanFileSnapshot, len(paths))
 	for _, path := range paths {
@@ -1406,18 +1394,6 @@ func uniqueSorted(paths []string) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func samePaths(a, b []string) bool {

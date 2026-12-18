@@ -259,10 +259,6 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	return h, nil
 }
 
-func (h *Handler) ready() bool {
-	return h.config.Ready != nil && h.config.Ready()
-}
-
 // readinessError reports why a request must be refused, or nil when the server
 // is ready. See readinessGate for how concurrent checks share one probe.
 func (h *Handler) readinessError(ctx context.Context) error {

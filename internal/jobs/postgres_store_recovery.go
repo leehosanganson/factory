@@ -219,38 +219,6 @@ func (s *PostgresStore) getThread(id, principalID string) (ThreadSnapshot, error
 	return snapshot, nil
 }
 
-// Legacy single-member Thread reader retained temporarily for historical migration diagnostics.
-func (s *PostgresStore) threadSnapshotTxLegacy(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,initial_job_id FROM factory_threads WHERE id=$1`
-	args := []any{id}
-	if principalID != "" {
-		query += ` AND submitter=$2`
-		args = append(args, principalID)
-	}
-	var thread Thread
-	var jobID string
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &jobID); errors.Is(err, sql.ErrNoRows) {
-		return ThreadSnapshot{}, ErrNotFound
-	} else if err != nil {
-		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread record")
-	}
-	job, err := scanPostgresSnapshot(tx.QueryRowContext(ctx, pgSnapshotQuery()+`WHERE j.id=$1`, jobID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return ThreadSnapshot{}, errors.New("PostgreSQL Thread job is missing")
-	} else if err != nil {
-		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread job")
-	}
-	thread.JobIDs = []string{jobID}
-	thread.UpdatedAt = thread.CreatedAt
-	if job.UpdatedAt.After(thread.UpdatedAt) {
-		thread.UpdatedAt = job.UpdatedAt
-	}
-	thread.Status = DeriveThreadStatus([]Snapshot{job}, func(id string) bool {
-		return s.recoveryNeededWithQuery(ctx, tx, id)
-	})
-	return ThreadSnapshot{Thread: thread, Jobs: []Snapshot{job}}, nil
-}
-
 // RecordProviderAttempt stores the provider-write identity for an unfenced
 // compatibility worker. Attempt-aware workers should use the Store method.
 func (s *PostgresStore) RecordProviderAttempt(id string, attempt ProviderAttempt) error {

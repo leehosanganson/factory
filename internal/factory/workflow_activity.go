@@ -1,10 +1,6 @@
 package factory
 
 import (
-	"bufio"
-	"encoding/json"
-	"io"
-	"os"
 	"strings"
 	"time"
 
@@ -15,46 +11,6 @@ type workflowActivityEvent struct {
 	Type    string
 	Stage   string
 	Message string
-}
-
-func latestWorkflowProgress(path, activeStage string) string {
-	if activity := workflowProgressSummary(readWorkflowActivityEvents(path), activeStage); activity != "" {
-		return activity
-	}
-	return stageProgressFallback(activeStage)
-}
-
-func readWorkflowActivityEvents(path string) []workflowActivityEvent {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || info.Size() == 0 {
-		return nil
-	}
-	const activityTailBytes = 64 * 1024
-	offset := info.Size() - activityTailBytes
-	if offset < 0 {
-		offset = 0
-	}
-	if _, err := file.Seek(offset, 0); err != nil {
-		return nil
-	}
-	var events []workflowActivityEvent
-	scanner := bufio.NewScanner(io.LimitReader(file, activityTailBytes))
-	scanner.Buffer(make([]byte, 4096), maxSessionEventLineBytes)
-	if offset > 0 && !scanner.Scan() {
-		return nil
-	}
-	for scanner.Scan() {
-		var event workflow.WorkflowEventRecord
-		if err := json.Unmarshal(scanner.Bytes(), &event); err == nil {
-			events = append(events, workflowActivityEvent{Type: event.Type, Stage: event.Stage, Message: event.Message})
-		}
-	}
-	return events
 }
 
 func workflowProgressSummary(events []workflowActivityEvent, activeStage string) string {

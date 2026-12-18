@@ -550,7 +550,7 @@ func TestStartKeepsSecretsOutOfTheLog(t *testing.T) {
 	if bytes.Contains(log, []byte(password)) || !bytes.Contains(log, []byte(redacted)) {
 		t.Fatalf("log leaks the database password or lacks redaction:\n%s", log)
 	}
-	if bytes.Contains([]byte(out.String()), []byte(password)) {
+	if bytes.Contains(out.Bytes(), []byte(password)) {
 		t.Fatal("terminal output shows the database password")
 	}
 	if len(tools.dockerCalls(t)) == 0 {

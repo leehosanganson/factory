@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -122,16 +121,6 @@ func pageRequest(t *testing.T, method, target, host string) pageResponse {
 		t.Fatal(err)
 	}
 	return pageResponse{status: response.StatusCode, header: response.Header, body: body}
-}
-
-// pageToken returns the random token from a status address such as http://127.0.0.1:1234/TOKEN/.
-func pageToken(t *testing.T, address string) string {
-	t.Helper()
-	parsed, err := url.Parse(address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.Trim(parsed.Path, "/")
 }
 
 func TestStatusPageOpensBeforeDockerChecks(t *testing.T) {

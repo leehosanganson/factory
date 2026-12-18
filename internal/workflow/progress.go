@@ -44,25 +44,12 @@ type stageProgress struct {
 	workflowEventsPath string
 }
 
-func startProgress(out io.Writer, terminal bool, stage, logPath string) *stageProgress {
-	return startProgressWithIntervals(out, terminal, stage, logPath, progressHeartbeatPeriod, progressAnimationPeriod)
-}
-
 func startProgressWithIntervals(out io.Writer, terminal bool, stage, logPath string, heartbeat, animation time.Duration) *stageProgress {
 	return startProgressWithSizeQuery(out, terminal, stage, logPath, heartbeat, animation, queryTerminalSize)
 }
 
 func startWorkflowProgress(out io.Writer, terminal bool, stage, logPath, runDir string) *stageProgress {
 	return startProgressWithEvents(out, terminal, stage, logPath, filepath.Join(runDir, "workflow-events.jsonl"), progressHeartbeatPeriod, progressAnimationPeriod, queryTerminalSize)
-}
-
-// startProgressWithWidthQuery is retained as a narrow test seam for callers that only
-// have a width query. Production rendering always queries both terminal dimensions.
-func startProgressWithWidthQuery(out io.Writer, terminal bool, stage, logPath string, heartbeat, animation time.Duration, query func(uintptr) (int, error)) *stageProgress {
-	return startProgressWithSizeQuery(out, terminal, stage, logPath, heartbeat, animation, func(fd uintptr) (int, int, error) {
-		width, err := query(fd)
-		return width, progressDimensionsFromEnv().rows, err
-	})
 }
 
 func startProgressWithSizeQuery(out io.Writer, terminal bool, stage, logPath string, heartbeat, animation time.Duration, query func(uintptr) (int, int, error)) *stageProgress {
@@ -353,15 +340,6 @@ func recentActivity(lines []string) string {
 	return lines[len(lines)-1]
 }
 
-func readProgressActivity(path string) string {
-	lines := readProgressLog(path)
-	lines = filterProgressWarnings(lines)
-	if len(lines) == 0 {
-		return "waiting for agent output"
-	}
-	return lines[len(lines)-1]
-}
-
 func styledLogPath(path string, enabled bool) string {
 	if !enabled || path == "" {
 		return path
@@ -385,18 +363,6 @@ func progressStatusColor(status string) string {
 	default:
 		return "\033[1;33m"
 	}
-}
-
-func resolveProgressWidth(out io.Writer, query func(uintptr) (int, error), columns string) int {
-	if file, ok := out.(*os.File); ok && query != nil {
-		if width, err := query(file.Fd()); err == nil && width > 0 {
-			return boundedProgressWidth(width)
-		}
-	}
-	if width, err := strconv.Atoi(columns); err == nil && width > 0 && width <= progressMaxWidth {
-		return width
-	}
-	return progressDefaultWidth
 }
 
 func resolveProgressSize(out io.Writer, query func(uintptr) (int, int, error), columns, rows string) (int, int) {
@@ -450,7 +416,6 @@ func wrapProgressText(text string, width int) []string {
 		rowWidth = 0
 	}
 	for _, word := range strings.Fields(text) {
-		wordRunes := []rune(word)
 		wordWidth := progressTextWidth(word)
 		if rowWidth > 0 && rowWidth+1+wordWidth <= width {
 			row.WriteByte(' ')
@@ -458,7 +423,7 @@ func wrapProgressText(text string, width int) []string {
 		} else if rowWidth > 0 {
 			flush()
 		}
-		for _, r := range wordRunes {
+		for _, r := range word {
 			runeWidth := progressRuneWidth(r)
 			if rowWidth > 0 && rowWidth+runeWidth > width {
 				flush()
@@ -633,17 +598,6 @@ func readProgressLog(path string) []string {
 		lines = lines[len(lines)-progressLogLines:]
 	}
 	return lines
-}
-
-func filterProgressWarnings(lines []string) []string {
-	filtered := make([]string, 0, len(lines))
-	for _, line := range lines {
-		line = strings.TrimSpace(strings.ReplaceAll(line, "Dynamic tool activation requires Pi 0.86.1 or newer; web tools remain eagerly available.", ""))
-		if line != "" {
-			filtered = append(filtered, line)
-		}
-	}
-	return filtered
 }
 
 func splitProgressRecords(data []byte) []string {

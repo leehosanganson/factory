@@ -86,7 +86,6 @@ func validRepositoryName(value string) bool {
 const attemptLeaseDuration = time.Minute
 
 const (
-	maxRemoteWorkerRepositories = 16
 	// A claim's capability set is the Worker's static aliases plus connected
 	// GitHub projects, which the Controller bounds separately.
 	maxRemoteClaimRepositories    = 80

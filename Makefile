@@ -1,4 +1,4 @@
-.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage fmt vet vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
+.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-dashboard-e2e container-build test test-coverage fmt vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
 build:
 	mkdir -p bin
@@ -313,6 +313,11 @@ fmt:
 vet:
 	go vet ./...
 
+# staticcheck (MIT) finds bugs, dead code and simplifications go vet misses; staticcheck.conf lists disabled checks.
+STATICCHECK_VERSION ?= v0.8.2
+lint:
+	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
+
 # govulncheck is the Go team's scanner (BSD-3); it reports only vulnerabilities the code can reach.
 GOVULNCHECK_VERSION ?= v1.11.0
 vulncheck:
@@ -390,6 +395,7 @@ help:
 		test-sandbox-docker 'Run the Docker sandbox integration tests against the sandbox images' \
 		fmt 'Format Go source files' \
 		vet 'Run go vet' \
+		lint 'Run staticcheck at a pinned version' \
 		vulncheck 'Scan Go and npm dependencies for known vulnerabilities (govulncheck and npm audit)' \
 		test-postgres-up 'Start the disposable PostgreSQL 18 test service' \
 		test-postgres 'Run PostgreSQL integration tests and remove the disposable container' \

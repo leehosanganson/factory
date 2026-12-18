@@ -319,29 +319,6 @@ func preparePrimaryForMonitor(repository, primary, prBranch string) error {
 	return nil
 }
 
-func worktreeBranchOwner(repository, branch string) (string, bool, error) {
-	data, err := runGit(context.Background(), repository, "worktree", "list", "--porcelain")
-	if err != nil {
-		return "", false, err
-	}
-	path := ""
-	for _, line := range strings.Split(data, "\n") {
-		if strings.HasPrefix(line, "worktree ") {
-			path = strings.TrimPrefix(line, "worktree ")
-			continue
-		}
-		if line == "" {
-			path = ""
-			continue
-		}
-		if line == "branch refs/heads/"+branch {
-			resolved, err := resolvedPath(path)
-			return resolved, true, err
-		}
-	}
-	return "", false, nil
-}
-
 func monitorPRWorktreePath(root, repositoryIdentityValue, branch string, pr int, id string) string {
 	sum := sha256.Sum256([]byte(repositoryIdentityValue + "\x00" + strconv.Itoa(pr)))
 	return filepath.Join(root, "monitor-pr", safeBranchPathComponent(branch)+"-"+hex.EncodeToString(sum[:]), id, "checkout")
@@ -375,7 +352,7 @@ func safeBranchPathComponent(branch string) string {
 			break
 		}
 	}
-	value := strings.Trim(builder.String(), ".-_-")
+	value := strings.Trim(builder.String(), ".-_")
 	if value == "" {
 		return "branch"
 	}

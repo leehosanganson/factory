@@ -75,7 +75,8 @@ func TestPrincipalBearerVerifierDoesNotRetainOrSerializeRawToken(t *testing.T) {
 	}
 	for label, encoded := range map[string]string{
 		"formatted verifier": fmt.Sprintf("%#v", verifier),
-		"JSON verifier":      func() string { value, _ := json.Marshal(verifier); return string(value) }(),
+		//lint:ignore SA9005 tests that the verifier is not marshalled
+		"JSON verifier": func() string { value, _ := json.Marshal(verifier); return string(value) }(),
 	} {
 		if strings.Contains(encoded, token) {
 			t.Errorf("%s exposed raw bearer token: %s", label, encoded)

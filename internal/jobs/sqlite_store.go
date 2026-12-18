@@ -601,52 +601,6 @@ func (s *SQLiteStore) getThread(id, principalID string) (ThreadSnapshot, error) 
 	return snapshot, nil
 }
 
-// Legacy single-member Thread reader retained temporarily for historical migration diagnostics.
-func (s *SQLiteStore) threadSnapshotTxLegacy(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,initial_job_id FROM factory_threads WHERE id=?`
-	args := []any{id}
-	if principalID != "" {
-		query += ` AND submitter=?`
-		args = append(args, principalID)
-	}
-	var thread Thread
-	var createdAt string
-	var jobID string
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &jobID); errors.Is(err, sql.ErrNoRows) {
-		return ThreadSnapshot{}, ErrNotFound
-	} else if err != nil {
-		return ThreadSnapshot{}, errors.New("read SQLite Thread record")
-	}
-	created, err := time.Parse(time.RFC3339Nano, createdAt)
-	if err != nil {
-		return ThreadSnapshot{}, errors.New("decode SQLite Thread timestamp")
-	}
-	thread.CreatedAt = created
-	job, err := scanSnapshot(tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id) FROM factory_jobs j WHERE j.id=?`, jobID))
-	if err != nil {
-		return ThreadSnapshot{}, errors.New("read SQLite Thread job")
-	}
-	var workerID, bootID sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT worker_id,boot_id FROM factory_worker_ownership WHERE job_id=?`, jobID).Scan(&workerID, &bootID); err == nil && workerID.Valid && bootID.Valid {
-		job.Worker = &WorkerSummary{WorkerID: workerID.String, BootID: bootID.String}
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return ThreadSnapshot{}, errors.New("read SQLite Thread worker identity")
-	}
-	var stage, state sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT stage,state FROM factory_job_progress WHERE job_id=?`, jobID).Scan(&stage, &state); err == nil && stage.Valid && state.Valid {
-		job.Progress = &ProgressSummary{Stage: stage.String, State: state.String}
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return ThreadSnapshot{}, errors.New("read SQLite Thread progress")
-	}
-	thread.JobIDs = []string{jobID}
-	thread.UpdatedAt = thread.CreatedAt
-	if job.UpdatedAt.After(thread.UpdatedAt) {
-		thread.UpdatedAt = job.UpdatedAt
-	}
-	thread.Status = DeriveThreadStatus([]Snapshot{job}, s.RecoveryNeeded)
-	return ThreadSnapshot{Thread: thread, Jobs: []Snapshot{job}}, nil
-}
-
 // ClaimNext is an unfenced single-process/admin compatibility claim. It does
 // not create worker ownership state and must never be used by distributed
 // workers. Use ClaimNextAttempt for worker execution.

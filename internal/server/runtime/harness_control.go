@@ -22,7 +22,6 @@ type harnessAgentRun struct {
 	revision, validation uint64
 	result, reason       string
 	models               []restapi.HarnessModel
-	keyUsers             []string
 	settings             restapi.HarnessSettings
 	// key is the saved API key for settings.Provider, when that provider is one this agent uses.
 	key                                    string

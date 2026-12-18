@@ -87,7 +87,6 @@ type fakeStore struct {
 	quarantineErr    error
 	request          restjobs.Request
 	key              string
-	labels           []string
 	outcomes         map[string]string
 	reasons          map[string]string
 	finishAttempts   map[string]int

@@ -321,8 +321,7 @@ func normalizeThreadJobAdmission(config Config, threadID, key, principalID strin
 	if err != nil || validatePublicAdmissionKey(key) != nil || normalized.Issue != nil || normalized.IssueProvenance != nil || threadID == "" {
 		return "", Request{}, ErrInvalidInput
 	}
-	principalID, err = normalizePrincipalID(principalID)
-	if err != nil {
+	if _, err := normalizePrincipalID(principalID); err != nil {
 		return "", Request{}, err
 	}
 	return key, normalized, nil

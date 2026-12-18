@@ -33,8 +33,6 @@ const (
 	DefaultPort = 8443
 	// DefaultPortAttempts bounds how many consecutive ports are tried.
 	DefaultPortAttempts = 10
-	// devVersion is the version of a binary built without a release tag.
-	devVersion = "dev"
 	// devTag is the image tag for images built locally with docker build.
 	devTag       = "dev"
 	probeTimeout = 3 * time.Second

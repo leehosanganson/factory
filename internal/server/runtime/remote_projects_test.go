@@ -246,7 +246,6 @@ type projectFakeController struct {
 	mu         sync.Mutex
 	claims     int
 	project    remoteWorkerGitHubProject
-	policy     map[string]string
 	intents    []string
 	finishBody map[string]any
 }

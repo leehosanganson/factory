@@ -2147,6 +2147,7 @@ func TestPostgresStoreCloseAndHealthValidation(t *testing.T) {
 		t.Fatalf("nil db error=%v", err)
 	}
 	store := &PostgresStore{db: &sql.DB{}, config: testConfig()}
+	//lint:ignore SA1012 tests the nil-context guard
 	if err := store.Ping(nil); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("nil health context=%v", err)
 	}
