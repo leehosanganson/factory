@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // A teammate on the same project sees the project's requests read-only, with no owner controls.
 // The thread responses are the only mocked parts; the sign-in is the real runtime.
@@ -54,13 +54,12 @@ async function mockBoard(page: Page) {
   await page.route(`**/ui/api/v1/threads/${waitingThreadID}`, (route) => route.fulfill({ json: waitingDetail }));
 }
 
-async function runtimeFixture(testInfo: { config: { metadata: Record<string, unknown> } }): Promise<Runtime> {
-  const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+async function runtimeFixture(testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number }): Promise<Runtime> {
+  const runtimeFile = dashboardRuntimeFile(testInfo);
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 
-async function openEveryone(page: Page, testInfo: { config: { metadata: Record<string, unknown> } }) {
+async function openEveryone(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number }) {
   const fixture = await runtimeFixture(testInfo);
   await mockBoard(page);
   await signIn(page, fixture.url, fixture.submitterToken);

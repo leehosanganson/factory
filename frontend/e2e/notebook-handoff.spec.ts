@@ -3,7 +3,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 import { expectNoBannedNotebookWords } from './notebook-wording.js';
 
@@ -18,8 +18,7 @@ const created = '2026-12-10T09:00:00Z';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

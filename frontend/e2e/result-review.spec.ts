@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // These checks use a synthetic finished request so each result state is fixed. The thread and job responses are the only mocked parts.
 const threadID = 'result-review-thread';
@@ -15,9 +15,8 @@ const changes = [
 
 type JobOverrides = Record<string, unknown>;
 
-async function openRequest(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; outputPath: (name: string) => string }, overrides: JobOverrides) {
-  const runtimeFile = testInfo.config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+async function openRequest(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number; outputPath: (name: string) => string }, overrides: JobOverrides) {
+  const runtimeFile = dashboardRuntimeFile(testInfo);
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const created = '2026-01-01T12:00:00Z';
   const thread = { id: threadID, status: 'done', created_at: created, updated_at: created };

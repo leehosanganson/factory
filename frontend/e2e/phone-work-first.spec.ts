@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // On a phone the work comes first: a chosen request's review and answer box sit above the board,
 // the owner and due date editors fold under one line, and the board's filters fold away so the lanes show early.
@@ -18,8 +18,7 @@ const rows: Row[] = [
 const people = [{ id: 'carol', name: 'Carol Chen' }];
 
 async function runtime(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

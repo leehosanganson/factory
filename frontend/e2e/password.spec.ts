@@ -1,9 +1,10 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { dashboardRuntimeFile } from './runtime.js';
 
 test('configured password login preserves roles and sign-out login mode', async ({ page }) => {
   test.skip(process.env.FACTORY_E2E_PASSWORD_LOGIN !== '1', 'Dedicated password fixture');
-  const runtime = JSON.parse(await readFile(test.info().config.metadata.dashboardRuntimeFile, 'utf8'));
+  const runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   await page.goto(runtime.url);
   await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Access token', { exact: true })).toHaveCount(0);

@@ -3,7 +3,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // The Requests page's start choice for an operator with no projects, the setup block that stands in when no choice
 // is offered, and the privacy line on notebook screens. Session and notebook routes are mocked so each state is exact.
@@ -20,8 +20,7 @@ const choiceTitle = { name: 'What would you like to work on?' };
 type Notebooks = { name: string; title: string }[];
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

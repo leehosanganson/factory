@@ -4,7 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { mockAISetup } from './ai-setup-mocks.js';
 
 // A send from the notebook hand-off or from Tasks while AI model setup is not finished. The send is disabled with the
@@ -18,8 +18,7 @@ const handTask = 'List the questions the builder should answer before work start
 const requestTask = 'Check the opening hours on the contact page.';
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

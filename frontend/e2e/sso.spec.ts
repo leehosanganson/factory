@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Google and GitHub sign-in need browser-created accounts (FACTORY_E2E_SETUP_DIR=1) and the fixture's fake
 // provider (FACTORY_E2E_SIGN_IN_PROVIDERS=1), which stands in for Google and GitHub on this computer. It runs on its
@@ -11,8 +11,7 @@ import type { Runtime } from './runtime.js';
 test.skip(process.env.FACTORY_E2E_SETUP_DIR !== '1' || process.env.FACTORY_E2E_SIGN_IN_PROVIDERS !== '1', 'Dedicated sign-in provider fixture');
 
 async function runtime(): Promise<Runtime> {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
 }
 

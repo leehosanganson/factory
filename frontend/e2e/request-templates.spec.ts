@@ -2,7 +2,7 @@ import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Saved requests are checked against a small in-memory store served by mocked template calls.
 // The session, sign-in and the real submitter token come from the running dashboard fixture.
@@ -19,8 +19,7 @@ const hours: Template = { id: 'tpl-hours', project: 'fixture', name: 'Update ope
 const holidays: Template = { id: 'tpl-holidays', project: 'fixture', name: 'Add holiday notice', task: 'Add a holiday notice to the home page.', agent: '', can_edit: false, created_by: 'Someone else', created_at: created, updated_at: created };
 
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

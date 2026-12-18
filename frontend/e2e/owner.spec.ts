@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // A request's owner is a label. These specs mock the thread, people, owner and digest responses; the sign-in is the real runtime.
 // The mock keeps each request's owner between polls, so a saved owner stays on the card as it would on the server.
@@ -34,8 +34,7 @@ async function shoot(page: Page, name: string) {
 }
 
 async function runtimeFixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8')) as Runtime;
 }
 

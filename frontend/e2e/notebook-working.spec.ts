@@ -2,14 +2,13 @@ import { expect, test } from '@playwright/test';
 import type { Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 
 // The Working on list on the Notebooks page, against mocked routes. The list is read only: it links each
 // hand-off to its notebook, or to its review when its changes wait for a decision.
 async function fixture(): Promise<Runtime> {
-  const path = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof path !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const path = dashboardRuntimeFile(test.info());
   return JSON.parse(await readFile(path, 'utf8'));
 }
 

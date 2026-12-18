@@ -2,15 +2,14 @@ import { visitPage } from './navigation.js';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import type { Runtime } from './runtime.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
 // The server is mocked: this checks the words and the requests the page sends.
 async function openNotifications(page: Page, initial: Status, onPost: (body: Record<string, string>) => { status?: number; json: object }) {
-  const runtimeFile = test.info().config.metadata.dashboardRuntimeFile;
-  if (typeof runtimeFile !== 'string') throw new Error('Playwright runtime fixture path is missing');
+  const runtimeFile = dashboardRuntimeFile(test.info());
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const posted: Record<string, string>[] = [];
   await page.route('**/ui/api/v1/phone-alerts', (route) => {
