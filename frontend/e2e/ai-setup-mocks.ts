@@ -11,9 +11,11 @@ export async function mockAISetup(page: Page, options: { ready?: boolean; reposi
   const state = { ready: options.ready ?? false, settings: { ...unsaved } };
   // Sign-in returns the session too, so it is answered the same way as the session read.
   const withReadiness = async (route: Route) => {
-    const response = await route.fetch();
     const projects = options.repositories ? { repositories: options.repositories } : {};
-    await route.fulfill({ response, json: { ...await response.json(), execution_ready: state.ready, ...projects } });
+    let response, body;
+    try { response = await route.fetch(); body = await response.json(); }
+    catch { return; } // The page dropped this read (navigation or close) while it was in flight, so nothing waits for it.
+    await route.fulfill({ response, json: { ...body, execution_ready: state.ready, ...projects } });
   };
   await page.route('**/ui/session', withReadiness);
   await page.route('**/ui/login', withReadiness);

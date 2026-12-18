@@ -11,7 +11,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 const shotDir = process.env.SETUP_SHOT_DIR;
 const baseTime = '2026-12-12T09:00:00Z';
 const unchecked = 'Factory found no tests or checks to run in this project.';
-const helperSentence = "Factory's helper:";
+const helperStatus = /^Factory's helper: not connected\./;
 
 type Presets = { current: string; saves: string[] };
 
@@ -137,7 +137,7 @@ test('the main screens use plain words for Factory\'s helper', async ({ page }, 
   const runtime = await fixture(testInfo);
   await signIn(page, runtime);
   await openSettings(page, 'ai-model');
-  await expect(page.getByText(helperSentence, { exact: false }).first()).toBeVisible();
+  await expect(page.getByText(helperStatus)).toBeVisible();
   const settings = page.locator('section', { has: page.getByRole('heading', { name: 'AI model settings', exact: true }) });
   await expect(settings).not.toContainText('Worker');
   await page.getByRole("link", { name: "Tasks and schedules", exact: true }).click();

@@ -121,7 +121,7 @@ html:has(.phone-bar) { scroll-padding-top: calc(60px + env(safe-area-inset-top))
 .workbench .welcome { margin-bottom: var(--space-4); }
 .workbench .welcome h1 { margin-top: 0; }
 .workbench .welcome .muted { margin: 8px 0 0; font-size: .88rem; max-width: 540px; }
-.workbench .eyebrow, .workbench .digest-header .review-kicker { color: var(--muted); font: 600 .75rem var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
+.workbench .eyebrow { color: var(--muted); font: 600 .75rem var(--font-ui); letter-spacing: .08em; text-transform: uppercase; }
 .workbench .panel { min-width: 0; }
 .panel.narrow {
   padding: clamp(16px, 3vw, 32px);

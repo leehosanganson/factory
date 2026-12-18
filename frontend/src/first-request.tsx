@@ -22,7 +22,7 @@ export function FirstRequestOffer({ onSend }: { onSend: (task: string, key: stri
   return <section className="first-request" aria-labelledby="first-request-title">
     <p className="eyebrow">Your AI model is ready</p>
     <h2 id="first-request-title">Try Factory with a practice task</h2>
-    <p id="practice-security">Never include passwords or API keys.</p>
+    <p>Changes nothing of yours. <span id="practice-security">Never include passwords or API keys.</span></p>
     <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <p className="first-request-project">Project: {repositoryLabel(practiceProject)}</p>
       <label htmlFor="first-request-task">Task</label>

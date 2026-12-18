@@ -439,6 +439,7 @@ test('a confirmed model that is not ready yet says what to check', { tag: '@core
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await expect(page.locator('.model-state')).toHaveText('Blocked');
+  await expect(page.getByText("Check that Factory's helper is running and signed in.", { exact: true })).toBeVisible();
 });
 
 test('operator returning from confirmed AI model settings sees readiness without reloading', { tag: '@core' }, async ({ page }) => {

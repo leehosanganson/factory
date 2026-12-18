@@ -12,7 +12,7 @@ import { checkScreen, cropScreen } from './notebook-screens.js';
 const stepsText = ['Assign work to an agent.', 'It runs on your own servers.', 'Nothing changes until you approve it.'];
 const promise = stepsText.join(' ');
 const offerName = 'Try Factory with a practice task';
-const offerText = 'Never include passwords or API keys.';
+const offerText = 'Changes nothing of yours. Never include passwords or API keys.';
 const projectLine = 'Project: Practice project (empty)';
 const readyTask = 'Add a short welcome note to a new file called README.md.';
 const editedTask = 'Add a short welcome note to a new file called README.md, signed by the team.';

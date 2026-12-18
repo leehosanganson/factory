@@ -206,7 +206,7 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   return <section className="panel digest-panel" aria-label="Weekly summary">
     <div className="digest-header">
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
-      <h1 className="digest-week" aria-live="polite">{digest && weekLabel(digest, true)}</h1>
+      <h1 className="digest-week" aria-live="polite">{digest ? weekLabel(digest, true) : 'This week'}</h1>
       <IconButton icon="next" label="Next week" title="Next week" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)} />
     </div>
     {copied && <p className="digest-copied" role="status">{copied}</p>}

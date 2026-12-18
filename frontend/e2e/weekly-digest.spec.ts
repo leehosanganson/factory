@@ -183,6 +183,8 @@ test.describe('weekly digest', () => {
   test('a failed load offers a retry', async ({ page }) => {
     await openDigest(page, () => thisWeek, 500);
     await expect(page.getByRole('alert')).toContainText("Factory could not load this week's summary.");
+    // With no week loaded, the heading still names the week it is asking for rather than staying empty.
+    await expect(page.locator('h1.digest-week')).toHaveText('This week');
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 need you', '1 in progress', '1 waiting to start']);
   });
