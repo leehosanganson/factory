@@ -62,7 +62,7 @@ for (const width of [1280, 390]) {
         const bottom = (await line.boundingBox())!;
         await page.screenshot({ path: join(shotDir!, `result-header-${suffix}.png`), clip: { x: 0, y: top.y - 8, width, height: bottom.y + bottom.height - top.y + 16 } });
         await visitPage(page, 'This week');
-        await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Weekly summary' })).toBeVisible();
         await shoot(page.locator('#digest-finished').locator('..'), `digest-finished-${suffix}.png`);
       });
     });
@@ -216,7 +216,7 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, submitterToken);
     await visitPage(page, 'This week');
-    await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Weekly summary' })).toBeVisible();
     const finished = page.locator('#digest-finished').locator('..');
     await expect(finished.getByRole('link', { name: 'Pull request #3' })).toHaveAttribute('href', prLink);
     await expect(finished.getByRole('link', { name: /^Pull request #/ })).toHaveCount(1);

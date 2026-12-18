@@ -137,8 +137,9 @@ async function openAgentThread(page: Page, jobs: ThreadJob[], submitted: Submitt
   // Sign-in reads its session from the login response, so both reads carry the agent list.
   for (const path of ['**/ui/session', '**/ui/login']) {
     await page.route(path, async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
+      let response, body;
+      try { response = await route.fetch(); body = await response.json(); }
+      catch { return; } // The page closed or navigated while this read was in flight, so nothing waits for it.
       await route.fulfill({ response, json: { ...body, agents: sessionAgents } });
     });
   }

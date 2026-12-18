@@ -49,7 +49,7 @@ for (const scheme of schemes) {
       await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
       await shoot(page, `setup-in-place-${scheme}-${width}`);
 
-      await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Save, test and use this model' }).click();
+      await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Use this model' }).click();
       await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled({ timeout: 15000 });
       await shoot(page, `ready-to-send-${scheme}-${width}`);
     });

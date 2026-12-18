@@ -107,7 +107,7 @@ test('an operator finishes setup under a notebook hand-off, and the typed text i
   await expect(page.getByLabel('What should the agent do?')).toHaveValue(handTask);
   expect(posted).toHaveLength(0);
 
-  await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Save, test and use this model' }).click();
+  await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Use this model' }).click();
   await expect(send).toBeEnabled({ timeout: 15000 });
   await expect(page.locator('#hand-off-setup-reason')).toHaveCount(0);
   await send.click();
@@ -168,7 +168,7 @@ test('an operator finishes setup from Tasks, and the typed request is sent', asy
   await expect(page.getByRole('region', { name: 'AI model settings', exact: true })).toBeVisible();
   await expect(page.locator('#task')).toHaveValue(requestTask);
 
-  await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Save, test and use this model' }).click();
+  await page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('button', { name: 'Use this model' }).click();
   await expect(send).toBeEnabled({ timeout: 15000 });
   await expect(page.getByRole('button', { name: finish, exact: true })).toHaveCount(0);
   await send.click();

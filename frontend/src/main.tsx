@@ -15,7 +15,7 @@ import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
 import { GitLinkSettings } from './git-link-settings';
 import { FolderSettings } from './folder-settings';
-import { EmptyRequests, FirstRunCard, PromiseSteps } from './first-run-card';
+import { EmptyRequests, FirstRunCard } from './first-run-card';
 import { factoryPromise } from './promise';
 import { FirstRequestOffer, practiceProject } from './first-request';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
@@ -918,7 +918,7 @@ function App() {
     ? <FirstRequestOffer onSend={async (task, key) => {
       setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key) ?? '');
     }}/> : null;
-  const readiness = session.execution_ready === false ? <section className="panel readiness" role="status"><h2>Next step: choose an AI model</h2><p>Tasks can start once an AI model is set up. <a href="#settings/ai-model">Open AI model settings</a> to choose, check, and confirm it.</p><p className="muted">Never paste passwords or API keys (secret keys for online services) into a task.</p></section> : null;
+  const readiness = session.execution_ready === false ? <SetupSummary needs={['an AI model']} /> : null;
 
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
@@ -1073,20 +1073,15 @@ function App() {
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || !session.repositories?.some(name => name !== practiceProject));
   if (current === 'workbench') return frame(
     <>
-      {firstRun && <div className="first-welcome">
-        <PromiseSteps />
-        {firstRequest}
-      </div>}
-      {session.role === 'operator' && <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])}/>}
-      {session.role === 'operator' && readiness}
-      {session.role === 'operator' && (
+      {session.role === 'operator' && <div className="setup-home">
+        <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])} checking={session.execution_ready === undefined}/>
+        {firstRun && firstRequest}
         <StartChoice
           repositories={session.repositories ?? []}
           folders={session.folder_projects ?? []}
-          quiet={Boolean(firstRequest)}
-          fallback={!(session.repositories ?? []).some((name) => name !== 'local') ? <FirstRunCard quiet={Boolean(firstRequest)} /> : null}
+          fallback={!session.repositories?.some(name => name !== practiceProject) ? <FirstRunCard /> : null}
         />
-      )}
+      </div>}
       <div className="welcome requests-welcome">
         <div>
           <div className="requests-title">
@@ -1235,7 +1230,8 @@ function App() {
             <StartFromTemplate id="template" />
             <AgentField id="agent" agents={session.agents} />
             <label htmlFor="task">Task</label>
-            <textarea id="task" name="task" rows={6} maxLength={262144} required />
+            <textarea id="task" name="task" rows={6} maxLength={262144} required aria-describedby="task-security" />
+            <small id="task-security">Never include passwords or API keys.</small>
             <button
               type="submit"
               disabled={admissionPending || session.execution_ready === false}

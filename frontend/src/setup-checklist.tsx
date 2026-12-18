@@ -1,5 +1,6 @@
 import { gitLabSetup, useChangeRequest } from './change-request';
 import { useEffect, useState } from 'react';
+import { Icon } from './icons';
 import { practiceProject } from './first-request';
 import { usePhoneAlerts } from './phone-alerts';
 import type { GitHubReady } from './project-source';
@@ -19,10 +20,18 @@ export function setupNeeds(executionReady: boolean | undefined, repositories: st
   return needs;
 }
 
-// SetupSummary is the one line on Requests that says required setup is not finished. It links to the full checklist in Settings.
-export function SetupSummary({ needs }: { needs: string[] }) {
+export function SetupSummary({ needs, checking = false }: { needs: string[]; checking?: boolean }) {
   if (!needs.length) return null;
-  return <p className="setup-summary"><strong>Setup is not finished.</strong> Still needed: {joinWords(needs)}. <a href="#setup">See all setup steps</a></p>;
+  const model = needs.includes('an AI model');
+  const project = needs.includes('your own project');
+  return <div className="setup-summary">
+    <a href="#setup" aria-label="See all setup steps" title="See all setup steps">
+      <span className={checking ? '' : model ? 'next' : 'done'}><Icon name={checking ? 'clock' : model ? 'service' : 'checkCircle'}/>AI model</span>
+      <span className={!project ? 'done' : model || checking ? '' : 'next'}><Icon name={project ? 'code' : 'checkCircle'}/>Project</span>
+    </a>
+    <span className="sr-only" role="status">Still needed: {joinWords(needs)}.</span>
+    {model && <a className="setup-primary" href="#settings/ai-model">Choose an AI model <Icon name="next"/></a>}
+  </div>;
 }
 
 type Team = { state: 'checking' | 'hidden' | 'failed' } | { state: 'known'; teammates: number; invites: number };

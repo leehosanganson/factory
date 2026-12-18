@@ -175,6 +175,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await visitSettings(page, 'teammates');
   const row = teammateCard(page).locator('li', { hasText: 'Sasha Okafor' });
   await expect(row.getByText('Two-step sign-in on', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: 'Actions for Sasha Okafor' }).click();
   await row.getByRole('button', { name: 'Reset two-step sign-in', exact: true }).click();
   const confirm = row.getByRole('group', { name: 'Reset two-step sign-in for Sasha Okafor' });
   await expect(confirm).toBeVisible();

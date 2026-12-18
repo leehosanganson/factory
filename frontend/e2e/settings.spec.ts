@@ -41,6 +41,7 @@ test('Settings shows current status and opens just the chosen section', async ({
     await expect(page.getByRole('heading', { name: heading, level: 2 })).toBeVisible();
     await expect(page.locator('.settings-list')).toHaveCount(0);
     if (section === 'teammates') {
+      await expect(page.locator('.team-avatar')).toHaveText(['JP', 'RC']);
       await expect(page.getByLabel('Username to sign in with')).toBeHidden();
       await page.getByText('Add with a starting password').click();
       await expect(page.getByLabel('Username to sign in with')).toBeVisible();

@@ -15,7 +15,7 @@ const widths = [
 ];
 const privacyLine = "Pages are saved as files in Factory's projects folder. When you hand a request to an agent, the request and the notebook text go to the AI service set in Settings.";
 const setupTitle = { name: 'Work on your own website', exact: true };
-const choiceTitle = { name: 'What would you like to work on?' };
+const choiceTitle = { name: 'Start here' };
 
 type Notebooks = { name: string; title: string }[];
 
@@ -71,25 +71,25 @@ async function open(page: Page, options: { repositories: string[]; folders?: str
 
 test('an operator with no projects or notebooks sees both choices as cards, and no setup block', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [] });
-  await expect(page.getByRole('heading', choiceTitle)).toBeVisible();
-  const notebooks = page.getByRole('link', { name: 'Write and organise with AI help (Notebooks)' });
-  const software = page.getByRole('link', { name: 'Change a software project' });
+  await expect(page.getByRole('region', choiceTitle)).toBeVisible();
+  const notebooks = page.getByRole('link', { name: 'New notebook' });
+  const software = page.getByRole('link', { name: 'Add a project' });
   await expect(notebooks).toHaveAttribute('href', '#notebooks/new');
   await expect(software).toHaveAttribute('href', '#add-project');
-  await expect(notebooks).toContainText('Plan, write and research. Hand pages to AI helpers.');
-  await expect(software).toContainText("Fix or change a website or app's code.");
+  await expect(notebooks.locator('svg')).toBeVisible();
+  await expect(software.locator('svg')).toBeVisible();
   for (const card of [notebooks, software]) {
     const box = await card.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
-  await expect(page.getByText('Start here', { exact: true })).toHaveCount(1);
+  await expect(page.getByRole('region', choiceTitle)).toHaveCount(1);
 });
 
-test('the two cards sit side by side at 1280 and stack full width at 390', async ({ page }) => {
+test('the two cards sit side by side at 1280 and 390', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [] });
-  const notebooks = page.getByRole('link', { name: 'Write and organise with AI help (Notebooks)' });
-  const software = page.getByRole('link', { name: 'Change a software project' });
+  const notebooks = page.getByRole('link', { name: 'New notebook' });
+  const software = page.getByRole('link', { name: 'Add a project' });
   await page.setViewportSize({ width: 1280, height: 900 });
   const wide = [await notebooks.boundingBox(), await software.boundingBox()];
   expect(Math.abs((wide[0]?.y ?? 0) - (wide[1]?.y ?? 1))).toBeLessThan(2);
@@ -97,13 +97,13 @@ test('the two cards sit side by side at 1280 and stack full width at 390', async
   await expect(page.locator('.phone-bar')).toBeVisible();
   await expectNoHorizontalScroll(page);
   const narrow = [await notebooks.boundingBox(), await software.boundingBox()];
-  expect(narrow[1]?.y ?? 0).toBeGreaterThan((narrow[0]?.y ?? 0) + (narrow[0]?.height ?? 0) - 1);
+  expect(narrow[1]?.y).toBe(narrow[0]?.y);
   expect(Math.abs((narrow[0]?.width ?? 0) - (narrow[1]?.width ?? 0))).toBeLessThan(2);
 });
 
 test('the notebook choice opens the New notebook form with templates', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [] });
-  await page.getByRole('link', { name: 'Write and organise with AI help (Notebooks)' }).click();
+  await page.getByRole('link', { name: 'New notebook' }).click();
   await expect(page.getByRole('heading', { name: 'Notebooks', exact: true, level: 1 })).toBeVisible();
   await expect(page).toHaveURL(/#notebooks\/new$/);
   await expect(page.getByRole('textbox', { name: /title/i })).toBeVisible();
@@ -113,7 +113,7 @@ test('the software project choice opens the add-project controls in Settings', a
   await open(page, { repositories: ['local'], notebooks: [] });
   // The add-project card is offered only when the link endpoint reports it available, so this test supplies that answer.
   await page.route(/\/ui\/api\/v1\/git\/projects(\/.*)?$/, (route: Route) => route.fulfill({ json: { available: true, projects: [] } }));
-  await page.getByRole('link', { name: 'Change a software project' }).click();
+  await page.getByRole('link', { name: 'Add a project' }).click();
   await expect(page).toHaveURL(/#add-project$/);
   await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeInViewport();
 });
@@ -123,7 +123,7 @@ test('an operator who only has notebooks sees them listed on Requests, with no s
   await open(page, { repositories: ['local', 'house-plan'], folders: ['house-plan'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }], hash: '#workbench' });
   const panel = page.getByRole('region', { name: 'Your notebooks' });
   await expect(panel.getByRole('link', { name: 'House renovation plan' })).toHaveAttribute('href', '#notebook/house-plan');
-  await expect(page.getByRole('heading', choiceTitle)).toHaveCount(0);
+  await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
 
@@ -136,7 +136,7 @@ test('a notebook and a non-notebook folder project show neither start panel nor 
   await open(page, { repositories: ['local', 'house-plan', 'site'], folders: ['house-plan', 'site'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] });
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Your notebooks' })).toHaveCount(0);
-  await expect(page.getByRole('heading', choiceTitle)).toHaveCount(0);
+  await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
 
@@ -144,27 +144,27 @@ test('an operator with a project sees neither start panel', async ({ page }) => 
   await open(page, { repositories: ['local', 'site'], notebooks: [{ name: 'house-plan', title: 'House renovation plan' }] });
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Your notebooks' })).toHaveCount(0);
-  await expect(page.getByRole('heading', choiceTitle)).toHaveCount(0);
+  await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
 
 test('an existing user with a projects-folder project sees neither start panel nor setup block, as before', async ({ page }) => {
   await open(page, { repositories: ['local', 'site'], folders: ['site'], notebooks: [] });
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', choiceTitle)).toHaveCount(0);
+  await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
 
 test('a teammate never sees the start choice or the setup block', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: [], role: 'submitter' });
-  await expect(page.getByRole('heading', choiceTitle)).toHaveCount(0);
+  await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Your notebooks' })).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toHaveCount(0);
 });
 
 test('when the notebook list cannot load, no choice is offered and the setup block shows as before', async ({ page }) => {
   await open(page, { repositories: ['local'], notebooks: null });
-  await expect(page.getByRole('heading', choiceTitle)).toHaveCount(0);
+  await expect(page.getByRole('region', choiceTitle)).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Your notebooks' })).toHaveCount(0);
   await expect(page.getByRole('region', setupTitle)).toBeVisible();
 });
@@ -190,7 +190,7 @@ async function captureStates(page: Page, scheme: 'light' | 'dark') {
   await open(page, state);
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });
-    await expect(page.getByRole('heading', choiceTitle)).toBeVisible();
+    await expect(page.getByRole('region', choiceTitle)).toBeVisible();
     await expectNoHorizontalScroll(page);
     await cropTop(page, page.locator('.start-choice'), `start-choice-${scheme}-${size.name}`, size.width);
   }
@@ -207,12 +207,12 @@ async function captureStates(page: Page, scheme: 'light' | 'dark') {
   }
 }
 
-// captureSoftwarePath saves the top of the page after "Change a software project" is chosen, at both widths.
+// captureSoftwarePath saves the top of the page after "Add a project" is chosen, at both widths.
 async function captureSoftwarePath(page: Page, scheme: 'light' | 'dark') {
   await page.emulateMedia({ colorScheme: scheme });
   await page.route(/\/ui\/api\/v1\/git\/projects(\/.*)?$/, (route: Route) => route.fulfill({ json: { available: true, projects: [] } }));
   await open(page, { repositories: ['local'], notebooks: [] });
-  await page.getByRole('link', { name: 'Change a software project' }).click();
+  await page.getByRole('link', { name: 'Add a project' }).click();
   await expect(page.getByRole('heading', { name: 'Add a project from a link', exact: true })).toBeInViewport();
   for (const size of widths) {
     await page.setViewportSize({ width: size.width, height: size.height });

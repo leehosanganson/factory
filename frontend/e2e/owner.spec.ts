@@ -241,14 +241,14 @@ test.describe('owner digest', () => {
     await page.route('**/ui/api/v1/digest**', (route) => route.fulfill({ json: thisWeek }));
     await signIn(page);
     await visitPage(page, 'This week');
-    await expect(page.getByRole('heading', { name: 'What got done this week' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Weekly summary' })).toBeVisible();
   }
 
   test('grouping by owner is off by default and puts "No owner" last', async ({ page }) => {
     await openDigest(page);
-    await expect(page.getByLabel('Group by owner')).not.toBeChecked();
+    await expect(page.getByLabel('Group by owner')).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.digest-group h2').first()).toHaveText('Finished 1');
-    await page.getByLabel('Group by owner').check();
+    await page.getByLabel('Group by owner').click();
     await expect(page.locator('.digest-group h2')).toHaveText(['Alice Ray 1', 'Bob Lee 1', 'No owner 1']);
     await expect(page.locator('.digest-group').filter({ hasText: 'Bob Lee' }).getByText('Ship the login page')).toBeVisible();
     await shoot(page, 'digest-grouped-owner-desktop.png');
@@ -270,11 +270,11 @@ test.describe('owner digest', () => {
   test('grouped digest fits a phone without horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDigest(page);
-    await page.getByLabel('Group by owner').check();
+    await page.getByLabel('Group by owner').click();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
     await expect(page.getByLabel('Group by owner')).toBeVisible();
-    expect((await page.locator('.digest-group-toggle').boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect((await page.getByRole('button', { name: 'Group by owner' }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await shoot(page, 'digest-grouped-owner-phone.png');
   });
 });

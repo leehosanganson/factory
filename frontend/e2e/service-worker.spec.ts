@@ -33,9 +33,12 @@ test('the service worker shows a pushed notification', async ({ page, context })
     if (!registration.active && pending) await new Promise<void>((resolve) => { pending.addEventListener('statechange', () => { if (pending.state === 'activated') resolve(); }); });
   });
   const registrationId = await registered;
-  await client.send('ServiceWorker.deliverPushMessage', { origin: new URL(fixture.url).origin, registrationId, data: JSON.stringify({ title: '"Fix the opening hours" is finished', body: 'Check the result before you use it.', url: '/ui/', tag: 'thread-1' }) });
-  await expect.poll(() => page.evaluate(async () => {
-    const registration = await navigator.serviceWorker.getRegistration('/ui/');
-    return (await registration?.getNotifications() ?? []).map((note) => `${note.title} | ${note.body} | ${note.tag}`);
-  })).toEqual(['"Fix the opening hours" is finished | Check the result before you use it. | thread-1']);
+  // A push can be dropped while the worker is still starting, so it is sent again until it shows; the shared tag keeps one notification.
+  await expect(async () => {
+    await client.send('ServiceWorker.deliverPushMessage', { origin: new URL(fixture.url).origin, registrationId, data: JSON.stringify({ title: '"Fix the opening hours" is finished', body: 'Check the result before you use it.', url: '/ui/', tag: 'thread-1' }) });
+    await expect.poll(() => page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration('/ui/');
+      return (await registration?.getNotifications() ?? []).map((note) => `${note.title} | ${note.body} | ${note.tag}`);
+    }), { timeout: 2_000 }).toEqual(['"Fix the opening hours" is finished | Check the result before you use it. | thread-1']);
+  }).toPass({ timeout: 15_000 });
 });
