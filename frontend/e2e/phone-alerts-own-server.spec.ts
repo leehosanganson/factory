@@ -244,9 +244,12 @@ test('after setup, Send a test is the filled primary button and the others are s
   await expect(primary).not.toHaveClass(/secondary/);
   await expect(change).toHaveClass(/secondary/);
   await expect(off).toHaveClass(/secondary/);
-  const fills = await card.locator('.phone-alerts-links button').evaluateAll((buttons) => buttons.map((b) => getComputedStyle(b).backgroundColor));
-  expect(fills[0]).not.toBe(fills[1]);
-  expect(fills[1]).toBe(fills[2]);
+  // Read the fills until any colour transition settles, so a mid-fade frame does not fail the check.
+  await expect(async () => {
+    const fills = await card.locator('.phone-alerts-links button').evaluateAll((buttons) => buttons.map((b) => getComputedStyle(b).backgroundColor));
+    expect(fills[0]).not.toBe(fills[1]);
+    expect(fills[1]).toBe(fills[2]);
+  }).toPass({ timeout: 5_000 });
   // The buttons come before the privacy note, so the next step is not pushed down by the warning.
   const buttonsBox = await card.locator('.phone-alerts-links').boundingBox();
   const privacyBox = await card.locator('p.phone-alerts-privacy').boundingBox();

@@ -41,7 +41,7 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
 }
 
 test('the operator sees the check choice on an unchecked result and saves a preset', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Ready to review, not checked' });
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Unchecked' });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
   const open = page.getByRole('button', { name: checkButton, exact: true });
   await expect(open).toBeVisible();

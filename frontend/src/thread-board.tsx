@@ -1,4 +1,4 @@
-import { ThreadCard, threadLane, type Thread } from './thread-card';
+import { ThreadCard, threadLane, type SelectCard, type Thread } from './thread-card';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
@@ -32,11 +32,11 @@ function matchesOwnerFilter(thread: Thread, filter: string) {
 const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
 const attentionRank = (thread: Thread) => answerPending(thread) ? 0 : thread.outcome === 'failed' ? 2 : 1;
 export const submittedLanes = [
-  { id: 'attention', title: 'Needs you' },
-  { id: 'work', title: 'In progress' },
-  { id: 'finished', title: 'Ready to review' },
-  { id: 'done', title: 'Done' },
-  { id: 'unknown', title: 'Other' },
+  { id: 'attention', icon: 'question', title: 'Needs you' },
+  { id: 'work', icon: 'progress', title: 'In progress' },
+  { id: 'finished', icon: 'eye', title: 'Ready to review' },
+  { id: 'done', icon: 'checkCircle', title: 'Done' },
+  { id: 'unknown', icon: 'clock', title: 'Other' },
 ] as const;
 
 export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
@@ -44,7 +44,7 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
   emptyState?: ReactNode;
   onRefresh: () => void;
   selectedID?: string;
-  onSelect: (id: string) => void;
+  onSelect: SelectCard;
   onQueue: (request: ThreadRequest, key: string, goalID?: string) => Promise<void>;
   // onAskCheck sends the request page's check follow-up for a finished card; it rejects with a message to show on the card.
   onAskCheck?: (id: string) => Promise<void>;
@@ -169,14 +169,13 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
 
   const draftsTray = scope === 'mine' && drafts.length > 0 && <details className="drafts-tray" open={trayOpen}>
-    <summary onClick={event => {
+    <summary title="Kept in this tab until you send, discard or sign out." onClick={event => {
       // Persist before a reload can interrupt the browser's deferred toggle event.
       event.preventDefault();
       saveTrayOpen(!trayOpen);
       setTrayOpen(!trayOpen);
     }}>Drafts ({drafts.length})</summary>
     <section aria-label="Drafts">
-      <p className="muted">Kept in this tab until you send, discard or sign out.</p>
       <div className="ticket-stack">
       {drafts.map((draft) => {
         const reason = blocked(draft);
@@ -188,7 +187,7 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
           event.dataTransfer.setData('application/x-factory-draft', draft.key);
           setDragging(draft.key);
         }} onDragEnd={endDrag}>
-        <div className="ticket-label"><span>Draft, not sent yet</span><span className="drag-grip" aria-hidden="true"/></div>
+        <div className="ticket-label"><span className="ticket-state" role="img" aria-label="Draft, not sent yet" title="Draft, not sent yet"><Icon name="edit"/></span><span className="drag-grip" aria-hidden="true"/></div>
         {editing === draft.key ? <form className="draft-form" onSubmit={(event) => {
           event.preventDefault();
           if (!editTask.trim() || !editRepository.trim()) return;
@@ -234,7 +233,20 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
     </section>
   </details>;
   const visible = threads.filter(thread => matchesThreadQuery(thread, query) && matchesOwnerFilter(thread, ownerFilter) && matchesDueFilter(thread.due_date, thread.status === 'done', dueFilter));
-  const statusLanes = submittedLanes.map(({ id, title }) => {
+  const showProject = new Set(threads.map(thread => thread.project).filter(Boolean)).size > 1;
+  const firstAnswer = awaitingAnswer[0]?.id;
+  const [visibleAnswer, setVisibleAnswer] = useState<string>();
+  useEffect(() => {
+    const button = firstAnswer && ticketButtons.current.get(firstAnswer);
+    if (!button || button !== document.querySelector('[data-lane="attention"] .ticket-open')) {
+      setVisibleAnswer(undefined);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => setVisibleAnswer(entry.isIntersecting ? firstAnswer : undefined));
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [firstAnswer, threads, query, ownerFilter, dueFilter, sortOrder]);
+  const statusLanes = submittedLanes.map(({ id, title, icon }) => {
     const rows = visible.filter(thread => threadLane(thread) === id).sort((a, b) => {
       const priority = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
       return priority || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0);
@@ -242,7 +254,7 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
     if (id === 'unknown' && !rows.length) return null;
     return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
       <div className="lane-heading">
-        <h2 id={`lane-${id}`}>{title}</h2><span className="lane-count">{rows.length}</span>
+        <Icon name={icon}/><h2 id={`lane-${id}`}>{title}</h2><span className="lane-count">{rows.length}</span>
       </div>
       {id === 'work' && draftsTray && (!rows.length || dragging) && <div role="region" aria-label="In progress drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {
@@ -260,8 +272,9 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
       <div className="ticket-stack">
         {rows.length ? rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
           registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && askCheck} asking={asking} error={askErrors[thread.id]}
-          agentLabel={threadAgentLabel(agents, thread)}/>) : <p className="lane-empty">No requests here.</p>}
+          showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)}/>) : <p className="lane-empty">No requests here.</p>}
       </div>
+      {id === 'attention' && draftsTray}
     </section>;
   });
   // activeFilters counts the filter and sort choices that differ from their defaults, for the folded summary on a phone.
@@ -273,6 +286,9 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
         <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
         <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone<span className={phone ? 'visually-hidden' : undefined}> on this project</span></button>
       </div>}
+      {firstAnswer && firstAnswer !== visibleAnswer && <IconButton className="answer-jump" icon="question"
+        label={awaitingAnswer.length + (awaitingAnswer.length === 1 ? ' request needs' : ' requests need') + ' your answer'}
+        onClick={() => onSelect(firstAnswer, 'answer')}>{awaitingAnswer.length}</IconButton>}
       <RequestComposer repositories={repositories} agents={agents} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create}/>
       {phone && <>
         <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
@@ -290,9 +306,8 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
         </div>
       </section>
     </div>
-      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{awaitingAnswer.length > 0 && <button type="button" className="answer-jump" onClick={() => onSelect(awaitingAnswer[0].id)}>{awaitingAnswer.length} {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} your answer<span className="answer-jump-mark" aria-hidden="true">›</span></button>}{noMatches &&<p role="status">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
+      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{noMatches &&<p role="status">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
     {draftsTray && queueBlocked && queueSetup}
-    {draftsTray}
     <div className="ticket-board">
       {emptyState && !draftsTray ? emptyState : statusLanes}
     </div>

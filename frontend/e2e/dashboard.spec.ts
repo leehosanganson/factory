@@ -93,8 +93,10 @@ test('setup that cannot sign in says so on the Sign in page and clears after sig
 test('blocked submissions explain setup and preserve input', async ({ page }) => {
   const fixture = await runtime();
   await page.route('**/ui/session', async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), execution_ready: false } });
+    let response, body;
+    try { response = await route.fetch(); body = await response.json(); }
+    catch { return; } // The page closed or navigated while this read was in flight, so nothing waits for it.
+    await route.fulfill({ response, json: { ...body, execution_ready: false } });
   });
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.token);
@@ -757,14 +759,14 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', /.+/);
   const threadID = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
   expect(threadID).toBeTruthy();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   const followUp = page.getByLabel('Follow-up task', { exact: true });
   await followUp.fill('Keep this follow-up text');
   await followUp.press('Escape');
   await expect(followUp).toHaveValue('Keep this follow-up text');
   await page.reload();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toHaveValue('Keep this follow-up text');
 
   await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
@@ -773,7 +775,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await expect(followUp).toHaveValue('');
   await page.reload();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toBeVisible();
   await expect(followUp).toHaveValue('');
 });
@@ -939,6 +941,8 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     const controls = peek.getByRole('button', { name: 'Send back', exact: true });
     await expect(controls).toBeVisible();
     const complete = peek.getByRole('button', { name: 'Close request' });
+    await peek.getByLabel('More actions', { exact: true }).click();
+    page.once('dialog', dialog => dialog.accept());
     await complete.click();
     const completion = await completionRequest.request;
     await selection.press('Enter');

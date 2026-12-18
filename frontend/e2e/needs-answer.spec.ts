@@ -112,20 +112,19 @@ for (const [label, viewport] of viewports) {
   test.describe(label, () => {
     test.use({ viewport });
 
-    test('a question sits first in Needs you with a blue badge, and a jump line selects it', async ({ page }) => {
+    test('a question sits first in Needs you with an amber badge and a jump chip only when filtered away', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openBoard(page, freshThreads(), seen);
       const attention = page.locator('[data-lane="attention"]');
       await expect(attention.locator('.ticket').first().locator('[data-thread-id]')).toHaveAttribute('data-thread-id', 'ask-thread');
       const badge = attention.locator('[data-thread-id="ask-thread"]').locator('xpath=..').locator('.ticket-state');
-      await expect(badge).toHaveText('Needs your answer');
-      await expect(badge).toHaveCSS('color', primaryBlue);
+      await expect(badge).toHaveText('Answer');
+      await expect(badge).toHaveCSS('color', 'rgb(144, 86, 8)');
       await expect(attention.getByRole('heading')).toHaveText('Needs you');
       await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Stopping' })).toHaveCSS('color', primaryBlue);
       await expect(page.locator('[data-lane="answer"]')).toHaveCount(0);
       const jump = page.getByRole('button', { name: '1 request needs your answer', exact: true });
-      await expect(jump).toBeVisible();
-      if (label === 'phone') expect((await jump.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      await expect(jump).toHaveCount(0);
       await captureBoard(page, label, 'board');
       if (label === 'desktop') {
         const oneLine = 30;
@@ -137,6 +136,10 @@ for (const [label, viewport] of viewports) {
         expect((await when.evaluate((el) => el.getClientRects().length))).toBe(1);
       }
       await noSideScroll(page, viewport.width);
+      if (label === 'phone') await page.getByRole('button', { name: 'Filter and sort' }).click();
+      await page.getByLabel('Search requests').fill('Running');
+      await expect(jump).toBeVisible();
+      expect((await jump.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       await jump.click();
       await expect(page.getByRole('heading', { level: 2, name: 'Parser request' })).toBeVisible();
     });
@@ -145,11 +148,11 @@ for (const [label, viewport] of viewports) {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'ask-thread', 'Parser request');
       const decision = page.locator('.decision-block');
-      await expect(decision.locator('.outcome-sentence')).toHaveText('Waiting for your answer.');
+      await expect(decision.locator('.outcome-sentence')).toHaveCount(0);
       await expect(decision.getByLabel('Your answer')).toBeVisible();
       await expect(decision.getByRole('button', { name: 'Answer', exact: true })).toBeDisabled();
-      await expect(page.locator('.submitted-specification .specification-text')).toBeVisible();
-      await expect(page.getByText('The agent asked you:')).toBeVisible();
+      await expect(page.locator('.submitted-specification .specification-text')).toBeHidden();
+      await expect(page.getByRole('heading', { name: /asks$/ })).toBeVisible();
       await expect(page.getByText(question, { exact: true })).toBeVisible();
       await expect(page.locator('.thread-result p.status', { hasText: 'Needs you' })).toBeVisible();
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
@@ -173,7 +176,7 @@ for (const [label, viewport] of viewports) {
       await page.getByText('Earlier attempts', { exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Answer sent', exact: true })).toBeVisible();
       await expect(page.getByText('You answered: Switch to the new grammar.')).toBeVisible();
-      await expect(page.getByText('The agent asked you:')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: /asks$/ })).toHaveCount(0);
       await expect(page.locator('.thread-result p.status', { hasText: 'Needs you' })).toHaveCount(0);
       await capture(page, label, 'answer-sent');
     });
@@ -281,7 +284,7 @@ for (const [label, viewport] of viewports) {
       await openRequest(page, freshThreads(), seen, 'queued-thread', 'Queued request');
       await expect(page.locator('.thread-result p.status')).toHaveText('In progress');
       const queuedCard = page.locator('article', { has: page.locator('[data-thread-id="queued-thread"]') }).locator('.ticket-state');
-      await expect(queuedCard).toHaveText('Waiting to start');
+      await expect(queuedCard).toHaveText('Queued');
       await expect(queuedCard).toHaveCSS('color', waitingBlue);
       await expect(page.locator('.thread-result p.status')).toHaveCSS('color', waitingBlue);
       await expect(page.locator('[role="status"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
