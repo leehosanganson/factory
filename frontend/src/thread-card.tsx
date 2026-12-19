@@ -4,6 +4,7 @@ import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { Icon, IconButton, IconLink } from './icons';
 import { DueLine } from './thread-due-date';
 import { requestStatus, StatusChip } from './status';
+import { UndoChip } from './actions';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 export type Thread = { id: string; title?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; agent?: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
@@ -113,7 +114,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
-      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools')) return;
+      if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip')) return;
       start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
       const button = event.currentTarget.querySelector('button')!;
       try { button.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
@@ -151,6 +152,8 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
         {owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
+      {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
+      <UndoChip target={`thread:${thread.id}`}/>
       <time className="ticket-when" dateTime={thread.updated_at} title={updated.toLocaleString()}>{updatedAgo(updated)}</time>
     </div>
     {(showProject && thread.project || thread.due_date) && <div className="ticket-people">

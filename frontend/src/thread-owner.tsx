@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './icons';
 import type { FormEvent } from 'react';
-import { announce } from './announcer';
+import { runAction } from './actions';
 
 // Person is one enabled submitter or operator a request can be assigned to.
 export type Person = { id: string; name: string };
@@ -33,6 +33,25 @@ export function ownerLabel(fields: OwnerFields) {
   return fields.owner_mine ? `${fields.owner_name || fields.owner} (you)` : fields.owner_name || fields.owner;
 }
 
+// writeOwner saves a request's owner ('' for none) and shows the saved owner. A refusal throws with the reason to show.
+async function writeOwner(threadID: string, owner: string, csrf: string, changed: (fields: OwnerFields) => void) {
+  let response: Response;
+  try {
+    response = await fetch(`/ui/api/v1/threads/${encodeURIComponent(threadID)}/owner`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify({ owner }),
+    });
+  } catch {
+    throw new Error('The owner was not saved. Check your connection, then try again.');
+  }
+  if (!response.ok) throw new Error('The owner was not saved. Try again.');
+  const saved = await response.json() as OwnerFields;
+  changed({ owner: saved.owner, owner_name: saved.owner_name, owner_mine: saved.owner_mine });
+}
+
 // ThreadOwnerControl shows a request's owner. Its submitter, the owner or an operator may change it; everyone else sees the label only.
 // showLabel false leaves out the "Owner:" line, for a page that already shows it in a summary line.
 export function ThreadOwnerControl({ threadID, fields, people, canChange, csrf, changed, showLabel = true }: {
@@ -47,49 +66,37 @@ export function ThreadOwnerControl({ threadID, fields, people, canChange, csrf, 
   const current = fields.owner ?? '';
   const [choice, setChoice] = useState(current);
   const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState('');
+  // saved hides the reason to turn Save on just after a save, until the selection changes.
+  const [saved, setSaved] = useState(false);
   const unchanged = choice === current;
-  // The reason to turn Save on is hidden while a status such as "Owner saved." shows, until the selection changes.
-  const showReason = unchanged && !pending && !notice;
+  const showReason = unchanged && !pending && !saved;
   useEffect(() => { setChoice(current); }, [current]);
-  useEffect(() => { setNotice(''); }, [threadID]);
+  useEffect(() => { setSaved(false); }, [threadID]);
   const label = ownerLabel(fields);
-  if (!canChange) {
-    // The notice stays visible after a save hands the request to someone else and the picker goes away.
-    return <>{showLabel && <p className="thread-owner">Owner: {label}</p>}{notice && <p className="muted" data-message="note">{notice}</p>}</>;
-  }
+  if (!canChange) return showLabel ? <p className="thread-owner">Owner: {label}</p> : null;
   // A choice that is no longer among the people, such as a disabled owner, is still offered so the current value shows.
   const options = people.some((person) => person.id === current) || !current ? people : [...people, { id: current, name: fields.owner_name || current }];
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending) return;
     setPending(true);
-    setNotice('');
-    try {
-      const response = await fetch(`/ui/api/v1/threads/${encodeURIComponent(threadID)}/owner`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        credentials: 'same-origin',
-        cache: 'no-store',
-        body: JSON.stringify({ owner: choice }),
-      });
-      if (!response.ok) throw new Error(String(response.status));
-      const saved = await response.json() as OwnerFields;
-      changed({ owner: saved.owner, owner_name: saved.owner_name, owner_mine: saved.owner_mine });
-      setNotice('Owner saved.');
-      announce('Owner saved.');
-    } catch {
-      setNotice('The owner was not saved. Try again.');
-      announce('The owner was not saved. Try again.', 'assertive');
-    } finally {
-      setPending(false);
-    }
+    setSaved(false);
+    const previous = current;
+    const outcome = await runAction({
+      label: 'Owner saved.',
+      run: () => writeOwner(threadID, choice, csrf, changed),
+      // Undo writes the previous owner back, even after the sheet has closed.
+      undo: () => writeOwner(threadID, previous, csrf, changed),
+      target: `thread:${threadID}`,
+    });
+    setPending(false);
+    if (outcome.ok) setSaved(true);
   }
   return (
     <form className="thread-owner thread-owner-form" onSubmit={save} aria-label="Request owner">
       {showLabel && <p>Owner: {label}</p>}
       <label htmlFor="thread-owner-select">Change owner</label>
-      <select id="thread-owner-select" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setNotice(''); }}>
+      <select id="thread-owner-select" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setSaved(false); }}>
         <option value="">No owner</option>
         {options.map((person) => <option key={person.id} value={person.id}>{person.name || person.id}</option>)}
       </select>
@@ -97,7 +104,6 @@ export function ThreadOwnerControl({ threadID, fields, people, canChange, csrf, 
         <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-owner-save-reason' : undefined}><Icon name="save" />{pending ? 'Saving…' : 'Save owner'}</button>
         {showReason && <span className="muted disabled-reason" id="thread-owner-save-reason">Pick a different owner to turn on Save.</span>}
       </div>
-      {notice && <p className="muted" data-message="note">{notice}</p>}
     </form>
   );
 }

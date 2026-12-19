@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
+import { notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { Page, PageNotices } from './page';
 import { threadLabel, type CardAction, type Thread } from './thread-card';
@@ -292,14 +293,18 @@ function App() {
   const [notice, setNoticeText] = useState('');
   const [setupNotice, setSetupNotice] = useState(() => setupOutcome().signedIn ? setupOutcome().message : '');
   const [loginHint, setLoginHint] = useState(() => setupOutcome().signedIn ? '' : setupOutcome().message);
-  const [noticeTone, setNoticeTone] = useState<'error' | 'success'>('success');
   // A message belongs to the page that produced it, so leaving the page clears it.
   const shownRoute = useRef(route);
   useEffect(() => {
     if (shownRoute.current !== route) { shownRoute.current = route; setNoticeText(''); setSetupNotice(''); }
   }, [route]);
-  // A notice is the result of the person's own action, so it is announced each time it is set, even with the same words.
-  const setNotice = useCallback((message: string, tone: 'error' | 'success' = 'error') => { setNoticeText(message); setNoticeTone(tone); announce(message, tone === 'error' ? 'assertive' : 'polite'); }, []);
+  // The inline notice holds a failure to read the page's data, announced each time it is set, even with the same words.
+  // The result of the person's own action goes to the action toast instead, as one message.
+  const setNotice = useCallback((message: string, tone: 'error' | 'success' = 'error') => {
+    if (tone === 'success') { if (message) notify(message); return; }
+    setNoticeText(message);
+    announce(message, 'assertive');
+  }, []);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState('');
   const [recoveryRefresh, setRecoveryRefresh] = useState(0);
@@ -377,26 +382,6 @@ function App() {
   const jobRefreshGeneration = useRef(0);
   const scheduleRefreshGeneration = useRef(0);
   const alerts = useDoneAlerts(threads, selectThread, session.csrf ?? '');
-  // "Sent: …" and "Follow-up sent." describe the moment of sending; drop them once that
-  // request has moved on and left Work. `since` is the request's update time when the notice
-  // appeared, so a request still showing its old finished state does not clear it at once.
-  const sentNotice = useRef<{ id: string; text: string; since?: string; working: boolean } | null>(null);
-  const noteSent = (id: string, text: string) => {
-    setNotice(text, 'success');
-    sentNotice.current = { id, text, since: threads.find((item) => item.id === id)?.updated_at, working: false };
-  };
-  // Runs after every render on purpose: it only reads refs and the latest threads, and its guarded update cannot loop.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const sent = sentNotice.current;
-    const row = sent && threads.find((item) => item.id === sent.id);
-    if (!sent || !row) return;
-    if (row.status === 'in_progress') { sent.working = true; return; }
-    if (!sent.working && row.updated_at === sent.since) return;
-    sentNotice.current = null;
-    setNoticeText((text) => text === sent.text ? '' : text);
-  });
-
   const refreshJobs = useCallback(async () => {
     const generation = ++jobRefreshGeneration.current;
     setLoading('Refreshing…');
@@ -660,17 +645,16 @@ function App() {
     if (!admissionAttempt.current || admissionAttempt.current.fingerprint !== fingerprint) admissionAttempt.current = { fingerprint, key: idempotency() };
     const key = admissionAttempt.current.key;
     try {
-      const response = await api<{ job: Job }>('/v1/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, session.csrf);
-      if (!mounted.current || admissionAttempt.current?.key !== key) return;
-      admissionAttempt.current = null; formElement.reset(); setNotice('Request sent.', 'success'); await refreshJobs(); await inspect(response.job.id);
-    } catch (error) {
+      const outcome = await runAction({ label: 'Request sent.', run: () => api<{ job: Job }>('/v1/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, session.csrf) });
       // A not_ready answer may mean AI model setup is not finished after all, so readiness is re-read and the reason shows if so.
-      if ((error as ApiError).code === 'not_ready') void refreshReadiness();
-      if (mounted.current) setNotice((error as Error).message);
+      if (!outcome.ok) { if ((outcome.error as ApiError).code === 'not_ready') void refreshReadiness(); return; }
+      if (!mounted.current || admissionAttempt.current?.key !== key) return;
+      admissionAttempt.current = null; formElement.reset(); await refreshJobs(); await inspect(outcome.value.job.id);
     }
     finally { if (mounted.current) setAdmissionPending(false); }
   }
-  async function queueDraft(request: ThreadRequest, key: string, goalID?: string) {
+  // The first request's page says it was sent in place, so that send leaves no toast (sentShown).
+  async function queueDraft(request: ThreadRequest, key: string, goalID?: string, sentShown = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread; job: Job }>('/v1/threads', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(request),
@@ -685,9 +669,9 @@ function App() {
         attached = false;
       }
     }
-    noteSent(result.thread.id, `Sent: ${shorten(request.task)}`);
-    // The failure notice is set after the success notice so it is not overwritten.
-    if (!attached && mounted.current) setNotice('Your request was sent, but it could not be added to the goal. Try again from the request page.', 'error');
+    // One message says how the send went, including a goal that could not be attached.
+    if (attached) { if (!sentShown) notify(`Sent: ${shorten(request.task)}`); }
+    else notify('Your request was sent, but it could not be added to the goal. Try again from the request page.', 'error');
     selectThread(result.thread.id);
     void refreshThreads('quiet');
     return result.thread.id;
@@ -870,38 +854,47 @@ function App() {
     if (!thread || activeThreadID.current !== thread.id || thread.completed_at || threadPending) return false;
     const fingerprint = JSON.stringify(input);
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
-    const id = thread.id; setThreadPending(true);
+    const id = thread.id; const key = appendAttempt.current.key; setThreadPending(true);
     try {
-      const result = await postFollowup(id, fingerprint, appendAttempt.current.key);
+      const outcome = await runAction({
+        label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent. It appears below.'),
+        run: async () => {
+          try { return await postFollowup(id, fingerprint, key); }
+          catch (error) {
+            if ((error as ApiError).code !== 'thread_closed') throw error;
+            if (activeThreadID.current === id && mounted.current) await inspectThread(id);
+            throw new Error('This request is already completed. Its current state has been refreshed.', { cause: error });
+          }
+        },
+      });
+      if (!outcome.ok) return false;
       // Sent text is cleared even if the person has moved to another Thread meanwhile.
       if (formElement) saveFollowup(id, '');
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;
         appendAttempt.current = null;
         formElement?.reset();
-        noteSent(id, notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent. It appears below.'));
         await inspectThread(id);
         void refreshThreads('quiet');
       }
       return true;
-    } catch (error) {
-      if (activeThreadID.current === id && mounted.current) {
-        if ((error as ApiError).code === 'thread_closed') { await inspectThread(id); setNotice('This request is already completed. Its current state has been refreshed.'); }
-        else setNotice((error as Error).message);
-      }
-      return false;
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
   async function completeThread() {
     if (!thread || thread.completed_at || threadPending) return; const id = thread.id; setThreadPending(true);
     try {
-      await api(`/v1/threads/${encodeURIComponent(id)}/complete`, { method: 'POST' }, session.csrf);
-      if (activeThreadID.current === id && mounted.current) { threadMutationGeneration.current++; setNotice('Request marked complete.', 'success'); await inspectThread(id); }
-    } catch (error) {
-      if (activeThreadID.current === id && mounted.current) {
-        if ((error as ApiError).code === 'thread_closed') { await inspectThread(id); setNotice('This request is already completed. Its current state has been refreshed.'); }
-        else setNotice((error as Error).message);
-      }
+      const outcome = await runAction({
+        label: 'Request marked complete.',
+        run: async () => {
+          try { await api(`/v1/threads/${encodeURIComponent(id)}/complete`, { method: 'POST' }, session.csrf); }
+          catch (error) {
+            if ((error as ApiError).code !== 'thread_closed') throw error;
+            if (activeThreadID.current === id && mounted.current) await inspectThread(id);
+            throw new Error('This request is already completed. Its current state has been refreshed.', { cause: error });
+          }
+        },
+      });
+      if (outcome.ok && activeThreadID.current === id && mounted.current) { threadMutationGeneration.current++; await inspectThread(id); }
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
   // repeatOnSchedule opens Tasks and schedules with the schedule form filled in from a finished request.
@@ -919,10 +912,14 @@ function App() {
     scheduleKey.current = key;
     setSchedulePending(true);
     try {
-      const response = await api<{ schedule: { id: string }; replayed?: boolean }>('/v1/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, session.csrf);
-      if (!mounted.current || scheduleAttempt.current?.key !== key) return;
-      formElement.reset(); setSchedulePrefill(null); setScheduleFormKey((value) => value + 1); scheduleAttempt.current = null; scheduleKey.current = ''; setSchedulePending(false); setNotice(response.replayed ? `Schedule was already created. It runs ${describeCron(input.cron).replace(/^./, (first) => first.toLowerCase())}.` : `Schedule created. It runs ${describeCron(input.cron).replace(/^./, (first) => first.toLowerCase())}.`, 'success'); await refreshSchedules();
-    } catch (error) { if (mounted.current && scheduleAttempt.current?.key === key) setNotice((error as Error).message); }
+      const runs = describeCron(input.cron).replace(/^./, (first) => first.toLowerCase());
+      const outcome = await runAction({
+        label: (response) => response.replayed ? `Schedule was already created. It runs ${runs}.` : `Schedule created. It runs ${runs}.`,
+        run: () => api<{ schedule: { id: string }; replayed?: boolean }>('/v1/schedules', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: fingerprint }, session.csrf),
+      });
+      if (!outcome.ok || !mounted.current || scheduleAttempt.current?.key !== key) return;
+      formElement.reset(); setSchedulePrefill(null); setScheduleFormKey((value) => value + 1); scheduleAttempt.current = null; scheduleKey.current = ''; setSchedulePending(false); await refreshSchedules();
+    }
     finally { if (mounted.current && scheduleKey.current === key) setSchedulePending(false); }
   }
 
@@ -935,7 +932,7 @@ function App() {
   const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && 'extended' in threadPagination
     && threads.length === 0 && (session.repositories ?? []).includes(practiceProject)
     ? <FirstRequestOffer onSend={async (task, key) => {
-      setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key) ?? '');
+      setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key, undefined, true) ?? '');
     }}/> : null;
   const readiness = session.execution_ready === false ? <SetupSummary needs={['an AI model']} /> : null;
   useAnnounce(!sessionLoaded && 'Opening Factory', 'polite', 1000);
@@ -1057,9 +1054,12 @@ function App() {
         <main>
           {/* A page's setup result sits in its message slot; the screens without the shared layout show it above them. */}
           {!pageLayout && setupMessage}
+          {/* Screens without the page layout show the action toast here; a page's own message slot takes it first. */}
+          <div className="page-messages frame-messages"><ToastSlot rank={0} /></div>
           <PageNotices.Provider value={setupMessage}>{content}</PageNotices.Provider>
         </main>
         <ConfirmHost />
+        <UndoShortcut />
       </div>
     </ProjectSourceContext.Provider>
     </FolderProjectsContext.Provider>
@@ -1078,7 +1078,7 @@ function App() {
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
     <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>
-      {notice && <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>{notice}</div>}
+      {notice && <div className="notice error" data-message="error">{notice}</div>}
       {thread?.id === requestID ? <RequestReview
         key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
         threadHeading={threadHeading} session={session} people={people} firstRequestID={firstRequestID}
@@ -1101,7 +1101,7 @@ function App() {
     <ThreadBoard
       count={`${boardThreads.length} ${boardThreads.length === 1 ? 'request' : 'requests'}`}
       subtitle={!firstRun && factoryPromise}
-      messages={!requestID && <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>{notice}</div>}
+      messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
       intro={session.role === 'operator' && <div className="setup-home">
         <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])} checking={session.execution_ready === undefined}/>
         {firstRun && firstRequest}
@@ -1230,9 +1230,7 @@ function App() {
       }} />}
       messages={<>
         {readiness}
-        <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>
-          {notice}
-        </div>
+        {notice && <div className="notice error" data-message="error">{notice}</div>}
       </>}>
       <div className="layout">
         <section className="panel admission" aria-labelledby="admit-title">

@@ -1,0 +1,264 @@
+import { useEffect, useId, useSyncExternalStore } from 'react';
+import { announce } from './announcer';
+import { Icon } from './icons';
+import { useShortcut } from './layer';
+
+// Every change a person makes goes through runAction, so each one leaves exactly one message: a toast in the
+// current page's message slot with the result in a few words and, for a change that can be taken back, Undo.
+// The toast stays 10 seconds (paused while it is hovered or the person has moved focus to its Undo). After it
+// ends, the card or line the change was made on shows a small Undo chip until the next action on it, a reload,
+// or 10 minutes. Z undoes the latest change that can still be undone. Toasts sit in the page flow, never over cards or controls.
+export const toastTime = 10_000;
+export const chipTime = 10 * 60_000;
+
+type UndoRecord = { label: string; undo: () => Promise<unknown>; target?: string; scope?: string; at: number; done: boolean };
+type Toast = { id: number; text: string; tone: 'note' | 'error'; record?: UndoRecord; scope?: string };
+
+let toast: Toast | null = null;
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let toastLeft = toastTime;
+let toastStarted = 0;
+let toastPaused = false;
+let nextID = 1;
+const chips = new Map<string, { record: UndoRecord; timer: ReturnType<typeof setTimeout> }>();
+let latest: UndoRecord | null = null;
+
+// Slots are the places a toast can show: the frame's fallback, a page's message slot, a modal sheet's, or a
+// review's own. The toast shows in the highest ranked slot mounted, the latest one on a tie; a scoped slot
+// shows only the toasts of its own scope.
+type Slot = { key: string; rank: number; scope?: string; order: number };
+let slots: Slot[] = [];
+let slotOrder = 0;
+
+let version = 0;
+const listeners = new Set<() => void>();
+function changed() {
+  version++;
+  for (const listener of listeners) listener();
+}
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+const useVersion = () => useSyncExternalStore(subscribe, () => version);
+
+function sentence(text: string) {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+function dropChip(target: string) {
+  const chip = chips.get(target);
+  if (!chip) return;
+  clearTimeout(chip.timer);
+  chips.delete(target);
+}
+
+function placeChip(record: UndoRecord) {
+  if (!record.target || record.done) return;
+  const left = record.at + chipTime - Date.now();
+  if (left <= 0) return;
+  dropChip(record.target);
+  const target = record.target;
+  chips.set(target, { record, timer: setTimeout(() => { if (chips.get(target)?.record === record) { chips.delete(target); changed(); } }, left) });
+}
+
+// endToast removes the toast; a change it offered to undo leaves its chip on the card or line.
+function endToast() {
+  clearTimeout(toastTimer);
+  const ended = toast;
+  toast = null;
+  if (ended?.record) placeChip(ended.record);
+  changed();
+}
+
+function startTimer() {
+  clearTimeout(toastTimer);
+  toastStarted = Date.now();
+  toastTimer = setTimeout(endToast, toastLeft);
+}
+
+function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope?: string) {
+  if (toast?.record && toast.record !== record) placeChip(toast.record);
+  toast = { id: nextID++, text, tone, record, scope };
+  toastLeft = toastTime;
+  toastPaused = false;
+  startTimer();
+  changed();
+}
+
+// held tells whether the person holds the toast open: the pointer is over it, or they moved focus to one of its
+// buttons. Focus the app puts on the result's words, so they are read, does not hold it.
+function held(element: Element, focused: Element | null, hovered = element.matches(':hover')) {
+  return hovered || (!!focused && element.contains(focused) && !focused.matches('[data-outcome]'));
+}
+
+// shownIn is the slot that last showed the current toast.
+let shownIn: { id: Toast['id']; key: string } | undefined;
+
+// reveal scrolls a toast into view only when it moved to another slot, such as from a sheet to the page when the sheet
+// closes over a board scrolled down. A toast for an action made on the page itself does not pull the page away from
+// the card the person is working on; the card's Undo chip and the announcement cover that case.
+function reveal(element: HTMLElement | null, id: Toast['id'], key: string) {
+  if (!element) return;
+  const moved = shownIn?.id === id && shownIn.key !== key;
+  shownIn = { id, key };
+  if (moved) element.scrollIntoView({ block: 'nearest' });
+}
+
+function pauseToast(paused: boolean) {
+  if (!toast || paused === toastPaused) return;
+  toastPaused = paused;
+  if (paused) {
+    clearTimeout(toastTimer);
+    toastLeft = Math.max(0, toastLeft - (Date.now() - toastStarted));
+  } else startTimer();
+}
+
+function reason(error: unknown) {
+  return (error instanceof Error && error.message) || 'That did not work. Try again.';
+}
+
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+// runAction runs one write and reports its result once. label is the result in a few words, or a function of
+// the write's result. undo, when given, takes the change back. target names the card or line the change was
+// made on ('thread:<id>', 'review:<job id>'), for its Undo chip. scope sends the toast to a slot of the same
+// scope, such as a review that shows its own result in place. inlineFailure leaves a failure to the caller,
+// for a screen that shows it beside the control with more to do; otherwise the toast says why it failed.
+export async function runAction<T>({ label, run, undo, target, scope, inlineFailure = false }: {
+  label: string | ((value: T) => string);
+  run: () => Promise<T>;
+  undo?: (value: T) => Promise<unknown>;
+  target?: string;
+  scope?: string;
+  inlineFailure?: boolean;
+}): Promise<ActionResult<T>> {
+  try {
+    const value = await run();
+    if (target) {
+      // A new change on the same card or line ends the old one's Undo; a failed one leaves it as it was.
+      dropChip(target);
+      if (latest?.target === target) latest = null;
+      if (toast?.record?.target === target) toast.record.done = true;
+    }
+    const text = typeof label === 'function' ? label(value) : label;
+    const record = undo ? { label: text, undo: () => undo(value), target, scope, at: Date.now(), done: false } : undefined;
+    if (record) latest = record;
+    showToast(text, 'note', record, scope);
+    announce(text);
+    return { ok: true, value };
+  } catch (error) {
+    if (!inlineFailure) {
+      const why = reason(error);
+      showToast(why, 'error', undefined, scope);
+      announce(why, 'assertive');
+    }
+    return { ok: false, error };
+  }
+}
+
+// notify shows the result of a change that is reported without running it here, such as a schedule paused on
+// its own card. It follows the same rules as runAction's toast.
+export function notify(text: string, tone: Toast['tone'] = 'note') {
+  showToast(text, tone);
+  announce(text, tone === 'error' ? 'assertive' : 'polite');
+}
+
+async function undoRecord(record: UndoRecord) {
+  if (record.done) return;
+  record.done = true;
+  try {
+    await record.undo();
+  } catch (error) {
+    record.done = false;
+    const why = reason(error);
+    showToast(`Not undone. ${why}`, 'error', undefined, record.scope);
+    if (record.target) placeChip(record);
+    announce(`Not undone. ${why}`, 'assertive');
+    changed();
+    return;
+  }
+  if (record.target && chips.get(record.target)?.record === record) dropChip(record.target);
+  if (latest === record) latest = null;
+  if (toast?.record === record) endToast();
+  else changed();
+  announce(`Undone: ${record.label.replace(/[.!?]$/, '')}`);
+}
+
+// undoLatest takes back the latest change that can still be undone, as Z does.
+export function undoLatest() {
+  const record = latest;
+  if (!record || record.done || Date.now() - record.at > chipTime) {
+    latest = null;
+    announce('Nothing to undo');
+    return;
+  }
+  void undoRecord(record);
+}
+
+// useUndoShortcut makes Z undo the latest change, except while typing or while a modal layer is open.
+export function useUndoShortcut() {
+  useShortcut('z', undoLatest);
+}
+
+// toastLive reports whether a toast for scope is showing, so a screen can hold back its own state line until it ends.
+export function useToastLive(scope: string) {
+  useVersion();
+  return toast?.scope === scope;
+}
+
+function activeSlot(scope: string | undefined) {
+  const scoped = scope ? slots.filter((slot) => slot.scope === scope) : [];
+  const pool = scoped.length ? scoped : slots.filter((slot) => !slot.scope);
+  return pool.reduce<Slot | undefined>((best, slot) => (!best || slot.rank > best.rank || (slot.rank === best.rank && slot.order > best.order) ? slot : best), undefined);
+}
+
+// ToastSlot is where the toast shows: the page's message slot (rank 1), a modal sheet's (rank 2), or the frame's
+// fallback for screens without the page layout (rank 0). It renders nothing when it holds no toast, so the slot
+// reserves no space.
+export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
+  const key = useId();
+  useVersion();
+  useEffect(() => {
+    slots = [...slots, { key, rank, scope, order: ++slotOrder }];
+    changed();
+    return () => {
+      slots = slots.filter((slot) => slot.key !== key);
+      changed();
+    };
+  }, [key, rank, scope]);
+  if (!toast || activeSlot(toast.scope)?.key !== key) return null;
+  const shown = toast;
+  const record = shown.record && !shown.record.done ? shown.record : undefined;
+  return (
+    <div className="action-toast" data-toast={shown.tone} key={shown.id} ref={(element) => reveal(element, shown.id, key)}
+      onMouseEnter={() => pauseToast(true)}
+      onMouseLeave={(event) => pauseToast(held(event.currentTarget, document.activeElement, false))}
+      onFocus={(event) => pauseToast(held(event.currentTarget, event.target))}
+      onBlur={(event) => pauseToast(held(event.currentTarget, event.relatedTarget as Element | null))}>
+      <Icon name={shown.tone === 'error' ? 'failed' : 'checkCircle'} />
+      <p data-message={shown.tone} data-outcome tabIndex={-1}>{sentence(shown.text)}</p>
+      {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title="Undo (Z)" onClick={() => void undoRecord(record)}><Icon name="undo" />Undo</button>}
+    </div>
+  );
+}
+
+// UndoChip shows Undo on the card or line named by target once that change's toast has ended.
+export function UndoChip({ target }: { target: string }) {
+  useVersion();
+  const chip = chips.get(target);
+  if (!chip || chip.record.done || toast?.record === chip.record) return null;
+  const record = chip.record;
+  return (
+    <button type="button" className="undo-chip" aria-label={`Undo: ${record.label.replace(/[.!?]$/, '')}`} title="Undo (Z)"
+      aria-keyshortcuts={latest === record ? 'z' : undefined} onClick={() => void undoRecord(record)}>
+      <Icon name="undo" />Undo
+    </button>
+  );
+}
+
+// UndoShortcut turns on Z for the signed-in pages.
+export function UndoShortcut() {
+  useUndoShortcut();
+  return null;
+}

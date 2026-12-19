@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { IconButton, IconLink } from './icons';
 import { useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
+import { ToastSlot } from './actions';
 
 // dockedLayout matches the stylesheet's wide screen, where the review sits beside the narrowed board.
 const dockedLayout = '(min-width: 1200px)';
@@ -54,6 +55,8 @@ export function RequestPeek({ id, close: leave, children }: { id: string; close:
           <IconLink icon="expand" label="Open full page" href={`#request/${encodeURIComponent(id)}/page`} />
           <IconButton icon="close" label="Close" onClick={close} />
         </header>
+        {/* While the sheet is modal the board behind it is inert, so action results show at the top of the sheet. */}
+        {!docked && <div className="page-messages peek-messages"><ToastSlot rank={2} /></div>}
         {children}
       </div>
     </div>

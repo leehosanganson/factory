@@ -529,8 +529,8 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await page.getByLabel('Project', { exact: true }).first().selectOption('fixture');
   await page.getByLabel('Task', { exact: true }).first().fill('No Job is created by this intercepted request.');
   await page.getByRole('button', { name: 'Send request' }).click();
-  await expect(page.locator('.notice')).toHaveText('Fixture admission unavailable.');
-  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(179, 56, 64)');
+  await expect(page.locator('.action-toast')).toHaveText('Fixture admission unavailable.');
+  await expect(page.locator('.action-toast')).toHaveAttribute('data-toast', 'error');
   await page.waitForTimeout(500);
   expect(requests.filter((request) => request.path.endsWith('/runs')).length).toBe(runReads);
   await page.unroute('**/ui/api/v1/jobs');
@@ -547,8 +547,8 @@ test('operator can manage schedules without exposing definitions in summaries', 
 
   await row.getByRole('button', { name: 'Pause' }).click();
   await expect(row.locator('.status')).toHaveText('Paused');
-  await expect(page.locator('.notice')).toHaveText('Schedule paused.');
-  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(9, 116, 82)');
+  await expect(page.locator('.action-toast')).toHaveText('Schedule paused.');
+  await expect(page.locator('.action-toast')).toHaveAttribute('data-toast', 'note');
   await row.getByRole('button', { name: 'Resume' }).click();
   await expect(row.locator('.status')).toHaveText('Active');
   const remove = row.getByRole('button', { name: `Remove schedule ${await row.locator('h3').innerText()}`, exact: true });
@@ -1050,9 +1050,8 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await page.getByLabel('Task').first().fill(sourceEditTask);
   const admission = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/ui/api/v1/jobs');
   await page.getByRole('button', { name: 'Send request' }).click();
-  await expect(page.locator('.notice')).toContainText('Request sent.');
-  await expect(page.locator('.notice')).toHaveClass(/success/);
-  await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(9, 116, 82)');
+  await expect(page.locator('.action-toast')).toContainText('Request sent.');
+  await expect(page.locator('.action-toast')).toHaveAttribute('data-toast', 'note');
   await expect(page.locator('a[href="#settings"]').first()).toHaveCSS('color', 'rgb(57, 67, 82)');
   const jobID = (await (await admission).json() as { job: { id: string } }).job.id;
   expect(jobID).toBeTruthy();

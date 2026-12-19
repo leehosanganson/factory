@@ -35,6 +35,8 @@ async function create(page: Page) {
   await page.locator('#schedule-task').fill('Check the links on the site.');
   await page.getByRole('button', { name: 'Create schedule' }).click();
   await expect(page.getByText(/^Schedule created\. It runs .+\.$/)).toBeVisible();
+  // The toast from an earlier create may still show, so wait for this create to reset the form.
+  await expect(page.locator('#schedule-task')).toHaveValue('');
 }
 
 const row = (cron: string, id = 'listed') => ({ id, status: 'active', cron, revision: 1 });

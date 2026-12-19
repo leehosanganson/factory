@@ -159,6 +159,21 @@ test('the board shows at most three lanes side by side, Failed above and Done an
   await expect(lanes.locator('.lane-count')).toHaveText(['1', '1', '1']);
 });
 
+test('with the request sheet open, the Requests title stays on one line and the tools wrap beside it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openBoard(page, boardThreads);
+  await page.locator('[data-thread-id="review"]').click();
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toBeVisible();
+  const title = page.locator('.page-head h1');
+  await expect(title).toHaveText('Requests');
+  // One line: the title is no taller than its line height, so no word breaks inside it.
+  const lines = await title.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+  expect(lines).toBeLessThan(1.5);
+  const head = await box(page, '.page-head');
+  const tools = await box(page, '.page-head > .page-actions');
+  expect(tools.x + tools.width).toBeLessThanOrEqual(head.x + head.width + 1);
+});
+
 test('Done and Stopped rows fold away and stay folded after a reload', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openBoard(page, boardThreads);

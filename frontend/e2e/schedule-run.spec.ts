@@ -78,7 +78,7 @@ test('operator runs a schedule now once and sees the new run under Recent runs',
   const runNow = schedule.getByRole('button', { name: 'Run now', exact: true });
   await runNow.dblclick();
   await expect(runNow).toBeDisabled();
-  await expect(page.locator('.notice')).toHaveText('Run started now. It appears under Recent runs.');
+  await expect(page.locator('.action-toast')).toHaveText('Run started now. It appears under Recent runs.');
   await page.waitForTimeout(200);
   expect(runRequests).toBe(1);
 

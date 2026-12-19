@@ -387,7 +387,7 @@ test('an unfinished request whose folder result was applied offers Undo but not 
   const undoRequest = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/ui/api/v1/folder/projects/site/undo'));
   await undo.click();
   await undoRequest;
-  await expect(job.getByText('Undone.', { exact: true })).toBeVisible();
+  await expect(page.locator('.action-toast').getByText('Undone.', { exact: true })).toBeVisible();
 });
 
 test('a finished request shows its changes and download without the caution or disclosure', async ({ page }) => {

@@ -892,7 +892,7 @@ test('a browser that blocks notifications is explained only after the owner asks
   await expect(blocked).toBeVisible();
 });
 
-test('the Queued notice clears once that request leaves In progress', async ({ page }) => {
+test('the Sent toast stays 10 seconds while the request waits, then ends', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
   const task = 'Update the opening hours on the contact page.';
@@ -917,12 +917,12 @@ test('the Queued notice clears once that request leaves In progress', async ({ p
   await page.clock.runFor(5000);
   await expect(notice).toBeVisible();
   status = 'done';
-  await page.clock.runFor(5000);
+  await page.clock.runFor(5500);
   await expect(lane(page, 'Ready to review').locator('[data-thread-id="queued-ticket"]')).toHaveCount(1);
   await expect(notice).toHaveCount(0);
 });
 
-test('the Follow-up sent notice clears once the follow-up finishes, not before', async ({ page }) => {
+test('the Follow-up sent toast stays 10 seconds, then ends', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const before = '2026-01-01T12:00:00Z';
   let status = 'done';
@@ -946,16 +946,14 @@ test('the Follow-up sent notice clears once the follow-up finishes, not before',
   await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
   const notice = page.locator('#root').getByText('Follow-up sent. It appears below.', { exact: true });
   await expect(notice).toBeVisible();
-  // The board still shows the request's earlier finished state: keep the notice.
+  // The toast is the result of sending; it stays 10 seconds whatever the request does meanwhile.
   await page.clock.runFor(5000);
   await expect(notice).toBeVisible();
   status = 'in_progress';
   updated = '2026-01-01T12:05:00Z';
-  await page.clock.runFor(5000);
+  await page.clock.runFor(4000);
   await expect(notice).toBeVisible();
-  status = 'done';
-  updated = '2026-01-01T12:06:00Z';
-  await page.clock.runFor(5000);
+  await page.clock.runFor(1500);
   await expect(notice).toHaveCount(0);
 });
 

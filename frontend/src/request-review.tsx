@@ -904,7 +904,9 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
         )}
         {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer} />}
         {!thread.completed_at && !pendingAnswer && (
-          <IconButton data-open-followup icon="reply" title="Send back" label="Send back" aria-expanded={open} disabled={threadStopping} onClick={() => setOpen(!open)}/>
+          <button type="button" className="secondary" data-open-followup aria-expanded={open} disabled={threadStopping} onClick={() => setOpen(!open)}>
+            <Icon name="reply" />Send back
+          </button>
         )}
         {canClose && (
           <MenuButton label="More actions" className="close-options" menuClassName="close-options-menu">
