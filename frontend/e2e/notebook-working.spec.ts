@@ -98,12 +98,13 @@ test('the Working on list does not read while the tab is hidden', async ({ page 
     window.__setHidden = (value) => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
   `);
   await openNotebooks(page, handOffs);
+  // Hide the tab before counting, so a refresh tick that lands while the route is being set up is not counted.
+  await page.evaluate('window.__setHidden(true)');
   let reads = 0;
   await page.route('**/ui/api/v1/folder/notebooks/working**', (route) => {
     reads += 1;
     return route.fulfill({ json: { hand_offs: handOffs, more: false } });
   });
-  await page.evaluate('window.__setHidden(true)');
   // Two refresh ticks pass while the tab is hidden.
   await page.waitForTimeout(11000);
   expect(reads).toBe(0);
