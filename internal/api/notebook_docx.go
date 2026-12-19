@@ -45,8 +45,9 @@ var docxModified = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 // downloadPageDocx sends one saved page as a Word file. The Worker reads the page as it does for the page view, so the
 // file holds the saved text, never a draft.
 func (h *Handler) downloadPageDocx(w http.ResponseWriter, r *http.Request, name, file string) {
-	data, ok := h.awaitNotebookCall(w, r, "read_page", name, map[string]string{"path": "pages/" + file})
-	if !ok {
+	data, err := h.pages.Read(r.Context(), name, "pages/"+file)
+	if err != nil {
+		writePageAnswer(w, nil, err)
 		return
 	}
 	var read struct {
