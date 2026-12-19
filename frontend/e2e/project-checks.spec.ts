@@ -35,13 +35,13 @@ async function openResult(page: Page, testInfo: { config: { metadata: Record<str
   await page.getByRole('button', { name: 'Sign in' }).click();
   const card = page.locator(`[data-thread-id="${threadID}"]`);
   await expect(card).toBeVisible();
-  if (boardCheck) await expect(card.locator('xpath=ancestor::article[1]').locator('.ticket-label .ticket-state').first()).toHaveText(boardCheck.pill);
+  if (boardCheck) await expect(card.locator('xpath=ancestor::article[1]').locator('.ticket-label').getByRole('img', { name: boardCheck.pill, exact: true })).toBeVisible();
   await card.click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
 test('the operator sees the check choice on an unchecked result and saves a preset', async ({ page }, testInfo) => {
-  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Unchecked' });
+  await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 0, { check: 'not_checked', pill: 'Not checked' });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
   const open = page.getByRole('button', { name: checkButton, exact: true });
   await expect(open).toBeVisible();

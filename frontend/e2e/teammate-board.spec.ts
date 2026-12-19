@@ -106,7 +106,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       const label = waitingCard.locator('.ticket-label');
       expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 40)).toBe(true);
       await expect(waitingCard.getByText('Needs your answer', { exact: false })).toHaveCount(0);
-      await expect(page.locator('.ticket-badge-answer')).toHaveCount(0);
+      await expect(waitingCard.locator('.status-chip')).toHaveCount(1);
       await await shot(page, waitingCard, testInfo.outputPath(`teammate-waiting-card-${name}.png`));
 
       await page.locator(`[data-thread-id="${otherThreadID}"]`).click();
@@ -176,7 +176,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
   // A teammate cannot act on someone else's failure, so it sits in Done for them.
   const failed = page.getByRole('region', { name: 'Done' });
-  await expect(failed.getByText('Failed', { exact: true })).toBeVisible();
+  await expect(failed.getByText('Run failed', { exact: true })).toBeVisible();
   await expect(failed).not.toContainText(/Private reason|Private agent/);
   await failed.getByText('Tidy the README').click();
   const review = page.getByRole('dialog', { name: 'Request review', exact: true });

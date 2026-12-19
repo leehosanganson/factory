@@ -1,0 +1,127 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { visitPage } from './navigation.js';
+import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+
+// Every screen names a request's state from one table: the board card, the review sheet and the Goal page show the
+// same word and icon, and a card carries exactly one status chip. Threads and the Goal are mocked; the sign-in is
+// the real runtime.
+const created = '2026-12-10T09:00:00Z';
+const goalID = 'goal_status_words';
+
+type State = { id: string; title: string; word: string; key: string; thread: Record<string, unknown>; job: Record<string, unknown> };
+const states: State[] = [
+  { id: 'words-answer', title: 'Pick the grammar', word: 'Needs you', key: 'needs_you', thread: { status: 'needs_answer' }, job: { status: 'running', awaiting_answer: { question: 'Old or new grammar?' } } },
+  { id: 'words-attention', title: 'Look at the parser', word: 'Needs you', key: 'needs_you', thread: { status: 'need_attention' }, job: { status: 'succeeded' } },
+  { id: 'words-queued', title: 'Wait for a helper', word: 'Queued', key: 'queued', thread: { status: 'in_progress', queued: true }, job: { status: 'queued' } },
+  { id: 'words-working', title: 'Rename the heading', word: 'Working', key: 'working', thread: { status: 'in_progress' }, job: { status: 'running' } },
+  { id: 'words-review', title: 'Fix the footer', word: 'Ready to review', key: 'review', thread: { status: 'done', check: 'passed', check_count: 3 }, job: { status: 'succeeded' } },
+  { id: 'words-unchecked', title: 'Tidy the notes', word: 'Ready to review', key: 'review', thread: { status: 'done', check: 'not_checked' }, job: { status: 'succeeded' } },
+  { id: 'words-done', title: 'Ship the menu', word: 'Done', key: 'done', thread: { status: 'done', completed_at: created }, job: { status: 'succeeded' } },
+  { id: 'words-stopped', title: 'Drop the banner', word: 'Stopped', key: 'stopped', thread: { status: 'done', outcome: 'stopped' }, job: { status: 'canceled' } },
+  { id: 'words-failed', title: 'Move the logo', word: 'Run failed', key: 'failed', thread: { status: 'need_attention', outcome: 'failed' }, job: { status: 'failed' } },
+];
+
+const thread = (state: State) => ({ id: state.id, title: state.title, created_at: created, updated_at: created, mine: true, project: 'fixture', ...state.thread });
+const job = (state: State) => ({ id: `${state.id}-job`, created_at: created, updated_at: created, specification: { repository: 'fixture', task: state.title }, ...state.job });
+
+async function mockStates(page: Page) {
+  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: states.map(thread) } }));
+  for (const state of states) {
+    await page.route(`**/ui/api/v1/threads/${state.id}`, (route) => route.fulfill({ json: { thread: thread(state), jobs: [job(state)] } }));
+  }
+  const goal = { id: goalID, project: 'fixture', name: 'Spring menu', description: '', closed: false, can_edit: false, created_at: created, updated_at: created };
+  const progress = { total: states.length, done: 0, in_progress: 0, needs_attention: 0 };
+  // A Goal row carries the same status fields as the board card, so it names the state the same way.
+  const requests = states.map((state) => ({ id: state.id, title: state.title, mine: true, created_at: created, updated_at: created, ...state.thread }));
+  await page.route('**/ui/api/v1/goals**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith(`/goals/${goalID}`)) return route.fulfill({ json: { goal, progress, requests, pull_requests: [] } });
+    return route.fulfill({ json: { goals: [{ ...goal, progress }] } });
+  });
+}
+
+async function signIn(page: Page) {
+  const fixture = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8')) as Runtime;
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.submitterToken);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
+}
+
+const card = (page: Page, id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
+
+// glyph is the drawn path of a chip's icon, so two chips can be compared by shape as well as by word.
+const glyph = (chip: ReturnType<Page['locator']>) => chip.locator('svg path').getAttribute('d');
+
+test('every request state shows one status chip with the same word and icon on the card, the review sheet and Goals', async ({ page }) => {
+  await mockStates(page);
+  await signIn(page);
+
+  const glyphs = new Map<string, string | null>();
+  for (const state of states) {
+    const chips = card(page, state.id).locator('.status-chip');
+    await expect(chips).toHaveCount(1);
+    await expect(chips).toHaveText(state.word);
+    await expect(chips).toHaveAttribute('data-status', state.key);
+    const shape = await glyph(chips);
+    if (glyphs.has(state.key)) expect(shape, `${state.key} icon`).toBe(glyphs.get(state.key));
+    glyphs.set(state.key, shape);
+
+    await card(page, state.id).locator('[data-thread-id]').click();
+    const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+    await expect(review.getByRole('heading', { level: 2 })).toHaveText(state.title);
+    const header = review.locator('.request-context .status-chip');
+    await expect(header).toHaveText(state.word);
+    await expect(header).toHaveAttribute('data-status', state.key);
+    expect(await glyph(header), `${state.id} review icon`).toBe(shape);
+    await review.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(review).toHaveCount(0);
+  }
+  // Seven states, seven different icons.
+  expect(new Set(glyphs.values()).size).toBe(7);
+
+  // Check results are a small named icon, never a second chip.
+  await expect(card(page, 'words-review').getByRole('img', { name: 'All 3 checks passed', exact: true })).toBeVisible();
+  await expect(card(page, 'words-unchecked').getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
+
+  await visitPage(page, 'Goals');
+  await page.getByRole('link', { name: 'Spring menu', exact: true }).click();
+  const rows = page.locator('.goal-requests li');
+  await expect(rows).toHaveCount(states.length);
+  for (const [index, state] of states.entries()) {
+    const chip = rows.nth(index).locator('.status-chip');
+    await expect(chip).toHaveText(state.word);
+    await expect(chip).toHaveAttribute('data-status', state.key);
+    expect(await glyph(chip), `${state.id} goal icon`).toBe(glyphs.get(state.key));
+  }
+});
+
+test('lane titles use the status words', async ({ page }) => {
+  await mockStates(page);
+  await signIn(page);
+  await expect(page.locator('.lane-heading h2')).toHaveText(['Needs you', 'Working', 'Ready to review', 'Done']);
+});
+
+for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]] as const) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`board, review and goal screens render the status chips on ${name} in ${scheme}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ colorScheme: scheme });
+      await mockStates(page);
+      await signIn(page);
+      await expect(card(page, 'words-failed').locator('.status-chip')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+      await page.screenshot({ path: test.info().outputPath(`board-${name}-${scheme}.png`), fullPage: true });
+      await card(page, 'words-review').locator('[data-thread-id]').click();
+      await expect(page.locator('.request-context .status-chip')).toHaveText('Ready to review');
+      await page.screenshot({ path: test.info().outputPath(`review-${name}-${scheme}.png`) });
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await visitPage(page, 'Goals');
+      await page.getByRole('link', { name: 'Spring menu', exact: true }).click();
+      await expect(page.locator('.goal-requests .status-chip')).toHaveCount(states.length);
+      await page.screenshot({ path: test.info().outputPath(`goal-${name}-${scheme}.png`), fullPage: true });
+    });
+  }
+}

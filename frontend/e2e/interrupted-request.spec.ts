@@ -39,7 +39,7 @@ test('an interrupted request says Factory restarted, shows no work in progress, 
   const job = page.locator('.thread-job');
   await expect(job.locator('.changed-files')).toBeVisible();
   await expect(job.locator('.unfinished-changes')).toHaveCount(0);
-  await expect(page.locator('.request-context .status')).toHaveText('Did not finish');
+  await expect(page.locator('.request-context .status')).toHaveText('Needs you');
   await expect(job.getByText(restartWords, { exact: true })).toBeVisible();
   await expect(page.getByText(/Factory is working on this now/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Stop/ })).toHaveCount(0);
@@ -62,7 +62,7 @@ test('an interrupted attempt before a newer one keeps its restart words but offe
   await page.getByText('Earlier attempts', { exact: true }).click();
   await expect(jobs.last().getByText(restartWords, { exact: true })).toBeVisible();
   await expect(jobs.last().getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
-  await expect(page.locator('.request-context .status')).toHaveText('In progress');
+  await expect(page.locator('.request-context .status')).toHaveText('Working');
   await expect(jobs.first().locator('.outcome-sentence')).toHaveText('Working on it.');
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(1);
 });
@@ -70,7 +70,7 @@ test('an interrupted attempt before a newer one keeps its restart words but offe
 test('a teammate sees the restart words with no Working line and no buttons', async ({ page }) => {
   await openThread(page, [interrupted], true);
   const job = page.locator('.thread-job');
-  await expect(job.locator('.status')).toHaveText('Did not finish');
+  await expect(job.locator('.status')).toHaveText('Run failed');
   await expect(job.getByText(restartWords, { exact: true })).toBeVisible();
   await expect(page.getByText(/Factory is working on this now/)).toHaveCount(0);
   await expect(page.locator('.thread-job button')).toHaveCount(0);

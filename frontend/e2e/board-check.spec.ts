@@ -61,7 +61,8 @@ test('the card sends the check follow-up without opening the request, then moves
 
   const ownCard = card(page, ownID);
   await expect(lane(page, 'finished').locator(`[data-thread-id="${ownID}"]`)).toBeVisible();
-  await expect(ownCard.locator('.ticket-state').first()).toHaveText('Unchecked');
+  await expect(ownCard.locator('.ticket-state')).toHaveText('Ready to review');
+  await expect(ownCard.getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
   await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
 
   const peek = page.getByRole('dialog', { name: 'Request review' });
@@ -90,7 +91,8 @@ test('a card whose check failed offers the same follow-up and shows a plain erro
   await signIn(page, testInfo);
 
   const failedCard = card(page, failedID);
-  await expect(failedCard.locator('.ticket-state').first()).toHaveText('Check failed');
+  await expect(failedCard.locator('.ticket-state')).toHaveText('Ready to review');
+  await expect(failedCard.getByRole('img', { name: 'A check failed', exact: true })).toBeVisible();
   await failedCard.hover();
   const button = failedCard.getByRole('button', { name: cardButton, exact: true });
   await button.click();
@@ -112,7 +114,7 @@ test('a teammate card that was not checked has no check button', async ({ page }
   await signIn(page, testInfo);
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
-  await expect(card(page, teammateID).locator('.ticket-state').first()).toHaveText('Unchecked');
+  await expect(card(page, teammateID).getByRole('img', { name: 'Not checked', exact: true })).toBeVisible();
   await expect(card(page, teammateID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
   await card(page, ownID).hover();
   await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toBeVisible();
@@ -122,24 +124,21 @@ test('a finished card whose checks all passed says how many passed in the calm t
   await mockBoard(page, () => [passed, passedOne, plain, own]);
   await signIn(page, testInfo);
 
-  const passedState = card(page, passedID).locator('.ticket-state').first();
-  await expect(passedState).toHaveText('2 passed');
-  await expect(passedState).toHaveClass(/ticket-badge-passed/);
-  await expect(passedState).not.toHaveClass(/ticket-badge-check/);
+  // The check result is one small icon named for screen readers; the single status chip still says Ready to review.
+  await expect(card(page, passedID).locator('.ticket-state')).toHaveText('Ready to review');
+  const passedCheck = card(page, passedID).getByRole('img', { name: 'All 2 checks passed', exact: true });
+  await expect(passedCheck).toHaveAttribute('data-check', 'passed');
   await expect(card(page, passedID).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
-  await expect(card(page, passedOne.id).locator('.ticket-state').first()).toHaveText('1 passed');
+  await expect(card(page, passedOne.id).getByRole('img', { name: '1 check passed', exact: true })).toBeVisible();
   await expect(card(page, passedOne.id).getByRole('button', { name: cardButton, exact: true })).toHaveCount(0);
-  const plainState = card(page, plain.id).locator('.ticket-state').first();
-  await expect(plainState).toHaveText('Review');
-  await expect(plainState).not.toHaveClass(/ticket-badge/);
-  const ownState = card(page, ownID).locator('.ticket-state').first();
-  await expect(ownState).toHaveText('Unchecked');
-  await expect(ownState).toHaveClass(/ticket-badge-check/);
+  await expect(card(page, plain.id).locator('.ticket-state')).toHaveText('Ready to review');
+  await expect(card(page, plain.id).locator('.ticket-check')).toHaveCount(0);
+  await expect(card(page, ownID).getByRole('img', { name: 'Not checked', exact: true })).toHaveAttribute('data-check', 'unchecked');
   await card(page, ownID).hover();
   await expect(card(page, ownID).getByRole('button', { name: cardButton, exact: true })).toBeVisible();
 
   await page.setViewportSize({ width: 360, height: 740 });
-  await expect(passedState).toBeVisible();
+  await expect(passedCheck).toBeVisible();
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
