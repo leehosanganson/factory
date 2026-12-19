@@ -166,6 +166,10 @@ func TestPageRoutesWorkOverAFakePageStoreWithoutAWorker(t *testing.T) {
 	if restore.Code != http.StatusOK || pages.pages["plan/pages/welcome.md"] != "# Old\n" {
 		t.Fatalf("restore = %d %s, page %q", restore.Code, restore.Body.String(), pages.pages["plan/pages/welcome.md"])
 	}
+	missing := operatorRequest(handler, http.MethodGet, "/v1/folder/notebooks/plan/pages/gone.md", "")
+	if want := `{"error":{"code":"not_found","message":"` + projectsfolder.ErrPageNotFound.Error() + `"}}` + "\n"; missing.Code != http.StatusNotFound || missing.Body.String() != want {
+		t.Fatalf("missing page = %d %q, want 404 %q", missing.Code, missing.Body.String(), want)
+	}
 	if late := notebookWorkerSync(handler); len(late.Ops) != 0 {
 		t.Fatalf("a page call reached the Worker queue: %+v", late.Ops)
 	}

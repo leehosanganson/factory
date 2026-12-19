@@ -62,6 +62,8 @@ func writePageAnswer(w http.ResponseWriter, data json.RawMessage, err error) {
 	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 	case errors.Is(err, projectsfolder.ErrPageChanged):
 		writeError(w, http.StatusConflict, "page_changed", projectsfolder.ErrPageChanged.Error())
+	case errors.Is(err, projectsfolder.ErrPageNotFound):
+		writeError(w, http.StatusNotFound, "not_found", projectsfolder.ErrPageNotFound.Error())
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
 	default:
