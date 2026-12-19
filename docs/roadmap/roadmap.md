@@ -12,7 +12,7 @@ The accepted [three-service and spec-to-change decision](dogfood-three-service-d
 
 ## Product brief
 
-The [product brief](product-brief.md) states what makes Factory special: a self-hosted team workplace where AI agents are teammates, and every result is a change a person approves. It guides design choices and review rounds.
+The [product brief](product-brief.md) states what makes Factory special: an opinionated Obsidian with a strong Linear accent, made multi-player, where people and AI agents take notes, run projects and build together on your own servers, and every agent change is approved by a person. Live editing and delegating to agents are the current focus. It guides design choices and review rounds.
 
 ## Hosting and LLM provider direction
 
