@@ -52,7 +52,43 @@ From run 6, the owner set a higher bar: Factory should be a clear choice to swit
 
 From run 7, the owner widened the field: Factory is also compared with project tools that have AI, [Linear](https://linear.app) and [Asana](https://asana.com), because a team may plan work there instead. Reviewers score all four competitors on the same 12 criteria and weights. A criterion with no shipped feature scores 1 or 2 with the word "absent", and is never skipped. Reviewers also note what each product gives a small team without paying. Each reviewer answers "Is Factory better than X?" for all four, and "Would you tell a current user of X to switch to Factory?" for all four. Results are recorded by class, "AI coding apps" (Orca, T3 Code) and "project tools with AI" (Linear, Asana), so a run can pass one class and fail the other. A sixth viewpoint, a team lead who runs weekly planning for four to ten people, is added and reported on its own row; the original five stay so runs remain comparable. Verdicts from run 7 onward are not directly comparable with runs 1 to 6, but Orca and T3 Code scores are.
 
-Keep the criteria and weights fixed between runs. Do not change them to reach a verdict.
+Keep the criteria and weights fixed between runs. Do not change them to reach a verdict. Only the owner changes the panel or criteria, as on 2026-12-19 (see Council from run 22).
+
+## Council from run 22
+
+On 2026-12-19 the owner restated the product as "an opinionated Obsidian with a heavy accent of Linear, plus multi-player with agents as teammates" for note taking, project management and building together, and made live editing and delegating to agents the real focus of development (see the [product brief](roadmap/product-brief.md)). From run 22 the council uses the panel, rivals and criteria below. Runs 1 to 21 used the earlier panel and the 12 criteria above, so their scores are not comparable with run 22 onward.
+
+### Panel
+
+Seat all seven. Each reviewer works alone, uses the real app, and states which rivals they have used.
+
+1. **Startup team lead.** Runs a team of six that keeps notes in Notion or Obsidian and tracks work in Linear. Wants one place where the team and its agents plan, write and ship. Rejects anything that adds a second tool to keep in sync.
+2. **Obsidian power user.** Writes Markdown every day and owns their files. Wants agents to edit notes without losing control. Rejects a slow editor, a locked file format, or agent changes they cannot review line by line.
+3. **Product manager.** Writes specs and splits work between teammates and agents. Wants to hand a section of a spec, or a card, to an agent and see progress without asking. Rejects having to explain the same context twice.
+4. **Senior engineer.** Delegates coding tasks to agents and reviews the pull requests they open. Has used Orca or T3 Code. Rejects results without checks, and agents that cannot be steered or sent back.
+5. **Two people editing one plan.** A couple planning a home renovation in one shared page with an agent that researches quotes. Not developers. Wants to see each other and the agent in the page and to keep or drop the agent's changes. Rejects jargon and anything that loses what they typed.
+6. **Design and accessibility lead.** Holds the product to Linear's standard of craft: calm, fast, keyboard-first, readable on a phone, in both themes. Rejects clutter, slop styling, small text and unclear status.
+7. **Security-minded IT lead.** Runs tools on company servers. Wants agents sandboxed, keys held by the server, and every change attributed and approved. Rejects any claim the product does not show.
+
+### Rivals
+
+Obsidian (core app and official Sync and Publish), Linear (including its agent features), Notion (including Notion AI and its agents), and the coding-agent apps Orca and T3 Code. Each reviewer scores the rivals that fit their viewpoint, at least two, and always includes Notion or Linear. Reviewers count shipped behavior only.
+
+### Criteria
+
+| # | Criterion | Weight |
+| --- | --- | --- |
+| 1 | Live editing together: people and agents in the same page at once, who is here and where, agent work arriving live, nothing typed is lost | 3 |
+| 2 | Delegating to agents: hand off from a page passage, a section or a card as to a teammate; the agent's name and status; steer and send back | 3 |
+| 3 | Reviewing agent changes: tracked changes in the page, keep or drop each change or all, pull requests with checks, attribution | 3 |
+| 4 | Notes as the base: a fast Markdown editor that reads like a document, plain files you own, history | 2 |
+| 5 | Running projects: board, owners, due dates, what is waiting on whom, this week | 2 |
+| 6 | Building: code and document work delivered and checked without a terminal | 2 |
+| 7 | Craft: calm and opinionated, keyboard-first, fast, accessible, both themes, phone | 2 |
+| 8 | Getting started: time from first open to a first shared, approved result, including inviting a teammate | 2 |
+| 9 | Your own servers and any agent: self-hosting, sandboxed agents, choice of models | 1 |
+
+The weighted score is the sum of score × weight divided by 20. The verdict and switching questions are the same as from run 6, asked about each rival the reviewer scored: Factory's weighted score is at least 1.0 higher than each rival's, the reviewer says yes to "Would you tell a current user of this rival to switch to Factory?", and no reviewer names a blocker. Each reviewer also answers the two product-brief questions: what Factory does that the others do not, in one sentence, and whether they reached the hero moment and how long it took.
 
 ## Results
 
