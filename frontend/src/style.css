@@ -1384,8 +1384,51 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .live-agents { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-1) var(--space-2); list-style: none; font-size: .875rem; }
 .live-agents li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .live-agent-name { font-weight: 500; }
-.live-agent-activity { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.live-agent-activity { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; color: light-dark(#4d5664, var(--muted)); overflow-wrap: anywhere; }
 .live-agent-activity svg { flex: none; width: 16px; height: 16px; }
+/* The agent area eases in, so the text below moves down smoothly rather than jumping. Its rows keep room around them for
+   focus rings while they are clipped. */
+.live-agent-area { display: grid; grid-template-rows: 1fr; animation: live-area-in .18s ease-out; }
+.live-agent-rows { display: grid; gap: var(--space-1); min-height: 0; margin: -6px; padding: 6px; overflow: hidden; }
+@keyframes live-area-in { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
+.live-agent-area .notebook-error { margin: 0 var(--space-2); }
+/* An agent at work is one line: what it is doing, about which words, cut short to fit. */
+.live-agents.is-working li { flex-wrap: nowrap; }
+.live-agents.is-working .live-agent-activity { flex: 0 1 auto; }
+.live-agent-words { min-width: 0; }
+.live-agents.is-working .live-agent-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-agents button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 30px; padding: 0 var(--space-2); border-radius: 6px; font-size: .875rem; font-weight: 500; }
+.live-agents button svg { width: 16px; height: 16px; margin: 0; }
+.live-agents .live-ghost { border: 0; background: transparent; color: var(--ink-soft); }
+.live-agents .live-ghost:hover { background: var(--hover); color: var(--ink); }
+.live-agents li[data-status="failed"] .live-agent-activity { color: var(--bad); }
+.live-agent-tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
+.live-agents .live-agent-dismiss, .live-suggest-bar .live-agent-dismiss { width: 30px; min-height: 30px; justify-content: center; padding: 0; }
+/* An instruction for an agent: a slim field under the selected text, like a note in the margin, with room made for it
+   in the text's flow; and the same field as a reply note on finished work. */
+.live-instruct { position: absolute; z-index: 6; width: min(440px, 100%); font-size: .875rem; }
+.page-editor[data-instructing] .cm-selectionBackground { background: var(--focus-soft); }
+.live-instruct.is-reply { position: static; flex: 1 1 auto; width: auto; min-width: 0; max-width: 480px; }
+.live-instruct-box { display: grid; gap: var(--space-1); }
+.live-instruct-row { display: flex; align-items: flex-end; gap: var(--space-1); min-height: 32px; padding: 0 1px 0 var(--space-2); border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.live-instruct-row:focus-within { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 0 0 3px var(--focus-soft); }
+.live-instruct-row textarea { flex: 1; min-width: 0; min-height: 0; height: 30px; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: .875rem; line-height: 18px; resize: none; overflow-y: hidden; }
+.live-instruct-row textarea:focus { outline: none; }
+.live-instruct-row textarea::placeholder { color: var(--muted); }
+.live-instruct-chip { display: inline-flex; flex: none; align-self: flex-start; align-items: center; max-width: 45%; margin-top: 4px; padding: 2px 6px; overflow: hidden; border-radius: 6px; background: var(--accent-tint); color: var(--accent); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.live-instruct .live-instruct-send { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; min-height: 0; margin-bottom: 1px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--accent); }
+.live-instruct .live-instruct-send:hover { background: var(--hover); }
+.live-instruct-send svg { width: 16px; height: 16px; }
+.live-instruct-agents { margin: 0; padding: var(--space-1); list-style: none; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); box-shadow: 0 4px 16px #1016251f; }
+.live-instruct-agents li { padding: 6px var(--space-2); border-radius: 4px; cursor: pointer; }
+.live-instruct-agents li[aria-selected="true"] { background: var(--accent-tint); color: var(--ink); }
+.live-instruct-count { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+.live-instruct-count[data-over] { color: var(--bad); }
+.live-instruct .notebook-error { margin: 0; }
+/* A reply note sits under the line it answers, lined up with its words, with Dismiss beside it. */
+.live-agents li .live-instruct.is-reply { flex: 1 0 calc(100% - 32px); margin-left: 32px; }
+.live-suggest-reply { display: flex; flex: 1 0 100%; align-items: flex-start; gap: var(--space-1); padding-left: 32px; }
+.live-suggest-reply .live-agent-dismiss { margin-top: 1px; }
 .live-suggest-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); font-size: .875rem; }
 .live-suggest-bar .notebook-error { flex: 1 0 100%; margin: 0; }
 .live-suggest-count { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-weight: 500; }
@@ -1421,6 +1464,12 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 @keyframes live-caret-name { 0%, 80% { opacity: 1; visibility: visible; } 100% { opacity: 0; visibility: hidden; } }
 @media (max-width: 760px) {
   .live-suggest-bar button, .live-suggest-pop button { min-height: 44px; }
+  .live-agents button { min-height: 44px; }
+  .live-instruct-row { min-height: 44px; }
+  .live-instruct-row textarea { height: 42px; padding: 10px 0; font-size: 1rem; line-height: 22px; }
+  .live-instruct-chip { margin-top: 9px; }
+  .live-instruct .live-instruct-send { width: 44px; height: 44px; margin-bottom: -1px; }
+  .live-agents .live-agent-dismiss, .live-suggest-bar .live-agent-dismiss { width: 44px; min-height: 44px; }
 }
 @media (max-width: 640px) {
   .live-people .live-people-wide { display: none; }
@@ -1430,6 +1479,11 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
   /* A phone shows a suggestion's Keep and Drop as a sheet at the bottom of the screen, clear of the text. */
   .live-suggest-pop.is-sheet { position: fixed; z-index: 20; inset: auto 0 0 0; width: auto; max-width: none; padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px #10162526; }
   .live-suggest-pop.is-sheet .live-suggest-pop-actions button { flex: 1 1 0; }
+  /* A phone docks the field at the bottom of the screen, above the keyboard, as it shows Keep and Drop. */
+  .live-instruct.is-dock { position: fixed; z-index: 40; left: 0; right: 0; width: auto; padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); border-radius: 12px 12px 0 0; background: var(--panel); box-shadow: 0 -4px 16px #10162526; }
+  .live-agents li .live-instruct.is-reply { flex-basis: 100%; margin-left: 0; }
+  .live-suggest-reply { padding-left: 0; }
+  .live-instruct-agents li { padding: 12px var(--space-2); }
 }
 .writing-page .review { position: relative; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 0; }
 .writing-page .review-page:first-child { padding-top: 0; border: 0; }

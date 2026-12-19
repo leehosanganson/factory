@@ -60,3 +60,25 @@ test('live page routes and the stream query reach the notebook API through the d
   expect(refused.status()).toBe(404);
   expect(refused.headers()['content-type'] ?? '').not.toContain('application/json');
 });
+
+// Asking an agent from a live page goes through the same proxy. The fixture's notebook API answers with its JSON error
+// (this fixture has no Worker or notebook), where a proxy refusal would be its plain 404 text. No job is started.
+test('a delegation request reaches the notebook API through the dashboard proxy', async ({ page }) => {
+  const runtimeFile = dashboardRuntimeFile(test.info());
+  const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
+
+  await page.goto(fixture.url);
+  await page.getByLabel('Access token').fill(fixture.token);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('link', { name: 'Tasks and schedules', exact: true })).toBeVisible();
+
+  const session = await page.request.get(`${fixture.url}/ui/session`);
+  const { csrf } = await session.json() as { csrf: string };
+  const response = await page.request.post(`${fixture.url}/ui/api/v1/folder/notebooks/house-plan/delegations`, {
+    headers: { Origin: fixture.url, 'X-CSRF-Token': csrf, 'Idempotency-Key': 'proxy-delegation-check', 'Content-Type': 'application/json' },
+    data: { page: 'notes.md', target: { kind: 'section', heading_path: ['Notes'] }, agent: 'automatic', instruction: 'Tidy this section.', result: 'suggestions' },
+  });
+  const text = await response.text();
+  expect(response.headers()['content-type'] ?? '', `${response.status()} body: ${text.slice(0, 200)}`).toContain('application/json');
+  expect((JSON.parse(text) as { error?: { code?: string } }).error?.code, 'delegation error code').toBeTruthy();
+});
