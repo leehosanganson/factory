@@ -18,12 +18,16 @@ func TestNotebookProxyMatchesAPI(t *testing.T) {
 	const root = "/v1/folder/notebooks"
 	const history = "/house/pages/plan.md/history"
 	const result = "/house/results/job-1"
+	const live = "/house/pages/plan.md/live"
 	paths := []string{
 		"", "/working", "/house/pages", "/house/pages/plan.md",
 		history, history + "/v1", history + "/v1/restore",
 		"/house/download", "/house/download/plan.docx", "/house/sources", result,
 		"/unknown", "//pages", "/house/download/.docx", "/house/download/plan.md",
 		history + "//restore", "/house/results//keep",
+		live, live + "/events", live + "/steps", live + "/presence", live + "/save",
+		live + "/suggestions/keep-all", live + "/suggestions/drop-all", live + "/suggestions/s-1/keep",
+		live + "/suggestions/s-1/drop", live + "/suggestions/s-1/other", live + "/suggestions//keep", live + "/other",
 	}
 	for _, action := range restapi.NotebookResultActions() {
 		paths = append(paths, result+"/"+action)
@@ -94,6 +98,18 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		{"/ui/api/v1/folder/notebooks/house/results/job-1/other", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/restore", http.MethodPost, false},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/history//restore", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live", http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/events", http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/steps", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/steps", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/presence", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/save", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/keep-all", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/drop-all", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/s-1/keep", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/s-1/drop", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/s-1/other", http.MethodPost, false},
 	}
 	for _, tc := range cases {
 		if got := dashboardProxyAllowed(tc.path, tc.method); got != tc.want {
@@ -154,6 +170,40 @@ func testNotebookProxyWrites(t *testing.T, handler http.Handler, token string) {
 		handler.ServeHTTP(response, request)
 		return response
 	}
+	// The live stream takes its three query parameters through the proxy and no others: the API
+	// answers the allowed ones in JSON, the proxy refuses the rest with a plain 404.
+	events := "/ui/api/v1/folder/notebooks/house/pages/plan.md/live/events"
+	for query, reachesAPI := range map[string]bool{
+		"client_id=c-1&epoch=e1&from_seq=0":     true,
+		"client_id=c-1":                         true,
+		"client_id=c-1&epoch=e1&from_seq=0&x=1": false,
+		"client_id=c-1&client_id=c-2":           false,
+		"client_id=":                            false,
+	} {
+		response := send(http.MethodGet, events+"?"+query, "", "", "https://factory.example")
+		gotAPI := response.Header().Get("Content-Type") == "application/json" && strings.Contains(response.Body.String(), `"error"`)
+		if gotAPI != reachesAPI || (!reachesAPI && response.Code != http.StatusNotFound) {
+			t.Fatalf("stream query %q: status=%d body=%s, want reaching the API %t", query, response.Code, response.Body.String(), reachesAPI)
+		}
+	}
+	if response := send(http.MethodGet, "/ui/api/v1/folder/notebooks/house/pages/plan.md/live?client_id=c-1", "", "", "https://factory.example"); response.Code != http.StatusNotFound || response.Header().Get("Content-Type") == "application/json" {
+		t.Fatalf("open with a query: status=%d body=%s", response.Code, response.Body.String())
+	}
+	// Live writes need CSRF and the same origin; with them they reach the API, which answers in JSON.
+	live := "/ui/api/v1/folder/notebooks/house/pages/plan.md/live"
+	for _, path := range []string{live + "/steps", live + "/presence", live + "/save", live + "/suggestions/s-1/keep", live + "/suggestions/drop-all"} {
+		if rejected := send(http.MethodPost, path, `{"epoch":"e1"}`, "", "https://factory.example"); rejected.Code != http.StatusForbidden {
+			t.Fatalf("%s without CSRF status=%d; want 403", path, rejected.Code)
+		}
+		if rejected := send(http.MethodPost, path, `{"epoch":"e1"}`, sessionData.CSRF, "https://other.example"); rejected.Code != http.StatusForbidden {
+			t.Fatalf("%s cross-origin status=%d; want 403", path, rejected.Code)
+		}
+		accepted := send(http.MethodPost, path, `{"epoch":"e1"}`, sessionData.CSRF, "https://factory.example")
+		if accepted.Code == http.StatusForbidden || accepted.Header().Get("Content-Type") != "application/json" || !strings.Contains(accepted.Body.String(), `"error"`) {
+			t.Fatalf("%s with CSRF was not passed to the API: status=%d body=%s", path, accepted.Code, accepted.Body.String())
+		}
+	}
+
 	writes := []struct{ method, path, body string }{
 		{http.MethodPut, "/ui/api/v1/folder/notebooks/house/pages/plan.md", `{"content":"# Plan\n","base_hash":""}`},
 		{http.MethodPost, "/ui/api/v1/folder/notebooks/house/sources", `{"upload":"0123456789abcdef0123456789abcdef","file":"a.txt","offset":0,"data":"aGk=","done":true}`},

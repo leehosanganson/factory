@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"slices"
@@ -265,6 +266,10 @@ type notebookRoute struct {
 	docx bool
 	// sources is set for the list of files in the notebook's sources folder.
 	sources bool
+	// live names a live page route: open, events, steps, presence, save, or a suggestion decision
+	// (keep, drop, keep-all, drop-all). suggestion is the suggestion ID of a single keep or drop.
+	live       string
+	suggestion string
 }
 
 // notebookResultActions are the actions on a result, after its review route.
@@ -276,7 +281,8 @@ func isNotebookPath(path string) bool {
 
 // notebookRouteSpec is one notebook route: its path after /v1/folder/notebooks, the methods it takes,
 // and the notebookRoute it parses to. In a pattern, {name}, {file}, {version} and {result} match one
-// non-empty segment, {docx} a segment ending in .docx, and {action} one of notebookResultActions.
+// non-empty segment, {docx} a segment ending in .docx, {action} one of notebookResultActions, and
+// {decision} keep or drop.
 type notebookRouteSpec struct {
 	pattern string
 	methods []string
@@ -304,10 +310,32 @@ var notebookRoutes = []notebookRouteSpec{
 	{"{name}/pages/{file}/history/{version}/restore", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
 		return notebookRoute{name: p["name"], file: p["file"], version: p["version"], restore: true}
 	}},
+	{"{name}/pages/{file}/live", []string{http.MethodGet}, liveRoute("open")},
+	{"{name}/pages/{file}/live/events", []string{http.MethodGet}, liveRoute("events")},
+	{"{name}/pages/{file}/live/steps", []string{http.MethodPost}, liveRoute("steps")},
+	{"{name}/pages/{file}/live/presence", []string{http.MethodPost}, liveRoute("presence")},
+	{"{name}/pages/{file}/live/save", []string{http.MethodPost}, liveRoute("save")},
+	{"{name}/pages/{file}/live/suggestions/keep-all", []string{http.MethodPost}, liveRoute("keep-all")},
+	{"{name}/pages/{file}/live/suggestions/drop-all", []string{http.MethodPost}, liveRoute("drop-all")},
+	{"{name}/pages/{file}/live/suggestions/{suggestion}/{decision}", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: p["file"], live: p["decision"], suggestion: p["suggestion"]}
+	}},
 	{"{name}/results/{result}", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], result: p["result"]} }},
 	{"{name}/results/{result}/{action}", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
 		return notebookRoute{name: p["name"], result: p["result"], resultAction: p["action"]}
 	}},
+}
+
+func liveRoute(live string) func(map[string]string) notebookRoute {
+	return func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: p["file"], live: live}
+	}
+}
+
+// notebookRouteQueries lists, by pattern, the routes that take query parameters and the parameters
+// each takes. Every other notebook route takes none.
+var notebookRouteQueries = map[string][]string{
+	"{name}/pages/{file}/live/events": {"client_id", "epoch", "from_seq"},
 }
 
 // match returns the route's parameters when parts, the path after /v1/folder/notebooks/ split at each
@@ -337,6 +365,8 @@ func (spec notebookRouteSpec) match(parts []string) (map[string]string, bool) {
 		case name == "docx" && (!strings.HasSuffix(part, ".docx") || part == ".docx"):
 			return nil, false
 		case name == "action" && !slices.Contains(notebookResultActions, part):
+			return nil, false
+		case name == "decision" && part != "keep" && part != "drop":
 			return nil, false
 		}
 		params[name] = part
@@ -377,6 +407,26 @@ func NotebookResultActions() []string {
 func notebookRouteAllowed(path, method string) bool {
 	spec, _, ok := findNotebookRoute(path)
 	return ok && slices.Contains(spec.methods, method)
+}
+
+// NotebookRouteQueryAllowed reports whether query, already parsed, fits method on path, an API
+// notebook path: each parameter is one the route takes, given once and not empty. The dashboard
+// proxy and the API both use it, so they admit the same query parameters.
+func NotebookRouteQueryAllowed(path, method string, query url.Values) bool {
+	if !isNotebookPath(path) {
+		return false
+	}
+	spec, _, ok := findNotebookRoute(path)
+	if !ok || !slices.Contains(spec.methods, method) {
+		return false
+	}
+	allowed := notebookRouteQueries[spec.pattern]
+	for key, values := range query {
+		if !slices.Contains(allowed, key) || len(values) != 1 || values[0] == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principal string) {
@@ -438,6 +488,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 	pagePath := "pages/" + route.file
 	if !projectsfolder.ValidPagePath(pagePath) {
 		writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrBadPageName.Error())
+		return
+	}
+	if route.live != "" {
+		h.serveLive(w, r, route, pagePath, principal)
 		return
 	}
 	if route.history || route.version != "" {
@@ -713,6 +767,10 @@ func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePat
 	}
 	if input.BaseHash != "" && !sha256HexPattern.MatchString(input.BaseHash) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	if live := h.live.lookup(name, pagePath); live != nil {
+		h.saveLivePage(w, r, live, input.Content, input.BaseHash)
 		return
 	}
 	data, err := h.pages.Save(r.Context(), name, pagePath, input.Content, input.BaseHash)

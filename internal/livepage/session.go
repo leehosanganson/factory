@@ -36,6 +36,10 @@ const (
 	presenceFanoutInterval = PresenceIntervalMS * time.Millisecond
 	// maxPendingEvents is how far a subscriber may fall behind before it is told to resync.
 	maxPendingEvents = 1024
+	// maxAuthorMarks caps the commit-author marks kept between two commits. Past it the oldest mark
+	// is dropped: a checkpoint of a revision that old then makes no commit rather than name someone
+	// who did not write it, and the next checkpoint commits the text.
+	maxAuthorMarks = MaxLogSteps
 )
 
 // Resync reasons.
@@ -314,7 +318,9 @@ func (s *Session) State() State {
 	return State{Epoch: s.epoch, Rev: s.rev, Seq: s.seq, SavedRev: s.savedRev, Text: s.text, Hash: hashText(s.text)}
 }
 
-// Step applies one change sent against base_rev.
+// Step applies one change sent against base_rev. The answer's Seq is the seq of the steps event
+// that carries this step, even when the step also sent later events (such as a suggestion becoming
+// outdated), and a retry with the same step_id answers the same Rev and Seq.
 func (s *Session) Step(req StepsRequest) (StepsResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -453,6 +459,9 @@ func (s *Session) applyStep(text string, changes ChangeSet, author User, clientI
 			s.authorMarks[last].to = s.rev
 		} else {
 			s.authorMarks = append(s.authorMarks, authorMark{from: s.rev, to: s.rev, user: author})
+			if len(s.authorMarks) > maxAuthorMarks {
+				s.authorMarks = slices.Delete(s.authorMarks, 0, 1)
+			}
 		}
 	}
 	if author != DiskUser {
