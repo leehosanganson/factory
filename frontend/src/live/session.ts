@@ -595,6 +595,7 @@ export class LiveSession {
     if (this.resyncing || this.closed) return;
     this.resyncing = true;
     window.clearTimeout(this.reconnectTimer);
+    window.clearTimeout(this.silentTimer);
     this.stream?.close();
     this.stream = null;
     this.online = false;
