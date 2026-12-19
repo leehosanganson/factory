@@ -1,7 +1,7 @@
 import { visitPage, visitSettings } from './navigation.js';
 import { mockDue, overdueRow } from './due-date-fixtures.js';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { card, dayFrom, dayWords, doneLateRow, futureRow, mockDue, overdueRow, signIn, teammateDatedRow, todayRow, undatedRow } from './due-date-fixtures.js';
 
