@@ -1,5 +1,5 @@
 import { openBoardFilters, visitPage } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -196,7 +196,7 @@ test('drafts admit only from the Working drop zone or Queue, and retry a lost re
   expect(writes[0].key).toBeTruthy();
   expect(writes[1]).toEqual(writes[0]);
   await expect(page.locator('.thread-job')).toHaveCount(1);
-  await page.reload();
+  await reopen(page);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(drafts).toBeVisible();
   // Unsent drafts survive a reload of this tab.
@@ -807,7 +807,7 @@ test('owner can read the retained specification after reloading', async ({ page 
   const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeVisible();
   const id = (await page.locator('.thread-result h2').getAttribute('data-current-thread')) ?? '';
-  await page.reload();
+  await reopen(page);
   await expect(page).toHaveURL(new RegExp('#request/' + id + '$'));
   await expect(page.locator('.submitted-specification summary')).toHaveText('What you asked');
   await expect(page.locator('.submitted-specification')).toContainText('Retained specification <script>not executable</script>');
@@ -864,7 +864,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await expect(lane(page, 'Ready to review').locator('[data-thread-id="alert-ticket"]')).toHaveCount(1);
   await expect(page.locator('.thread-result h2[data-current-thread="alert-ticket"]')).toBeFocused();
   await visitPage(page, 'Notifications');
-  await page.reload();
+  await reopen(page);
   // Alerts that already work fold into one line; Change alerts opens the full choices.
   await expect(page.getByText('Alerts are on: this browser.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Change alerts' }).click();

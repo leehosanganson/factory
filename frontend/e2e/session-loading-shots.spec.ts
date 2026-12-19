@@ -1,4 +1,4 @@
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Route, TestInfo } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -27,10 +27,9 @@ for (const scheme of ['light', 'dark'] as const) {
 
       let release!: () => void;
       const gate = new Promise<void>((resolve) => { release = resolve; });
-      const held = new Promise<void>((resolve) => {
-        page.route(sessionURL, async (route: Route) => { resolve(); await gate; await route.continue(); }, { times: 1 });
-      });
-      await page.reload();
+      let markHeld!: () => void;
+      const held = new Promise<void>((resolve) => { markHeld = resolve; });
+      await reopen(page, () => page.route(sessionURL, async (route: Route) => { markHeld(); await gate; await route.continue(); }, { times: 1 }));
       await held;
       await expect(page.getByText('Opening Factory…')).toBeVisible();
       await mkdir(outDir!, { recursive: true });

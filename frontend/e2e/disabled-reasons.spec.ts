@@ -1,5 +1,5 @@
 import { visitPage, visitSettings } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -54,10 +54,7 @@ async function withRepositories(page: Page, repositories: string[]) {
     const body = await response.json();
     await route.fulfill({ response, json: { ...body, repositories } });
   });
-  // A fresh navigation, not page.reload(): a reload right after adding a route sometimes fails with ERR_TOO_MANY_RETRIES.
-  const url = page.url();
-  await page.goto('about:blank');
-  await page.goto(url);
+  await reopen(page);
 }
 
 // openThread mocks one request, its job and the review, then opens it as a submitter.
@@ -69,7 +66,7 @@ async function openThread(page: Page, fixture: Runtime, status: string, job: Rec
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }

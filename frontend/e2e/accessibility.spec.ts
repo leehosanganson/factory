@@ -1,7 +1,7 @@
 import { visitPage, visitSettings } from './navigation.js';
 import { mockDue, overdueRow } from './due-date-fixtures.js';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -59,7 +59,7 @@ async function keepOnlyPracticeProject(page: Page) {
     if (body.repositories) body.repositories = ['local'];
     await route.fulfill({ response, json: body });
   });
-  await page.reload();
+  await reopen(page);
 }
 
 // openRequestResult mocks one finished request and opens its review, as a submitter would see it.
@@ -74,7 +74,7 @@ async function openRequestResult(page: Page, fixture: Runtime) {
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
   await signIn(page, fixture, fixture.submitterToken);
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }

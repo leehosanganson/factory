@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './fixture.js';
+import { expect, reopen, test, type Page } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
@@ -33,7 +33,7 @@ test('a password teammate has submitter pages and an Account link', async ({ pag
     const response = await route.fetch();
     await route.fulfill({ response, json: { ...await response.json(), password_login: true } });
   });
-  await page.reload();
+  await reopen(page);
   await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link')).toHaveText(['Requests', 'Inbox', 'Notebooks', 'Goals', 'This week', 'Notifications']);
   await expect(page.getByRole('link', { name: 'Account' })).toHaveAttribute('href', '#account');
 });

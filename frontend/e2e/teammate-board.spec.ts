@@ -1,4 +1,4 @@
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -63,7 +63,7 @@ async function openEveryone(page: Page, testInfo: { config: { metadata: Record<s
   const fixture = await runtimeFixture(testInfo);
   await mockBoard(page);
   await signIn(page, fixture.url, fixture.submitterToken);
-  await page.reload();
+  await reopen(page);
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
 }
@@ -171,7 +171,7 @@ test('a teammate failed request shows the unfinished caution behind a closed dis
   await page.route('**/ui/api/v1/threads?scope=project', (route) => route.fulfill({ json: { threads: [ownThread, otherThread, waitingThread, failedTeammate], has_more: false } }));
   await page.route(`**/ui/api/v1/threads/${failedTeammateID}`, (route) => route.fulfill({ json: failedDetail }));
   await signIn(page, fixture.url, fixture.submitterToken);
-  await page.reload();
+  await reopen(page);
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Requests on this project', exact: true })).toBeVisible();
   // A teammate cannot act on someone else's failure, so it sits in Done for them.

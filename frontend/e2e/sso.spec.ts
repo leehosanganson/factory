@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Browser, Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -115,7 +115,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(linkedCard(invited.page).getByRole('listitem').filter({ hasText: 'GitHub' })).toContainText('Linked as octo-newcomer');
   await expect(linkedCard(invited.page)).toContainText('Your account has no Factory password');
   await invited.context.close();
-  await page.reload();
+  await reopen(page);
   const noor = teammateCard(page).getByRole('listitem').filter({ hasText: 'noor' });
   await expect(noor.locator('.teammate-status[data-state="provider"]')).toHaveText('GitHub');
   await expect(teammateCard(page)).not.toContainText('octo-newcomer');
