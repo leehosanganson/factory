@@ -1,0 +1,13 @@
+{
+  "page": "planning.md",
+  "target": {
+    "kind": "selection",
+    "from": 120,
+    "to": 145,
+    "rev": 40,
+    "quote": "Weekly sync is on Monday."
+  },
+  "agent": "agent-research",
+  "instruction": "Move the weekly sync to Tuesday and say why.",
+  "result": "suggestions"
+}

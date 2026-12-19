@@ -1,0 +1,28 @@
+{
+  "event": "steps",
+  "id": "e1f9c2:101",
+  "data": {
+    "epoch": "e1f9c2",
+    "seq": 101,
+    "steps": [
+      {
+        "rev": 44,
+        "client_id": "disk",
+        "step_id": "disk-44",
+        "author": {
+          "id": "disk",
+          "name": "Disk",
+          "kind": "disk"
+        },
+        "changes": [
+          48,
+          [
+            0,
+            "\n- Restored line"
+          ]
+        ],
+        "at": "2026-12-19T10:20:00Z"
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "notebook_unavailable",
+    "message": "The notebook helper is not connected."
+  }
+}

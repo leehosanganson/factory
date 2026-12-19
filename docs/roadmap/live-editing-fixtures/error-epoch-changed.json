@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "epoch_changed",
+    "message": "The page restarted; open it again."
+  },
+  "epoch": "e2a7b0",
+  "rev": 0
+}

@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "stream_capacity",
+    "message": "Live page capacity is full."
+  }
+}

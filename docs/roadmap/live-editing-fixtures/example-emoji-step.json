@@ -1,0 +1,24 @@
+{
+  "base_text": "👋 Café\nnaïve 😀 end",
+  "request": {
+    "epoch": "e1f9c2",
+    "base_rev": 7,
+    "client_id": "c-ana-1",
+    "step_id": "9a1c3e5f-7b2d-4c6e-8f0a-1b3d5f7a9c2e",
+    "changes": [
+      3,
+      [
+        4,
+        "Thé ☕"
+      ],
+      7,
+      [
+        2,
+        "🎉",
+        ""
+      ],
+      4
+    ]
+  },
+  "expected_text": "👋 Thé ☕\nnaïve 🎉\n end"
+}

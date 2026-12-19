@@ -1,0 +1,6 @@
+{
+  "event": "participant.leave",
+  "data": {
+    "client_id": "c-ben-1"
+  }
+}

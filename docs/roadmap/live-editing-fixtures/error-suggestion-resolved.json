@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "suggestion_resolved",
+    "message": "Someone already decided this change."
+  }
+}

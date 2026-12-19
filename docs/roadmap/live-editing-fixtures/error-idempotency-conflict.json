@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "idempotency_conflict",
+    "message": "This key was used for a different request."
+  }
+}

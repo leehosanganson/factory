@@ -1,0 +1,116 @@
+{
+  "epoch": "e1f9c2",
+  "rev": 42,
+  "seq": 97,
+  "text": "# Planning\n\nHello team, café at 10 ☕\n",
+  "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "saved_rev": 40,
+  "participants": [
+    {
+      "client_id": "c-ben-1",
+      "user": {
+        "id": "u-ben",
+        "name": "Ben",
+        "kind": "person"
+      },
+      "color": "#5e6ad2",
+      "can_edit": true,
+      "cursor": {
+        "anchor": 57,
+        "head": 63,
+        "rev": 42
+      }
+    },
+    {
+      "client_id": "c-cy-1",
+      "user": {
+        "id": "u-cy",
+        "name": "Cy",
+        "kind": "person"
+      },
+      "color": "#d9730d",
+      "can_edit": false,
+      "cursor": null
+    }
+  ],
+  "suggestions": [
+    {
+      "id": "s-7",
+      "author": {
+        "id": "agent-research",
+        "name": "Research agent",
+        "kind": "agent"
+      },
+      "delegation_id": "d-3",
+      "from": 120,
+      "to": 145,
+      "insert": "Weekly sync moves to Tuesday.",
+      "deleted": "Weekly sync is on Monday.",
+      "status": "open",
+      "created_rev": 40,
+      "created_at": "2026-12-19T10:14:00Z"
+    },
+    {
+      "id": "s-8",
+      "author": {
+        "id": "agent-research",
+        "name": "Research agent",
+        "kind": "agent"
+      },
+      "delegation_id": "d-3",
+      "from": 200,
+      "to": 210,
+      "insert": "Q3",
+      "deleted": "Q2 plan",
+      "status": "outdated",
+      "created_rev": 40,
+      "created_at": "2026-12-19T10:14:00Z"
+    }
+  ],
+  "delegations": [
+    {
+      "id": "d-3",
+      "notebook": "team-notes",
+      "page": "planning.md",
+      "target": {
+        "kind": "selection",
+        "from": 120,
+        "to": 145,
+        "rev": 40,
+        "quote": "Weekly sync is on Monday."
+      },
+      "agent": {
+        "id": "agent-research",
+        "name": "Research agent",
+        "kind": "agent"
+      },
+      "instruction": "Move the weekly sync to Tuesday and say why.",
+      "result": "suggestions",
+      "status": "working",
+      "activity": "Reading the page",
+      "requested_by": {
+        "id": "u-ana",
+        "name": "Ana",
+        "kind": "person"
+      },
+      "created_at": "2026-12-19T10:12:00Z",
+      "updated_at": "2026-12-19T10:13:30Z"
+    }
+  ],
+  "you": {
+    "client_id": "c-ana-1",
+    "user": {
+      "id": "u-ana",
+      "name": "Ana",
+      "kind": "person"
+    },
+    "can_edit": true
+  },
+  "limits": {
+    "max_step_bytes": 65536,
+    "max_page_bytes": 262144,
+    "steps_per_second": 20,
+    "presence_interval_ms": 100,
+    "stream_lifetime_seconds": 600
+  }
+}

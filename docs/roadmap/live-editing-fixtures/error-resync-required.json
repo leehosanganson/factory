@@ -1,0 +1,8 @@
+{
+  "error": {
+    "code": "resync_required",
+    "message": "The page moved on too far; open it again."
+  },
+  "epoch": "e1f9c2",
+  "rev": 1240
+}

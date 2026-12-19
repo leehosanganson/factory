@@ -1,0 +1,30 @@
+{
+  "event": "steps",
+  "id": "e1f9c2:99",
+  "data": {
+    "epoch": "e1f9c2",
+    "seq": 99,
+    "steps": [
+      {
+        "rev": 43,
+        "client_id": "c-ana-1",
+        "step_id": "keep-s-7",
+        "author": {
+          "id": "u-ana",
+          "name": "Ana",
+          "kind": "person"
+        },
+        "changes": [
+          120,
+          [
+            25,
+            "Weekly sync moves to Tuesday."
+          ],
+          30
+        ],
+        "suggestion_id": "s-7",
+        "at": "2026-12-19T10:16:00Z"
+      }
+    ]
+  }
+}

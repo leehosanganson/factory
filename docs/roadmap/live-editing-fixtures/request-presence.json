@@ -1,0 +1,9 @@
+{
+  "epoch": "e1f9c2",
+  "client_id": "c-ana-1",
+  "cursor": {
+    "anchor": 18,
+    "head": 18,
+    "rev": 42
+  }
+}

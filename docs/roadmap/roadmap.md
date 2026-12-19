@@ -14,6 +14,8 @@ The accepted [three-service and spec-to-change decision](dogfood-three-service-d
 
 The [product brief](product-brief.md) states what makes Factory special: an opinionated Obsidian with a strong Linear accent, made multi-player, where people and AI agents take notes, run projects and build together on your own servers, and every agent change is approved by a person. Live editing and delegating to agents are the current focus. It guides design choices and review rounds.
 
+The [live editing and delegation contract](live-editing-contract.md) is the target API and stream contract that the frontend and backend build live page editing and agent delegation against; it is not shipped behavior.
+
 ## Hosting and LLM provider direction
 
 The [hosting and LLM provider model](hosting-and-llm-model.md) is future direction, not shipped behavior. Open-source self-hosting is the primary product. Managed hosting, where people sign up with no setup, comes second. Users either bring their own LLM provider or use a Factory-managed one. The document lists the gaps for managed hosting, the rules that keep current self-hosted work from blocking it, the open decisions, and a phased path.
