@@ -32,8 +32,8 @@ const (
 	IdempotencyTTL = 15 * time.Minute
 	// StreamOpenTimeout is how long an opened client may go without a stream before it is forgotten.
 	StreamOpenTimeout = 30 * time.Second
-	// presenceFanoutInterval allows at most 10 presence events per second per client.
-	presenceFanoutInterval = 100 * time.Millisecond
+	// presenceFanoutInterval is the shortest gap between two presence events from one client.
+	presenceFanoutInterval = PresenceIntervalMS * time.Millisecond
 	// maxPendingEvents is how far a subscriber may fall behind before it is told to resync.
 	maxPendingEvents = 1024
 )
@@ -145,12 +145,14 @@ type Session struct {
 	// diskText is the text last known on disk, and diskPending the changes since then, in order,
 	// so a change on disk can be mapped onto the current text. diskPendingOK is false when the
 	// pending changes are no longer known.
-	diskText      string
-	diskPending   []ChangeSet
-	diskPendingOK bool
+	diskText         string
+	diskPending      []ChangeSet
+	diskPendingBytes int
+	diskPendingOK    bool
 
 	// authorMarks lists the person-authored steps since the last commit, one mark per run of
-	// steps by one person, so a checkpoint can name its human author.
+	// consecutive revisions by one person, so every revision in a mark is that person's step and a
+	// checkpoint can name its human author.
 	authorMarks []authorMark
 }
 
@@ -431,7 +433,9 @@ func insertedBytes(changes ChangeSet) int {
 func (s *Session) logBase() int { return s.rev - len(s.log) }
 
 // applyStep records an accepted change that turned the text into text, sends the steps event,
-// and maps the suggestions (except keptID) through it. s.stepSeq is the steps event's seq.
+// and maps the suggestions (except keptID) through it. s.stepSeq is the steps event's seq. A change
+// strictly inside an open suggestion's range makes it outdated; an empty range is outdated when a
+// deletion spans its point.
 func (s *Session) applyStep(text string, changes ChangeSet, author User, clientID, stepID, suggestionID, keptID string) Step {
 	s.rev++
 	s.text = text
@@ -445,17 +449,14 @@ func (s *Session) applyStep(text string, changes ChangeSet, author User, clientI
 		s.log, s.logSizes = s.log[1:], s.logSizes[1:]
 	}
 	if author.Kind == KindPerson {
-		if last := len(s.authorMarks) - 1; last >= 0 && s.authorMarks[last].user == author {
+		if last := len(s.authorMarks) - 1; last >= 0 && s.authorMarks[last].user == author && s.authorMarks[last].to == s.rev-1 {
 			s.authorMarks[last].to = s.rev
 		} else {
 			s.authorMarks = append(s.authorMarks, authorMark{from: s.rev, to: s.rev, user: author})
 		}
 	}
-	if author != DiskUser && s.diskPendingOK {
-		s.diskPending = append(s.diskPending, changes)
-		if len(s.diskPending) > MaxLogSteps {
-			s.diskPending, s.diskPendingOK = nil, false
-		}
+	if author != DiskUser {
+		s.addDiskPending(changes)
 	}
 	s.stepSeq = s.emit(EventSteps, func(seq int) any {
 		return StepsEvent{Epoch: s.epoch, Seq: seq, Steps: []Step{step}}
@@ -616,21 +617,25 @@ func (s *Session) Subscribe(clientID, epoch string, fromSeq int) (*Subscription,
 	for _, other := range s.clients {
 		sub.queue = append(sub.queue, Event{Type: EventParticipantJoin, Epoch: s.epoch, Data: ParticipantJoinEvent{Participant: copyParticipant(other.participant)}})
 	}
+	sub.backlog = len(sub.queue)
 	sub.notify <- struct{}{}
 	s.subscribers[sub] = struct{}{}
 	return sub, nil
 }
 
-// Subscription is one client's event stream. A subscriber that falls more than 1024 events
-// behind gets a resync (too_slow) and the subscription ends.
+// Subscription is one client's event stream. A subscriber that falls more than 1024 live events
+// behind gets a resync (too_slow) and the subscription ends; the replay and joins it starts with do
+// not count.
 type Subscription struct {
 	session  *Session
 	clientID string
 
-	mu     sync.Mutex
-	queue  []Event
-	done   bool
-	notify chan struct{}
+	mu    sync.Mutex
+	queue []Event
+	// backlog is how many events at the head of queue are still from the replay and joins.
+	backlog int
+	done    bool
+	notify  chan struct{}
 }
 
 // push queues an event; it reports false when the subscription has ended.
@@ -640,7 +645,7 @@ func (sub *Subscription) push(event Event) bool {
 		sub.mu.Unlock()
 		return false
 	}
-	if len(sub.queue) >= maxPendingEvents {
+	if len(sub.queue)-sub.backlog >= maxPendingEvents {
 		sub.mu.Unlock()
 		sub.finish(&Event{Type: EventResync, Epoch: event.Epoch, Data: ResyncEvent{Reason: ResyncTooSlow, Epoch: event.Epoch}})
 		return false
@@ -657,7 +662,7 @@ func (sub *Subscription) finish(last *Event) {
 	if !sub.done {
 		sub.done = true
 		if last != nil {
-			sub.queue = []Event{*last}
+			sub.queue, sub.backlog = []Event{*last}, 0
 		}
 	}
 	sub.mu.Unlock()
@@ -679,6 +684,7 @@ func (sub *Subscription) Next(done <-chan struct{}) (Event, bool) {
 		if len(sub.queue) > 0 {
 			event := sub.queue[0]
 			sub.queue = sub.queue[1:]
+			sub.backlog = max(0, sub.backlog-1)
 			sub.mu.Unlock()
 			return event, true
 		}
@@ -779,7 +785,8 @@ func (s *Session) Drop(epoch, clientID, id string) (SuggestionDecisionResponse, 
 	return s.decide(epoch, clientID, []string{id}, false, false)
 }
 
-// KeepAll keeps the listed suggestions in order, skipping any that are decided or outdated.
+// KeepAll keeps the listed suggestions in order, skipping any that are decided or outdated. It is
+// all or nothing: when one keep would fail, for example past MaxPageBytes, none is kept.
 func (s *Session) KeepAll(epoch, clientID string, ids []string) (SuggestionDecisionResponse, error) {
 	return s.decide(epoch, clientID, ids, true, true)
 }
@@ -823,6 +830,11 @@ func (s *Session) decide(epoch, clientID string, ids []string, keep, batch bool)
 			return SuggestionDecisionResponse{}, newError(CodeSuggestionResolved, "This suggestion was already decided.")
 		}
 	}
+	if keep {
+		if err := s.checkKeeps(targets); err != nil {
+			return SuggestionDecisionResponse{}, err
+		}
+	}
 	user := c.participant.User
 	for _, suggestion := range targets {
 		decided := suggestion.Status == SuggestionKept || suggestion.Status == SuggestionDropped
@@ -847,26 +859,66 @@ func (s *Session) decide(epoch, clientID string, ids []string, keep, batch bool)
 	return SuggestionDecisionResponse{Rev: s.rev, Seq: s.seq, Suggestions: out}, nil
 }
 
-func (s *Session) keepOne(c *client, suggestion *Suggestion) error {
-	length := utf16Len(s.text)
-	changes := ChangeSet{}
-	if suggestion.From > 0 {
-		changes = append(changes, ChangeSection{Keep: suggestion.From})
+// checkKeeps runs the keeps of targets on a copy, as decide would, so a batch that would fail
+// partway is refused before anything is kept.
+func (s *Session) checkKeeps(targets []*Suggestion) error {
+	type span struct {
+		from, to int
+		skip     bool
 	}
-	replace := ChangeSection{Delete: suggestion.To - suggestion.From, Replace: true}
-	if suggestion.Insert != "" {
-		replace.Insert = strings.Split(suggestion.Insert, "\n")
+	spans := make([]span, len(targets))
+	for i, suggestion := range targets {
+		spans[i] = span{from: suggestion.From, to: suggestion.To, skip: suggestion.Status != SuggestionOpen}
+	}
+	text := s.text
+	for i, suggestion := range targets {
+		if spans[i].skip {
+			continue
+		}
+		changes, next, err := keepChange(text, spans[i].from, spans[i].to, suggestion.Insert)
+		if err != nil {
+			return err
+		}
+		text = next
+		for j := i + 1; j < len(spans); j++ {
+			if !spans[j].skip {
+				spans[j].skip = changes.touchesInside(spans[j].from, spans[j].to)
+				spans[j].from, spans[j].to = mapRange(changes, spans[j].from, spans[j].to)
+			}
+		}
+	}
+	return nil
+}
+
+// keepChange returns the change that replaces from..to in text with insert, and the text after it.
+func keepChange(text string, from, to int, insert string) (ChangeSet, string, error) {
+	length := utf16Len(text)
+	changes := ChangeSet{}
+	if from > 0 {
+		changes = append(changes, ChangeSection{Keep: from})
+	}
+	replace := ChangeSection{Delete: to - from, Replace: true}
+	if insert != "" {
+		replace.Insert = strings.Split(insert, "\n")
 	}
 	changes = append(changes, replace)
-	if suggestion.To < length {
-		changes = append(changes, ChangeSection{Keep: length - suggestion.To})
+	if to < length {
+		changes = append(changes, ChangeSection{Keep: length - to})
 	}
-	text, err := changes.Apply(s.text)
+	next, err := changes.Apply(text)
 	if err != nil {
-		return newError(CodeInvalidChanges, err.Error())
+		return nil, "", newError(CodeInvalidChanges, err.Error())
 	}
-	if len(text) > MaxPageBytes {
-		return newError(CodePageTooLarge, "The page would grow past 256 KiB.")
+	if len(next) > MaxPageBytes {
+		return nil, "", newError(CodePageTooLarge, "The page would grow past 256 KiB.")
+	}
+	return changes, next, nil
+}
+
+func (s *Session) keepOne(c *client, suggestion *Suggestion) error {
+	changes, text, err := keepChange(s.text, suggestion.From, suggestion.To, suggestion.Insert)
+	if err != nil {
+		return err
 	}
 	s.applyStep(text, changes, c.participant.User, c.participant.ClientID, "keep-"+s.newID(), suggestion.ID, suggestion.ID)
 	suggestion.To = suggestion.From + utf16Len(suggestion.Insert)
@@ -898,10 +950,6 @@ func (s *Session) ImportDisk(text string) (Step, bool, error) {
 		changes = Diff(s.text, text)
 		pending = nil
 	}
-	s.diskText, s.diskPending, s.diskPendingOK = text, pending, true
-	if changes.Empty() {
-		return Step{}, false, nil
-	}
 	next, err := changes.Apply(s.text)
 	if err != nil {
 		return Step{}, false, newError(CodeInvalidChanges, err.Error())
@@ -909,11 +957,38 @@ func (s *Session) ImportDisk(text string) (Step, bool, error) {
 	if len(next) > MaxPageBytes {
 		return Step{}, false, newError(CodePageTooLarge, "The page on disk is larger than 256 KiB.")
 	}
+	// Accepted: the file holds text and still lacks the session's changes, rebased onto it.
+	s.resetDiskPending(text)
+	for _, rebased := range pending {
+		s.addDiskPending(rebased)
+	}
+	if changes.Empty() {
+		return Step{}, false, nil
+	}
 	return s.applyStep(next, changes, DiskUser, DiskUser.ID, "disk-"+s.newID(), "", ""), true, nil
 }
 
+// resetDiskPending records that the file on disk holds text and nothing is pending.
+func (s *Session) resetDiskPending(text string) {
+	s.diskText, s.diskPending, s.diskPendingBytes, s.diskPendingOK = text, nil, 0, true
+}
+
+// addDiskPending records a change the file on disk does not have yet. Past the step log's limits
+// the pending changes are forgotten, and the next change found on disk wins.
+func (s *Session) addDiskPending(changes ChangeSet) {
+	if !s.diskPendingOK {
+		return
+	}
+	s.diskPending = append(s.diskPending, changes)
+	s.diskPendingBytes += jsonSize(changes)
+	if len(s.diskPending) > MaxLogSteps || s.diskPendingBytes > MaxLogBytes {
+		s.diskPending, s.diskPendingBytes, s.diskPendingOK = nil, 0, false
+	}
+}
+
 // MarkSaved records that the text at rev was written to disk, and committed when committed is
-// true, then sends a saved event.
+// true, then sends a saved event. The caller owns that text is the session's text at rev; the
+// session does not check it.
 func (s *Session) MarkSaved(rev int, text string, committed bool, commit string) (SavedEvent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -921,11 +996,10 @@ func (s *Session) MarkSaved(rev int, text string, committed bool, commit string)
 		return SavedEvent{}, newError(CodeInvalidRequest, "rev is not after the last save.")
 	}
 	s.savedRev = rev
-	s.diskText = text
+	s.resetDiskPending(text)
 	if rev >= s.logBase() {
-		s.diskPending, s.diskPendingOK = nil, true
 		for _, step := range s.log[rev-s.logBase():] {
-			s.diskPending = append(s.diskPending, step.Changes)
+			s.addDiskPending(step.Changes)
 		}
 	} else {
 		s.diskPending, s.diskPendingOK = nil, false

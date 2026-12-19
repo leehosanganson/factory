@@ -1077,3 +1077,150 @@ func TestConcurrentStepsAndSubscribers(t *testing.T) {
 		}
 	}
 }
+
+// A commit in the middle of a person's run must not credit them with the disk steps after it.
+func TestCommitAuthorAfterAMidRunCommit(t *testing.T) {
+	session, _ := newTestSession("")
+	a := open(t, session, ana, true)
+	mustStep(t, session, a.You.ClientID, 0, "a1", `[[0,"a"]]`)    // rev 1
+	if _, ok, err := session.ImportDisk("d"); err != nil || !ok { // rev 2
+		t.Fatal(err)
+	}
+	mustStep(t, session, a.You.ClientID, 2, "a2", `[2,[0,"a"]]`) // rev 3
+	if _, err := session.MarkSaved(1, "a", true, "c1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := session.CommitAuthor(2); ok {
+		t.Fatalf("CommitAuthor(2) = %v; only a disk step follows the commit", got)
+	}
+	if got, ok := session.CommitAuthor(3); !ok || got != ana {
+		t.Fatalf("CommitAuthor(3) = %v %v", got, ok)
+	}
+}
+
+func TestImportDiskRefusesAnOversizedFileAndKeepsItsState(t *testing.T) {
+	session, _ := newTestSession("a")
+	a := open(t, session, ana, true)
+	mustStep(t, session, a.You.ClientID, 0, "a1", `[1,[0,"b"]]`) // "ab", not yet on disk
+	before := session.State()
+
+	_, ok, err := session.ImportDisk(strings.Repeat("x", MaxPageBytes+1))
+	wantCode(t, err, CodePageTooLarge)
+	if ok || session.State() != before {
+		t.Fatalf("state %+v, want %+v", session.State(), before)
+	}
+
+	// The next change on disk still maps from the text last known there, "a".
+	if _, _, err := session.ImportDisk("a\nc"); err != nil {
+		t.Fatal(err)
+	}
+	if text := session.State().Text; text != "ab\nc" {
+		t.Fatalf("text %q", text)
+	}
+}
+
+func TestImportDiskWinsWhenUnsavedStepsPassTheByteLimit(t *testing.T) {
+	session, clock := newTestSession("")
+	a := open(t, session, ana, true)
+	chunk := strings.Repeat("x", 60<<10)
+	rev := 0
+	for session.diskPendingOK {
+		if rev > 200 {
+			t.Fatal("pending changes were never forgotten")
+		}
+		changes := fmt.Sprintf(`[[0,%q]]`, chunk) // insert, then delete it again
+		if rev%2 == 1 {
+			changes = fmt.Sprintf(`[[%d]]`, len(chunk))
+		}
+		mustStep(t, session, a.You.ClientID, rev, fmt.Sprint("s", rev), changes)
+		rev++
+		clock.Advance(100 * time.Millisecond)
+	}
+	if rev >= MaxLogSteps {
+		t.Fatalf("forgotten by count after %d steps, not by bytes", rev)
+	}
+	if _, _, err := session.ImportDisk("from disk"); err != nil {
+		t.Fatal(err)
+	}
+	if text := session.State().Text; text != "from disk" {
+		t.Fatalf("text %q", text)
+	}
+}
+
+func TestKeepAllIsAllOrNothing(t *testing.T) {
+	text := strings.Repeat("x", MaxPageBytes-100)
+	session, _ := newTestSession(text)
+	a := open(t, session, ana, true)
+	grow := strings.Repeat("y", 61) // each keep adds 60 bytes; both pass the limit
+	first := addSuggestion(t, session, 0, 0, 1, grow)
+	second := addSuggestion(t, session, 0, len(text)-1, len(text), grow)
+	sub, _ := session.Subscribe(a.You.ClientID, "e1", session.State().Seq)
+	drain(sub)
+
+	_, err := session.KeepAll("e1", a.You.ClientID, []string{first.ID, second.ID})
+	wantCode(t, err, CodePageTooLarge)
+	if state := session.State(); state.Rev != 0 || state.Text != text {
+		t.Fatalf("rev %d after a refused batch", state.Rev)
+	}
+	for _, id := range []string{first.ID, second.ID} {
+		if got := suggestionByID(session, id); got.Status != SuggestionOpen {
+			t.Fatalf("suggestion %s is %s", id, got.Status)
+		}
+	}
+	for _, event := range drain(sub) {
+		if event.Type != EventParticipantJoin {
+			t.Fatalf("a refused batch sent %s", event.Type)
+		}
+	}
+	if _, err := session.KeepAll("e1", a.You.ClientID, []string{first.ID}); err != nil {
+		t.Fatalf("one keep alone fits: %v", err)
+	}
+}
+
+// The replay and joins a stream starts with may pass the slow-subscriber limit by themselves.
+func TestFullReplayDoesNotCountAsSlow(t *testing.T) {
+	session, clock := newTestSession("")
+	a := open(t, session, ana, true)
+	for rev := range MaxLogSteps {
+		mustStep(t, session, a.You.ClientID, rev, fmt.Sprint("s", rev), fmt.Sprintf(`[%d,[0,"x"]]`, rev))
+		clock.Advance(100 * time.Millisecond)
+	}
+	clients := []string{a.You.ClientID}
+	for len(clients) < MaxParticipants {
+		clients = append(clients, open(t, session, ben, false).You.ClientID)
+	}
+	sub, err := session.Subscribe(clients[1], "e1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if replay := MaxLogSteps + MaxParticipants; replay < maxPendingEvents {
+		t.Fatalf("replay of %d does not reach the limit of %d", replay, maxPendingEvents)
+	}
+	mustStep(t, session, a.You.ClientID, MaxLogSteps, "live", fmt.Sprintf(`[%d,[0,"x"]]`, MaxLogSteps))
+	events := drain(sub)
+	if len(events) != MaxLogSteps+MaxParticipants+1 || events[len(events)-1].Type != EventSteps {
+		t.Fatalf("got %d events, last %+v", len(events), events[len(events)-1])
+	}
+}
+
+func TestLeaveEndsTheClientsSubscriptions(t *testing.T) {
+	session, _ := newTestSession("")
+	a := open(t, session, ana, true)
+	b := open(t, session, ben, true)
+	subA, _ := session.Subscribe(a.You.ClientID, "e1", 0)
+	subB, _ := session.Subscribe(b.You.ClientID, "e1", 0)
+	drain(subA)
+	drain(subB)
+
+	session.Leave(b.You.ClientID)
+	if _, ok := subB.Next(nil); ok {
+		t.Fatal("a left client's subscription returned an event")
+	}
+	if events := drain(subA); len(events) != 1 || events[0].Type != EventParticipantLeave {
+		t.Fatalf("events %+v", events)
+	}
+	mustStep(t, session, a.You.ClientID, 0, "s1", `[[0,"x"]]`)
+	if _, ok := subB.Next(nil); ok {
+		t.Fatal("a left client's subscription received a later step")
+	}
+}
