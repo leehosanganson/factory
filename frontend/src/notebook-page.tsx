@@ -397,9 +397,10 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
 
   // A new highlight is announced once. The reference only changes for a different selection, so repeated
   // selectionchange events with the same words do not announce again.
+  // Live pages have no hand-off button; the field itself is described in the editor's hint.
   useEffect(() => {
-    if (highlight || selection) announce(selectionAnnounced);
-  }, [highlight, selection]);
+    if (!liveSession && (highlight || selection)) announce(selectionAnnounced);
+  }, [highlight, selection, liveSession]);
 
   // Focus returns to the button that opened the form once it closes after a cancel.
   useEffect(() => {

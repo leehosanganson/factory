@@ -838,6 +838,13 @@ test('the field sits under the selection where it starts, moves the next line do
 });
 
 test('on a live page the field is the only hand-off for selected text, and Assign stays', async ({ page }) => {
+  await page.addInitScript(() => {
+    const record: string[] = [];
+    (window as unknown as { said: string[] }).said = record;
+    new MutationObserver(() => {
+      for (const region of document.querySelectorAll('[data-announcer]')) if (region.textContent) record.push(region.textContent);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
   await withAgents(page);
   const mock = new LiveMock(planText);
   const editor = await openPlan(page, mock);
@@ -849,6 +856,11 @@ test('on a live page the field is the only hand-off for selected text, and Assig
   await page.keyboard.press('Enter');
   await expectPageValue(editor, planBody + '\n@Codex check this\n');
   await expect(page.getByPlaceholder(/^What should/)).toHaveCount(0);
+  // Selecting text never announces a hand-off button that a live page does not have.
+  await selectPageText(editor, 'Paint the hall');
+  await expect(field(page)).toBeVisible();
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => (window as unknown as { said: string[] }).said.join(' '))).not.toContain('Hand this to an agent');
   // A selection in Preview offers no hand-off either.
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
