@@ -1,0 +1,311 @@
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { Annotation, Compartment, EditorState, Prec, RangeSetBuilder, Transaction, type Range } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@codemirror/language';
+import { parser as markdownParser, Strikethrough, TaskList } from '@lezer/markdown';
+import { tagHighlighter, tags } from '@lezer/highlight';
+
+// The page stays plain Markdown. Tables and other syntax are parsed as plain text, so they are not styled.
+const markdownLanguage = new Language(defineLanguageFacet(), markdownParser.configure([Strikethrough, TaskList]), [], 'markdown');
+
+// external marks a change that came from the value prop, so it is not reported back through onChange.
+const external = Annotation.define<boolean>();
+
+// The editor is styled by plain classes in style.css. The server's Content-Security-Policy blocks the style element
+// CodeMirror would otherwise inject, so no CodeMirror theme or highlight style is used.
+const highlight = tagHighlighter([
+  { tag: tags.strong, class: 'cm-md-strong' },
+  { tag: tags.emphasis, class: 'cm-md-em' },
+  { tag: tags.strikethrough, class: 'cm-md-strike' },
+  { tag: tags.link, class: 'cm-md-link' },
+  { tag: [tags.url, tags.processingInstruction, tags.contentSeparator, tags.labelName, tags.atom], class: 'cm-md-mark' },
+  { tag: tags.monospace, class: 'cm-md-mono' },
+]);
+
+// Marks hidden off the active lines. A heading or quote mark also hides the space after it.
+const hiddenMarks = new Set(['HeaderMark', 'EmphasisMark', 'CodeMark', 'CodeInfo', 'QuoteMark', 'StrikethroughMark', 'LinkMark', 'URL']);
+const headingLines: Record<string, string> = {
+  ATXHeading1: 'cm-md-h1', ATXHeading2: 'cm-md-h2', ATXHeading3: 'cm-md-h3',
+  ATXHeading4: 'cm-md-h4', ATXHeading5: 'cm-md-h5', ATXHeading6: 'cm-md-h6',
+};
+const hide = Decoration.replace({});
+
+// activeLines are the lines holding the cursor or the selection while the editor has focus. Their marks stay visible.
+function activeLines(view: EditorView) {
+  const lines = new Set<number>();
+  if (!view.hasFocus) return lines;
+  for (const range of view.state.selection.ranges) {
+    const first = view.state.doc.lineAt(range.from).number;
+    const last = view.state.doc.lineAt(range.to).number;
+    for (let line = first; line <= last; line++) lines.add(line);
+  }
+  return lines;
+}
+
+// ListBullet shows a list item's mark off the cursor line: a bullet for "-", "*" and "+", the number for a numbered list.
+class ListBullet extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(other: ListBullet) {
+    return other.text === this.text;
+  }
+  toDOM() {
+    const mark = document.createElement('span');
+    mark.className = 'cm-md-bullet';
+    mark.textContent = this.text;
+    return mark;
+  }
+}
+
+// toggleTask flips the task box on the line at pos between "[ ]" and "[x]" as one undoable edit.
+function toggleTask(view: EditorView, pos: number) {
+  const line = view.state.doc.lineAt(pos);
+  const found = /\[([ xX])\]/.exec(line.text.slice(pos - line.from));
+  if (!found || view.state.readOnly) return;
+  const at = pos + found.index + 1;
+  view.dispatch({ changes: { from: at, to: at + 1, insert: found[1] === ' ' ? 'x' : ' ' }, userEvent: 'input.toggle' });
+}
+
+// TaskBox is a task line's checkbox off the cursor line. Its name is the task's text.
+class TaskBox extends WidgetType {
+  constructor(readonly done: boolean, readonly label: string, readonly readOnly: boolean) {
+    super();
+  }
+  eq(other: TaskBox) {
+    return other.done === this.done && other.label === this.label && other.readOnly === this.readOnly;
+  }
+  toDOM(view: EditorView) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'cm-md-task-box';
+    box.addEventListener('change', () => toggleTask(view, view.posAtDOM(box)));
+    this.updateDOM(box);
+    return box;
+  }
+  // The same checkbox is kept when the task changes, so it keeps keyboard focus after a toggle.
+  updateDOM(dom: HTMLElement) {
+    const box = dom as HTMLInputElement;
+    box.checked = this.done;
+    box.disabled = this.readOnly;
+    box.setAttribute('aria-label', this.label);
+    return true;
+  }
+}
+
+// livePreview styles headings, quotes, code, lists and task lines, and hides Markdown marks off the active lines. It
+// only adds decorations, so the text itself never changes.
+function preview(view: EditorView): DecorationSet {
+  const { doc } = view.state;
+  const active = activeLines(view);
+  const isActive = (pos: number) => active.has(doc.lineAt(pos).number);
+  const ranges: Range<Decoration>[] = [];
+  const fences: { from: number; to: number }[] = [];
+  const lineClass = (from: number, to: number, name: string) => {
+    for (let line = doc.lineAt(from).number; line <= doc.lineAt(to).number; line++) {
+      ranges.push(Decoration.line({ class: name }).range(doc.line(line).from));
+    }
+  };
+  // markStart is where a list mark's indent begins on its line, so the indent hides with the mark.
+  const markStart = (pos: number) => {
+    const line = doc.lineAt(pos);
+    let start = pos;
+    while (start > line.from && doc.sliceString(start - 1, start) === ' ') start--;
+    return start;
+  };
+  const afterSpace = (pos: number) => (doc.sliceString(pos, pos + 1) === ' ' ? pos + 1 : pos);
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(view.state).iterate({
+      from, to,
+      enter(node) {
+        const name = node.name;
+        if (headingLines[name]) lineClass(node.from, node.from, headingLines[name]);
+        else if (name === 'Blockquote') lineClass(node.from, node.to, 'cm-md-quote');
+        else if (name === 'FencedCode') {
+          fences.push({ from: node.from, to: node.to });
+          lineClass(node.from, node.to, 'cm-md-fence');
+          // Off the cursor line the fence lines hold only hidden marks, so they shrink to the block's padding.
+          const first = doc.lineAt(node.from);
+          const last = doc.lineAt(node.to);
+          if (!isActive(first.from)) ranges.push(Decoration.line({ class: 'cm-md-fence-edge' }).range(first.from));
+          if (last.number !== first.number && /^\s*(`{3,}|~{3,})\s*$/.test(last.text) && !isActive(last.from)) {
+            ranges.push(Decoration.line({ class: 'cm-md-fence-edge' }).range(last.from));
+          }
+        } else if (name === 'InlineCode') ranges.push(Decoration.mark({ class: 'cm-md-code' }).range(node.from, node.to));
+        else if (name === 'ListMark') {
+          let depth = 0;
+          for (let parent = node.node.parent; parent; parent = parent.parent) {
+            if (parent.name === 'BulletList' || parent.name === 'OrderedList') depth++;
+          }
+          const task = node.node.nextSibling?.name === 'Task' ? node.node.nextSibling.getChild('TaskMarker') : null;
+          // A hanging indent keeps wrapped lines under the text, not under the bullet; nested lists indent by level.
+          lineClass(node.from, node.from, `cm-md-li cm-md-li-${Math.min(depth, 6)}`);
+          const prefix = { from: markStart(node.from), to: afterSpace(task ? task.to : node.to) };
+          if (isActive(node.from)) {
+            ranges.push(Decoration.mark({ class: 'cm-md-list-prefix' }).range(prefix.from, prefix.to));
+            ranges.push(Decoration.mark({ class: 'cm-md-list-mark' }).range(node.from, node.to));
+          } else {
+            const mark = doc.sliceString(node.from, node.to);
+            const widget = task
+              ? new TaskBox(/x/i.test(doc.sliceString(task.from, task.to)), doc.sliceString(afterSpace(task.to), doc.lineAt(task.to).to).trim() || 'Task', view.state.readOnly)
+              : new ListBullet(/^[-*+]$/.test(mark) ? '\u2022' : mark);
+            ranges.push(Decoration.replace({ widget }).range(prefix.from, prefix.to));
+          }
+        } else if (name === 'TaskMarker') {
+          ranges.push(Decoration.mark({ class: 'cm-md-task-mark' }).range(node.from, node.to));
+          const text = afterSpace(node.to);
+          const end = doc.lineAt(node.to).to;
+          if (/x/i.test(doc.sliceString(node.from, node.to)) && text < end) {
+            ranges.push(Decoration.mark({ class: 'cm-md-task-done' }).range(text, end));
+          }
+        }
+        if (!hiddenMarks.has(name) || node.from === node.to || isActive(node.from)) return;
+        // A link's URL is hidden only inside a [text](url) link, not when it stands alone as an autolink.
+        if (name === 'URL' && node.node.parent?.name !== 'Link') return;
+        let end = node.to;
+        if ((name === 'HeaderMark' || name === 'QuoteMark') && doc.sliceString(end, end + 1) === ' ') end++;
+        if (doc.lineAt(node.from).number !== doc.lineAt(end).number) return;
+        ranges.push(hide.range(node.from, end));
+      },
+    });
+    // Blank lines between blocks shrink to one gap, the same between paragraphs, quotes, lists and code.
+    for (let pos = from; pos <= to;) {
+      const line = doc.lineAt(pos);
+      if (!line.text.trim() && !active.has(line.number) && !fences.some((fence) => line.from > fence.from && line.from < fence.to)) {
+        ranges.push(Decoration.line({ class: 'cm-md-gap' }).range(line.from));
+      }
+      pos = line.to + 1;
+    }
+  }
+  ranges.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
+  const builder = new RangeSetBuilder<Decoration>();
+  let lastEnd = -1;
+  for (const range of ranges) {
+    // Replaced ranges never overlap, so a later replaced range inside an earlier one is dropped.
+    if (range.value.point && range.from < range.to) {
+      if (range.from < lastEnd) continue;
+      lastEnd = range.to;
+    }
+    builder.add(range.from, range.to, range.value);
+  }
+  return builder.finish();
+}
+
+const livePreview = ViewPlugin.fromClass(class {
+  decorations: DecorationSet;
+  constructor(view: EditorView) {
+    this.decorations = preview(view);
+  }
+  update(update: ViewUpdate) {
+    if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged
+      || update.startState.readOnly !== update.state.readOnly || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = preview(update.view);
+  }
+}, { decorations: (plugin) => plugin.decorations });
+
+export type MarkdownEditorProps = {
+  value: string;
+  onChange: (value: string) => void;
+  readOnly?: boolean;
+  label: string;
+  id?: string;
+  describedBy?: string;
+  autoFocus?: boolean;
+  // onKeyDown runs before the editor's own keys. Returning true marks the key handled.
+  onKeyDown?: (event: KeyboardEvent, view: EditorView) => boolean;
+  onSelectionChange?: (view: EditorView) => void;
+  // onView receives the editor once it is mounted and null when it unmounts, for callers that change the text directly.
+  onView?: (view: EditorView | null) => void;
+};
+
+// MarkdownEditor edits Markdown as plain text with live styling. External value changes are applied as the smallest
+// edit, so the cursor stays where it was.
+export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView }: MarkdownEditorProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const callbacks = useRef({ onChange, onKeyDown, onSelectionChange });
+  useLayoutEffect(() => {
+    callbacks.current = { onChange, onKeyDown, onSelectionChange };
+  });
+  const settings = useRef(new Compartment());
+  const attributes = (readOnly: boolean) => [
+    EditorState.readOnly.of(readOnly),
+    EditorView.contentAttributes.of({
+      'aria-label': label,
+      ...(id ? { id } : {}),
+      ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+      spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences', writingsuggestions: 'true', translate: 'yes',
+    }),
+  ];
+
+  useEffect(() => {
+    const editor = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({
+        doc: value,
+        extensions: [
+          Prec.highest(EditorView.domEventHandlers({
+            keydown: (event, view) => callbacks.current.onKeyDown?.(event, view) ?? false,
+          })),
+          history(),
+          // The cursor is drawn by the editor so it can use the accent ink at 2 px; its style is in style.css.
+          drawSelection(),
+          keymap.of([...defaultKeymap, ...historyKeymap]),
+          EditorView.lineWrapping,
+          markdownLanguage,
+          syntaxHighlighting(highlight),
+          livePreview,
+          // The sticky page tools above and the formatting bar below stay clear of the cursor line.
+          EditorView.scrollMargins.of(() => ({ top: 72, bottom: 96 })),
+          settings.current.of(attributes(readOnly)),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(external))) {
+              callbacks.current.onChange(update.state.doc.toString());
+            }
+            if (update.docChanged || update.selectionSet) callbacks.current.onSelectionChange?.(update.view);
+          }),
+        ],
+      }),
+    });
+    view.current = editor;
+    onView?.(editor);
+    if (autoFocus) editor.focus();
+    // On a phone the on-screen keyboard shrinks the visual viewport. The cursor line is scrolled back into view.
+    const viewport = window.visualViewport;
+    const keepCursor = () => {
+      if (editor.hasFocus) editor.dispatch({ effects: EditorView.scrollIntoView(editor.state.selection.main.head, { y: 'nearest', yMargin: 96 }) });
+    };
+    viewport?.addEventListener('resize', keepCursor);
+    return () => {
+      viewport?.removeEventListener('resize', keepCursor);
+      onView?.(null);
+      view.current = null;
+      editor.destroy();
+    };
+    // The editor is created once. Later prop changes are applied by the effects below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    view.current?.dispatch({ effects: settings.current.reconfigure(attributes(readOnly)) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readOnly, label, id, describedBy]);
+
+  useEffect(() => {
+    const editor = view.current;
+    if (!editor) return;
+    const current = editor.state.doc.toString();
+    if (current === value) return;
+    let start = 0;
+    while (start < current.length && start < value.length && current[start] === value[start]) start++;
+    let end = 0;
+    while (end < current.length - start && end < value.length - start && current[current.length - 1 - end] === value[value.length - 1 - end]) end++;
+    editor.dispatch({
+      changes: { from: start, to: current.length - end, insert: value.slice(start, value.length - end) },
+      // A change from outside, such as a restored draft or a review update, is not typing, so Ctrl+Z never reverts it.
+      annotations: [external.of(true), Transaction.addToHistory.of(false)],
+    });
+  }, [value]);
+
+  return <div className="markdown-editor" ref={host} />;
+}

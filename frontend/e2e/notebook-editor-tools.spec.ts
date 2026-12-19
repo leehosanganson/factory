@@ -4,6 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { expectPageValue, placePageCursor, selectedPageText, selectPageText, setPageText } from './page-editor.js';
 
 // The page editor's formatting toolbar, its Preview, and the page's Copy formatted text button, against mocked folder routes.
 const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.\n';
@@ -27,7 +28,7 @@ async function serveFolder(route: Route) {
   return route.fulfill({ json: { page: pageInfo(), content: pageText } });
 }
 
-// openEditor signs in, opens the page and starts editing it, then fills the textarea with text.
+// openEditor signs in, opens the page and starts editing it, then fills the editor with text.
 async function openEditor(page: Page, text = pageText) {
   const runtime = await fixture();
   await page.route('**/ui/api/v1/folder/notebooks**', serveFolder);
@@ -45,14 +46,9 @@ async function openEditor(page: Page, text = pageText) {
   return area;
 }
 
-// select sets the textarea's selection to the first occurrence of `words` in its text.
+// select sets the editor's selection to the first occurrence of `words` in its text.
 async function select(page: Page, words: string) {
-  await page.getByLabel('Page text').evaluate((node, target) => {
-    const area = node as HTMLTextAreaElement;
-    const start = area.value.indexOf(target);
-    area.focus();
-    area.setSelectionRange(start, start + target.length);
-  }, words);
+  await selectPageText(page.getByLabel('Page text'), words);
 }
 
 test('the formatting toolbar has named buttons that are at least 44 px tall', async ({ page }) => {
@@ -72,19 +68,18 @@ test('Bold wraps the selected words and keeps them selected', async ({ page }) =
   await select(page, 'kitchen');
   await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Bold', exact: true }).click();
   const area = page.getByLabel('Page text');
-  await expect(area).toHaveValue('The **kitchen** needs new cabinets.\n');
-  expect(await area.evaluate((node) => (node as HTMLTextAreaElement).value.slice(
-    (node as HTMLTextAreaElement).selectionStart, (node as HTMLTextAreaElement).selectionEnd))).toBe('kitchen');
+  await expectPageValue(area, 'The **kitchen** needs new cabinets.\n');
+  expect(await selectedPageText(area)).toBe('kitchen');
 });
 
 test('Ctrl+B and Ctrl+I format the selection from the keyboard', async ({ page }) => {
   await openEditor(page);
   await select(page, 'cabinets');
   await page.getByLabel('Page text').press('Control+b');
-  await expect(page.getByLabel('Page text')).toHaveValue('The kitchen needs new **cabinets**.\n');
+  await expectPageValue(page.getByLabel('Page text'), 'The kitchen needs new **cabinets**.\n');
   await select(page, 'needs');
   await page.getByLabel('Page text').press('Control+i');
-  await expect(page.getByLabel('Page text')).toHaveValue('The kitchen *needs* new **cabinets**.\n');
+  await expectPageValue(page.getByLabel('Page text'), 'The kitchen *needs* new **cabinets**.\n');
 });
 
 test('Ctrl+S saves the typed text and the Save button goes away', async ({ page }) => {
@@ -108,13 +103,13 @@ test('Ctrl+S saves the typed text and the Save button goes away', async ({ page 
 
 test('an empty selection inserts a placeholder that is selected for typing', async ({ page }) => {
   const area = await openEditor(page, 'Start here\n');
-  await area.evaluate((node) => { const a = node as HTMLTextAreaElement; a.focus(); a.setSelectionRange(a.value.length, a.value.length); });
+  await placePageCursor(area);
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: 'Formatting', exact: true }).click();
   await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Link', exact: true }).click();
-  await expect(area).toHaveValue('Start here\n[link text](https://)');
+  await expectPageValue(area, 'Start here\n[link text](https://)');
   await page.keyboard.type('Plans');
-  await expect(area).toHaveValue('Start here\n[Plans](https://)');
+  await expectPageValue(area, 'Start here\n[Plans](https://)');
 });
 
 test('lists and headings prefix each line the selection touches', async ({ page }) => {
@@ -122,19 +117,19 @@ test('lists and headings prefix each line the selection touches', async ({ page 
   const toolbar = page.getByRole('group', { name: 'Formatting', exact: true });
   await select(page, 'Buy tiles\nHire a plumber');
   await toolbar.getByRole('button', { name: 'Bulleted list', exact: true }).click();
-  await expect(area).toHaveValue('- Buy tiles\n- Hire a plumber\n');
-  await area.fill('Buy tiles\nHire a plumber\n');
+  await expectPageValue(area, '- Buy tiles\n- Hire a plumber\n');
+  await setPageText(area, 'Buy tiles\nHire a plumber\n');
   await select(page, 'Buy tiles\nHire a plumber');
   await toolbar.getByRole('button', { name: 'Numbered list', exact: true }).click();
-  await expect(area).toHaveValue('1. Buy tiles\n2. Hire a plumber\n');
-  await area.fill('Buy tiles\nHire a plumber\n');
+  await expectPageValue(area, '1. Buy tiles\n2. Hire a plumber\n');
+  await setPageText(area, 'Buy tiles\nHire a plumber\n');
   await select(page, 'Hire a plumber');
   await toolbar.getByRole('button', { name: 'Checklist item', exact: true }).click();
-  await expect(area).toHaveValue('Buy tiles\n- [ ] Hire a plumber\n');
-  await area.fill('Buy tiles\n');
+  await expectPageValue(area, 'Buy tiles\n- [ ] Hire a plumber\n');
+  await setPageText(area, 'Buy tiles\n');
   await select(page, 'Buy tiles');
   await toolbar.getByRole('button', { name: 'Heading', exact: true }).click();
-  await expect(area).toHaveValue('# Buy tiles\n');
+  await expectPageValue(area, '# Buy tiles\n');
 });
 
 test('the preview shows the formatting as the page will read it', async ({ page }) => {
@@ -145,7 +140,7 @@ test('the preview shows the formatting as the page will read it', async ({ page 
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = page.getByRole('region', { name: 'Preview', exact: true });
   await expect(preview.locator('strong')).toHaveText('kitchen');
-  await expect(page.getByLabel('Page text')).toHaveValue('The **kitchen** needs new cabinets.\n');
+  await expectPageValue(page.getByLabel('Page text'), 'The **kitchen** needs new cabinets.\n');
 });
 
 test('every page menu item has an icon, the same text size, and lines up with the others', async ({ page }) => {
@@ -255,28 +250,24 @@ test('Ctrl+Shift+B does not add bold marks', async ({ page }) => {
   const area = await openEditor(page, 'kitchen plan');
   await select(page, 'kitchen');
   await area.press('Control+Shift+B');
-  await expect(area).toHaveValue('kitchen plan');
+  await expectPageValue(area, 'kitchen plan');
 });
 
-test('formatting still applies and keeps the selection where the browser cannot insert text', async ({ page }) => {
+test('formatting applies and keeps the selection without the browser\'s insertText command', async ({ page }) => {
   await page.addInitScript(() => {
     document.execCommand = () => false;
   });
   const area = await openEditor(page, 'kitchen plan');
   await select(page, 'kitchen');
   await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Bold', exact: true }).click();
-  await expect(area).toHaveValue('**kitchen** plan');
-  const selected = await area.evaluate((node) => {
-    const element = node as HTMLTextAreaElement;
-    return element.value.slice(element.selectionStart, element.selectionEnd);
-  });
-  expect(selected).toBe('kitchen');
+  await expectPageValue(area, '**kitchen** plan');
+  expect(await selectedPageText(area)).toBe('kitchen');
   await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Heading', exact: true }).click();
-  await expect(area).toHaveValue('# **kitchen** plan');
+  await expectPageValue(area, '# **kitchen** plan');
   await page.getByRole('group', { name: 'Formatting', exact: true }).getByRole('button', { name: 'Heading', exact: true }).click();
   await area.press('End');
   await area.pressSequentially('!');
-  await expect(area).toHaveValue('# **kitchen** plan!');
+  await expectPageValue(area, '# **kitchen** plan!');
 });
 
 test('Copy formatted text leaves out the sideways-scroll cue of a wide table on a phone', async ({ page }) => {

@@ -421,8 +421,9 @@ for (const scheme of schemes) {
         await page.emulateMedia({ colorScheme: scheme });
         await page.setViewportSize({ width: size.width, height: size.height });
         await target.open(page, fixture);
-        // Lanes fade in when the board renders. Scan the settled colours, not a frame partway through the fade.
-        await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
+        // Lanes fade in when the board renders. Scan the settled colours, not a frame partway through the fade. An endless
+        // animation, such as the editor's blinking cursor, never settles and is not waited for.
+        await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
         const results = await new AxeBuilder({ page }).withTags(wcagTags).analyze();
         const contrast = {
           incomplete: results.incomplete.filter((rule) => rule.id === 'color-contrast').reduce((sum, rule) => sum + rule.nodes.length, 0),
