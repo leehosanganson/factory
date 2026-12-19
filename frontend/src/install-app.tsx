@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { addsToHomeScreen, openedAsApp } from './alerts';
+import { useLayer } from './layer';
 
 // InstallOffer is the beforeinstallprompt event a browser fires when it can install
 // Factory. TypeScript's DOM types do not include it.
@@ -65,36 +66,36 @@ export function InstallApp({ place }: { place: 'sign-in' | 'sidebar' }) {
   return <HomeScreenMenu />;
 }
 
-// HomeScreenMenu keeps the Home Screen line above "Install Factory" in the sidebar.
-// "Got it" and Escape close it and return focus to the label; a tap elsewhere
-// closes it and leaves focus where the person tapped.
+// HomeScreenMenu keeps the Home Screen line above "Install Factory" in the sidebar. It is a
+// non-modal layer: "Got it" and Escape close it and return focus to the label (Escape closes only
+// this line, never the menu drawer around it); a tap elsewhere closes it and leaves focus where the
+// person tapped.
 function HomeScreenMenu() {
   const menu = useRef<HTMLDetailsElement>(null);
+  const summary = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = (refocus: boolean) => {
+    if (menu.current) menu.current.open = false;
+    setOpen(false);
+    if (refocus) summary.current?.focus();
+  };
+  useLayer(menu, open, { close: () => close(true), initialFocus: 'none', returnFocus: () => summary.current });
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && menu.current?.open) {
-        event.preventDefault(); // Keep the surrounding drawer open.
-        closeMenu(menu.current, true);
-      }
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!menu.current || menu.current.contains(event.target as Node)) return;
+      menu.current.open = false;
+      setOpen(false);
     };
-    const onPointer = (event: PointerEvent) => { if (menu.current?.open && !menu.current.contains(event.target as Node)) closeMenu(menu.current, false); };
-    document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointer);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointer);
-    };
-  }, []);
-  return <details ref={menu} className="install-app-menu">
-    <summary>Install Factory</summary>
+    return () => document.removeEventListener('pointerdown', onPointer);
+  }, [open]);
+  // The click registers the layer at once; the toggle event that follows is late, and keeps state in step.
+  return <details ref={menu} className="install-app-menu" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary ref={summary} onClick={() => setOpen(!menu.current?.open)}>Install Factory</summary>
     <div className="install-app-pop">
       <p>{homeScreenLine}</p>
-      <button className="secondary" type="button" onClick={() => { if (menu.current) closeMenu(menu.current, true); }}>Got it</button>
+      <button className="secondary" type="button" onClick={() => close(true)}>Got it</button>
     </div>
   </details>;
-}
-
-function closeMenu(menu: HTMLDetailsElement, refocus: boolean) {
-  menu.open = false;
-  if (refocus) menu.querySelector('summary')?.focus();
 }

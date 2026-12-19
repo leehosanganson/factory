@@ -103,8 +103,11 @@ test.describe('pull request state on results', () => {
       const close = decision.getByRole('button', { name: 'Close request', exact: true });
       await expect(close).toBeHidden();
       await decision.getByLabel('More actions').click();
-      page.once('dialog', async dialog => { expect(dialog.message()).toBe(help); await dialog.dismiss(); });
       await close.click();
+      const confirm = page.getByRole('dialog', { name: 'Close this request?', exact: true });
+      await expect(confirm).toContainText(help);
+      await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(confirm).toHaveCount(0);
       await expect(close).toBeHidden();
       await expect(decision.getByText(help)).toHaveCount(0);
       const more = decision.getByLabel('More actions');

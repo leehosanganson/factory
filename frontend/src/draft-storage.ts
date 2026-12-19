@@ -1,7 +1,7 @@
 import type { ThreadRequest } from './thread-board';
 
 // Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
-// project alias, the task text, the chosen agent and goal, and the request key that lets a
+// project alias, the task text, an unsent answer, the chosen agent and goal, and the request key that lets a
 // retry reuse one admission are stored; no secret field is ever written here. Storage can be
 // missing (private mode, blocked site data, full quota), so every access is guarded and a
 // failure is silent.
@@ -11,6 +11,7 @@ const draftsKey = 'factory.drafts.v1';
 const trayKey = 'factory.drafts.open';
 const composeKey = 'factory.compose.v1';
 const followupPrefix = 'factory.followup.v1:';
+const answerPrefix = 'factory.answer.v1:';
 
 function read(key: string): string | null {
   try { return window.sessionStorage.getItem(key); } catch { return null; }
@@ -72,12 +73,26 @@ export function saveFollowup(threadID: string, task: string) {
   write(followupPrefix + threadID, task);
 }
 
+// An unsent answer to an agent's question is kept per request the same way, so closing the review keeps it.
+const unsentAnswers = new Map<string, string>();
+
+export function loadAnswer(threadID: string): string {
+  return read(answerPrefix + threadID) ?? unsentAnswers.get(threadID) ?? '';
+}
+
+export function saveAnswer(threadID: string, text: string) {
+  if (text) unsentAnswers.set(threadID, text);
+  else unsentAnswers.delete(threadID);
+  write(answerPrefix + threadID, text);
+}
+
 // Signing out must not leave one person's unsent text for the next person in this browser.
 export function clearUnsentText() {
   unsentFollowups.clear();
+  unsentAnswers.clear();
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key === draftsKey || key === trayKey || key === composeKey || key.startsWith(followupPrefix)) window.sessionStorage.removeItem(key);
+      if (key === draftsKey || key === trayKey || key === composeKey || key.startsWith(followupPrefix) || key.startsWith(answerPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }

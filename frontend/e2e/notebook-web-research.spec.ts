@@ -49,8 +49,8 @@ test('canceling or switching notebooks clears the web research choice', async ({
   const box = form.getByRole('checkbox', { name: label });
   const open = page.getByRole('button', { name: 'Assign', exact: true });
   await box.check();
-  page.once('dialog', (dialog) => dialog.accept());
   await form.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('dialog', { name: 'Discard your text?', exact: true }).getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(form).toBeHidden();
   await open.click();
   await page.getByRole('button', { name: 'Request options', exact: true }).click();

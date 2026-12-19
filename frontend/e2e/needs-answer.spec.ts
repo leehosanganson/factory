@@ -257,7 +257,7 @@ for (const [label, viewport] of viewports) {
       const field = page.getByLabel('Follow-up task', { exact: true });
       await field.fill('Half-written follow-up');
       await field.evaluate((el) => (el as HTMLTextAreaElement).setSelectionRange(5, 5));
-      await page.getByRole('button', { name: 'Refresh', exact: true }).first().press('Enter');
+      await page.getByRole('button', { name: 'Refresh', exact: true }).first().evaluate((el) => (el as HTMLButtonElement).click());
       await expect(page.getByRole('button', { name: 'Refresh', exact: true }).first()).toBeEnabled();
       await expect(field).toHaveValue('Half-written follow-up');
       expect(await field.evaluate((el) => (el as HTMLTextAreaElement).selectionStart)).toBe(5);
@@ -275,7 +275,7 @@ for (const [label, viewport] of viewports) {
       await page.getByRole('button', { name: 'Send back', exact: true }).click();
       const field = page.getByLabel('Follow-up task', { exact: true });
       await field.fill('Typed while storage is blocked');
-      await page.getByRole('button', { name: 'Refresh', exact: true }).first().press('Enter');
+      await page.getByRole('button', { name: 'Refresh', exact: true }).first().evaluate((el) => (el as HTMLButtonElement).click());
       await expect(field).toHaveValue('Typed while storage is blocked');
       await noSideScroll(page, viewport.width);
     });

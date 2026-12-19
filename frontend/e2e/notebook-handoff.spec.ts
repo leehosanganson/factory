@@ -10,8 +10,8 @@ import { expectNoBannedNotebookWords } from './notebook-wording.js';
 // The hand-off form on a notebook page, and a notebook job's request review, against mocked routes.
 const pageText = '# Renovation plan\n\nThe kitchen needs new cabinets.';
 const task = 'List the questions the builder should answer before work starts.';
-const leaveText = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
-const discardText = 'Discard your unsaved text?';
+const leaveText = 'Your unsaved text stays in this tab until you save or discard it.';
+const discardText = 'The text you typed here is removed.';
 const handPrivacy = 'Your request and the notebook text are sent to the AI service.';
 const notebookLimitation = 'Factory did not run checks because this is a notebook.';
 const created = '2026-12-10T09:00:00Z';
@@ -286,19 +286,24 @@ test('unsent hand-off text asks before leaving the page, and Cancel asks before 
   await openPage(page);
   await openHandOff(page);
   await page.getByLabel('What should the agent do?').fill('A question not yet sent.');
-  const cancelling = page.waitForEvent('dialog');
-  const cancelClick = page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  const discard = await cancelling;
-  expect(discard.message()).toBe(discardText);
-  await discard.dismiss();
-  await cancelClick;
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const discard = page.getByRole('dialog', { name: 'Discard your text?', exact: true });
+  await expect(discard).toContainText(discardText);
+  await expect(discard.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await discard.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(discard).toHaveCount(0);
   await expect(page.getByLabel('What should the agent do?')).toHaveValue('A question not yet sent.');
-  const leaving = page.waitForEvent('dialog');
-  const backClick = page.getByRole('link', { name: 'Back to pages', exact: true }).click();
-  const leave = await leaving;
-  expect(leave.message()).toBe(leaveText);
-  await leave.dismiss();
-  await backClick;
+  // Escape in the hand-off asks the same question; Escape again closes only that confirm.
+  await page.getByLabel('What should the agent do?').press('Escape');
+  await expect(discard).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(discard).toHaveCount(0);
+  await expect(page.getByLabel('What should the agent do?')).toBeFocused();
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
+  await expect(leave).toContainText(leaveText);
+  await leave.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(leave).toHaveCount(0);
   await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
 });
 

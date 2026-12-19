@@ -58,7 +58,8 @@ export function Icon({ name }: { name: keyof typeof icons }) {
   return <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]} /></svg>;
 }
 
-type Action = { icon: keyof typeof icons; label: string };
+export type IconName = keyof typeof icons;
+type Action = { icon: IconName; label: string };
 
 // Keep long hints inside the viewport, including at the edges of a phone.
 function placeHint({ currentTarget }: SyntheticEvent<HTMLElement>) {

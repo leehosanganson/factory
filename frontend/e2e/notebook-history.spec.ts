@@ -15,7 +15,7 @@ const newestID = 'a'.repeat(40);
 const oldestID = 'b'.repeat(40);
 const staleRestore = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
 const restored = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
-const leaveText = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
+const leaveText = 'Your unsaved text stays in this tab until you save or discard it.';
 
 type Stored = { id: string; time: string; who: string; description: string; content: string };
 type Mock = { current: string; history: Stored[]; truncated: boolean; restores: { version: string; baseHash: string }[] };
@@ -195,30 +195,27 @@ test('a stale Restore is refused, writes nothing, and offers Reload History', as
 test('leaving an unsaved notebook for a request prompts only once', async ({ page }) => {
   await open(page, freshMock());
   await page.getByLabel('Page text').fill('Half a thought before review.');
-  const prompts: string[] = [];
-  page.on('dialog', async dialog => {
-    prompts.push(dialog.message());
-    await dialog.accept();
-  });
   // Cards are only on the board. Follow the same request address directly from the editor.
   await page.evaluate(() => { location.hash = '#request/notebook-task'; });
+  const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
+  await expect(leave).toContainText(leaveText);
+  await leave.getByRole('button', { name: 'Leave', exact: true }).click();
   const peek = page.getByRole('dialog', { name: 'Request review' });
   await expect(peek).toBeVisible();
   await peek.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page).toHaveURL(/#workbench$/);
-  expect(prompts).toEqual([leaveText]);
+  await expect(leave).toHaveCount(0);
 });
 
 test('unsaved text on the page still asks before leaving for History', async ({ page }) => {
   await open(page, freshMock());
   await page.getByLabel('Page text').fill('Half a thought before history.');
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
-  const leaving = page.waitForEvent('dialog');
-  const backClick = page.getByRole('link', { name: 'History', exact: true }).click();
-  const leave = await leaving;
-  expect(leave.message()).toBe(leaveText);
-  await leave.dismiss();
-  await backClick;
+  await page.getByRole('link', { name: 'History', exact: true }).click();
+  const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
+  await expect(leave).toContainText(leaveText);
+  await leave.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(leave).toHaveCount(0);
   await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
   await expect(page.getByLabel('Page text')).toHaveValue('Half a thought before history.');
 });
