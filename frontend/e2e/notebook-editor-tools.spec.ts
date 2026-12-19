@@ -223,7 +223,7 @@ test('Copy formatted text puts HTML and plain text on the clipboard', async ({ p
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: copyControl, exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Copied.' })).toBeVisible();
   const copied = await page.evaluate(() => (window as unknown as { __copied: Record<string, string>[] }).__copied);
   expect(copied).toHaveLength(1);
   const html = copied[0]['text/html'];
@@ -248,7 +248,7 @@ test('Copy formatted text says so when the browser has no clipboard', async ({ p
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: copyControl, exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: "won't let Factory copy the page" })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: "won't let Factory copy the page" })).toBeVisible();
 });
 
 test('Ctrl+Shift+B does not add bold marks', async ({ page }) => {
@@ -316,7 +316,7 @@ test('Copy formatted text leaves out the sideways-scroll cue of a wide table on 
   await expect(page.getByText('Scroll sideways to see more columns')).toBeVisible();
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: copyControl, exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Copied.' })).toBeVisible();
   const copied = await page.evaluate(() => (window as unknown as { __copied: Record<string, string>[] }).__copied);
   expect(copied[0]['text/html']).toContain('Northwood Joinery');
   expect(copied[0]['text/html']).not.toContain('Scroll sideways');

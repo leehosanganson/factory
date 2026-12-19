@@ -70,7 +70,7 @@ test('turning notifications on also reaches this browser when Factory is closed'
   expect(await page.evaluate(() => (window as unknown as { pushCalls: string[] }).pushCalls)).toEqual(['register /ui/sw.js /ui/', 'register /ui/sw.js /ui/', 'subscribe']);
 
   await page.getByRole('button', { name: 'Send a test' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'A test notification was sent to this browser.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'A test notification was sent to this browser.' })).toBeVisible();
   expect(posted[1]).toEqual({ action: 'test', endpoint: 'https://fcm.googleapis.com/fcm/send/test-browser' });
   await page.screenshot({ path: testInfo.outputPath('browser-push-on.png') });
 
@@ -94,7 +94,7 @@ test('a refused push subscription is explained in plain words', async ({ page })
     : route.fulfill({ status: 400, json: { error: { code: 'invalid_push_subscription', message: "This browser's notification service is not supported. Use a recent Chrome, Edge, Firefox or Safari." } } }));
   await signIn(page);
   await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: "Notifications when Factory is closed could not be turned on: This browser's notification service is not supported." })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: "Notifications when Factory is closed could not be turned on: This browser's notification service is not supported." })).toBeVisible();
 });
 
 test('an iPhone that has not added Factory to the Home Screen is told how', async ({ page }) => {

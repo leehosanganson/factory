@@ -117,7 +117,7 @@ test('not connected: numbered token steps, a password field hidden from autofill
   await expect(connect).toBeEnabled();
   await connect.click();
   await expect(page.getByText('Connected as octo-user. Factory uses the GitHub token ending in 1234.', { exact: true })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'Connected to GitHub as octo-user' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Connected to GitHub as octo-user' })).toBeVisible();
   const post = github.sent.find((item) => item.method === 'POST' && item.path === '/token');
   expect(post?.body).toContain(secret);
   expect(post?.csrf).not.toBe('');
@@ -135,7 +135,7 @@ test('a rejected token is explained under the token field, and the field is clea
   const field = page.getByLabel('GitHub token', { exact: true });
   await field.fill(secret);
   await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
-  const alert = page.getByRole('alert').filter({ hasText: 'GitHub did not accept this token.' });
+  const alert = page.locator('[data-message="error"]').filter({ hasText: 'GitHub did not accept this token.' });
   await expect(alert).toBeVisible();
   // The message sits in the token form, beside the field it is about.
   await expect(page.locator('form.github-form').filter({ has: alert })).toHaveCount(1);
@@ -172,8 +172,8 @@ test('connected: repositories can be added, and removal and disconnect ask first
   github.answer({ status: 201, body: added });
   await page.getByLabel('Add a repository', { exact: true }).fill('https://github.com/octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'octo/site was added. It now appears in the Project list when you ask for work.' })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'The first request copies the project, so it can take a little longer.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'octo/site was added. It now appears in the Project list when you ask for work.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'The first request copies the project, so it can take a little longer.' })).toBeVisible();
   const add = github.sent.find((item) => item.method === 'POST' && item.path === '/projects');
   expect(add?.body).toContain('https://github.com/octo/site');
   await expect(page.getByLabel('Add a repository', { exact: true })).toHaveValue('');
@@ -183,7 +183,7 @@ test('connected: repositories can be added, and removal and disconnect ask first
   await remove.click();
   await expect(page.getByText('Remove octo/widgets? Queued requests for this project will be cancelled.')).toBeVisible();
   await page.getByRole('button', { name: 'Yes, remove octo/widgets' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'octo/widgets was removed.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'octo/widgets was removed.' })).toBeVisible();
   await expect(page.getByText('octo/widgets', { exact: true })).toHaveCount(0);
   expect(github.sent.find((item) => item.method === 'DELETE' && item.path === '/projects/widgets')).toBeTruthy();
 
@@ -202,7 +202,7 @@ test('a rejected repository is explained under the add field, and the typed name
   const field = page.getByLabel('Add a repository', { exact: true });
   await field.fill('not a repository');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  const alert = page.getByRole('alert').filter({ hasText: 'Enter the repository as owner/repo' });
+  const alert = page.locator('[data-message="error"]').filter({ hasText: 'Enter the repository as owner/repo' });
   await expect(alert).toBeVisible();
   await expect(page.locator('form.github-form').filter({ has: alert })).toHaveCount(1);
   await expect(field).toHaveValue('not a repository');
@@ -215,7 +215,7 @@ test('a disconnect that succeeds returns to the connect form', { tag: '@core' },
   github.answer(notConnected);
   await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, disconnect GitHub', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'GitHub is disconnected.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'GitHub is disconnected.' })).toBeVisible();
   await expect(page.getByLabel('GitHub token', { exact: true })).toBeVisible();
 });
 
@@ -223,7 +223,7 @@ test('a failure while loading offers Try again, which loads the settings', { tag
   const fixture = await runtime();
   const github = await stubGitHub(page, { status: 500, body: {} });
   await signInAsOperator(page, fixture);
-  const alert = page.getByRole('alert').filter({ hasText: 'Factory could not load your GitHub settings.' });
+  const alert = page.locator('[data-message="error"]').filter({ hasText: 'Factory could not load your GitHub settings.' });
   await expect(alert).toBeVisible();
   await expect(githubRegion(page)).not.toContainText(/\b(404|500|503)\b/);
   await expect(page.getByLabel('GitHub token', { exact: true })).toHaveCount(0);
@@ -299,7 +299,7 @@ test('a token GitHub rejects offers a new token link that opens in a new tab', {
   github.answer({ status: 422, body: { error: { code: 'github_token_rejected', message: 'GitHub did not accept that token.' } } });
   await page.getByLabel('GitHub token', { exact: true }).fill(secret);
   await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'GitHub did not accept that token.' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'GitHub did not accept that token.' })).toBeVisible();
   const link = githubRegion(page).getByRole('link', { name: 'Create a new GitHub token', exact: true });
   await expect(link).toHaveAttribute('href', tokenLinkHref);
   await expect(link).toHaveAttribute('target', '_blank');
@@ -318,8 +318,8 @@ test('a repository the token cannot change offers a new token link and says how 
   github.answer({ status: 422, body: { error: { code: 'github_repository_not_writable', message: 'This token can read the repository but not change it. Give it Contents and Pull requests: Read and write.' } } });
   await page.getByLabel('Add a repository', { exact: true }).fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: "This token can't change this repository." })).toBeVisible();
-  await expect(page.getByRole('alert').filter({ hasText: 'then disconnect GitHub above and paste it' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: "This token can't change this repository." })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'then disconnect GitHub above and paste it' })).toBeVisible();
   const link = githubRegion(page).getByRole('link', { name: 'Create a new GitHub token', exact: true });
   await expect(link).toHaveAttribute('href', tokenLinkHref);
   await expect(link).toHaveAttribute('target', '_blank');
@@ -335,7 +335,7 @@ test('a rejected token found while adding a repository gets the same next step a
   github.answer({ status: 422, body: { error: { code: 'github_token_rejected', message: 'GitHub did not accept that token.' } } });
   await page.getByLabel('Add a repository', { exact: true }).fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'GitHub no longer accepts the saved token. Disconnect GitHub, then connect it with a new token.' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'GitHub no longer accepts the saved token. Disconnect GitHub, then connect it with a new token.' })).toBeVisible();
   const link = githubRegion(page).getByRole('link', { name: 'Create a new GitHub token', exact: true });
   await expect(link).toHaveAttribute('href', tokenLinkHref);
   await expect(link).toHaveAttribute('target', '_blank');
@@ -348,7 +348,7 @@ test('a repository the token cannot find says to check the name, then offers a n
   github.answer({ status: 409, body: { error: { code: 'github_repository_not_found', message: 'GitHub cannot find this repository, or this token cannot see it.' } } });
   await page.getByLabel('Add a repository', { exact: true }).fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: "Factory can't find that repository. Check the name (owner/name)." })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: "Factory can't find that repository. Check the name (owner/name)." })).toBeVisible();
   await expect(githubRegion(page).getByRole('link', { name: 'Create a new GitHub token', exact: true })).toHaveAttribute('href', tokenLinkHref);
 });
 
@@ -356,14 +356,14 @@ test('a Factory that is starting is not called unconfigured, and Try again loads
   const fixture = await runtime();
   const github = await stubGitHub(page, { status: 503, body: { error: { code: 'not_ready', message: 'The server is not accepting requests.' } } });
   await signInAsOperator(page, fixture);
-  await expect(githubRegion(page).getByRole('status').filter({ hasText: 'Factory is starting or busy' })).toBeVisible();
+  await expect(githubRegion(page).locator('[data-message="note"]').filter({ hasText: 'Factory is starting or busy' })).toBeVisible();
   await expect(githubRegion(page)).not.toContainText('cannot be connected');
   await expect(githubRegion(page)).not.toContainText('started without GitHub support');
   await elementShot(page, 'github-starting');
   github.answer(connected);
   await githubRegion(page).getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(githubRegion(page).getByText('octo-user', { exact: true })).toBeVisible();
-  await expect(githubRegion(page).getByRole('status').filter({ hasText: 'Factory is starting or busy' })).toHaveCount(0);
+  await expect(githubRegion(page).locator('[data-message="note"]').filter({ hasText: 'Factory is starting or busy' })).toHaveCount(0);
 });
 
 test('the other project paths are offered, and each button brings its card into view', { tag: '@core' }, async ({ page }) => {
@@ -409,7 +409,7 @@ test('a repository added on Settings appears in the Project picker without a rel
   repositories = [added.alias];
   await page.getByLabel('Add a repository', { exact: true }).fill('octo/site');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'octo/site was added.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'octo/site was added.' })).toBeVisible();
   // Going to Tasks and schedules, where the Project picker is, shows the alias with no reload in between.
   await page.locator('a[href="#operations"]').first().click();
   await expect(page.locator('select#repository option[value="site"]')).toHaveCount(1);
@@ -440,7 +440,7 @@ test('screenshots of the GitHub states for review', async ({ page }) => {
 
     github.answer({ status: 400, body: { error: { code: 'invalid_request', message: 'GitHub did not accept this token. Create a new token and paste it again.' } } });
     await page.getByRole('button', { name: 'Connect GitHub', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'GitHub did not accept this token.' })).toBeVisible();
+    await expect(page.locator('[data-message="error"]').filter({ hasText: 'GitHub did not accept this token.' })).toBeVisible();
     await shot(label, 'not-connected-token-error');
 
     github.answer(connected);
@@ -452,13 +452,13 @@ test('screenshots of the GitHub states for review', async ({ page }) => {
     github.answer({ status: 400, body: { error: { code: 'invalid_request', message: 'Enter the repository as owner/repo, such as octo-org/widgets.' } } });
     await page.getByLabel('Add a repository', { exact: true }).fill('not a repository');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'Enter the repository as owner/repo' })).toBeVisible();
+    await expect(page.locator('[data-message="error"]').filter({ hasText: 'Enter the repository as owner/repo' })).toBeVisible();
     await shot(label, 'connected-repository-error');
 
     github.answer({ status: 500, body: {} });
     await page.reload();
     await openSettings(page);
-    await expect(page.getByRole('alert').filter({ hasText: 'Factory could not load your GitHub settings.' })).toBeVisible();
+    await expect(page.locator('[data-message="error"]').filter({ hasText: 'Factory could not load your GitHub settings.' })).toBeVisible();
     await shot(label, 'error');
     github.answer(notConnected);
   }
@@ -479,7 +479,7 @@ test('issue intake shows the label, the toggle, the status line, and the permiss
   await expect(region.getByRole('switch', { name: 'Start work from issues in octo/widgets' })).toBeChecked();
   await expect(region.getByLabel('Label to watch')).toHaveValue('factory');
   await expect(region.getByText('Last checked 2 minutes ago.')).toHaveCount(0);
-  await expect(region.getByRole('alert').filter({ hasText: 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.' })).toBeVisible();
+  await expect(region.locator('[data-message="error"]').filter({ hasText: 'GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.' })).toBeVisible();
   await expect(region.getByRole('link')).toHaveCount(0);
   await expect(region.getByText('When the request is created, Factory removes factory from the issue.', { exact: false })).toBeVisible();
   await expect(region.getByText("names the issue, so GitHub links the pull request on the issue's page.", { exact: false })).toBeVisible();
@@ -497,6 +497,6 @@ test('issue intake explains a label already owned by another process, and leaves
   const region = intakeRegion(page);
   const toggle = region.getByRole('switch', { name: 'Start work from issues in octo/widgets' });
   await toggle.click();
-  await expect(region.getByRole('alert').filter({ hasText: 'Another Factory process already watches this label. Ask your administrator.' })).toBeVisible();
+  await expect(region.locator('[data-message="error"]').filter({ hasText: 'Another Factory process already watches this label. Ask your administrator.' })).toBeVisible();
   await expect(toggle).not.toBeChecked();
 });

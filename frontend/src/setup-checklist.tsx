@@ -5,6 +5,8 @@ import { practiceProject } from './first-request';
 import { usePhoneAlerts } from './phone-alerts';
 import type { GitHubReady } from './project-source';
 import { repositoryLabel } from './repository-field';
+import { useAnnounceChange } from './announcer';
+
 
 // ownProjects lists the projects other than the empty practice project. Notebook folders count, as on the first-run card.
 const ownProjects = (repositories: string[]) => repositories.filter((name) => name !== practiceProject);
@@ -21,6 +23,8 @@ export function setupNeeds(executionReady: boolean | undefined, repositories: st
 }
 
 export function SetupSummary({ needs, checking = false }: { needs: string[]; checking?: boolean }) {
+  // A step finishing in the background is read once; the first summary on load is not.
+  useAnnounceChange(needs.length ? `Still needed: ${joinWords(needs)}.` : 'Setup is done.');
   if (!needs.length) return null;
   const model = needs.includes('an AI model');
   const project = needs.includes('your own project');
@@ -29,7 +33,7 @@ export function SetupSummary({ needs, checking = false }: { needs: string[]; che
       <span className={checking ? '' : model ? 'next' : 'done'}><Icon name={checking ? 'clock' : model ? 'service' : 'checkCircle'}/>AI model</span>
       <span className={!project ? 'done' : model || checking ? '' : 'next'}><Icon name={project ? 'code' : 'checkCircle'}/>Project</span>
     </a>
-    <span className="sr-only" role="status">Still needed: {joinWords(needs)}.</span>
+    <span className="sr-only" data-message="note">Still needed: {joinWords(needs)}.</span>
     {model && <a className="setup-primary" href="#settings/ai-model">Choose an AI model <Icon name="next"/></a>}
   </div>;
 }

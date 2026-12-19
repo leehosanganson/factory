@@ -152,7 +152,7 @@ test.describe('weekly digest', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openDigest(page, currentWeek);
     await page.getByRole('button', { name: 'Copy as text' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+    await expect(page.locator('[data-message="note"]').filter({ hasText: 'Copied' })).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain('1 finished, 1 need you, 1 in progress, 1 waiting to start');
     expect(text).toContain('Ship the login page');
@@ -168,7 +168,7 @@ test.describe('weekly digest', () => {
     await openDigest(page, () => ({ ...thisWeek, truncated: true }));
     await expect(page.getByText(truncatedNote)).toBeVisible();
     await page.getByRole('button', { name: 'Copy as text' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+    await expect(page.locator('[data-message="note"]').filter({ hasText: 'Copied' })).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain(truncatedNote);
     expect(text).toContain('Ship the login page');
@@ -182,7 +182,7 @@ test.describe('weekly digest', () => {
 
   test('a failed load offers a retry', async ({ page }) => {
     await openDigest(page, () => thisWeek, 500);
-    await expect(page.getByRole('alert')).toContainText("Factory could not load this week's summary.");
+    await expect(page.locator('[data-message="error"]')).toContainText("Factory could not load this week's summary.");
     // With no week loaded, the heading still names the week it is asking for rather than staying empty.
     await expect(page.locator('h1.digest-week')).toHaveText('This week');
     await page.getByRole('button', { name: 'Try again' }).click();
@@ -191,8 +191,8 @@ test.describe('weekly digest', () => {
 
   test('a week the server cannot find says so, not that the account is barred, and Try again loads it', async ({ page }) => {
     await openDigest(page, () => thisWeek, 404);
-    await expect(page.getByRole('alert')).toContainText("Factory could not find this week's summary.");
-    await expect(page.getByRole('alert')).not.toContainText('account');
+    await expect(page.locator('[data-message="error"]')).toContainText("Factory could not find this week's summary.");
+    await expect(page.locator('[data-message="error"]')).not.toContainText('account');
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 need you', '1 in progress', '1 waiting to start']);
   });

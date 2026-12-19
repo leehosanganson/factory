@@ -41,14 +41,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await dueInput(page).fill(next);
       await expect(save).toBeEnabled();
       await save.click();
-      await expect(page.getByRole('status').filter({ hasText: 'Due date saved.' })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Due date saved.' })).toBeVisible();
       await expect(card(page, undatedRow.id).getByText(`Due ${dayWords(next)}`, { exact: true })).toBeVisible();
       await expect(save).toBeDisabled();
       expect(saves).toEqual([{ due_date: next, csrf: expect.any(String) }]);
       expect(saves[0].csrf).not.toBe('');
 
       await page.getByRole('button', { name: 'Clear due date', exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: 'Due date cleared.' })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Due date cleared.' })).toBeVisible();
       await expect(dueInput(page)).toHaveValue('');
       await expect(card(page, undatedRow.id).getByText(/Due /)).toHaveCount(0);
       expect(saves[1]).toEqual({ due_date: null, csrf: expect.any(String) });
@@ -64,7 +64,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(dueInput(page)).toHaveValue(overdueRow.due_date!);
       await dueInput(page).fill(dayFrom(5));
       await page.getByRole('button', { name: 'Save due date', exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: 'Due date saved.' })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Due date saved.' })).toBeVisible();
       await expect(card(page, overdueRow.id).getByText(/Overdue/)).toHaveCount(0);
       await expect(summary).toHaveText(new RegExp(`Due date: ${dayWords(dayFrom(5))}$`));
       await expect(card(page, overdueRow.id).getByText(`Due ${dayWords(dayFrom(5))}`, { exact: true })).toBeVisible();
@@ -78,7 +78,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await showDueEditor(page);
       await dueInput(page).fill(dayFrom(30));
       await page.getByRole('button', { name: 'Save due date', exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: 'The due date was not saved. Try again.' })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'The due date was not saved. Try again.' })).toBeVisible();
       await expect(card(page, futureRow.id).getByText(`Due ${dayWords(futureRow.due_date!)}`, { exact: true })).toBeVisible();
     });
 

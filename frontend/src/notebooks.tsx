@@ -11,6 +11,7 @@ import { formatPage } from './page-format';
 import type { FormatAction } from './page-format';
 import { TrustLine, type RunDetails } from './trust-line';
 import { tableCsv } from './table-csv';
+import { announce, useAnnounce, useAnnounceChange } from './announcer';
 
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
 // They use the dashboard's notebook routes under /ui/api/v1/folder/notebooks.
@@ -445,12 +446,16 @@ class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean 
     return { failed: true };
   }
 
+  componentDidCatch() {
+    announce("Factory couldn't show this page. Reload the page to try again.", 'assertive');
+  }
+
   render() {
     if (this.state.failed) {
       return (
         <section className="notebook-page" aria-labelledby="notebook-failed-title">
           <h2 id="notebook-failed-title">Notebook unavailable</h2>
-          <p role="alert" className="notebook-error">Factory couldn't show this page. Reload the page to try again.</p>
+          <p data-message="error" className="notebook-error">Factory couldn't show this page. Reload the page to try again.</p>
         </section>
       );
     }
@@ -534,6 +539,10 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   const workingSummary = workingCounts ? workingSummaryLine(workingCounts) : '';
   // Working on is left out while it loads and when it has nothing to show, so an empty list adds no weight to the page.
   const showWorking = workingFailed || (working?.length ?? 0) > 0 || workingSummary !== '';
+  useAnnounce(failed, 'assertive');
+  useAnnounce(!failed && !notebooks && 'Loading notebooks', 'polite', 1000);
+  useAnnounceChange(workingSummary);
+  useAnnounce(workingFailed && 'Could not load what is being worked on.', 'assertive');
   return (
     <section className="notebook-page" aria-labelledby="notebooks-title">
       <div className="notebook-heading">
@@ -542,8 +551,8 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
         {!creating && <button type="button" onClick={() => setCreating(true)}>New notebook</button>}
       </div>
       {creating && <NewNotebook csrf={csrf} cancel={() => setCreating(false)} />}
-      {failed && <p role="alert" className="notebook-error">{failed} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
-      {!failed && !notebooks && <p className="muted" role="status">Loading notebooks…</p>}
+      {failed && <p data-message="error" className="notebook-error">{failed} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+      {!failed && !notebooks && <p className="muted" data-message="note">Loading notebooks…</p>}
       {notebooks && notebooks.length === 0 && <p className="empty">No notebooks yet. Create one to start writing.</p>}
       {notebooks && notebooks.length > 0 && (
         <ul className="notebook-list" aria-label="Your notebooks">
@@ -555,14 +564,14 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
       {showWorking && <section className="working-on" aria-labelledby="working-on-title">
         <h2 id="working-on-title">Working on{working && <span className="working-count"> ({working.length}{workingMore ? '+' : ''})</span>}</h2>
         {workingCounts && workingSummary && (
-          <p className="working-summary" role="status">
+          <p className="working-summary" data-message="note">
             {workingSummary}
             {workingCounts.failed > 0 && <>; <strong>{workingCounts.failed} failed or stopped</strong>. <a href="#threads-title">See failed requests</a></>}
           </p>
         )}
         {workingFailed && (
           <div className="working-error">
-            <p role="alert" className="notebook-error">Could not load what is being worked on.</p>
+            <p data-message="error" className="notebook-error">Could not load what is being worked on.</p>
             <button type="button" className="secondary" onClick={loadWorking}>Try again</button>
           </div>
         )}
@@ -611,6 +620,7 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
   }
   const needsTitle = title.trim() === '';
   const hint = needsTitle ? 'new-notebook-hint' : undefined;
+  useAnnounce(error, 'assertive');
   return (
     <section className="new-notebook">
     <form className="notebook-form" onSubmit={submit} aria-labelledby="new-notebook-title">
@@ -621,7 +631,7 @@ function NewNotebook({ csrf, cancel }: { csrf: string; cancel: () => void }) {
       <select id="notebook-template" value={template} onChange={(event) => setTemplate(event.target.value)}>
         {notebookTemplates.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
-      {error && <p role="alert" className="notebook-error">{error}</p>}
+      {error && <p data-message="error" className="notebook-error">{error}</p>}
       <div className="actions">
         <button type="submit" disabled={busy || needsTitle} aria-describedby={hint}>{busy ? 'Creating…' : 'Create notebook'}</button>
         <button type="button" className="secondary" onClick={cancel}>Cancel</button>
@@ -664,13 +674,16 @@ function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: st
       setDownloading(false);
     }
   };
+  useAnnounce(failed, 'assertive');
+  useAnnounce(!failed && !list && 'Loading pages', 'polite', 1000);
+  useAnnounce(downloadError, 'assertive');
   return (
     <section className="notebook-page" aria-labelledby="notebook-title">
       <p><IconLink icon="back" label="Back to notebooks" href="#notebooks" /></p>
       <h1 id="notebook-title">{title}</h1>
       <p className="muted">{notebookPrivacyWords(serviceLabel)}</p>
-      {failed && <p role="alert" className="notebook-error">{failed}</p>}
-      {!failed && !list && <p className="muted" role="status">Loading pages…</p>}
+      {failed && <p data-message="error" className="notebook-error">{failed}</p>}
+      {!failed && !list && <p className="muted" data-message="note">Loading pages…</p>}
       {list && list.pages.length === 0 && <p className="empty">No pages yet.</p>}
       {list && list.pages.length > 0 && (
         <>
@@ -686,7 +699,7 @@ function NotebookPages({ name, serviceLabel }: { name: string; serviceLabel?: st
           <div className="actions notebook-download">
             <IconButton icon="download" label={downloading ? 'Preparing the zip…' : 'Download the whole notebook (.zip)'} disabled={downloading} onClick={() => void downloadNotebook()} />
           </div>
-          {downloadError && <p role="alert" className="notebook-error">{downloadError}</p>}
+          {downloadError && <p data-message="error" className="notebook-error">{downloadError}</p>}
         </>
       )}
       {list?.truncated && <p className="muted">This notebook has more pages than are listed here.</p>}
@@ -745,13 +758,15 @@ function PageHistory({ name, file }: { name: string; file: string }) {
       .catch((caught) => { if (active) setFailed(messageOf(caught)); });
     return () => { active = false; };
   }, [pagePath]);
+  useAnnounce(failed, 'assertive');
+  useAnnounce(!failed && !history && 'Loading history', 'polite', 1000);
   return (
     <section className="notebook-page history-page" aria-labelledby="history-title">
       <p><IconLink icon="back" label="Back to page" href={pageHref(name, file)} /></p>
       <h1 id="history-title">History</h1>
       <p className="muted">{page?.page.title || file}</p>
-      {failed && <p role="alert" className="notebook-error">{failed}</p>}
-      {!failed && !history && <p className="muted" role="status">Loading history…</p>}
+      {failed && <p data-message="error" className="notebook-error">{failed}</p>}
+      {!failed && !history && <p className="muted" data-message="note">Loading history…</p>}
       {history && history.versions.length === 0 && <p className="empty">No earlier versions yet.</p>}
       {history && history.versions.length > 0 && (
         <ol className="history-list" aria-label="Versions">
@@ -814,16 +829,19 @@ function OldVersion({ csrf, name, file, version }: { csrf: string; name: string;
     }
   }
 
+  useAnnounce(failed, 'assertive');
+  useAnnounce(!failed && (!page || !old) && 'Loading old version', 'polite', 1000);
+  useAnnounce(restoreError, 'assertive');
   if (failed) {
     return (
       <section className="notebook-page" aria-labelledby="old-version-title">
         <p><IconLink icon="back" label="Back to History" href={historyHref(name, file)} /></p>
         <h1 id="old-version-title">Old version</h1>
-        <p role="alert" className="notebook-error">{failed}</p>
+        <p data-message="error" className="notebook-error">{failed}</p>
       </section>
     );
   }
-  if (!page || !old) return <p className="muted" role="status">Loading old version…</p>;
+  if (!page || !old) return <p className="muted" data-message="note">Loading old version…</p>;
   return (
     <section className="notebook-page page-view old-version" aria-labelledby="old-version-title">
       <p><IconLink icon="back" label="Back to History" href={historyHref(name, file)} /></p>
@@ -831,7 +849,7 @@ function OldVersion({ csrf, name, file, version }: { csrf: string; name: string;
       <section className="old-version-note" aria-label="Old version notice">
         <p><strong>Old version.</strong> This is not the current page. It was saved {whenText(old.version.time)} by {old.version.who}, and it is read only.</p>
       </section>
-      {restoreError && <p role="alert" className="notebook-error">{restoreError}</p>}
+      {restoreError && <p data-message="error" className="notebook-error">{restoreError}</p>}
       {stale && (
         <div className="actions">
           <button type="button" onClick={() => { window.location.hash = historyHref(name, file); }}>Reload History</button>
@@ -896,11 +914,13 @@ function SeveralQuestions({ boxText, onUse, onStop }: { boxText: string; onUse: 
     const instruction = composeSeveralQuestions(fields.map((field) => field.text));
     if (instruction === '') {
       setError(`Fill in at least ${severalMinimum} questions to ask several at once.`);
+      announce(`Fill in at least ${severalMinimum} questions to ask several at once.`, 'assertive');
       return;
     }
     // The box is replaced, so text typed into it since the list opened is not overwritten silently.
     if (boxHasText) {
       setError('Clear the box first to use these questions.');
+      announce('Clear the box first to use these questions.', 'assertive');
       return;
     }
     onUse(instruction);
@@ -922,7 +942,7 @@ function SeveralQuestions({ boxText, onUse, onStop }: { boxText: string; onUse: 
         <button type="button" onClick={use}>Use these questions</button>
         <button type="button" className="quiet" onClick={onStop}>Stop asking several questions</button>
       </div>
-      {error && <p role="alert" className="notebook-error">{error}</p>}
+      {error && <p data-message="error" className="notebook-error">{error}</p>}
     </section>
   );
 }
@@ -1005,19 +1025,24 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, web, onWeb }: { we
   async function addFiles(files: File[]) {
     setAdded(files.map((file) => ({ file: file.name, state: 'adding', percent: 0, message: '' })));
     const update = (index: number, change: Partial<AddedSource>) => setAdded((items) => items.map((item, at) => (at === index ? { ...item, ...change } : item)));
+    // Each file's outcome is read once; the upload percentage is not.
+    const refuse = (index: number, file: File, message: string) => { update(index, { state: 'failed', message }); announce(`${file.name}: ${message}`, 'assertive'); };
     for (const [index, file] of files.entries()) {
-      if (!sourceKinds.test(file.name)) { update(index, { state: 'failed', message: sourceKindProblem }); continue; }
-      if (file.size > maxSourceBytes) { update(index, { state: 'failed', message: sourceSizeProblem }); continue; }
+      if (!sourceKinds.test(file.name)) { refuse(index, file, sourceKindProblem); continue; }
+      if (file.size > maxSourceBytes) { refuse(index, file, sourceSizeProblem); continue; }
       try {
         await addSourceFile(name, csrf, file, (percent) => update(index, { percent }));
         update(index, { state: 'added', percent: 100 });
+        announce(`${file.name} added`);
         setReload((count) => count + 1);
       } catch (caught) {
-        update(index, { state: 'failed', message: caught instanceof NotebookError && caught.code !== 'notebook_unavailable' && caught.code !== 'notebook_timeout' ? caught.message : sourceUnreachable });
+        refuse(index, file, caught instanceof NotebookError && caught.code !== 'notebook_unavailable' && caught.code !== 'notebook_timeout' ? caught.message : sourceUnreachable);
       }
     }
   }
   const full = picked.length >= maxSources;
+  useAnnounce(!failed && !listing && 'Loading the source files', 'polite', 1000);
+  useAnnounce(failed && sourcesFailure, 'assertive');
   function toggle(file: string, checked: boolean) {
     onPick(checked ? [...picked, file] : picked.filter((item) => item !== file));
   }
@@ -1032,7 +1057,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, web, onWeb }: { we
       {failed && <p className="muted">{sourcesFailure}</p>}
       {listing && !listing.uploads && <p className="muted">{where}</p>}
       {listing && <p className="muted">{sourcesKinds}</p>}
-      {!failed && !listing && <p className="muted" role="status">Loading the source files…</p>}
+      {!failed && !listing && <p className="muted" data-message="note">Loading the source files…</p>}
       {listing && listing.sources.length === 0 && <p>No files to choose yet.</p>}
       {listing && listing.sources.length > 0 && (
         <ul className="hand-source-list">
@@ -1057,7 +1082,7 @@ function SourcePicker({ csrf, name, picked, onPick, disabled, web, onWeb }: { we
         </label>
       )}
       {added.length > 0 && (
-        <ul className="hand-source-adding" aria-label="Files you added" aria-live="polite">
+        <ul className="hand-source-adding" aria-label="Files you added">
           {added.map((item, index) => (
             <li key={index} className={item.state === 'failed' ? 'notebook-error' : item.state === 'adding' ? 'hand-source-progress' : 'muted'}>
               <span className="hand-source-name">{item.file}</span>
@@ -1184,6 +1209,7 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
     if (cap.cut) note = `Shortened here. Only the first ${Array.from(cap.quote).length.toLocaleString('en-US')} characters of your highlight are sent.`;
     else if (shownText !== highlight.text) note = 'Shortened here. The full highlight is sent.';
   }
+  useAnnounce(error, 'assertive');
   return (
     <section className="hand-off" aria-labelledby="hand-off-title" ref={handOff}>
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
@@ -1202,12 +1228,12 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
             event.preventDefault();
             event.currentTarget.form?.requestSubmit();
           }
-        }} aria-describedby="hand-off-help" aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
-        <p id="hand-off-help" className="muted" aria-live="polite">{handHelp(!!highlight, sources.length > 0, serviceLabel)}{web && <span id="search-privacy"> {searchPrivacy}</span>}</p>
+        }} aria-describedby={error ? 'hand-off-help hand-off-error' : 'hand-off-help'} aria-invalid={error ? true : undefined} onChange={(event) => onText(event.target.value)} />
+        <p id="hand-off-help" className="muted">{handHelp(!!highlight, sources.length > 0, serviceLabel)}{web && <span id="search-privacy"> {searchPrivacy}</span>}</p>
         {unsaved && <p className="muted">The agent reads the saved page, not your draft.</p>}
         {hint && <p id="hand-off-hint" className="sr-only">Describe the work first.</p>}
         {setup.blocked && <p id="hand-off-setup-reason" className="muted disabled-reason">{setupBlockedReason}</p>}
-        {error && <p role="alert" className="notebook-error">{error}</p>}
+        {error && <p id="hand-off-error" data-message="error" className="notebook-error">{error}</p>}
         <div className="actions">
           <button type="submit" disabled={busy || setup.blocked || text.trim() === ''} className={setup.blocked ? 'setup-blocked' : undefined} aria-label="Send to the agent" aria-describedby={described}>{busy ? 'Sending…' : 'Send'}</button>
           <button type="button" className="secondary" onClick={onCancel} disabled={busy}>Cancel</button>
@@ -1275,6 +1301,9 @@ function HandStatus({ job, setJob, quote, csrf, name, threadID }: { job: JobStat
     return () => { active = false; window.clearTimeout(timer); };
   }, [job, setJob]);
   const settled = job.status !== 'queued' && job.status !== 'running';
+  // The status is read when it changes, such as Working to Ready to review; the heading is read when it opens.
+  useAnnounceChange(notebookJobStatus(job).word);
+  useAnnounce(moreError, 'assertive');
   async function sendMore(event: FormEvent) {
     event.preventDefault();
     const task = more.trim();
@@ -1299,7 +1328,7 @@ function HandStatus({ job, setJob, quote, csrf, name, threadID }: { job: JobStat
   return (
     <section className="hand-status" aria-labelledby="hand-status-title">
       <h2 className="sr-only" id="hand-status-title" ref={heading} tabIndex={-1}>Sent to the agent</h2>
-      <a href="#threads-title" className="hand-status-link" aria-live="polite">
+      <a href="#threads-title" className="hand-status-link">
         <StatusChip status={notebookJobStatus(job)}/>
         {quote !== null && !sentMore && <span className="sr-only">{' “' + quote + '”'}</span>}
       </a>
@@ -1310,7 +1339,7 @@ function HandStatus({ job, setJob, quote, csrf, name, threadID }: { job: JobStat
           <p className="muted">Starts a new run with this notebook and the last result.</p>
           <label htmlFor="hand-more-task">What should the agent do next?</label>
           <textarea id="hand-more-task" className="page-textarea" rows={4} value={more} disabled={sending} aria-invalid={moreError ? true : undefined} onChange={(event) => setMore(event.target.value)} />
-          {moreError && <p role="alert" className="notebook-error">{moreError}</p>}
+          {moreError && <p data-message="error" className="notebook-error">{moreError}</p>}
           <div className="actions">
             <button type="submit" disabled={sending || more.trim() === ''}>{sending ? 'Sending…' : 'Send more instructions'}</button>
           </div>
@@ -1359,8 +1388,6 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   const [wordError, setWordError] = useState('');
   // The preview renders the draft at a lower priority, so typing stays responsive on a long page.
   const previewSource = useDeferredValue(draft);
-  // announcement is read out once when a new selection shows the action; it is cleared first so a repeat is heard too.
-  const [announcement, setAnnouncement] = useState('');
   const bodyRef = useRef<HTMLElement>(null);
   const toolRef = useRef<HTMLButtonElement>(null);
   // returnFocus is set when the form is cancelled, so focus goes back to the button that opened it.
@@ -1477,10 +1504,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   // A new highlight is announced once. The reference only changes for a different selection, so repeated
   // selectionchange events with the same words do not announce again.
   useEffect(() => {
-    if (!highlight && !selection) return;
-    setAnnouncement('');
-    const timer = window.setTimeout(() => setAnnouncement(selectionAnnounced), 50);
-    return () => window.clearTimeout(timer);
+    if (highlight || selection) announce(selectionAnnounced);
   }, [highlight, selection]);
 
   // Focus returns to the button that opened the form once it closes after a cancel.
@@ -1544,16 +1568,22 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     setHandHighlight(null);
   }
 
+  useAnnounce(failed, 'assertive');
+  useAnnounce(!failed && !loaded && 'Loading page', 'polite', 1000);
+  useAnnounce(notice);
+  useAnnounce(wordBusy && 'Preparing the Word file', 'polite', 1000);
+  useAnnounce(wordError, 'assertive');
+  useAnnounce(saveError, 'assertive');
   if (failed) {
     return (
       <section className="notebook-page" aria-labelledby="notebook-page-title">
         <p><IconLink icon="back" label="Back to pages" href={notebookHref(name)} /></p>
         <h1 id="notebook-page-title">Page</h1>
-        <p role="alert" className="notebook-error">{failed}</p>
+        <p data-message="error" className="notebook-error">{failed}</p>
       </section>
     );
   }
-  if (!loaded) return <p className="muted" role="status">Loading page…</p>;
+  if (!loaded) return <p className="muted" data-message="note">Loading page…</p>;
 
   // applyFormat runs one toolbar action on the editor's selection. The change goes through the browser's insertText
   // command where it works, so Undo reverts it. Where it does not, the draft is set directly.
@@ -1618,8 +1648,10 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
       const plain = new Blob([`${title}\n\n${text}`], { type: 'text/plain' });
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': html, 'text/plain': plain })]);
       setCopyNote({ ok: true, text: 'Copied. Paste it into Word or Google Docs.' });
+      announce('Copied');
     } catch {
       setCopyNote({ ok: false, text: "This browser won't let Factory copy the page. Select the text on the page and copy it instead." });
+      announce("This browser won't let Factory copy the page. Select the text on the page and copy it instead.", 'assertive');
     }
   }
 
@@ -1740,14 +1772,13 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           }} />}
       </div>
       <h1 className="print-title">{title}</h1>
-      {announcement && <p role="status" aria-live="polite" className="sr-only">{announcement}</p>}
       {highlight && !handing && <div className="selection-action" role="region" aria-label="Selected text">
         <p className="selection-words" aria-hidden="true">{shortened(highlight.text, 60)}</p>
         <button type="button" onMouseDown={event => event.preventDefault()} onPointerDown={holdSelection} onClick={startHighlightHandOff}>Hand this to an agent</button>
       </div>}
       {handJob && <HandStatus key={handThread} job={handJob} setJob={setHandJob} quote={handQuote} csrf={csrf} name={name} threadID={handThread} />}
       {handJob?.status === 'succeeded' && <NotebookReview key={handJob.id} name={name} jobID={handJob.id} csrf={csrf} level={2} threadID={handThread} onUpdate={() => setRevision(n => n + 1)} />}
-      {notice && <p role="status" className="notebook-status">{notice}</p>}
+      {notice && <p data-message="note" className="notebook-status">{notice}</p>}
       {offer !== null && (
         <section className="draft-offer" aria-label="Unsaved text from earlier">
           <p>You have unsaved text from earlier. Restore it to edit it, or discard it.</p>
@@ -1757,10 +1788,10 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           </div>
         </section>
       )}
-      {wordBusy && <p role="status" className="notebook-status">Preparing the Word file…</p>}
-      {wordError && <p role="alert" className="notebook-error">{wordError}</p>}
-      {copyNote && <p role={copyNote.ok ? 'status' : 'alert'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
-      {saveError && <p role="alert" className="notebook-error">{saveError}</p>}
+      {wordBusy && <p data-message="note" className="notebook-status">Preparing the Word file…</p>}
+      {wordError && <p data-message="error" className="notebook-error">{wordError}</p>}
+      {copyNote && <p data-message={copyNote.ok ? 'note' : 'error'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
+      {saveError && <p data-message="error" className="notebook-error">{saveError}</p>}
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor">
@@ -2134,7 +2165,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     cancelledFrom.current = '';
   }, [pending, standalone]);
   useEffect(() => {
-    if (settled) (sectionRef.current?.querySelector<HTMLElement>('[role="alert"][data-outcome]') ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]'))?.focus();
+    if (settled) (sectionRef.current?.querySelector<HTMLElement>('[data-message="error"][data-outcome]') ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]'))?.focus();
   }, [settled]);
 
   // A combine job is checked again while it is queued or running, with the same delay as a hand-off's status.
@@ -2150,11 +2181,14 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   }, [combineJob]);
 
   const heading = <Heading id={headingID} className={level === 2 ? 'sr-only' : undefined}>Review</Heading>;
+  // An action's outcome takes focus, so it is read from there; loading and a failed load are announced.
+  useAnnounce(loadError === 'failed' && reviewLoadFailure, 'assertive');
+  useAnnounce(!loadError && !review && 'Loading the review', 'polite', 1000);
   if (loadError === 'failed') {
     return (
       <section className="review" aria-labelledby={headingID}>
         {heading}
-        <p role="alert" tabIndex={-1} data-outcome className="notebook-error">{reviewLoadFailure}</p>
+        <p data-message="error" tabIndex={-1} data-outcome className="notebook-error">{reviewLoadFailure}</p>
         <p><button type="button" className="secondary" onClick={() => { setLoadError(''); setLoadAttempt((count) => count + 1); }}>Try again</button></p>
       </section>
     );
@@ -2163,7 +2197,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted">{reviewMissingWords}</p></section>;
   }
   if (!review) {
-    return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted" role="status">Loading the review…</p></section>;
+    return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted" data-message="note">Loading the review…</p></section>;
   }
   // The outcome of this screen decides what is offered: a result that is closed has no actions left.
   const closed = outcome === 'discarded' || outcome === 'restored' || outcome === 'settled' || outcome === 'superseded';
@@ -2320,8 +2354,10 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
       setChanges('');
       setAskOpen(false);
       setChangesSent(true);
+      announce('Sent');
     } catch (caught) {
       setChangesError(refusalMessage(caught, task));
+      announce(refusalMessage(caught, task), 'assertive');
     } finally {
       setSendingChanges(false);
     }
@@ -2346,7 +2382,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
           <p className="muted">Original request: “{review.combined.request}”</p>
         </div>
       )}
-      {noticeText && <p role="status" tabIndex={-1} data-outcome className="review-notice">{noticeText}</p>}
+      {noticeText && <p data-message="note" tabIndex={-1} data-outcome className="review-notice">{noticeText}</p>}
       {review.sources && review.sources.length > 0 && <ReviewSources sources={review.sources} pages={review.pages} />}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
       {review.pages.length > 0 && !closed && !kept && !combining && (level !== 2 || review.pages.length > 1) && <p className="review-summary">{reviewSummaryWords(review.pages)}</p>}
@@ -2372,7 +2408,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         </section>
       )}
       {combining && combineJob && (
-        <section className="review-combining" role="status" tabIndex={-1} data-outcome aria-labelledby={`${headingID}-combining`}>
+        <section className="review-combining" data-message="note" tabIndex={-1} data-outcome aria-labelledby={`${headingID}-combining`}>
           <p id={`${headingID}-combining`}><strong>{combineStarting}</strong></p>
           <StatusChip as="p" status={notebookJobStatus(combineJob)}/>
           <p>{combiningLeaveWords}</p>
@@ -2382,7 +2418,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         </section>
       )}
       {clash && !closed && !elsewhere && !combining && !pending && (
-        <div className="review-confirm" role="alert" tabIndex={-1} data-outcome>
+        <div className="review-confirm" data-message="error" tabIndex={-1} data-outcome>
           <p>{clashLead}</p>
           <ul className="review-links review-history" aria-label="Pages to check">
             {clash.map((file) => <li key={file}><a href={historyHref(name, file)}>History for {titleOf(file)}</a></li>)}
@@ -2390,14 +2426,14 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         </div>
       )}
       {stale && !closed && (
-        <div className="review-confirm" role="alert" tabIndex={-1} data-outcome>
+        <div className="review-confirm" data-message="error" tabIndex={-1} data-outcome>
           <p>{staleWords}</p>
           <ul className="review-links">
             {stale.map((file) => <li key={file}><a href={historyHref(name, file)}>Open History for {titleOf(file)}</a></li>)}
           </ul>
         </div>
       )}
-      {error && <p role="alert" tabIndex={-1} data-outcome className="notebook-error">{error}</p>}
+      {error && <p data-message="error" tabIndex={-1} data-outcome className="notebook-error">{error}</p>}
       {cannotKeep > 0 && !closed && !kept && !released && !elsewhere && !combining && !handChoices && (!pending || pending === 'keep' || pending === 'keep-rest') && (
         <p className="review-cannot-keep">{keepSome ? cannotKeepSomeWords(cannotKeepPages, keepablePages.length) : cannotKeepWords(cannotKeepPages)}</p>
       )}
@@ -2441,14 +2477,14 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
               <button type="button" data-action="ask" onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Ask for changes</button>
             </PageMenu>}
           </div>
-          {changesSent && askable && <p role="status" className="notebook-status">Sent. When the new result is ready, find it under Working on or on the Requests page.</p>}
+          {changesSent && askable && <p data-message="note" className="notebook-status">Sent. When the new result is ready, find it under Working on or on the Requests page.</p>}
           {askOpen && askable && askThread && (
             <form className="notebook-form review-ask" onSubmit={sendChanges} aria-labelledby={`${headingID}-ask`}>
               <h3 id={`${headingID}-ask`}>Ask for changes</h3>
               <label htmlFor={`${headingID}-changes`}>What should change?</label>
               <textarea id={`${headingID}-changes`} ref={changesField} className="page-textarea" rows={4} value={changes} disabled={sendingChanges} aria-describedby={`${headingID}-changes-help`} aria-invalid={changesError ? true : undefined} onChange={(event) => setChanges(event.target.value)} />
               <p id={`${headingID}-changes-help`} className="muted">The agent tries again from your notebook as it is now and sees the most recent earlier result in this request that changed this notebook. Its new result will wait for review. This result stays here until you keep or discard it.</p>
-              {changesError && <p role="alert" className="notebook-error">{changesError}</p>}
+              {changesError && <p data-message="error" className="notebook-error">{changesError}</p>}
               <div className="actions">
                 <button type="submit" disabled={sendingChanges || changes.trim() === ''}>{sendingChanges ? 'Sending…' : 'Send'}</button>
                 <button type="button" className="secondary" onClick={cancelChanges} disabled={sendingChanges}>Cancel</button>

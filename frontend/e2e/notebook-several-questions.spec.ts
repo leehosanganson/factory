@@ -116,7 +116,7 @@ test('a question list with fewer than 2 filled-in questions says so with an aler
   await openSeveral(page);
   await page.getByLabel('Question 1', { exact: true }).fill('Who is the builder?');
   await page.getByRole('button', { name: 'Use these questions', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Fill in at least 2 questions to ask several at once.');
+  await expect(page.locator('[data-message="error"]')).toHaveText('Fill in at least 2 questions to ask several at once.');
   await expect(form(page).getByLabel('What should the agent do?')).toHaveValue('');
   expect(posted).toHaveLength(0);
 });
@@ -129,7 +129,7 @@ test('Use these questions does not overwrite text typed into the box while the l
   const box = form(page).getByLabel('What should the agent do?');
   await box.fill('A note I typed.');
   await page.getByRole('button', { name: 'Use these questions', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Clear the box first to use these questions.');
+  await expect(page.locator('[data-message="error"]')).toHaveText('Clear the box first to use these questions.');
   await expect(box).toHaveValue('A note I typed.');
 });
 
@@ -217,12 +217,12 @@ test('the alert clears when a question or the box is edited', async ({ page }) =
   await openSeveral(page);
   await page.getByLabel('Question 1', { exact: true }).fill('Who is the builder?');
   await page.getByRole('button', { name: 'Use these questions', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Fill in at least 2 questions to ask several at once.');
+  await expect(page.locator('[data-message="error"]')).toHaveText('Fill in at least 2 questions to ask several at once.');
   await page.getByLabel('Question 2', { exact: true }).fill('What does the permit cost?');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]')).toHaveCount(0);
   await page.getByLabel('Question 1', { exact: true }).fill('');
   await page.getByRole('button', { name: 'Use these questions', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveCount(1);
+  await expect(page.locator('[data-message="error"]')).toHaveCount(1);
   await form(page).getByLabel('What should the agent do?').fill('A note I typed.');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]')).toHaveCount(0);
 });

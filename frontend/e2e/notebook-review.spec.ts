@@ -192,7 +192,7 @@ async function openResult(page: Page, mock: Mock) {
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.evaluate((hash) => { window.location.hash = hash; }, reviewHash);
   await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: /^Loading/ })).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]').filter({ hasText: /^Loading/ })).toHaveCount(0);
 }
 
 // The request holding the notebook job, as the Worker records it: no checks, the notebook limitation and one new page.
@@ -333,8 +333,8 @@ test('Keep asks first, then keeps the result, names the changed pages and offers
   expect(mock.calls).toEqual(['review']);
   await checkScreen(page, 'keep-confirm', { dir: reviewShots });
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeFocused();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeFocused();
   await expect(page.locator('.review-intro')).toHaveText(reviewKeptHelp);
   await expect(page.getByText('Changed pages:', { exact: true })).toBeVisible();
   await expect(page.locator('.review-summary')).toHaveCount(0);
@@ -359,7 +359,7 @@ test('Keep refused because some pages changed names the pages, offers Discard, a
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  const alert = page.getByRole('alert').filter({ hasText: 'Your pages changed while Factory was working' });
+  const alert = page.locator('[data-message="error"]').filter({ hasText: 'Your pages changed while Factory was working' });
   await expect(alert).toContainText("Combine them into one page you can review, or discard Factory's changes.");
   await expect(alert.getByRole('link', { name: 'History for Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md/history');
   await expect(alert).toBeFocused();
@@ -375,8 +375,8 @@ test('Keep refused because the result is already kept shows the server message a
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('This result is already kept. Use Restore instead.');
-  await expect(page.getByRole('alert')).toBeFocused();
+  await expect(page.locator('[data-message="error"]')).toHaveText('This result is already kept. Use Restore instead.');
+  await expect(page.locator('[data-message="error"]')).toBeFocused();
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
 });
@@ -393,7 +393,7 @@ test('Discard asks first, then removes the result with a notice', async ({ page 
   await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'Discard these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: discardedNotice })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: discardedNotice })).toBeVisible();
   expect(mock.calls).toEqual(['review', 'discard']);
   await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toHaveCount(0);
@@ -405,24 +405,24 @@ test('Discard after the result was kept shows the server message and offers Rest
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Discard these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('This result is already kept. Use Restore instead.');
-  await expect(page.getByRole('alert')).toBeFocused();
+  await expect(page.locator('[data-message="error"]')).toHaveText('This result is already kept. Use Restore instead.');
+  await expect(page.locator('[data-message="error"]')).toBeFocused();
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: discardedNotice })).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]').filter({ hasText: discardedNotice })).toHaveCount(0);
 });
 
 test('Restore the version before this asks first, then restores the pages and says so', async ({ page }) => {
   const mock = freshMock();
   mock.kept = true;
   await openResult(page, mock);
-  await expect(page.getByRole('status').filter({ hasText: keptStateNotice })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: keptStateNotice })).toBeVisible();
   await expect(page.getByText(restoreHelp, { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Yes, restore it', exact: true })).toBeFocused();
   await expect(page.getByText("The pages this result changed go back to how they were before it was kept.")).toBeVisible();
   expect(mock.calls).toEqual(['review']);
   await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: restoredNotice })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: restoredNotice })).toBeVisible();
   expect(mock.calls).toEqual(['review', 'restore-before']);
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
@@ -440,11 +440,11 @@ test('Restore refused because a page changed lists the pages and links each one 
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
-  const alert = page.getByRole('alert').filter({ hasText: staleMessage });
+  const alert = page.locator('[data-message="error"]').filter({ hasText: staleMessage });
   await expect(alert).toBeVisible();
   await expect(alert).toBeFocused();
   await expect(alert.getByRole('link', { name: 'Open History for Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md/history');
-  await expect(page.getByRole('status').filter({ hasText: restoredNotice })).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]').filter({ hasText: restoredNotice })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
   await checkScreen(page, 'restore-before-refused', { dir: reviewShots });
 });
@@ -454,7 +454,7 @@ test('a result that is no longer saved says so in plain words', async ({ page })
   mock.gone = true;
   await openResult(page, mock);
   await expect(page.getByText(goneMessage, { exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
 });
 
@@ -515,7 +515,7 @@ test('Keep refused because the result was restored shows the server message and 
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  const alert = page.getByRole('alert');
+  const alert = page.locator('[data-message="error"]');
   await expect(alert).toHaveText(mock.keep.message);
   await expect(alert).toBeFocused();
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
@@ -528,8 +528,8 @@ test('Discard refused because the result was restored shows the server message a
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Discard these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(mock.discard.message);
-  await expect(page.getByRole('alert')).toBeFocused();
+  await expect(page.locator('[data-message="error"]')).toHaveText(mock.discard.message);
+  await expect(page.locator('[data-message="error"]')).toBeFocused();
   expect(mock.calls).toEqual(['review', 'discard']);
 });
 
@@ -540,7 +540,7 @@ test('Keep refused as unsupported shows the server message and offers Discard', 
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(message);
+  await expect(page.locator('[data-message="error"]')).toHaveText(message);
   await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
 });
 
@@ -551,8 +551,8 @@ test('Restore refused because the result is not kept shows the server message', 
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(mock.restore.message);
-  await expect(page.getByRole('alert')).toBeFocused();
+  await expect(page.locator('[data-message="error"]')).toHaveText(mock.restore.message);
+  await expect(page.locator('[data-message="error"]')).toBeFocused();
 });
 
 test('Keep refused because the notebook is full shows the server message and keeps nothing', async ({ page }) => {
@@ -561,26 +561,26 @@ test('Keep refused because the notebook is full shows the server message and kee
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('This notebook is full (200 pages).');
-  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]')).toHaveText('This notebook is full (200 pages).');
+  await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toHaveCount(0);
 });
 
 test('a review that fails to load says so and retries when asked', async ({ page }) => {
   const mock = keepableMock();
   mock.load = { status: 503, code: '', message: 'service unavailable' };
   await openResult(page, mock);
-  await expect(page.getByRole('alert')).toHaveText(loadFailure);
+  await expect(page.locator('[data-message="error"]')).toHaveText(loadFailure);
   mock.load = undefined;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]')).toHaveCount(0);
 });
 
 test('an answer the page cannot read shows the plain load failure, not a raw error', async ({ page }) => {
   const mock = freshMock();
   mock.load = { status: 500, code: '', message: '<html>internal error</html>' };
   await openResult(page, mock);
-  await expect(page.getByRole('alert')).toHaveText(loadFailure);
+  await expect(page.locator('[data-message="error"]')).toHaveText(loadFailure);
   await expect(page.getByText('internal error')).toHaveCount(0);
 });
 
@@ -590,7 +590,7 @@ test('a double click on Yes, keep sends one request', async ({ page }) => {
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).dblclick();
-  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeVisible();
   expect(mock.calls.filter((call) => call === 'keep')).toHaveLength(1);
 });
 
@@ -608,7 +608,7 @@ test('a mixed result offers Keep the pages that can be kept, asks first, and kee
   expect(mock.calls).toEqual(['review']);
   await checkScreen(page, 'mixed-confirm', { dark: true, dir: keepRestShots });
   await page.getByRole('button', { name: keepRestYes, exact: true }).click();
-  const notice = page.getByRole('status').filter({ hasText: keepRestNotice });
+  const notice = page.locator('[data-message="note"]').filter({ hasText: keepRestNotice });
   await expect(notice).toBeVisible();
   await expect(notice).toBeFocused();
   expect(mock.calls).toEqual(['review', 'keep-rest']);
@@ -650,7 +650,7 @@ test('a mixed result with a file outside pages/ keeps the pages that can be kept
   await page.getByRole('button', { name: keepRestButton, exact: true }).click();
   await expect(page.getByText("Keep the 3 pages that can be kept? Shared links and notes.txt can't be kept, so they are left out and not changed. You can restore the version before this from History.", { exact: true })).toBeVisible();
   await page.getByRole('button', { name: keepRestYes, exact: true }).click();
-  const notice = page.getByRole('status').filter({ hasText: 'Kept 3 pages. Shared links and notes.txt were left out, so they are not in your notebook.' });
+  const notice = page.locator('[data-message="note"]').filter({ hasText: 'Kept 3 pages. Shared links and notes.txt were left out, so they are not in your notebook.' });
   await expect(notice).toBeVisible();
   await expect(notice).toBeFocused();
   expect(mock.calls).toEqual(['review', 'keep-rest']);
@@ -670,7 +670,7 @@ test('a mixed result that the server refuses to keep shows the message and keeps
   await openResult(page, mock);
   await page.getByRole('button', { name: keepRestButton, exact: true }).click();
   await page.getByRole('button', { name: keepRestYes, exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(keepRefusedUnsupported);
+  await expect(page.locator('[data-message="error"]')).toHaveText(keepRefusedUnsupported);
   expect(mock.kept).toBe(false);
   expect(mock.calls).toEqual(['review', 'keep-rest']);
   await expect(page.getByRole('button', { name: keepRestButton, exact: true })).toBeVisible();
@@ -771,7 +771,7 @@ test('an operator can ask for changes on an open result, and the change goes to 
   await field.fill(askInstruction);
   await checkScreen(page, 'ask-open', { shoot: askShotsOn, dir: askShots });
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
   await expect(page.getByLabel('What should change?', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
@@ -806,12 +806,12 @@ test('a refused change keeps its text, and an identical retry reuses the same Id
   const field = page.getByLabel('What should change?', { exact: true });
   await field.fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Job queue is full.' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'Job queue is full.' })).toBeVisible();
   await expect(field).toHaveValue(askInstruction);
-  await expect(page.getByRole('status').filter({ hasText: askSent })).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toHaveCount(0);
   delete mock.ask;
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
   expect(mock.asks).toHaveLength(2);
   expect(mock.asks[1].key).toBe(mock.asks[0].key);
   expect(mock.asks[1].body).toEqual(mock.asks[0].body);
@@ -824,7 +824,7 @@ test('a result that is kept no longer offers Ask for changes', async ({ page }) 
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Review options', exact: true })).toHaveCount(0);
   expect(mock.asks).toHaveLength(0);
 });
@@ -839,7 +839,7 @@ test('the review on a request offers Ask for changes to the operator', async ({ 
   await review.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await review.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await review.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(review.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await expect(review.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
   expect(mock.asks[0].body).toEqual({ repository: 'house-plan', task: askInstruction });
 });
 
@@ -853,7 +853,7 @@ test('a submitter can ask for changes on their own request review', async ({ pag
   await page.locator('.thread-result').getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
   expect(mock.asks[0].body).toEqual({ repository: 'house-plan', task: askInstruction });
 });
 
@@ -868,8 +868,8 @@ test('a follow-up refused because the request is finished says so in plain words
   const field = page.getByLabel('What should change?', { exact: true });
   await field.fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: finishedWords })).toBeVisible();
-  await expect(page.getByRole('alert').filter({ hasText: 'Thread' })).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]').filter({ hasText: finishedWords })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'Thread' })).toHaveCount(0);
   await expect(field).toHaveValue(askInstruction);
   expect(mock.asks).toHaveLength(1);
 });
@@ -883,11 +883,11 @@ test('Keep after a sent change shows no Sent line, and reopening the form clears
   await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: keptNotice })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: askSent })).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toHaveCount(0);
   await expect(page.getByText(askSent, { exact: false })).toHaveCount(0);
 });
 
@@ -900,11 +900,11 @@ test('reopening Ask for changes after a sent change clears the Sent line', async
   await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await page.getByLabel('What should change?', { exact: true }).fill(askInstruction);
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: askSent })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
   await page.getByRole('button', { name: 'Review options', exact: true }).click();
   await page.getByRole('button', { name: 'Ask for changes', exact: true }).click();
   await expect(page.getByLabel('What should change?', { exact: true })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: askSent })).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toHaveCount(0);
 });
 
 test('a result with no matching hand-off in Working on offers no Ask for changes, and Keep still works', async ({ page }) => {

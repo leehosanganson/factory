@@ -123,7 +123,7 @@ test('the page says the Word file is being prepared after its menu closes', asyn
   await downloadMenu(page).click();
   await page.getByRole('button', { name: wordControl, exact: true }).click();
   await expect(page.getByRole('button', { name: wordControl, exact: true })).toHaveCount(0);
-  const status = page.getByRole('status').filter({ hasText: 'Preparing the Word file…' });
+  const status = page.locator('[data-message="note"]').filter({ hasText: 'Preparing the Word file…' });
   await expect(status).toBeVisible();
   release();
   await expect(status).toHaveCount(0);
@@ -164,7 +164,7 @@ test('a Word file that cannot be made shows the Factory message and saves nothin
   page.on('download', () => { saved = true; });
   await downloadMenu(page).click();
   await page.getByRole('button', { name: wordControl, exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('This page is too large to download as a Word file.');
+  await expect(page.locator('[data-message="error"]')).toContainText('This page is too large to download as a Word file.');
   await downloadMenu(page).click();
   await expect(page.getByRole('button', { name: wordControl, exact: true })).toBeEnabled();
   expect(saved).toBe(false);
@@ -195,7 +195,7 @@ test('a zip that cannot be made shows the Factory message and saves nothing', as
   let saved = false;
   page.on('download', () => { saved = true; });
   await page.getByRole('button', { name: notebookControl, exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('This page no longer exists. Reload the notebook.');
+  await expect(page.locator('[data-message="error"]')).toContainText('This page no longer exists. Reload the notebook.');
   await expect(page.getByRole('button', { name: notebookControl, exact: true })).toBeEnabled();
   expect(saved).toBe(false);
 });

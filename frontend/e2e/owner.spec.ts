@@ -146,7 +146,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await page.getByLabel('Change owner', { exact: true }).selectOption('bob');
       await expect(page.getByRole('button', { name: 'Save owner', exact: true })).toBeEnabled();
       await page.getByRole('button', { name: 'Save owner', exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: 'Owner saved.' })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Owner saved.' })).toBeVisible();
       await expect(ownerRow(page)).toContainText('Bob Lee');
       await expect(page.getByRole('button', { name: 'Save owner', exact: true })).toBeDisabled();
       // While "Owner saved." shows, the reason to turn Save on stays hidden.
@@ -157,7 +157,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
 
       await page.getByLabel('Change owner', { exact: true }).selectOption('');
       await page.getByRole('button', { name: 'Save owner', exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: 'Owner saved.' })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Owner saved.' })).toBeVisible();
       await expect(ownerRow(page)).toContainText('No owner yet');
       await expect(card(page, noneRow.id).locator('.ticket-owner')).toHaveCount(0);
       expect(saves[1].owner).toBe('');
@@ -172,7 +172,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await showOwnerEditor(page);
       await page.getByLabel('Change owner', { exact: true }).selectOption('carol');
       await page.getByRole('button', { name: 'Save owner', exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: 'The owner was not saved. Try again.' })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'The owner was not saved. Try again.' })).toBeVisible();
       await expect(ownerRow(page)).toContainText('Bob Lee');
       await expect(card(page, bobRow.id).getByRole('img', { name: 'Bob Lee', exact: true })).toBeVisible();
     });
@@ -196,7 +196,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await showOwnerEditor(page);
       await page.getByLabel('Change owner', { exact: true }).selectOption('bob');
       await page.getByRole('button', { name: 'Save owner', exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: 'Owner saved.' })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: 'Owner saved.' })).toBeVisible();
       expect(saves).toEqual([{ owner: 'bob', csrf: expect.any(String) }]);
     });
 
@@ -259,7 +259,7 @@ test.describe('owner digest', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openDigest(page);
     await page.getByRole('button', { name: 'Copy as text' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+    await expect(page.locator('[data-message="note"]').filter({ hasText: 'Copied' })).toBeVisible();
     const text = await page.evaluate(() => navigator.clipboard.readText());
     expect(text).toContain('Ship the login page · project fixture');
     expect(text).toContain('Owner: Bob Lee');

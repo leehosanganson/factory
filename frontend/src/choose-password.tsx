@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useAnnounce } from './announcer';
 
 // Server codes for a password change, turned into plain sentences; unknown codes keep the server's message.
 const friendly: Record<string, string> = {
@@ -71,6 +72,7 @@ export function ChoosePasswordPage({ csrf, onChanged, onSignOut }: { csrf: strin
     }
   }
 
+  useAnnounce(error, 'assertive');
   return (
     <>
       <header className="topbar">
@@ -94,7 +96,7 @@ export function ChoosePasswordPage({ csrf, onChanged, onSignOut }: { csrf: strin
             <p className="muted choose-password-hint" id="new-password-hint">At least 16 characters. A few unrelated words make a strong password.</p>
             <button type="submit" className="choose-password-save" aria-disabled={busy}>{busy ? 'Saving...' : 'Save password and continue'}</button>
           </form>
-          {error && <p className="error" role="alert">{error}</p>}
+          {error && <p className="error" data-message="error">{error}</p>}
           <div className="choose-password-signout"><button type="button" className="link-button" onClick={onSignOut}>Sign out</button></div>
         </section>
       </main>

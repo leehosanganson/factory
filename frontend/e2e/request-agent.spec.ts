@@ -202,7 +202,7 @@ test('a working request names the only agent on the card and in review', async (
 test('a queued request says it is waiting to start', async ({ page }) => {
   const queued = { id: 'agent-job-waiting', status: 'queued', requested_agent: 'claude', created_at: baseTime, updated_at: baseTime, specification: { repository: 'fixture', task: 'Tidy the fixture notes.' } };
   await openAgentThread(page, [queued], { body: null });
-  await expect(page.getByRole('status').filter({ hasText: 'Waiting to start. Factory will pick this up shortly.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Waiting to start. Factory will pick this up shortly.' })).toBeVisible();
   await shot(page, 'job-waiting-desktop');
 });
 

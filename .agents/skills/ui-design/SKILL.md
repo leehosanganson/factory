@@ -109,3 +109,13 @@ These seven request states are the only status words. `frontend/src/status.tsx` 
 3. Build with existing tokens, components, and icons. Do not add a new pattern when one exists.
 4. Run the [checklist](references/checklist.md) on screenshots, count words on the first phone screen, and fix before review.
 5. Keep docs and Playwright expectations in step with changed wording; prefer role- and label-based selectors so icon swaps do not break tests.
+
+## 8. Announcements
+
+Screen readers hear the dashboard through one announcer, `frontend/src/announcer.tsx`: a polite and an assertive region mounted once at the app root, outside every layer. Screens never add `aria-live`, `role="status"` or `role="alert"`; `make frontend-check` fails if they do. Call `announce(text, tone)` at the moment something happens, or `useAnnounce` for a message held in state.
+
+- The result of the person's own action: success is polite; failure is assertive and says the reason and the next step. Words said twice are read twice.
+- Background changes are polite, one message per change, and never for timers or polling ticks. The first load is not news.
+- Inline errors and status text stay plain visible text, marked `data-message="error"` or `data-message="note"` for styling and tests. A message that takes focus is read from there and is not announced again.
+- A field error is tied to its field with `aria-describedby` and `aria-invalid`, and announced once.
+- Loading is announced only when it lasts about a second, and when it fails.

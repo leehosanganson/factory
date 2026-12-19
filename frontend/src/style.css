@@ -205,10 +205,10 @@ body:has(#login-title) { min-height: 100vh; background: radial-gradient(ellipse 
 }
 .workbench .review-kicker { margin: 0; color: var(--brand); font-weight: 650; letter-spacing: .02em; font-size: .875rem; }
 .workbench .thread-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.workbench .thread-pagination:has(button), .workbench .thread-pagination:has([role="status"]:not(:empty)) { margin-top: 16px; }
+.workbench .thread-pagination:has(button), .workbench .thread-pagination:has([data-message="note"]:not(:empty)) { margin-top: 16px; }
 button.setup-blocked:disabled { background: var(--hover); color: var(--muted); opacity: 1; cursor: not-allowed; }
 .workbench .thread-pagination button[aria-disabled="true"] { opacity: .8; cursor: default; }
-.workbench .thread-pagination [role="status"] { font-size: .875rem; }
+.workbench .thread-pagination [data-message="note"] { font-size: .875rem; }
 .workbench .owner-board .thread-result:empty { display: none; }
 .workbench .thread-result:not(:empty) { border-top: 1px solid var(--line); padding-top: 20px; }
 .workbench .thread-review .thread-result { margin-top: 0; padding-top: 0; border-top: 0; }
@@ -620,7 +620,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .issue-intake .issue-intake-switch { min-height: 0; }
 .workbench .answer-jump { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; border-left: 4px solid var(--accent); background: var(--accent-tint); color: var(--accent); font-weight: 750; text-align: left; }
 .workbench .answer-jump-mark { font-size: 1.25rem; line-height: 1; }
-.thread-job [role="status"] { text-wrap: pretty; }
+.thread-job [data-message="note"] { text-wrap: pretty; }
 @media (max-width: 640px) {
   .worker-session-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .worker-session-table, .worker-session-table tbody, .worker-session-table tr, .worker-session-table td { display: block; width: 100%; }

@@ -83,11 +83,11 @@ test('a failed refresh keeps the last list and says so until Try again works', a
   const list = page.getByRole('list', { name: 'Working on', exact: true });
   await expect(page.getByRole('heading', { name: 'Working on (3)', exact: true, level: 2 })).toBeVisible();
   failing = true;
-  await expect(page.getByRole('alert')).toContainText('Could not load what is being worked on.', { timeout: 15000 });
+  await expect(page.locator('[data-message="error"]')).toContainText('Could not load what is being worked on.', { timeout: 15000 });
   await expect(list.locator('li')).toHaveCount(3);
   failing = false;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]')).toHaveCount(0);
   await expect(list.locator('li')).toHaveCount(3);
 });
 

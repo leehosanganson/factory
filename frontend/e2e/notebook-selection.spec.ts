@@ -230,7 +230,7 @@ test('a retried selection hand-off sends the same idempotency key, so a lost rep
   await form.getByLabel('What should the agent do with this part?').fill(instruction);
   const send = form.getByRole('button', { name: sendName, exact: true });
   await send.click();
-  await expect(page.getByRole('alert')).toHaveText('Factory is not ready to start work yet.');
+  await expect(page.locator('[data-message="error"]')).toHaveText('Factory is not ready to start work yet.');
   await send.click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted).toHaveLength(2);
@@ -289,7 +289,7 @@ test('a request too large for the server says so in plain words and keeps the te
   const form = selectionForm(page);
   await form.getByLabel('What should the agent do with this part?').fill(huge);
   await form.getByRole('button', { name: sendName, exact: true }).click();
-  await expect(form.getByRole('alert')).toHaveText(tooLongMessage);
+  await expect(form.locator('[data-message="error"]')).toHaveText(tooLongMessage);
   await expect(form.getByLabel('What should the agent do with this part?')).toHaveValue(huge);
   expect(calls).toBe(1);
 });
@@ -320,12 +320,12 @@ test('The editor is locked while the hand-off form is open, so the request keeps
 
 test('a new selection is announced politely once, and the announcement stays after the same words are selected again', async ({ page }) => {
   await openPage(page, pageText);
-  const announcement = page.getByRole('status').filter({ hasText: 'Hand this to an agent is available below.' });
+  // The polite announcer region reads it; the same words selected again do not clear it.
+  const announcement = page.locator('[data-announcer="polite"]');
   await selectText(page, highlighted);
-  await expect(announcement).toHaveCount(1);
-  await expect(page.getByRole('status').filter({ hasText: 'Hand this to an agent is available below.' })).toHaveAttribute('aria-live', 'polite');
+  await expect(announcement).toContainText('Hand this to an agent is available below.');
   await selectText(page, highlighted);
-  await expect(announcement).toHaveCount(1);
+  await expect(announcement).toContainText('Hand this to an agent is available below.');
 });
 
 test('editing a page hides the selection action, so the editor is unchanged', async ({ page }) => {

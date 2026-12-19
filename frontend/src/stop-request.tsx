@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons';
 import type { FormEvent } from 'react';
+import { useAnnounce } from './announcer';
 
 // StopRequest lets the owner stop a queued or running job from its request page. Cancel
 // is applied by the Worker at its next heartbeat, so a running job reports "stopping"
@@ -153,10 +154,13 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
   const elapsed = startedAt === null ? 0 : now - startedAt;
   const working = starting || sending || !!job.stopping;
   const takingLong = working && elapsed > longWait;
+  useAnnounce(working && 'Stopping');
+  useAnnounce(takingLong && 'This is taking longer than usual.');
+  useAnnounce(error, 'assertive');
 
   if (working) {
     return (
-      <div className="stop-request" aria-live="polite">
+      <div className="stop-request">
         <p className="stop-status"><span className="stop-spinner" aria-hidden="true"/><strong>Stopping…</strong> this can take a few seconds. The request will show as Stopped.</p>
         {takingLong && <p className="muted">This is taking longer than usual. Ask whoever runs Factory to check it.</p>}
       </div>
@@ -192,7 +196,7 @@ export function StopRequest({ job, busy, cancel, readStatus, sendFollowup, refre
           </div>
         </form>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="error" data-message="error">{error}</p>}
     </div>
   );
 }

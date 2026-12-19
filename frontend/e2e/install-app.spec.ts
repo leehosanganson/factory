@@ -81,7 +81,7 @@ test.describe('in a browser that can install Factory', () => {
     expect(gap).toBeLessThanOrEqual(36);
     await page.getByLabel('Access token').fill('not-a-real-token');
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('alert')).toContainText('enabled account token was not accepted');
+    await expect(page.locator('[data-message="error"]')).toContainText('enabled account token was not accepted');
     await expect(installButton(page)).toBeVisible();
   });
 

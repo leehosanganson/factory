@@ -103,8 +103,8 @@ for (const [name, answer, github, on, status, problem] of states) {
       await expect(toggle).toBeVisible();
       await expect(toggle).toBeChecked({ checked: on });
       await expect(region.getByText(on ? 'On' : 'Off', { exact: true })).toBeVisible();
-      if (status) await expect(region.getByRole('status').filter({ hasText: status })).toBeVisible();
-      if (problem) await expect(region.getByRole('alert').filter({ hasText: problem })).toBeVisible();
+      if (status) await expect(region.locator('[data-message="note"]').filter({ hasText: status })).toBeVisible();
+      if (problem) await expect(region.locator('[data-message="error"]').filter({ hasText: problem })).toBeVisible();
     }
     await shoot(page, name, region);
   });
@@ -119,7 +119,7 @@ test('the switch is a visible control that saves at once and says so', { tag: '@
   await projectSwitch(region, 'octo/widgets').click();
   await expect(projectSwitch(region, 'octo/widgets')).toBeChecked();
   await expect(region.getByText('On', { exact: true })).toBeVisible();
-  await expect(region.getByRole('status').filter({ hasText: 'Turned on.' })).toBeVisible();
+  await expect(region.locator('[data-message="note"]').filter({ hasText: 'Turned on.' })).toBeVisible();
 });
 
 // elementShot saves one card at desktop and phone width when INTAKE_UI_SHOT_DIR is set, for the next-step states.
@@ -207,7 +207,7 @@ test('a label another copy already watches has a control that focuses the label 
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'owner_changed' })] });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await expect(region.getByRole('alert')).toHaveText('Another copy of Factory already uses this label for this project. Pick a different label in Label to watch.');
+  await expect(region.locator('[data-message="error"]')).toHaveText('Another copy of Factory already uses this label for this project. Pick a different label in Label to watch.');
   await expect(region.getByRole('button', { name: 'Change the label', exact: true })).toHaveCount(0);
   await elementShot(page, region, 'intake-owner-changed');
 });
@@ -217,7 +217,7 @@ test('a busy poller says what to do if it keeps happening, with no dead end', { 
   await stubGitHub(page, githubConnected);
   await stubIntake(page, { sources: [project({ last_checked_at: minutesAgo(2), last_error: 'poller_busy' })] });
   await signInAsOperator(page, fixture);
-  await expect(intakeRegion(page).getByRole('alert').filter({ hasText: 'close the other Factory copy that uses this database' })).toBeVisible();
+  await expect(intakeRegion(page).locator('[data-message="error"]').filter({ hasText: 'close the other Factory copy that uses this database' })).toBeVisible();
 });
 
 test('a Factory that is starting is not called unavailable, and Try again reloads the settings', { tag: '@core' }, async ({ page }) => {
@@ -231,7 +231,7 @@ test('a Factory that is starting is not called unavailable, and Try again reload
   });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await expect(region.getByRole('status').filter({ hasText: 'Factory is starting or busy' })).toBeVisible();
+  await expect(region.locator('[data-message="note"]').filter({ hasText: 'Factory is starting or busy' })).toBeVisible();
   await expect(region).not.toContainText('PostgreSQL');
   await elementShot(page, region, 'intake-starting');
   const before = fetches;
@@ -251,7 +251,7 @@ test('a failed load of issue settings says so briefly and offers Try again', { t
   });
   await signInAsOperator(page, fixture);
   const region = intakeRegion(page);
-  await expect(region.getByRole('alert').filter({ hasText: 'Factory could not load issue settings.' })).toBeVisible();
+  await expect(region.locator('[data-message="error"]').filter({ hasText: 'Factory could not load issue settings.' })).toBeVisible();
   await elementShot(page, region, 'intake-load-error');
   await region.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(projectSwitch(region, 'octo/widgets')).toBeVisible();
@@ -312,7 +312,7 @@ test('each project has its own bordered block, switch and status', { tag: '@core
   const site = region.locator('.issue-intake-project').filter({ hasText: 'octo/site' });
   await expect(projectSwitch(widgets, 'octo/widgets')).toBeChecked();
   await expect(projectSwitch(site, 'octo/site')).not.toBeChecked();
-  await expect(site.getByRole('status')).toHaveText('Off. Factory is not checking this project.');
+  await expect(site.locator('[data-message="note"]')).toHaveText('Off. Factory is not checking this project.');
   await expect(site.getByLabel('Label to watch')).toHaveValue('factory');
   await shoot(page, 'intake-two-projects', region);
 });
@@ -404,7 +404,7 @@ test('Fix moves to the GitHub heading when the GitHub card cannot load', { tag: 
   await expect(intakeRegion(page).getByRole('button', { name: 'Fix this in GitHub settings', exact: true })).toBeVisible();
   await page.route(githubPath, route => route.fulfill({ status: 500, json: {} }));
   await intakeRegion(page).getByRole('button', { name: 'Fix this in GitHub settings', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Factory could not load your GitHub settings.' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'Factory could not load your GitHub settings.' })).toBeVisible();
   await expect(page.locator('#github-title')).toBeFocused();
 });
 
@@ -422,7 +422,7 @@ test('a disconnect that fails keeps the token notice and its new-token link', { 
   const card = page.locator('section.github-settings').first();
   await page.locator('#github-disconnect').click();
   await page.getByRole('button', { name: 'Yes, disconnect GitHub', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Factory could not forget the GitHub connection.' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'Factory could not forget the GitHub connection.' })).toBeVisible();
   await expect(card.getByText('GitHub needs a new token (the key Factory uses to reach GitHub). Create one, then disconnect and paste it.', { exact: true })).toBeVisible();
   await expect(page.locator('#github-new-token')).toBeVisible();
 });

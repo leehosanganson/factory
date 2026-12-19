@@ -288,8 +288,8 @@ for (const [label, viewport] of viewports) {
       await expect(queuedCard).toHaveText('Queued');
       await expect(queuedCard).toHaveCSS('color', waitingGrey);
       await expect(page.locator('.thread-result p.status')).toHaveCSS('color', waitingGrey);
-      await expect(page.locator('[role="status"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
-      await expect(page.locator('[role="status"]', { hasText: 'Worker' })).toHaveCount(0);
+      await expect(page.locator('[data-message="note"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
+      await expect(page.locator('[data-message="note"]', { hasText: 'Worker' })).toHaveCount(0);
       await expect(page.getByRole('textbox', { name: 'Follow-up task', exact: true })).toHaveCount(0);
       await capture(page, label, 'queued-followup-folded');
       await page.getByRole('button', { name: 'Send back', exact: true }).click();

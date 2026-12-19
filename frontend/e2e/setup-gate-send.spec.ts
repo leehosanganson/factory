@@ -123,8 +123,8 @@ test('a notebook hand-off that the server refuses as not ready says so in plain 
   await openHandOff(page, url, token);
   await page.getByLabel('What should the agent do?').fill(handTask);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Factory is starting up or busy. Nothing was sent, and your text is kept.');
-  await expect(page.getByRole('alert')).not.toContainText('not_ready');
+  await expect(page.locator('[data-message="error"]')).toHaveText('Factory is starting up or busy. Nothing was sent, and your text is kept.');
+  await expect(page.locator('[data-message="error"]')).not.toContainText('not_ready');
   await expect(page.getByLabel('What should the agent do?')).toHaveValue(handTask);
 });
 
@@ -185,7 +185,7 @@ test('a Tasks request that the server refuses as not ready says nothing was sent
   await page.locator('#repository').selectOption('fixture');
   await page.locator('#task').fill(requestTask);
   await page.getByRole('button', { name: 'Send request', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Nothing was sent. Try again.' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'Nothing was sent. Try again.' })).toBeVisible();
   await expect(page.locator('#task')).toHaveValue(requestTask);
 });
 

@@ -75,12 +75,12 @@ test('the operator can ask Factory to check an unchecked result before the proje
 test('a choice that cannot be read says so, and Try again reads it', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 1);
   await page.getByRole('button', { name: checkButton, exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Factory could not read the current choice.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Factory could not read the current choice.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
   await page.locator('.project-checks-panel').getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByRole('radio', { name: /Check the website's pages and links/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
-  await expect(page.getByRole('status').filter({ hasText: 'Factory could not read the current choice.' })).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Factory could not read the current choice.' })).toHaveCount(0);
 });
 
 test('a teammate does not see the check choice on an unchecked result', async ({ page }, testInfo) => {
@@ -126,7 +126,7 @@ test('cancelling a settings change closes the form and returns focus to its butt
 test('a current choice that cannot be read in Settings says so, and Try again reads it', async ({ page }, testInfo) => {
   await openResult(page, testInfo, 'operator', { verification: { checks: [], limitations: [unchecked] } }, 'automatic', 2);
   await visitSettings(page, 'checks');
-  const notice = page.getByRole('status').filter({ hasText: 'Factory could not read the current choice.' });
+  const notice = page.locator('[data-message="note"]').filter({ hasText: 'Factory could not read the current choice.' });
   await expect(notice).toBeVisible();
   await notice.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(notice).toHaveCount(0);

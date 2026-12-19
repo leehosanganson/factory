@@ -329,7 +329,7 @@ test('a failed goals page says so, and Try again loads the goals', async ({ page
   await signIn(page, 'submitter');
   failing = true;
   await openGoals(page);
-  const notice = page.getByRole('status').filter({ hasText: 'Factory could not load your goals. Try again.' });
+  const notice = page.locator('[data-message="note"]').filter({ hasText: 'Factory could not load your goals. Try again.' });
   await expect(notice).toBeVisible();
   failing = false;
   await notice.getByRole('button', { name: 'Try again', exact: true }).click();
@@ -366,9 +366,9 @@ test('a failed goal picker on a request says so, and Try again loads the goals',
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const control = page.getByRole('form', { name: 'Request goal' });
-  await expect(control.getByRole('status').filter({ hasText: 'Factory could not load the goals for this project.' })).toBeVisible();
+  await expect(control.locator('[data-message="note"]').filter({ hasText: 'Factory could not load the goals for this project.' })).toBeVisible();
   failing = false;
   await control.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(control.getByLabel('Change goal', { exact: true }).locator('option', { hasText: 'Launch the spring menu' })).toHaveCount(1);
-  await expect(control.getByRole('status').filter({ hasText: 'Factory could not load' })).toHaveCount(0);
+  await expect(control.locator('[data-message="note"]').filter({ hasText: 'Factory could not load' })).toHaveCount(0);
 });

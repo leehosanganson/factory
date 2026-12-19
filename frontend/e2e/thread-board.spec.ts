@@ -94,7 +94,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(oldest).toBeVisible();
   await expect(load).toBeFocused();
   await expect(load).toBeDisabled();
-  await expect(board.getByRole('status')).toHaveText(/No older requests in this view/);
+  await expect(board.locator('[data-message="note"]')).toHaveText(/No older requests in this view/);
   await checkPrivacy();
   const poll = page.waitForResponse(firstPage);
   await page.clock.runFor(5000);
@@ -178,7 +178,7 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
     await expect(ticket).not.toHaveAttribute('draggable', 'true');
     expect(writes).toHaveLength(1);
   } finally { release(); }
-  await expect(ticket.getByRole('alert')).toBeVisible();
+  await expect(ticket.locator('[data-message="error"]')).toBeVisible();
   await queue.click();
   const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeFocused();
@@ -260,7 +260,7 @@ test('Queue keeps keyboard focus through a failed admission and can be retried i
     await page.keyboard.press('Enter');
     expect(writes).toHaveLength(1);
   } finally { release(); }
-  await expect(ticket.getByRole('alert')).toBeVisible();
+  await expect(ticket.locator('[data-message="error"]')).toBeVisible();
   await expect(queue).toBeEnabled();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
@@ -474,7 +474,7 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   await expect(lane(page, 'Ready to review').locator('[data-thread-id="shared-done"]')).toHaveCount(1);
   await search.fill('missing');
   await expect(page.locator('[data-thread-id]')).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'No matching requests' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'No matching requests' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
   await expect(page.locator('[data-thread-id]')).toHaveCount(3);
 });
@@ -566,7 +566,7 @@ test('owned pagination keeps loaded cards on cursor rejection and resumes after 
   await load.click();
   await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await load.press('Enter');
-  await expect(board.getByRole('status')).toHaveText(/expired.*Refresh/);
+  await expect(board.locator('[data-message="note"]')).toHaveText(/expired.*Refresh/);
   await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await expect(load).toBeFocused();
   await expect(load).toBeDisabled();
@@ -739,7 +739,7 @@ for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
     const card = page.locator('.draft-ticket').first();
     await card.evaluate((node) => node.setAttribute('data-original-card', 'true'));
     await card.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(card.getByRole('alert')).toBeVisible();
+    await expect(card.locator('[data-message="error"]')).toBeVisible();
     await card.getByRole('button', { name: 'More', exact: true }).click();
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
     if (change === 'task' || change === 'cancel') await card.getByLabel('Edit specification').fill('Changed task');
@@ -748,7 +748,7 @@ for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
     await expect(card).toHaveAttribute('data-original-card', 'true');
     await card.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => writes.length).toBe(2);
-    await expect(card.getByRole('alert')).toBeVisible();
+    await expect(card.locator('[data-message="error"]')).toBeVisible();
     expect(writes[1].body).toEqual({ repository: change === 'repository' ? 'other' : 'fixture', task: change === 'task' ? 'Changed task' : 'Original task' });
     if (change === 'task' || change === 'repository') expect(writes[1].key).not.toBe(writes[0].key);
     else expect(writes[1].key).toBe(writes[0].key);
@@ -898,9 +898,9 @@ test('the Queued notice clears once that request leaves In progress', async ({ p
   await signIn(page, submitterToken);
   await addDraft(page, task);
   await lane(page, 'Drafts').getByRole('button', { name: 'Send', exact: true }).click();
-  const notice = page.getByText(`Sent: ${task}`);
+  const notice = page.locator('#root').getByText(`Sent: ${task}`);
   await expect(notice).toBeVisible();
-  await expect(page.locator('.thread-review [role="status"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
+  await expect(page.locator('.thread-review [data-message="note"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
   await page.clock.runFor(5000);
   await expect(notice).toBeVisible();
   status = 'done';
@@ -931,7 +931,7 @@ test('the Follow-up sent notice clears once the follow-up finishes, not before',
   await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Also fix the header');
   await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
-  const notice = page.getByText('Follow-up sent. It appears below.', { exact: true });
+  const notice = page.locator('#root').getByText('Follow-up sent. It appears below.', { exact: true });
   await expect(notice).toBeVisible();
   // The board still shows the request's earlier finished state: keep the notice.
   await page.clock.runFor(5000);

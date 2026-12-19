@@ -129,7 +129,7 @@ test('an operator resets a password, and removing a teammate ends their access',
 
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await signIn(page, url, 'sam', reset);
-  await expect(page.getByRole('alert')).toContainText('Username or password was not accepted.');
+  await expect(page.locator('[data-message="error"]')).toContainText('Username or password was not accepted.');
 });
 
 test('a teammate who must choose a password sees only that screen until it is done', async ({ page }) => {
@@ -148,14 +148,14 @@ test('a teammate who must choose a password sees only that screen until it is do
   await page.getByLabel('New password', { exact: true }).fill('short one');
   await page.getByLabel('Confirm new password', { exact: true }).fill('short one');
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Use a new password of at least 16 characters.');
+  await expect(page.locator('[data-message="error"]')).toContainText('Use a new password of at least 16 characters.');
   await expect(page.getByLabel('New password', { exact: true })).toBeFocused();
 
   await page.getByLabel('New password', { exact: true }).fill('jo keeps a longer phrase');
   await page.getByLabel('Confirm new password', { exact: true }).fill('jo keeps a longer phrase');
   await page.getByLabel('Starting password', { exact: true }).fill('not the starting one 1');
   await page.getByRole('button', { name: 'Save password and continue', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('The starting password is not right.');
+  await expect(page.locator('[data-message="error"]')).toContainText('The starting password is not right.');
   await expect(page.getByLabel('Starting password', { exact: true })).toBeFocused();
 
   await chooseOwnPassword(page, starting, 'jo keeps a longer phrase');

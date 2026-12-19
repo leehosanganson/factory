@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { IconButton, type IconName } from './icons';
+import { announce } from './announcer';
 
 // Every sheet, dialog, menu and confirm opens through this layer stack, so keyboard and screen-reader
 // users get the same rules everywhere:
@@ -77,20 +78,6 @@ function inertOutside(element: HTMLElement) {
     if (node.parentElement === document.body) break;
   }
   return changed;
-}
-
-let announcer: HTMLElement | null = null;
-
-// announce speaks a short message through one polite status region kept outside every layer.
-export function announce(message: string) {
-  if (!announcer || !announcer.isConnected) {
-    announcer = document.createElement('div');
-    announcer.setAttribute('role', 'status');
-    announcer.setAttribute('data-layer-keep', '');
-    announcer.className = 'visually-hidden layer-announcer';
-    document.body.append(announcer);
-  }
-  announcer.textContent = message;
 }
 
 function isTyping(target: EventTarget | null) {

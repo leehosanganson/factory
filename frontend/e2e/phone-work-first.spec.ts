@@ -283,7 +283,7 @@ test('the peek and full page reload the addressed request; missing requests have
   await expect(page.locator('.ticket-board')).toBeVisible();
   await page.route('**/ui/api/v1/threads/missing', route => route.fulfill({ status: 404, json: {} }));
   await page.evaluate(() => { location.hash = '#request/missing'; });
-  await expect(review(page).getByRole('status')).toContainText('This request is not available.');
+  await expect(review(page).locator('[data-message="note"]')).toContainText('This request is not available.');
   await review(page).getByRole('link', { name: 'Back to Requests' }).click();
   await expect(review(page)).toHaveCount(0);
 });
@@ -292,7 +292,7 @@ for (const id of ['%E0%A4%A', 'a%2Fb']) {
   test(`invalid request address ${id} has a way back`, async ({ page }) => {
     await signIn(page);
     await page.evaluate(value => { location.hash = '#request/' + value; }, id);
-    await expect(review(page).getByRole('status')).toHaveText('This request is not available.');
+    await expect(review(page).locator('[data-message="note"]')).toHaveText('This request is not available.');
     await review(page).getByRole('link', { name: 'Back to Requests' }).click();
     await expect(page).toHaveURL(/#workbench$/);
   });

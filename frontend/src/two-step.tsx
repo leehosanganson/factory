@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, Ref } from 'react';
 import { QrCode } from './qr-code';
+import { announce, useAnnounce } from './announcer';
 
 const base = '/ui/api/v1/account/two-step';
 const unreachable = 'Could not reach Factory. Check your connection, then try again.';
@@ -39,6 +40,7 @@ function groups(text: string) {
 
 function CodeField({ id, label, value, onChange, error, recovery = false, readOnly, inputRef, hint }: { id: string; label: string; value: string; onChange: (value: string) => void; error: string; recovery?: boolean; readOnly?: boolean; inputRef?: Ref<HTMLInputElement>; hint?: string }) {
   const described = [error ? `${id}-error` : '', hint ? `${id}-hint` : ''].filter(Boolean).join(' ') || undefined;
+  useAnnounce(error, 'assertive');
   return <>
     <label htmlFor={id}>{label}</label>
     {hint && <p className="muted two-step-hint" id={`${id}-hint`}>{hint}</p>}
@@ -57,7 +59,7 @@ function CodeField({ id, label, value, onChange, error, recovery = false, readOn
       aria-invalid={error ? true : undefined}
       aria-describedby={described}
     />
-    {error && <p className="two-step-field-error" id={`${id}-error`} role="alert">{error}</p>}
+    {error && <p className="two-step-field-error" id={`${id}-error`} data-message="error">{error}</p>}
   </>;
 }
 
@@ -253,27 +255,31 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
 
   function copy(text: string, what: string) {
     void navigator.clipboard?.writeText(text).then(
-      () => setCopied(what),
+      () => { setCopied(what); announce('Copied'); },
       () => setError({ field: 'form', message: `Copy did not work. Select the ${what} and copy it by hand.` }),
     );
   }
 
-  const formError = error?.field === 'form' ? <p className="github-field-error" role="alert">{error.message}</p> : null;
+  useAnnounce(error?.field !== 'code' && error?.message, 'assertive');
+  useAnnounce(state.step === 'loading' && 'Loading sign-in settings', 'polite', 1000);
+  useAnnounce(state.step === 'failed' && 'Factory could not load your sign-in settings.', 'assertive');
+  useAnnounce(notice);
+  const formError = error?.field === 'form' ? <p className="github-field-error" data-message="error">{error.message}</p> : null;
   const codeError = error?.field === 'code' ? error.message : '';
   const passwordInput = (id: string) => <>
     <label htmlFor={id}>Password</label>
     <input id={id} type="password" autoComplete="current-password" ref={passwordField} value={password} maxLength={1024} readOnly={busy} onChange={(event) => { setPassword(event.target.value); if (error?.field === 'password') setError(null); }} aria-invalid={error?.field === 'password' ? true : undefined} aria-describedby={error?.field === 'password' ? `${id}-error` : undefined}/>
-    {error?.field === 'password' && <p className="two-step-field-error" id={`${id}-error`} role="alert">{error.message}</p>}
+    {error?.field === 'password' && <p className="two-step-field-error" id={`${id}-error`} data-message="error">{error.message}</p>}
   </>;
 
   let body;
   switch (state.step) {
     case 'loading':
-      body = <p role="status">Loading…</p>;
+      body = <p data-message="note">Loading…</p>;
       break;
     case 'failed':
       body = <>
-        <p className="github-field-error" role="alert">Factory could not load your sign-in settings.</p>
+        <p className="github-field-error" data-message="error">Factory could not load your sign-in settings.</p>
         <div className="actions"><button type="button" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
       </>;
       break;
@@ -283,7 +289,7 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
     case 'off':
       body = <>
         <p>Two-step sign-in is <strong>off</strong>. Turn it on to ask for a code from an authenticator app on your phone after your password, so a stolen password alone can't open your account.</p>
-        {notice && <p className="muted" role="status">{notice}</p>}
+        {notice && <p className="muted" data-message="note">{notice}</p>}
         {formError}
         <div className="actions"><button type="button" aria-disabled={busy} onClick={() => void start()}>{busy ? 'Starting…' : 'Turn on two-step sign-in'}</button></div>
       </>;
@@ -331,7 +337,7 @@ export function TwoStepSettings({ csrf }: { csrf: string }) {
       body = <>
         <p tabIndex={-1} ref={heading}>Two-step sign-in is <strong>on</strong>. After your password, Factory asks for a code from your authenticator app.</p>
         <p className={state.left <= 2 ? 'two-step-left is-low' : 'two-step-left muted'}>{state.left === 1 ? '1 recovery code left.' : `${state.left} recovery codes left.`}{state.left <= 2 ? ' Make new ones so you are not locked out.' : ''}</p>
-        {notice && <p className="muted" role="status">{notice}</p>}
+        {notice && <p className="muted" data-message="note">{notice}</p>}
         {open === '' && <div className="actions">
           <button type="button" className="secondary" onClick={() => { reset(); setOpen('codes'); setFocusNext('code'); }}>New recovery codes</button>
           <button type="button" className="github-danger" onClick={() => { reset(); setOpen('off'); setFocusNext('password'); }}>Turn off</button>

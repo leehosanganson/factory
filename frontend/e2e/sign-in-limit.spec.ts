@@ -8,5 +8,5 @@ test('a sign-in refused for too many attempts says when to try again', async ({ 
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill('any value');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('alert')).toHaveText('Too many sign-in attempts. Try again in 3 minutes.');
+  await expect(page.locator('[data-message="error"]')).toHaveText('Too many sign-in attempts. Try again in 3 minutes.');
 });
