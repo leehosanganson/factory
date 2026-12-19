@@ -148,9 +148,11 @@ html:has(.phone-bar) { scroll-padding-top: calc(60px + env(safe-area-inset-top))
 .filter-on .filter-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .workbench .filter-button[aria-expanded="true"] { background: var(--accent-tint); color: var(--accent); }
 @media (width < 941px) {
-  .page-head h1 { font-size: 1.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
-  /* The count keeps its own line under the title, so the header keeps one height whatever the tools show. */
+  /* A long title wraps to a second line rather than losing its end. */
+  .page-head h1 { font-size: 1.25rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  /* The count keeps its own line under the title, so the header keeps one height whatever the tools show; a help button stays beside the title. */
   .page-count { flex-basis: 100%; }
+  .page-count:has(> button) { flex-basis: auto; }
   .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
   .workbench .page-actions > .filter-button { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
   .page-actions > .filter-button .filter-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
