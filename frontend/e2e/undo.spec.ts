@@ -288,6 +288,24 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
   });
 }
 
+test('on a desktop board scrolled down, a change made beside the board does not scroll the page to the toast', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await mockOwners(page);
+  await page.clock.install();
+  await signIn(page);
+  await card(page, 'undo-plain').locator('.thread-select').click();
+  await openOwnerFields(page);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const inbox = page.getByRole('heading', { name: 'Inbox', exact: true });
+  const before = (await inbox.boundingBox())!.y;
+  await saveOwner(page, 'bob');
+  await expect(toast(page)).toHaveCount(1);
+  // What the person was looking at stays where it was; the toast above it is not pulled into view.
+  expect(Math.abs((await inbox.boundingBox())!.y - before)).toBeLessThanOrEqual(2);
+  await expect(toast(page)).not.toBeInViewport();
+});
+
 test('on a phone, closing the sheet with Escape shows the toast on screen and the card\'s tools inside the card', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mockOwners(page);

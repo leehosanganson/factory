@@ -92,10 +92,17 @@ function held(element: Element, focused: Element | null, hovered = element.match
   return hovered || (!!focused && element.contains(focused) && !focused.matches('[data-outcome]'));
 }
 
-// reveal brings a toast that shows outside the visible part of the page or sheet into view, such as one that moves to
-// the page after a sheet closes over a board scrolled down.
-function reveal(element: HTMLElement | null) {
-  element?.scrollIntoView({ block: 'nearest' });
+// shownIn is the slot that last showed the current toast.
+let shownIn: { id: Toast['id']; key: string } | undefined;
+
+// reveal scrolls a toast into view only when it moved to another slot, such as from a sheet to the page when the sheet
+// closes over a board scrolled down. A toast for an action made on the page itself does not pull the page away from
+// the card the person is working on; the card's Undo chip and the announcement cover that case.
+function reveal(element: HTMLElement | null, id: Toast['id'], key: string) {
+  if (!element) return;
+  const moved = shownIn?.id === id && shownIn.key !== key;
+  shownIn = { id, key };
+  if (moved) element.scrollIntoView({ block: 'nearest' });
 }
 
 function pauseToast(paused: boolean) {
@@ -224,7 +231,7 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
   const shown = toast;
   const record = shown.record && !shown.record.done ? shown.record : undefined;
   return (
-    <div className="action-toast" data-toast={shown.tone} key={shown.id} ref={reveal}
+    <div className="action-toast" data-toast={shown.tone} key={shown.id} ref={(element) => reveal(element, shown.id, key)}
       onMouseEnter={() => pauseToast(true)}
       onMouseLeave={(event) => pauseToast(held(event.currentTarget, document.activeElement, false))}
       onFocus={(event) => pauseToast(held(event.currentTarget, event.target))}
