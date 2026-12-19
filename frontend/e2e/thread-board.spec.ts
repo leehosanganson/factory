@@ -330,8 +330,10 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await signIn(page, submitterToken);
   await addDraft(page, 'First request for a follow-up');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
+  // The card under the pointer shows its own Send back on hover, so use the one in the review.
+  await review.getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Second request in the same Thread');
   // The notice is dropped once a board refresh shows the request has moved on. The fixture's follow-up can finish
   // before the first refresh after sending, so board refreshes wait until the notice has been seen.
