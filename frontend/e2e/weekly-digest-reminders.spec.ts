@@ -189,7 +189,9 @@ test.describe('weekly digest reminders', () => {
   test('a phone with Group by owner on keeps the Coming up list above the owner groups without horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDigest(page, () => withRequests);
-    await page.getByLabel('Group by owner').click();
+    // On a phone, grouping sits behind the More menu.
+    await page.getByRole('button', { name: 'More week actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Group by owner', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Carol Chen 1' })).toBeVisible();
     await expect(comingUp(page).getByText('Plumber arrives')).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

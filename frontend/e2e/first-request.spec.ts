@@ -168,7 +168,8 @@ test('sign-in and the empty Requests board explain the work before a new request
   const board = page.getByRole('region', { name: 'Your requests' });
   const intro = page.getByText(promise, { exact: true });
   await expect(intro).toBeVisible();
-  await expect(page.locator('#board-filters')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
+  await expect(page.locator('#board-filters')).toBeAttached();
   expect(await intro.evaluate(el => el.compareDocumentPosition(document.querySelector('#board-filters')!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
   await expect(board.getByRole('list').locator('span')).toHaveText(stepsText);
   await expect(board.getByRole('listitem')).toHaveCount(3);

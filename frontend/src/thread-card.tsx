@@ -32,16 +32,20 @@ const canAskCheck = (thread: Thread) => checkWarned(thread) && thread.mine !== f
 export type CardAction = 'answer' | 'followup' | 'stop' | 'owner' | 'due';
 export type SelectCard = (id: string, action?: CardAction) => void;
 
+// BoardLane is where a request sits on the board: one of the three lanes, the Failed group above them, or the Done
+// and Stopped rows below them.
+export type BoardLane = 'failed' | 'attention' | 'finished' | 'work' | 'done' | 'stopped';
+
 // A failed request needs its owner until they close it; a teammate cannot act on it, so it sits in Done for them.
-export function threadLane(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at' | 'mine'>) {
-  if (thread.outcome === 'failed') return thread.completed_at || thread.mine === false ? 'done' : 'attention';
-  if (thread.outcome === 'stopped') return 'done';
+// An unknown server code waits as Queued, so it sits with Working.
+export function threadLane(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at' | 'mine'>): BoardLane {
+  if (thread.outcome === 'failed') return thread.completed_at || thread.mine === false ? 'done' : 'failed';
+  if (thread.outcome === 'stopped') return 'stopped';
   switch (thread.status) {
     case 'needs_answer':
     case 'need_attention': return 'attention';
-    case 'in_progress': return 'work';
     case 'done': return thread.completed_at ? 'done' : 'finished';
-    default: return 'unknown';
+    default: return 'work';
   }
 }
 
@@ -76,7 +80,9 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const ownerLabel = owner + (thread.owner_mine ? ' (you)' : '');
   const updated = new Date(thread.updated_at);
   const lane = threadLane(thread);
-  const live = lane === 'work' && !thread.queued && !thread.stopping;
+  // Only a running request is live or can be stopped; an unknown code shares the Working lane but waits as Queued.
+  const running = thread.status === 'in_progress' && !thread.outcome;
+  const live = running && !thread.queued && !thread.stopping;
   const check = checkMark(thread);
   const open = !teammate && !thread.completed_at && !thread.stopping;
   const answer = thread.status === 'needs_answer';
@@ -132,7 +138,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       {pr && pr.url.startsWith('https://') && <IconLink icon="external" className="ticket-pr-link" label={cr.label(pr.number)} title={cr.open(pr.number)} href={pr.url} target="_blank" rel="noreferrer noopener"/>}
       {open && answer && submitter && <IconButton icon="reply" title="Answer" label="Answer" onClick={() => select('answer')}/>}
       {open && !answer && <IconButton icon="reply" title="Send back" label="Send back" onClick={() => select('followup')}/>}
-      {open && lane === 'work' && submitter && <IconButton icon="stop" title="Stop" label="Stop" onClick={() => select('stop')}/>}
+      {open && running && submitter && <IconButton icon="stop" title="Stop" label="Stop" onClick={() => select('stop')}/>}
       {onCheck && canAskCheck(thread) && <IconButton icon="checkCircle" title="Ask Factory to check this" label={asking === thread.id ? 'Asking…' : 'Ask Factory to check this'} aria-disabled={asking !== null} onClick={() => onCheck(thread.id)}/>}
       <IconButton icon="assign" title="Set owner" label="Set owner" onClick={() => select('owner')}/>
       <IconButton icon="digest" title="Set due date" label="Set due date" onClick={() => select('due')}/>
@@ -141,7 +147,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       <span className="ticket-progress" data-live={live}>
         <StatusChip status={requestStatus(thread)} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
-        {agentLabel && (lane === 'work' || lane === 'finished' || answer) && <AgentChip name={agentLabel}/>}
+        {agentLabel && (running || lane === 'finished' || answer) && <AgentChip name={agentLabel}/>}
         {owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>

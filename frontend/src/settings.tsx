@@ -23,12 +23,7 @@ export function settingsSection(hash: string): Section | undefined {
   return (Object.keys(sections) as Section[]).find(key => hash === `#settings/${key}`);
 }
 
-export function SettingsSectionHeader({ section }: { section: Section }) {
-  return <header>
-    <a className="settings-back" href="#settings"><Icon name="back"/>Back to Settings</a>
-    <h1 className="sr-only">{sections[section][0]}</h1>
-  </header>;
-}
+export const settingsTitle = (section: Section) => sections[section][0];
 
 function Row({ section, status, label, tone = 'idle' }: { section: Section; status: string; label?: string; tone?: 'ok' | 'todo' | 'idle' }) {
   const [name, icon] = sections[section];
@@ -89,7 +84,6 @@ export function SettingsOverview({ session, source, alertsOn, showSetup }: Props
   const check = useStatus<{ preset: ProjectCheckPreset }>(repositories.length === 1 ? projectChecksPath(repositories[0]) : undefined);
   const choice = presetChoices.find(option => option.value === check?.preset);
   return <>
-    <header className="welcome"><div><h1>Settings</h1></div></header>
     <ul className="settings-list">
       <Row section="ai-model" tone={model === undefined ? 'idle' : model?.execution_ready ? 'ok' : 'todo'} status={modelStatus(model)}/>
       <CodeRow source={source} folders={folders}/>

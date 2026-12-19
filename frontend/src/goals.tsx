@@ -1,8 +1,11 @@
 import { Hint } from './hint';
 import { useChangeRequest } from './change-request';
-import { Icon, IconButton } from './icons';
+import { Icon, IconButton, IconLink } from './icons';
+import { Page } from './page';
 import { useEffect, useRef, useState } from 'react';
-import { useLayer } from './layer';
+import { confirmLayer, MenuButton, useLayer } from './layer';
+import { useNarrowScreen } from './phone-fold';
+import { phoneLayout } from './app-shell';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
 import { requestStatus, StatusChip } from './status';
@@ -76,26 +79,24 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
   useAnnounce(failed && loadFailure, 'assertive');
   useAnnounce(!failed && !goals && 'Loading goals', 'polite', 1000);
   return (
-    <section className="goals-page" aria-labelledby="goals-title">
-      <div className="goal-heading">
-        <div className="label-hint"><h1 id="goals-title">Goals</h1><Hint id="goal-definition" label="About goals">A goal groups related requests in one project so you can follow their progress together.</Hint></div>
-        {!creating && <div className="goal-actions">
-          <IconButton icon="filter" label="Filter goals" title="Filter goals" popoverTarget="goal-filters" className={project || showClosed ? 'filtered' : ''} aria-describedby={project || showClosed ? 'goal-filters-on' : undefined}/>
-          {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
-          <div id="goal-filters" className="goal-filters" popover="auto" ref={filters} onToggle={(event) => setFiltersOpen(event.newState === 'open')}>
-            <label htmlFor="goal-filter">Project</label>
-            <select id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
-              <option value="">All projects</option>
-              {repositories?.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
-            <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
-          </div>
-          <button type="button" onClick={() => setCreating(true)}>New goal</button>
-        </div>}
-      </div>
+    <Page id="goals" className="goals-page" title="Goals"
+      count={<Hint id="goal-definition" label="About goals">A goal groups related requests in one project so you can follow their progress together.</Hint>}
+      tools={!creating && <>
+        <IconButton icon="filter" label="Filter goals" title="Filter goals" popoverTarget="goal-filters" className={project || showClosed ? 'filtered' : ''} aria-describedby={project || showClosed ? 'goal-filters-on' : undefined}/>
+        {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
+        <div id="goal-filters" className="goal-filters" popover="auto" ref={filters} onToggle={(event) => setFiltersOpen(event.newState === 'open')}>
+          <label htmlFor="goal-filter">Project</label>
+          <select id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
+            <option value="">All projects</option>
+            {repositories?.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+          <label className="goal-toggle"><input type="checkbox" checked={showClosed} onChange={(event) => setShowClosed(event.target.checked)}/> Show closed goals</label>
+        </div>
+        <button type="button" onClick={() => setCreating(true)}>New goal</button>
+      </>}
+      messages={!creating && failed && <p className="notice" data-message="note">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}>
       {creating && <GoalForm csrf={csrf} repositories={repositories} cancel={() => setCreating(false)}/>}
       {!creating && <>
-        {failed && <p className="notice" data-message="note">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
         {!failed && !goals && <p className="muted" data-message="note">Loading goals…</p>}
         {goals && goals.length === 0 && <div className="empty">
           <p>{project ? 'No goals in this project.' : 'No goals yet.'}</p>
@@ -113,7 +114,7 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
           </ul>
         )}
       </>}
-    </section>
+    </Page>
   );
 }
 
@@ -165,6 +166,7 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState('');
+  const phone = useNarrowScreen(phoneLayout);
   const load = () => {
     setFailed(false);
     return goalCall<GoalDetail>(`/goals/${encodeURIComponent(id)}`)
@@ -202,16 +204,39 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
   useAnnounce(!failed && !detail && 'Loading goal', 'polite', 1000);
   useAnnounce(notice, 'assertive');
   return (
-    <section className="goal-page" aria-labelledby="goal-title">
-      <p><a className="goal-link" href="#goals">All goals</a></p>
-      {failed && <p className="notice error" data-message="error">Factory could not open this goal. It may not exist, or you may not be able to see it.</p>}
-      {!failed && !detail && <p className="muted" data-message="note">Loading goal…</p>}
+    <Page id="goal" className="goal-page" title={detail?.goal.name ?? 'Goal'}
+      back={<IconLink className="goal-back" icon="back" label="All goals" href="#goals" />}
+      subtitle={detail && <span className="goal-meta"><span className="muted">{detail.goal.project}</span> <span className={`goal-state ${detail.goal.closed ? 'closed' : 'open'}`}>{detail.goal.closed ? 'Closed' : 'Open'}</span></span>}
+      tools={detail?.goal.can_edit && <>
+        <IconButton icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
+        {/* On a phone the title row keeps room for the goal's name: closing and deleting fold behind one menu. */}
+        {phone ? <MenuButton label="More goal actions" className="page-more" menuClassName="page-more-menu">
+          <button type="button" className="secondary" onClick={() => void setClosed(!detail.goal.closed)}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
+          <button type="button" className="secondary danger-text" onClick={() => {
+            void confirmLayer({ title: 'Delete this goal?', body: 'Its requests stay.', action: 'Delete goal', danger: true })
+              .then((ok) => { if (ok) void remove(); });
+          }}>Delete goal</button>
+        </MenuButton> : <>
+        <button type="button" className="secondary" onClick={() => void setClosed(!detail.goal.closed)}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
+        {!confirmDelete && <IconButton icon="trash" className="danger-icon" label="Delete goal" onClick={() => setConfirmDelete(true)} />}
+        {confirmDelete && <>
+          <span className="muted">Delete this goal? Its requests stay.</span>
+          <button type="button" className="danger" onClick={() => void remove()}>Yes, delete goal</button>
+          <button type="button" className="secondary" onClick={() => setConfirmDelete(false)}>Keep goal</button>
+        </>}
+        </>}
+      </>}
+      messages={<>
+        {failed && <p className="notice error" data-message="error">Factory could not open this goal. It may not exist, or you may not be able to see it.</p>}
+        {!failed && !detail && <p className="muted" data-message="note">Loading goal…</p>}
+        {notice && <p className="notice error" data-message="error">{notice}</p>}
+      </>}>
       {detail && (
         <>
-          <h1 id="goal-title">{detail.goal.name}</h1>
-          <p className="goal-meta"><span className="muted">{detail.goal.project}</span> <span className={`goal-state ${detail.goal.closed ? 'closed' : 'open'}`}>{detail.goal.closed ? 'Closed' : 'Open'}</span></p>
           {detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
-          {notice && <p className="notice error" data-message="error">{notice}</p>}
+          {editing && detail.goal.can_edit && <section className="goal-owner" aria-label="Edit goal">
+            <GoalEditor csrf={csrf} goal={detail.goal} saved={() => { setEditing(false); void load(); }} fail={setNotice}/>
+          </section>}
           <section aria-labelledby="goal-progress-title">
             <h2 id="goal-progress-title">Progress</h2>
             <GoalProgress progress={detail.progress}/>
@@ -244,24 +269,9 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
               </ul>
             )}
           </section>
-          {detail.goal.can_edit && (
-            <section className="goal-owner" aria-label="Edit goal">
-              <div className="goal-actions">
-                <IconButton icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
-                <button type="button" className="secondary" onClick={() => void setClosed(!detail.goal.closed)}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
-                {!confirmDelete && <IconButton icon="trash" className="danger-icon" label="Delete goal" onClick={() => setConfirmDelete(true)} />}
-                {confirmDelete && <>
-                  <span className="muted">Delete this goal? Its requests stay.</span>
-                  <button type="button" className="danger" onClick={() => void remove()}>Yes, delete goal</button>
-                  <button type="button" className="secondary" onClick={() => setConfirmDelete(false)}>Keep goal</button>
-                </>}
-              </div>
-              {editing && <GoalEditor csrf={csrf} goal={detail.goal} saved={() => { setEditing(false); void load(); }} fail={setNotice}/>}
-            </section>
-          )}
         </>
       )}
-    </section>
+    </Page>
   );
 }
 

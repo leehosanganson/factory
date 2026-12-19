@@ -9,6 +9,7 @@ export type StoredDraft = { key: string; requestKey: string; request: ThreadRequ
 
 const draftsKey = 'factory.drafts.v1';
 const trayKey = 'factory.drafts.open';
+const foldedKey = 'factory.board.folded';
 const composeKey = 'factory.compose.v1';
 const followupPrefix = 'factory.followup.v1:';
 const answerPrefix = 'factory.answer.v1:';
@@ -37,6 +38,18 @@ export function loadTrayOpen() {
 
 export function saveTrayOpen(open: boolean) {
   write(trayKey, open ? '1' : '');
+}
+
+// The board's Done and Stopped rows remember, for this tab, which of them the person folded away.
+export function loadFolded(): string[] {
+  try {
+    const value: unknown = JSON.parse(read(foldedKey) ?? '[]');
+    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+  } catch { return []; }
+}
+
+export function saveFolded(groups: string[]) {
+  write(foldedKey, groups.length ? JSON.stringify(groups) : '');
 }
 
 export function loadDrafts(): StoredDraft[] {
