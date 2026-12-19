@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -38,7 +38,7 @@ async function routeNotebook(page: Page, mock: LiveMock | null) {
 }
 
 // openNotebookPage opens the page, signing in first unless the context already has a session.
-async function openNotebookPage(page: Page, signIn = true) {
+async function openNotebookPage(page: Page, signIn = true, expected = body) {
   const runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8')) as Runtime;
   await page.goto(runtime.url);
   if (signIn) {
@@ -51,7 +51,7 @@ async function openNotebookPage(page: Page, signIn = true) {
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   const editor = page.getByLabel('Page text');
-  await expectPageValue(editor, body);
+  await expectPageValue(editor, expected);
   return editor;
 }
 
@@ -254,4 +254,187 @@ test('the live page and its waiting changes pass axe and fit a phone', async ({ 
   await expectNoHorizontalScroll(page);
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(results.violations.map((violation) => violation.id)).toEqual([]);
+});
+
+// Tracked changes and presence: an agent's suggestions drawn in the text with Keep and Drop, other people's cursors,
+// and an agent at work.
+const planBody = 'Buy tiles on Monday.\nPaint the hall.';
+const planText = title + planBody;
+const at = (words: string) => planText.indexOf(words);
+const suggestionBar = (page: Page) => page.getByRole('region', { name: 'Suggestions' });
+const offer = (page: Page) => page.getByRole('group', { name: /^Suggested by / });
+
+// clickAt presses the mouse on the middle of an element in the editor, as a person does. Playwright's own click
+// refuses an element inside the editor's text, whose line it takes for one covering it.
+async function clickAt(page: Page, locator: Locator) {
+  const box = (await locator.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+async function openPlan(page: Page, mock: LiveMock) {
+  await routeNotebook(page, mock);
+  return openNotebookPage(page, true, planBody);
+}
+
+test('agent suggestions show as tracked changes; one is kept from its popover and one dropped by keyboard', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday');
+  mock.suggest(at('hall'), at('hall'), 'white ');
+  const editor = await openPlan(page, mock);
+  await expect(page.locator('.live-suggest-insert')).toHaveText(['Suggested by Research agent (agent): Tuesday', 'Suggested by Research agent (agent): white ']);
+  await expect(page.locator('.live-suggest-deleted')).toHaveText('Monday');
+  await expect(page.locator('.live-suggest-chip[data-kind="agent"]')).toHaveCount(2);
+  await expect(suggestionBar(page)).toContainText('2 suggestions from Research agent');
+  // The page text itself never holds a suggestion.
+  await expectPageValue(editor, planBody);
+  await clickAt(page, page.locator('.live-suggest-insert').first());
+  const keepOffer = page.getByRole('group', { name: 'Suggested by Research agent (agent): replace “Monday” with “Tuesday”' });
+  await keepOffer.getByRole('button', { name: 'Keep', exact: true }).click();
+  // The keep comes back as one step from the server, made with this tab's client, and is applied once.
+  await expect.poll(() => mock.text).toBe(title + 'Buy tiles on Tuesday.\nPaint the hall.');
+  await expectPageValue(editor, 'Buy tiles on Tuesday.\nPaint the hall.');
+  await expect(suggestionBar(page)).toContainText('1 suggestion from Research agent');
+  await expect(page.locator('.live-suggest-deleted')).toHaveCount(0);
+  // Keyboard: the caret on a suggestion offers it, Tab reaches its buttons.
+  await placePageCursor(editor, 'Buy tiles on Tuesday.\nPaint the '.length);
+  await expect(offer(page)).toHaveAccessibleName('Suggested by Research agent (agent): insert “white ”');
+  await page.keyboard.press('Tab');
+  await expect(offer(page).getByRole('button', { name: 'Keep', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(suggestionBar(page)).toHaveCount(0);
+  await expect(offer(page)).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  await expectPageValue(editor, 'Buy tiles on Tuesday.\nPaint the hall.');
+  expect(mock.decisions.map((decision) => decision.path)).toEqual(['s-1/keep', 's-2/drop']);
+  for (const decision of mock.decisions) {
+    expect(decision.key).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+    expect(decision.csrf).toBeTruthy();
+  }
+  expect(mock.suggestions.map((suggestion) => suggestion.status)).toEqual(['kept', 'dropped']);
+  expect(mock.refused).toEqual([]);
+});
+
+test('Keep all keeps exactly the suggestions shown, each once', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  // Suggestions arriving on the stream after the page opened are drawn too.
+  mock.suggest(at('tiles'), at('tiles') + 'tiles'.length, 'grey tiles');
+  mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday');
+  mock.suggest(at('hall'), at('hall') + 'hall'.length, 'hallway');
+  await expect(suggestionBar(page)).toContainText('3 suggestions from Research agent');
+  await suggestionBar(page).getByRole('button', { name: 'Keep all' }).click();
+  await expectPageValue(editor, 'Buy grey tiles on Tuesday.\nPaint the hallway.');
+  expect(mock.text).toBe(title + 'Buy grey tiles on Tuesday.\nPaint the hallway.');
+  await expect(suggestionBar(page)).toHaveCount(0);
+  expect(mock.decisions).toHaveLength(1);
+  expect(mock.decisions[0].path).toBe('keep-all');
+  expect(mock.decisions[0].body.ids).toEqual(['s-1', 's-2', 's-3']);
+});
+
+test('an outdated suggestion is dimmed and can only be dropped', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday');
+  const editor = await openPlan(page, mock);
+  await expect(page.locator('.live-suggest-insert')).not.toHaveClass(/is-outdated/);
+  // Ben edits inside the replaced text.
+  mock.remote([at('Monday') + 3, [0, 'X'], planText.length - at('Monday') - 3]);
+  await expectPageValue(editor, 'Buy tiles on MonXday.\nPaint the hall.');
+  await expect(page.locator('.live-suggest-insert')).toHaveClass(/is-outdated/);
+  await expect(suggestionBar(page).getByRole('button', { name: 'Keep all' })).toBeDisabled();
+  await clickAt(page, page.locator('.live-suggest-insert'));
+  await expect(offer(page)).toContainText('Text changed');
+  await expect(offer(page).getByRole('button', { name: 'Keep', exact: true })).toHaveCount(0);
+  await offer(page).getByRole('button', { name: 'Drop', exact: true }).click();
+  await expect(suggestionBar(page)).toHaveCount(0);
+  await expectPageValue(editor, 'Buy tiles on MonXday.\nPaint the hall.');
+  expect(mock.suggestions[0].status).toBe('dropped');
+});
+
+test('a suggestion moves with a remote step before it and with local typing', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday');
+  const editor = await openPlan(page, mock);
+  mock.remote([title.length, [0, 'Grey: '], planBody.length]);
+  await expectPageValue(editor, 'Grey: ' + planBody);
+  await expect(page.locator('.live-suggest-deleted')).toHaveText('Monday');
+  // Text typed at the edge of a suggestion stays outside it.
+  await placePageCursor(editor, ('Grey: Buy tiles on Monday').length);
+  await page.keyboard.type('!');
+  await expect.poll(() => mock.text).toBe(title + 'Grey: Buy tiles on Monday!.\nPaint the hall.');
+  await expect(page.locator('.live-suggest-deleted')).toHaveText('Monday');
+  await expect(page.locator('.live-suggest-insert')).not.toHaveClass(/is-outdated/);
+  await suggestionBar(page).getByRole('button', { name: 'Keep all' }).click();
+  await expectPageValue(editor, 'Grey: Buy tiles on Tuesday!.\nPaint the hall.');
+  expect(mock.text).toBe(title + 'Grey: Buy tiles on Tuesday!.\nPaint the hall.');
+});
+
+test('another person shows with a named cursor and a face, and this tab sends its own cursor', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const ben = { id: 'u-ben', name: 'Ben', kind: 'person' } as const;
+  mock.join('c-ben-1', ben, { anchor: at('Paint'), head: at('Paint') + 'Paint'.length });
+  const editor = await openPlan(page, mock);
+  await expect(page.locator('.live-caret-name')).toHaveText('Ben');
+  await expect(page.locator('.live-remote-selection')).toHaveText('Paint');
+  await expect(page.getByRole('list', { name: 'Also on this page' }).getByRole('listitem')).toHaveText(['B' + 'Ben']);
+  // Ben's cursor follows his moves and the text typed before it.
+  mock.move('c-ben-1', { anchor: at('hall'), head: at('hall') });
+  await expect(page.locator('.live-remote-selection')).toHaveCount(0);
+  mock.remote([title.length, [0, 'Now: '], planBody.length]);
+  await expectPageValue(editor, 'Now: ' + planBody);
+  await expect.poll(() => editor.evaluate((node) => {
+    const view = (node as HTMLElement & { cmTile: { root: { view: { posAtDOM(dom: Node): number } } } }).cmTile.root.view;
+    return view.posAtDOM(node.querySelector('.live-caret')!);
+  })).toBe('Now: Buy tiles on Monday.\nPaint the '.length);
+  // This tab's cursor goes out as presence.
+  const sent = mock.presence;
+  await placePageCursor(editor, 3);
+  await expect.poll(() => mock.presence).toBeGreaterThan(sent);
+  mock.leave('c-ben-1');
+  await expect(page.locator('.live-caret')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Also on this page' })).toHaveCount(0);
+});
+
+test('an agent at work shows with its activity, and its suggestions arrive when it finishes', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.delegate('working', 'Reading the page');
+  await openPlan(page, mock);
+  const agents = page.getByRole('list', { name: 'Agents at work' });
+  await expect(agents).toContainText('Research agent');
+  await expect(agents).toContainText('Reading the page');
+  await expect(page.getByRole('list', { name: 'Also on this page' })).toContainText('Research agent (agent): Reading the page');
+  mock.delegate('working', 'Writing suggestions');
+  await expect(agents).toContainText('Writing suggestions');
+  // No typing is shown for an agent: nothing in the text changes while it works.
+  await expect(page.locator('.live-caret')).toHaveCount(0);
+  mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday');
+  mock.delegate('done');
+  await expect(agents).toHaveCount(0);
+  await expect(suggestionBar(page)).toContainText('1 suggestion from Research agent');
+});
+
+test('suggestions, presence and an agent at work pass axe in light and dark and fit a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday after the long weekend');
+  mock.suggest(at('hall'), at('hall') + 'hall'.length, 'hallway');
+  // A long name at the end of a line would run past the screen's edge, so its label turns to the caret's left.
+  mock.join('c-ben-1', { id: 'u-ben', name: 'Benedict Montgomery-Long', kind: 'person' }, { anchor: planText.length - 1, head: planText.length - 1 });
+  mock.join('c-cy-1', { id: 'u-cy', name: 'Cy Long-Name', kind: 'person' }, { anchor: at('Buy'), head: at('Buy') + 3 });
+  mock.join('c-di-1', { id: 'u-di', name: 'Di', kind: 'person' });
+  mock.delegate('working', 'Reading the page');
+  const editor = await openPlan(page, mock);
+  await expect(page.locator('.live-caret')).toHaveCount(2);
+  await placePageCursor(editor, at('Monday') - title.length + 2);
+  await expect(offer(page)).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(results.violations.map((violation) => violation.id)).toEqual([]);
+  }
+  // The popover stays inside the screen.
+  const box = (await offer(page).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
 });

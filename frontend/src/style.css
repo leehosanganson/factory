@@ -1368,6 +1368,53 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .live-waiting del { color: var(--muted); text-decoration: line-through; }
 /* Text not sent yet: an amber tint with a dotted underline, unlike a link, a selection, or saved (green) text. */
 .live-waiting ins, .markdown-editor .live-waiting-text { border-radius: 2px; background: var(--waiting-tint); color: var(--ink); text-decoration: underline dotted var(--waiting-line); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+/* Live pages: other participants' colours (the server's palette, with label ink that meets AA on each), their faces,
+   cursors and selections, and suggestions drawn as tracked changes: new text underlined in the accent colour, the text
+   it replaces struck through, an outdated one dimmed. */
+.live-who-0 { --who: #5e6ad2; --who-ink: #fff; } .live-who-1 { --who: #d9730d; --who-ink: #000; }
+.live-who-2 { --who: #0f7b6c; --who-ink: #fff; } .live-who-3 { --who: #e03e3e; --who-ink: #000; }
+.live-who-4 { --who: #9065b0; --who-ink: #000; } .live-who-5 { --who: #2f80ed; --who-ink: #000; }
+.live-who-6 { --who: #c4554d; --who-ink: #000; } .live-who-7 { --who: #448361; --who-ink: #000; }
+.live-face { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--who, var(--hover)); color: var(--who-ink, var(--ink)); font-size: .875rem; font-weight: 600; line-height: 1; }
+.live-face[data-kind="agent"] { border-radius: 6px; background: var(--accent-tint); color: var(--accent); }
+.live-face-more { background: var(--hover); color: var(--ink-soft); }
+.live-people { display: flex; flex: none; align-items: center; margin: 0; padding: 0 var(--space-1); list-style: none; }
+.live-people li { display: flex; margin-left: -6px; border-radius: 50%; }
+.live-people li:first-child { margin-left: 0; }
+.live-people .live-face { box-shadow: 0 0 0 2px var(--paper); }
+.live-agents { display: grid; gap: var(--space-1); margin: 0; padding: var(--space-1) var(--space-2); list-style: none; font-size: .875rem; }
+.live-agents li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.live-agent-name { font-weight: 500; }
+.live-agent-activity { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.live-agent-activity svg { flex: none; width: 16px; height: 16px; }
+.live-suggest-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); font-size: .875rem; }
+.live-suggest-bar .notebook-error { flex: 1 0 100%; margin: 0; }
+.live-suggest-count { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: 0; font-weight: 500; }
+.live-suggest-actions, .live-suggest-pop-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.live-suggest-bar button, .live-suggest-pop button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 32px; padding: 0 var(--space-3); border-radius: 6px; font-size: .875rem; font-weight: 500; }
+.live-suggest-bar .icon-only { width: 32px; padding: 0; }
+.live-suggest-bar svg, .live-suggest-pop svg { width: 16px; height: 16px; }
+.writing-page .page-editor { position: relative; }
+.live-suggest-pop { position: absolute; z-index: 6; display: grid; gap: var(--space-2); width: max-content; max-width: min(320px, 100%); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 4px 16px #1016251f; font-size: .875rem; }
+.live-suggest-by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-weight: 500; }
+.live-suggest-stale { color: var(--warn); font-weight: 500; }
+.markdown-editor .live-suggest-deleted { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted); }
+.markdown-editor .live-suggest-insert { border-radius: 2px; background: var(--accent-tint); color: var(--accent); text-decoration: underline var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
+.markdown-editor .live-suggest-insert.is-outdated { background: transparent; color: var(--muted); text-decoration-style: dashed; text-decoration-color: var(--muted); }
+.markdown-editor .live-suggest-deleted.is-outdated { text-decoration-style: dashed; }
+.markdown-editor .live-suggest-insert.is-active, .markdown-editor .live-suggest-deleted.is-active { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
+.markdown-editor .live-suggest-chip { display: inline-grid; place-items: center; width: 18px; height: 18px; margin: 0 2px 0 1px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 600; line-height: 1; vertical-align: text-bottom; cursor: pointer; user-select: none; }
+.markdown-editor .live-suggest-chip[data-kind="agent"] { border-radius: 5px; background: var(--accent-tint); color: var(--accent); }
+.markdown-editor .live-suggest-chip.is-outdated { background: var(--hover); color: var(--muted); }
+.markdown-editor .live-suggest-chip.is-active { box-shadow: 0 0 0 2px var(--accent); }
+.markdown-editor .live-remote-selection { background: color-mix(in srgb, var(--who) 24%, transparent); }
+.markdown-editor .live-caret { position: relative; display: inline-block; width: 0; height: 1.2em; margin: 0 -1px; border-left: 2px solid var(--who); vertical-align: text-bottom; pointer-events: none; }
+.markdown-editor .live-caret-name { position: absolute; bottom: 100%; left: -2px; padding: 0 4px; border-radius: 4px 4px 4px 0; background: var(--who); color: var(--who-ink); font-size: .875rem; font-weight: 500; line-height: 1.3; white-space: nowrap; }
+.markdown-editor .live-caret.is-flipped .live-caret-name { left: auto; right: -2px; border-radius: 4px 4px 0 4px; }
+@media (max-width: 760px) {
+  .live-suggest-bar button, .live-suggest-pop button { min-height: 44px; }
+  .live-suggest-bar .icon-only { width: 44px; }
+}
 .writing-page .review { position: relative; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 0; }
 .writing-page .review-page:first-child { padding-top: 0; border: 0; }
 .writing-page .review-page h3 { padding-right: var(--space-12); }
