@@ -1224,3 +1224,64 @@ func TestLeaveEndsTheClientsSubscriptions(t *testing.T) {
 		t.Fatal("a left client's subscription received a later step")
 	}
 }
+
+func TestCommitAuthorMarksAreCapped(t *testing.T) {
+	session, clock := newTestSession("")
+	a := open(t, session, ana, true)
+	b := open(t, session, ben, true)
+	// Alternating authors make one mark per step.
+	steps := 2*maxAuthorMarks + 5
+	for rev := 0; rev < steps; rev++ {
+		clientID := a.You.ClientID
+		if rev%2 == 1 {
+			clientID = b.You.ClientID
+		}
+		clock.Advance(time.Second / StepsPerSecond)
+		mustStep(t, session, clientID, rev, fmt.Sprintf("s%d", rev), fmt.Sprintf(`[%d,[0,"x"]]`, rev))
+	}
+	session.mu.Lock()
+	marks := len(session.authorMarks)
+	session.mu.Unlock()
+	if marks != maxAuthorMarks {
+		t.Fatalf("%d marks, want the cap %d", marks, maxAuthorMarks)
+	}
+	if got, ok := session.CommitAuthor(steps); !ok || got != ana {
+		t.Fatalf("CommitAuthor(%d) = %v %v, want Ana, who wrote the last step", steps, got, ok)
+	}
+	if got, ok := session.CommitAuthor(steps - 1); !ok || got != ben {
+		t.Fatalf("CommitAuthor(%d) = %v %v, want Ben", steps-1, got, ok)
+	}
+	// A revision older than every kept mark makes no commit rather than name the wrong person.
+	if got, ok := session.CommitAuthor(1); ok {
+		t.Fatalf("CommitAuthor(1) = %v, want none after its mark was dropped", got)
+	}
+}
+
+// TestStepAnswerSeqIsTheStepsEvent pins Step's answer: Seq is the seq of the steps event that carries
+// the step, not of events the step caused after it, and a retry answers the same Rev and Seq.
+func TestStepAnswerSeqIsTheStepsEvent(t *testing.T) {
+	session, _ := newTestSession("Hello world!")
+	a := open(t, session, ana, true)
+	sub, _ := session.Subscribe(a.You.ClientID, "e1", 0)
+	addSuggestion(t, session, 0, 6, 11, "team") // seq 1
+
+	answer := mustStep(t, session, a.You.ClientID, 0, "s1", `[8,[0,"r"],4]`) // steps seq 2, outdates the suggestion at seq 3
+	if answer.Rev != 1 || answer.Seq != 2 {
+		t.Fatalf("answer %+v, want rev 1 seq 2", answer)
+	}
+	var stepsSeq int
+	for _, event := range drain(sub) {
+		if event.Type == EventSteps {
+			stepsSeq = event.Seq
+		}
+	}
+	if stepsSeq != answer.Seq || session.State().Seq != 3 {
+		t.Fatalf("steps event seq %d, session seq %d; answer %+v", stepsSeq, session.State().Seq, answer)
+	}
+	if _, err := session.MarkSaved(1, session.State().Text, false, ""); err != nil { // seq 4
+		t.Fatal(err)
+	}
+	if again := mustStep(t, session, a.You.ClientID, 0, "s1", `[8,[0,"r"],4]`); again != answer {
+		t.Fatalf("retry answered %+v, want %+v", again, answer)
+	}
+}
