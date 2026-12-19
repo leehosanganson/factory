@@ -18,8 +18,8 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// Delegation limits and timings. Delegations live in this process's memory only: an API restart
-// forgets them, though the job each one admitted carries on.
+// Delegation limits and timings. Delegations are kept in the server's job store, so an API restart
+// follows their jobs again; with the memory store a restart forgets them, though each job carries on.
 const (
 	maxDelegationInstructionBytes = 4 << 10
 	maxDelegationQuoteBytes       = 16 << 10
@@ -29,9 +29,6 @@ const (
 	maxDelegationSectionQuote = 16 << 10
 	// maxFinishedDelegations caps the finished delegations remembered for GET.
 	maxFinishedDelegations = 1000
-	// maxSavedTexts caps the texts a page session remembers it saved, to find which revision an
-	// agent's result started from.
-	maxSavedTexts = 64
 	// delegationApplyTimeout bounds reading an agent's result and adding it to the page.
 	delegationApplyTimeout = 2 * time.Minute
 
@@ -279,6 +276,14 @@ func (h *Handler) createDelegation(w http.ResponseWriter, r *http.Request, noteb
 		},
 	}
 	delegations.mu.Lock()
+	// A delegation that cannot be kept would be lost on restart with its job running on, so the job
+	// is cancelled and the request refused.
+	if err := h.keepDelegationLocked(entry); err != nil {
+		delegations.mu.Unlock()
+		_, _ = h.manager.Cancel(job.ID)
+		writeLiveError(w, liveError(livepage.CodeNotebookUnavailable, "The work could not be kept; try again."))
+		return
+	}
 	delegations.byID[id] = entry
 	h.emitDelegationLocked(entry)
 	created := entry.delegation
@@ -585,6 +590,26 @@ func (h *Handler) emitDelegationLocked(entry *delegationEntry) {
 	}
 }
 
+// keepDelegationLocked writes a delegation's state to the store. The caller holds the delegations'
+// lock.
+func (h *Handler) keepDelegationLocked(entry *delegationEntry) error {
+	if h.live.store == nil {
+		return nil
+	}
+	data, err := json.Marshal(entry.delegation)
+	if err != nil {
+		return err
+	}
+	return h.live.store.SaveLiveDelegation(restjobs.LiveDelegation{
+		ID:         entry.delegation.ID,
+		Notebook:   entry.delegation.Notebook,
+		Page:       entry.pagePath,
+		JobID:      entry.job,
+		Status:     entry.delegation.Status,
+		Delegation: data,
+	})
+}
+
 // finishDelegationLocked ends a delegation once. The caller holds the delegations' lock.
 func (h *Handler) finishDelegationLocked(entry *delegationEntry, status, activity string, outcome *livepage.Outcome) {
 	if livepage.DelegationFinished(entry.delegation.Status) {
@@ -594,13 +619,80 @@ func (h *Handler) finishDelegationLocked(entry *delegationEntry, status, activit
 	entry.delegation.Activity = activity
 	entry.delegation.Outcome = outcome
 	entry.delegation.UpdatedAt = h.live.clock.Now().UTC().Format(time.RFC3339)
+	// Best effort: a finish that is not kept is found again from the job after a restart.
+	_ = h.keepDelegationLocked(entry)
 	h.emitDelegationLocked(entry)
+	h.rememberFinishedLocked(entry.delegation.ID)
+}
+
+// rememberFinishedLocked lists a finished delegation and forgets the oldest past the cap. The caller
+// holds the delegations' lock.
+func (h *Handler) rememberFinishedLocked(id string) {
 	delegations := h.live.delegations
-	delegations.finished = append(delegations.finished, entry.delegation.ID)
-	if len(delegations.finished) > maxFinishedDelegations {
-		delete(delegations.byID, delegations.finished[0])
+	delegations.finished = append(delegations.finished, id)
+	for len(delegations.finished) > maxFinishedDelegations {
+		oldest := delegations.finished[0]
+		delete(delegations.byID, oldest)
 		delegations.finished = delegations.finished[1:]
+		if h.live.store != nil {
+			_ = h.live.store.DeleteLiveDelegation(oldest)
+		}
 	}
+}
+
+// restoreLiveDelegations reads the kept delegations after an API start and follows the job of each
+// one still queued or working, so its result is applied or discarded. A job that no longer exists
+// ends its delegation as failed. A store that cannot be read fails the start.
+func (h *Handler) restoreLiveDelegations() error {
+	if h.live.store == nil {
+		return nil
+	}
+	kept, err := h.live.store.ListLiveDelegations()
+	if err != nil {
+		return fmt.Errorf("read live delegations: %w", err)
+	}
+	var finished, active []*delegationEntry
+	for _, record := range kept {
+		var delegation livepage.Delegation
+		if json.Unmarshal(record.Delegation, &delegation) != nil || delegation.ID != record.ID {
+			continue
+		}
+		entry := &delegationEntry{delegation: delegation, pagePath: record.Page, job: record.JobID}
+		if livepage.DelegationFinished(delegation.Status) {
+			finished = append(finished, entry)
+		} else {
+			active = append(active, entry)
+		}
+	}
+	slices.SortFunc(finished, func(a, b *delegationEntry) int {
+		return cmp.Or(cmp.Compare(a.delegation.UpdatedAt, b.delegation.UpdatedAt), cmp.Compare(a.delegation.ID, b.delegation.ID))
+	})
+	delegations := h.live.delegations
+	delegations.mu.Lock()
+	for _, entry := range active {
+		delegations.byID[entry.delegation.ID] = entry
+	}
+	for _, entry := range finished {
+		delegations.byID[entry.delegation.ID] = entry
+		h.rememberFinishedLocked(entry.delegation.ID)
+	}
+	delegations.mu.Unlock()
+	for _, entry := range active {
+		go h.watchDelegation(entry.delegation.ID)
+	}
+	return nil
+}
+
+// hasActiveDelegation reports whether an agent is still working on the page.
+func (l *livePages) hasActiveDelegation(notebook, pagePath string) bool {
+	l.delegations.mu.Lock()
+	defer l.delegations.mu.Unlock()
+	for _, entry := range l.delegations.byID {
+		if entry.delegation.Notebook == notebook && entry.pagePath == pagePath && !livepage.DelegationFinished(entry.delegation.Status) {
+			return true
+		}
+	}
+	return false
 }
 
 // maxDelegationReadErrors is how many failed job reads in a row a delegation's watcher allows before it gives up.
@@ -680,6 +772,7 @@ func (h *Handler) setDelegationActivity(entry *delegationEntry, job restjobs.Sna
 	}
 	d.Status, d.Activity = status, activity
 	d.UpdatedAt = h.live.clock.Now().UTC().Format(time.RFC3339)
+	_ = h.keepDelegationLocked(entry)
 	h.emitDelegationLocked(entry)
 }
 
@@ -722,7 +815,7 @@ func (h *Handler) applyDelegation(entry *delegationEntry, job restjobs.Snapshot)
 		return
 	}
 	var added []livepage.Suggestion
-	rev, found := live.savedRev(textHash(page.Base))
+	rev, found := live.session.SavedRev(textHash(page.Base))
 	if found {
 		added, err = live.session.AddSuggestions(agent, id, rev, inputs)
 	}
@@ -782,32 +875,4 @@ func (l *livePages) seedDelegations(live *liveSession) {
 		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), cmp.Compare(a.ID, b.ID))
 	})
 	live.session.SeedDelegations(active)
-}
-
-// savedText is a text the page on disk held at a revision.
-type savedText struct {
-	rev  int
-	hash string
-}
-
-// recordSaved remembers that the page on disk held text at rev.
-func (live *liveSession) recordSaved(rev int, text string) {
-	live.mu.Lock()
-	defer live.mu.Unlock()
-	live.saved = append(live.saved, savedText{rev: rev, hash: textHash(text)})
-	if len(live.saved) > maxSavedTexts {
-		live.saved = live.saved[1:]
-	}
-}
-
-// savedRev returns the latest revision at which the page on disk held the text with hash.
-func (live *liveSession) savedRev(hash string) (int, bool) {
-	live.mu.Lock()
-	defer live.mu.Unlock()
-	for i := len(live.saved) - 1; i >= 0; i-- {
-		if live.saved[i].hash == hash {
-			return live.saved[i].rev, true
-		}
-	}
-	return 0, false
 }
