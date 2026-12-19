@@ -7,8 +7,10 @@ import { useNarrowScreen } from './phone-fold';
 const dockedLayout = '(min-width: 1200px)';
 
 // RequestPeek is the request review sheet. Below 1200px it is a modal layer over the board; on a wide
-// screen it stays docked beside the board as a non-modal panel. Either way Escape, Close and a drag down
-// close it, focus returns to the request's card, and an unsent answer or follow-up is kept.
+// screen it stays docked beside the board as a non-modal panel, and Escape closes it unless focus is in a
+// text field outside it. Either way Escape, Close and a drag down close it, focus returns to the request's
+// card, and an unsent answer or follow-up is kept. When the window narrows past 1200px the panel turns
+// modal and takes focus from the board it makes inert.
 export function RequestPeek({ id, close: leave, children }: { id: string; close: () => void; children: ReactNode }) {
   // Closing goes back in history, so a second Escape before the sheet unmounts must not go back again.
   const closing = useRef(false);
@@ -25,7 +27,7 @@ export function RequestPeek({ id, close: leave, children }: { id: string; close:
     close,
     modal: !docked,
     escapeAnywhere: true,
-    initialFocus: () => panel.current,
+    initialFocus: () => panel.current?.querySelector<HTMLElement>('h1, h2') ?? panel.current,
     returnFocus: () => document.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"]`),
     kept: () => Array.from(panel.current?.querySelectorAll<HTMLTextAreaElement>('textarea[data-kept]') ?? []).some((field) => field.value.trim() !== ''),
   });

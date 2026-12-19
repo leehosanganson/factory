@@ -186,6 +186,13 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(row.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+  await row.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+  // Neither Cancel nor Escape deleted it.
+  await expect(row).toHaveCount(1);
   expect(writes.map((write) => write.method)).toEqual(['PUT', 'PUT']);
   await row.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();

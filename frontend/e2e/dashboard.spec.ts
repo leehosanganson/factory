@@ -557,7 +557,14 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   await expect(remove).toBeFocused();
+  await remove.click();
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(remove).toBeFocused();
   await expect(row.locator('.status')).not.toHaveText('Removed');
+  // Neither Cancel nor Escape sent anything.
+  expect(requests.filter((request) => request.method === 'DELETE')).toEqual([]);
   await remove.click();
   await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(row.locator('.status')).toHaveText('Removed');

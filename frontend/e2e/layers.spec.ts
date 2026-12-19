@@ -110,7 +110,8 @@ test.describe('New request composer', () => {
     await expect(composer(page)).toBeHidden();
     await page.getByLabel('Search requests').fill('');
 
-    // With the review open, C neither opens the composer nor types anywhere.
+    // With the review open as a modal sheet, C neither opens the composer nor types anywhere.
+    await page.setViewportSize({ width: 1000, height: 800 });
     await card.click();
     await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
     await page.keyboard.press('c');
@@ -237,6 +238,52 @@ test.describe('docked review on a wide screen', () => {
     await expect(review(page)).toHaveCount(0);
     await expect(card).toBeFocused();
   });
+
+  test('C still opens New request beside it, and Escape in a field outside it leaves it open', async ({ page }) => {
+    await signIn(page);
+    const card = cardButton(page, 'done-thread');
+    await card.click();
+    await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
+    const other = cardButton(page, 'run-thread');
+    await other.focus();
+    await page.keyboard.press('c');
+    await expect(composer(page).getByLabel('Task', { exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(composer(page)).toBeHidden();
+    await expect(other).toBeFocused();
+    await expect(review(page)).toBeVisible();
+
+    const search = page.getByLabel('Search requests');
+    await search.fill('pricing');
+    await search.press('Escape');
+    await expect(review(page)).toBeVisible();
+    await expect(search).toBeFocused();
+
+    // From the board, Escape closes the panel and leaves focus on the card the person is on.
+    await other.focus();
+    await page.keyboard.press('Escape');
+    await expect(review(page)).toHaveCount(0);
+    await expect(other).toBeFocused();
+  });
+
+  test('turns modal and takes focus when the window narrows past 1200px', async ({ page }) => {
+    await signIn(page);
+    const card = cardButton(page, 'done-thread');
+    await card.click();
+    await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
+    await expect(review(page)).not.toHaveAttribute('aria-modal', 'true');
+    const other = cardButton(page, 'run-thread');
+    await other.focus();
+    await expect(other).toBeFocused();
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await expect(review(page)).toHaveAttribute('aria-modal', 'true');
+    expect(await inert(page, '[data-lane="work"]')).toBe(true);
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"][aria-label="Request review"]'))).toBe(true);
+    await notOnBody(page);
+    await page.keyboard.press('Escape');
+    await expect(review(page)).toHaveCount(0);
+    await expect(card).toBeFocused();
+  });
 });
 
 test.describe('menus', () => {
@@ -256,6 +303,19 @@ test.describe('menus', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
     await expect(more).toBeFocused();
+
+    // A click elsewhere closes the menu and leaves focus where the person clicked.
+    await more.click();
+    const search = page.getByLabel('Search requests');
+    await search.click();
+    await expect(page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
+    await expect(search).toBeFocused();
+    await more.click();
+    await expect(page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true })).toBeVisible();
+    await page.locator('main h1').click();
+    await expect(page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true })).toHaveCount(0);
+    await expect(more).not.toBeFocused();
+
     await more.click();
     await page.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true }).click();
     await expect(page.locator('.draft-ticket')).toHaveCount(0);

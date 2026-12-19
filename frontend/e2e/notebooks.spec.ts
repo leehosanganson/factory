@@ -552,6 +552,13 @@ test('unsaved text asks before Cancel or leaving the page', async ({ page }) => 
   await discard.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(discard).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Page options', exact: true })).toBeFocused();
+  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought');
+  await page.getByRole('button', { name: 'Page options', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard edits', exact: true }).click();
+  await expect(discard).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(discard).toHaveCount(0);
+  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought');
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
   const leave = confirmLayer(page, 'Leave this page?');
   await expect(leave).toContainText(leaveText);

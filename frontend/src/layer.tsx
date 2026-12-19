@@ -8,7 +8,7 @@ import { IconButton, type IconName } from './icons';
 // - Escape closes only the top layer. Closing returns focus to the control that opened the layer, or a
 //   fallback when that control is gone; focus never falls to the page body.
 // - A layer whose typed text is kept says "Draft kept" when it closes.
-// - Letter shortcuts are off while any layer is open.
+// - Letter shortcuts are off while a modal layer is open.
 type Layer = {
   element: RefObject<HTMLElement | null>;
   options: RefObject<LayerOptions>;
@@ -22,8 +22,8 @@ export type LayerOptions = {
   // modal makes the rest of the page inert and keeps Tab inside. A non-modal layer (a menu, or the
   // docked review panel) leaves the page usable.
   modal?: boolean;
-  // escapeAnywhere lets Escape close a non-modal layer from anywhere on the page; otherwise only while
-  // focus is inside it or on its opener.
+  // escapeAnywhere lets Escape close a non-modal layer from anywhere on the page except a text field
+  // outside it; otherwise only while focus is inside it or on its opener.
   escapeAnywhere?: boolean;
   // initialFocus is where focus goes on open: 'field' (the first field, else the title), 'none' (stay on
   // the opener, as menus do), or an element to focus.
@@ -32,6 +32,9 @@ export type LayerOptions = {
   returnFocus?: () => HTMLElement | null | undefined;
   // kept says whether typed text was kept when the layer closes, so the person hears "Draft kept".
   kept?: () => boolean;
+  // leaveFocus, when it says true at close, leaves focus where the person put it, as after a click
+  // outside a menu.
+  leaveFocus?: () => boolean;
 };
 
 const layers: Layer[] = [];
@@ -102,7 +105,8 @@ function onKeyDown(event: KeyboardEvent) {
       const layer = layers[index];
       const element = layer.element.current;
       const inside = !active || active === document.body || active === layer.opener || !!element?.contains(active);
-      if (layer.modal || layer.options.current.escapeAnywhere || inside) {
+      const anywhere = layer.options.current.escapeAnywhere && !isTyping(active);
+      if (layer.modal || anywhere || inside) {
         event.preventDefault();
         event.stopPropagation();
         layer.options.current.close();
@@ -136,6 +140,12 @@ function onKeyDown(event: KeyboardEvent) {
 if (typeof window !== 'undefined') window.addEventListener('keydown', onKeyDown, true);
 
 export const layerOpen = () => layers.length > 0;
+const modalOpen = () => layers.some((layer) => layer.modal);
+
+function initialTarget(node: HTMLElement, start: LayerOptions['initialFocus']) {
+  if (start === 'none') return firstTarget(node);
+  return (start && start !== 'field' ? start() : null) ?? firstTarget(node);
+}
 
 // useLayer registers element as a layer while open is true. Pass the same options object shape each
 // render; the latest close and kept callbacks are used.
@@ -155,11 +165,7 @@ export function useLayer(element: RefObject<HTMLElement | null>, open: boolean, 
     layers.push(layer);
     entry.current = layer;
     if (node instanceof HTMLDialogElement && !node.open) node.showModal();
-    const start = latest.current.initialFocus ?? 'field';
-    if (start !== 'none') {
-      const target = start === 'field' ? firstTarget(node) : start() ?? firstTarget(node);
-      focusElement(target);
-    }
+    if (latest.current.initialFocus !== 'none') focusElement(initialTarget(node, latest.current.initialFocus));
     return () => {
       const index = layers.indexOf(layer);
       if (index >= 0) layers.splice(index, 1);
@@ -177,6 +183,7 @@ export function useLayer(element: RefObject<HTMLElement | null>, open: boolean, 
         const target = [latest.current.returnFocus?.(), layer.opener, parent && firstTarget(parent), document.querySelector<HTMLElement>('main h1'), document.querySelector<HTMLElement>('h1')].find(usable);
         if (target) focusElement(target);
       };
+      if (latest.current.leaveFocus?.()) return;
       if (lost) restore();
       // A layer removed with the control that held focus leaves focus on the body once React removes it.
       queueMicrotask(() => {
@@ -193,7 +200,13 @@ export function useLayer(element: RefObject<HTMLElement | null>, open: boolean, 
     const node = element.current;
     if (!open || !layer || !node) return;
     layer.modal = modal;
-    if (modal) layer.inerted = inertOutside(node);
+    if (modal) {
+      layer.inerted = inertOutside(node);
+      // A layer that turns modal while open, such as the review when the window narrows, takes focus
+      // from the page it just made inert.
+      const active = document.activeElement;
+      if (!active || !node.contains(active)) focusElement(initialTarget(node, latest.current.initialFocus));
+    }
     return () => {
       for (const sibling of layer.inerted) sibling.inert = false;
       layer.inerted = [];
@@ -202,8 +215,8 @@ export function useLayer(element: RefObject<HTMLElement | null>, open: boolean, 
   }, [open, modal, element]);
 }
 
-// useShortcut runs action when the single letter key is pressed, except while a layer is open, while
-// focus is in a text field, or with a modifier key held.
+// useShortcut runs action when the single letter key is pressed, except while a modal layer is open,
+// while focus is in a text field, or with a modifier key held.
 export function useShortcut(key: string, action: () => void) {
   const latest = useRef(action);
   useLayoutEffect(() => {
@@ -212,7 +225,7 @@ export function useShortcut(key: string, action: () => void) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key.toLowerCase() !== key || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.repeat) return;
-      if (layers.length || isTyping(event.target) || isTyping(document.activeElement)) return;
+      if (modalOpen() || isTyping(event.target) || isTyping(document.activeElement)) return;
       event.preventDefault();
       latest.current();
     }
@@ -333,11 +346,26 @@ export function MenuButton({ label, icon = 'more', className, menuClassName, dis
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+  // clickedAway is set by a press outside the menu, which closes it and leaves focus where the person
+  // clicked instead of pulling it back to the trigger.
+  const clickedAway = useRef(false);
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
   };
-  useLayer(menu, open, { close, initialFocus: 'none' });
+  useLayer(menu, open, { close, initialFocus: 'none', leaveFocus: () => clickedAway.current });
+  useEffect(() => {
+    if (!open) return;
+    clickedAway.current = false;
+    function onPointerDown(event: PointerEvent) {
+      if (wrapper.current?.contains(event.target as Node)) return;
+      clickedAway.current = true;
+      setOpen(false);
+    }
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [open]);
   function move(event: ReactKeyboardEvent, from: HTMLElement | null) {
     const root = menu.current;
     if (!root || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -349,7 +377,7 @@ export function MenuButton({ label, icon = 'more', className, menuClassName, dis
       : event.key === 'ArrowDown' ? (index + 1) % items.length : (index <= 0 ? items.length - 1 : index - 1);
     items[next].focus();
   }
-  return <div className={className} onBlur={(event) => {
+  return <div className={className} ref={wrapper} onBlur={(event) => {
     if (open && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
   }}>
     <IconButton icon={icon} label={label} title={label} ref={trigger} disabled={disabled} aria-expanded={open}
