@@ -40,6 +40,17 @@ const (
 	// is dropped: a checkpoint of a revision that old then makes no commit rather than name someone
 	// who did not write it, and the next checkpoint commits the text.
 	maxAuthorMarks = MaxLogSteps
+	// maxSavedTexts caps the texts a session remembers it saved, to find which revision an agent's
+	// result started from.
+	maxSavedTexts = 64
+	// stateEvery is how many steps may follow the last kept state before the session keeps it again,
+	// which bounds the steps replayed when the session is restored.
+	stateEvery = 100
+	// maxKeptDecided caps the decided suggestions a kept state holds; undecided ones are all kept.
+	maxKeptDecided = 100
+	// restoreSeqGap moves a restored session's seq past every event the old process may have sent
+	// after its last kept state, so no event id is used twice and every stream that reconnects resyncs.
+	restoreSeqGap = 1 << 20
 )
 
 // Resync reasons.
@@ -78,6 +89,47 @@ type Options struct {
 	Clock Clock
 	// NewID returns a unique id for clients, steps and suggestions; it defaults to random hex.
 	NewID func() string
+	// Journal keeps the session's state outside the process; nil keeps nothing.
+	Journal Journal
+}
+
+// Journal keeps a session's state in the API store, so a restarted API process can resume the page.
+// The session calls it while it holds its lock, so a Journal must not call back into the session.
+type Journal interface {
+	// AppendStep keeps a step before the session accepts it. An error refuses the step, so every
+	// step a client saw accepted is kept.
+	AppendStep(step Step) error
+	// SaveState keeps the whole state at its revision. Steps kept after it are replayed onto it when
+	// the session is restored; steps up to it fill the restored step log.
+	SaveState(state Kept) error
+}
+
+// Kept is a session's state as the Journal keeps it.
+type Kept struct {
+	Epoch    string `json:"epoch"`
+	Rev      int    `json:"rev"`
+	Seq      int    `json:"seq"`
+	Text     string `json:"text"`
+	SavedRev int    `json:"saved_rev"`
+	// DiskText is the text last known on disk.
+	DiskText    string       `json:"disk_text"`
+	Saved       []SavedText  `json:"saved"`
+	AuthorMarks []AuthorMark `json:"author_marks"`
+	// Suggestions holds every undecided suggestion and the last decided ones.
+	Suggestions []Suggestion `json:"suggestions"`
+}
+
+// SavedText is a text the page on disk held at a revision, by its hash.
+type SavedText struct {
+	Rev  int    `json:"rev"`
+	Hash string `json:"hash"`
+}
+
+// AuthorMark is a run of consecutive revisions all stepped by one person since the last commit.
+type AuthorMark struct {
+	From int  `json:"from"`
+	To   int  `json:"to"`
+	User User `json:"user"`
 }
 
 // Event is one stream event. Seq is 0 for events that are not durable (presence, participants,
@@ -159,7 +211,16 @@ type Session struct {
 	// authorMarks lists the person-authored steps since the last commit, one mark per run of
 	// consecutive revisions by one person, so every revision in a mark is that person's step and a
 	// checkpoint can name its human author.
-	authorMarks []authorMark
+	authorMarks []AuthorMark
+	// saved lists, oldest first, the texts the page on disk held and at which revision.
+	saved []SavedText
+
+	journal Journal
+	// kept is true once the journal holds a state; keptRev is that state's revision. keptStale is
+	// true when the last state change could not be kept, so the next step keeps the state first.
+	kept      bool
+	keptRev   int
+	keptStale bool
 }
 
 type client struct {
@@ -182,11 +243,6 @@ type stepAnswer struct {
 	response StepsResponse
 }
 
-type authorMark struct {
-	from, to int // the run's first and last revisions
-	user     User
-}
-
 // NewSession starts a session at revision 0 with the given text.
 func NewSession(opts Options) *Session {
 	session := &Session{
@@ -199,6 +255,8 @@ func NewSession(opts Options) *Session {
 		keys:          map[string]stepAnswer{},
 		diskText:      opts.Text,
 		diskPendingOK: true,
+		saved:         []SavedText{{Rev: 0, Hash: hashText(opts.Text)}},
+		journal:       opts.Journal,
 	}
 	if session.clock == nil {
 		session.clock = systemClock{}
@@ -372,7 +430,12 @@ func (s *Session) Step(req StepsRequest) (StepsResponse, error) {
 	if len(text) > MaxPageBytes {
 		return StepsResponse{}, newError(CodePageTooLarge, "The page would grow past 256 KiB.")
 	}
-	step := s.applyStep(text, req.Changes, c.participant.User, req.ClientID, req.StepID, "", "")
+	step := Step{Rev: s.rev + 1, ClientID: req.ClientID, StepID: req.StepID, Author: c.participant.User, Changes: req.Changes, At: s.timestamp()}
+	if err := s.journalStep(step); err != nil {
+		return StepsResponse{}, err
+	}
+	s.applyStep(text, step, "")
+	s.afterStep()
 	response := StepsResponse{Rev: step.Rev, Seq: s.stepSeq}
 	s.keys[key] = stepAnswer{body: body, response: response}
 	s.keyOrder = append(s.keyOrder, stepKey{key: key, at: now})
@@ -445,27 +508,20 @@ func insertedBytes(changes ChangeSet) int {
 // logBase is the oldest revision a step can still be based on.
 func (s *Session) logBase() int { return s.rev - len(s.log) }
 
-// applyStep records an accepted change that turned the text into text, sends the steps event,
-// and maps the suggestions (except keptID) through it. s.stepSeq is the steps event's seq. A change
-// strictly inside an open suggestion's range makes it outdated; an empty range is outdated when a
-// deletion spans its point.
-func (s *Session) applyStep(text string, changes ChangeSet, author User, clientID, stepID, suggestionID, keptID string) Step {
-	s.rev++
+// applyStep records an accepted step, whose Rev is the next revision, that turned the text into
+// text, sends the steps event, and maps the suggestions (except keptID) through it. s.stepSeq is the
+// steps event's seq. A change strictly inside an open suggestion's range makes it outdated; an empty
+// range is outdated when a deletion spans its point.
+func (s *Session) applyStep(text string, step Step, keptID string) {
+	s.rev = step.Rev
 	s.text = text
-	step := Step{Rev: s.rev, ClientID: clientID, StepID: stepID, Author: author, Changes: changes, SuggestionID: suggestionID, At: s.timestamp()}
-	size := jsonSize(step)
-	s.log = append(s.log, step)
-	s.logSizes = append(s.logSizes, size)
-	s.logBytes += size
-	for len(s.log) > MaxLogSteps || s.logBytes > MaxLogBytes {
-		s.logBytes -= s.logSizes[0]
-		s.log, s.logSizes = s.log[1:], s.logSizes[1:]
-	}
+	changes, author := step.Changes, step.Author
+	s.appendLog(step)
 	if author.Kind == KindPerson {
-		if last := len(s.authorMarks) - 1; last >= 0 && s.authorMarks[last].user == author && s.authorMarks[last].to == s.rev-1 {
-			s.authorMarks[last].to = s.rev
+		if last := len(s.authorMarks) - 1; last >= 0 && s.authorMarks[last].User == author && s.authorMarks[last].To == s.rev-1 {
+			s.authorMarks[last].To = s.rev
 		} else {
-			s.authorMarks = append(s.authorMarks, authorMark{from: s.rev, to: s.rev, user: author})
+			s.authorMarks = append(s.authorMarks, AuthorMark{From: s.rev, To: s.rev, User: author})
 			if len(s.authorMarks) > maxAuthorMarks {
 				s.authorMarks = slices.Delete(s.authorMarks, 0, 1)
 			}
@@ -488,7 +544,159 @@ func (s *Session) applyStep(text string, changes ChangeSet, author User, clientI
 			s.emitSuggestion(EventSuggestionUpdate, suggestion)
 		}
 	}
-	return step
+}
+
+// appendLog adds a step to the capped step log.
+func (s *Session) appendLog(step Step) {
+	size := jsonSize(step)
+	s.log = append(s.log, step)
+	s.logSizes = append(s.logSizes, size)
+	s.logBytes += size
+	for len(s.log) > MaxLogSteps || s.logBytes > MaxLogBytes {
+		s.logBytes -= s.logSizes[0]
+		s.log, s.logSizes = s.log[1:], s.logSizes[1:]
+	}
+}
+
+// journalStep keeps a step before it is accepted, keeping the state first when the journal has none
+// or an older state change was not kept. It refuses the step when the journal cannot keep it.
+func (s *Session) journalStep(step Step) error {
+	if s.journal == nil {
+		return nil
+	}
+	if !s.kept || s.keptStale {
+		if s.saveState() != nil {
+			return storeUnavailable()
+		}
+	}
+	if s.journal.AppendStep(step) != nil {
+		return storeUnavailable()
+	}
+	return nil
+}
+
+// afterStep keeps the state once enough steps followed the last kept one.
+func (s *Session) afterStep() {
+	if s.journal != nil && s.rev-s.keptRev >= stateEvery {
+		_ = s.saveState()
+	}
+}
+
+// saveState keeps the whole state. On failure the state is kept again before the next step.
+func (s *Session) saveState() error {
+	if s.journal == nil {
+		return nil
+	}
+	if err := s.journal.SaveState(s.keptState()); err != nil {
+		s.keptStale = true
+		return err
+	}
+	s.kept, s.keptRev, s.keptStale = true, s.rev, false
+	return nil
+}
+
+func (s *Session) keptState() Kept {
+	kept := Kept{
+		Epoch:       s.epoch,
+		Rev:         s.rev,
+		Seq:         s.seq,
+		Text:        s.text,
+		SavedRev:    s.savedRev,
+		DiskText:    s.diskText,
+		Saved:       slices.Clone(s.saved),
+		AuthorMarks: slices.Clone(s.authorMarks),
+		Suggestions: []Suggestion{},
+	}
+	decided := 0
+	for i := len(s.suggestions) - 1; i >= 0; i-- {
+		suggestion := s.suggestions[i]
+		if suggestion.Status == SuggestionKept || suggestion.Status == SuggestionDropped {
+			if decided >= maxKeptDecided {
+				continue
+			}
+			decided++
+		}
+		kept.Suggestions = append(kept.Suggestions, *suggestion)
+	}
+	slices.Reverse(kept.Suggestions)
+	return kept
+}
+
+// Restore resumes a session from a kept state and the steps kept with it: steps up to the state's
+// revision fill the step log and later ones are replayed onto the state. It keeps the epoch, since a
+// step is kept before it is accepted, and moves seq far past the kept one, since durable events are
+// not kept: every stream that reconnects resyncs. opts.Epoch and opts.Text are ignored.
+func Restore(opts Options, state Kept, steps []Step) (*Session, error) {
+	opts.Epoch, opts.Text = state.Epoch, state.Text
+	s := NewSession(opts)
+	if state.Epoch == "" || state.Rev < 0 || state.SavedRev < 0 || state.SavedRev > state.Rev {
+		return nil, fmt.Errorf("%w: kept state", ErrInvalidChanges)
+	}
+	s.rev, s.savedRev, s.diskText = state.Rev, state.SavedRev, state.DiskText
+	if len(state.Saved) > 0 {
+		s.saved = slices.Clone(state.Saved)
+	}
+	s.authorMarks = slices.Clone(state.AuthorMarks)
+	for _, suggestion := range state.Suggestions {
+		suggestion := suggestion
+		s.suggestions = append(s.suggestions, &suggestion)
+	}
+	steps = slices.Clone(steps)
+	slices.SortFunc(steps, func(a, b Step) int { return a.Rev - b.Rev })
+	split := slices.IndexFunc(steps, func(step Step) bool { return step.Rev > state.Rev })
+	if split < 0 {
+		split = len(steps)
+	}
+	// The log is the run of steps that ends at the state's revision without a gap.
+	before := steps[:split]
+	start := len(before)
+	for start > 0 && before[start-1].Rev == state.Rev-(len(before)-start) {
+		start--
+	}
+	for _, step := range before[start:] {
+		s.appendLog(step)
+	}
+	for _, step := range steps[split:] {
+		if step.Rev != s.rev+1 {
+			return nil, fmt.Errorf("%w: kept steps have a gap", ErrInvalidChanges)
+		}
+		text, err := step.Changes.Apply(s.text)
+		if err != nil {
+			return nil, err
+		}
+		s.replayStep(text, step)
+	}
+	// The changes since the text on disk, as one change.
+	s.diskPending, s.diskPendingBytes, s.diskPendingOK = nil, 0, true
+	if s.diskText != s.text {
+		s.addDiskPending(Diff(s.diskText, s.text))
+	}
+	s.events, s.eventSizes, s.eventBytes = nil, nil, 0
+	s.seq = state.Seq + restoreSeqGap
+	s.stepSeq = s.seq
+	s.kept, s.keptRev = true, state.Rev
+	return s, nil
+}
+
+// replayStep applies a kept step again. A step that kept a suggestion keeps it again, as decided by
+// the step's author.
+func (s *Session) replayStep(text string, step Step) {
+	index := slices.IndexFunc(s.suggestions, func(suggestion *Suggestion) bool {
+		return step.SuggestionID != "" && suggestion.ID == step.SuggestionID && suggestion.Status == SuggestionOpen
+	})
+	if index < 0 {
+		s.applyStep(text, step, "")
+		return
+	}
+	suggestion := s.suggestions[index]
+	s.applyStep(text, step, suggestion.ID)
+	suggestion.To = suggestion.From + utf16Len(suggestion.Insert)
+	decider := step.Author
+	suggestion.Status, suggestion.DecidedBy, suggestion.DecidedAt = SuggestionKept, &decider, step.At
+}
+
+func storeUnavailable() *Error {
+	return newError(CodeNotebookUnavailable, "The page's changes cannot be kept right now; try again.")
 }
 
 // mapRange maps a suggestion range as the contract says: from with assoc 1 and to with assoc -1,
@@ -774,13 +982,19 @@ func (s *Session) addSuggestions(author User, delegationID string, length int, c
 		suggestion.Deleted = string(utf16.Decode(doc[suggestion.From:suggestion.To]))
 		created = append(created, suggestion)
 	}
-	out := make([]Suggestion, 0, len(created))
 	now := s.timestamp()
 	for _, suggestion := range created {
 		suggestion.ID = "s-" + s.newID()
 		suggestion.CreatedRev = s.rev
 		suggestion.CreatedAt = now
 		s.suggestions = append(s.suggestions, suggestion)
+	}
+	if s.journal != nil && len(created) > 0 && s.saveState() != nil {
+		s.suggestions = s.suggestions[:len(s.suggestions)-len(created)]
+		return nil, storeUnavailable()
+	}
+	out := make([]Suggestion, 0, len(created))
+	for _, suggestion := range created {
 		s.emitSuggestion(EventSuggestionCreate, suggestion)
 		out = append(out, *suggestion)
 	}
@@ -856,6 +1070,8 @@ func (s *Session) decide(epoch, clientID string, ids []string, keep, batch bool)
 		}
 	}
 	user := c.participant.User
+	// A decision is kept with the state; one that cannot be kept now is kept before the next step.
+	defer func() { _ = s.saveState() }()
 	for _, suggestion := range targets {
 		decided := suggestion.Status == SuggestionKept || suggestion.Status == SuggestionDropped
 		if decided || suggestion.Status == SuggestionOutdated && (keep || batch) {
@@ -940,8 +1156,13 @@ func (s *Session) keepOne(c *client, suggestion *Suggestion) error {
 	if err != nil {
 		return err
 	}
-	s.applyStep(text, changes, c.participant.User, c.participant.ClientID, "keep-"+s.newID(), suggestion.ID, suggestion.ID)
+	step := Step{Rev: s.rev + 1, ClientID: c.participant.ClientID, StepID: "keep-" + s.newID(), Author: c.participant.User, Changes: changes, SuggestionID: suggestion.ID, At: s.timestamp()}
+	if err := s.journalStep(step); err != nil {
+		return err
+	}
+	s.applyStep(text, step, suggestion.ID)
 	suggestion.To = suggestion.From + utf16Len(suggestion.Insert)
+	s.afterStep()
 	return nil
 }
 
@@ -977,15 +1198,24 @@ func (s *Session) ImportDisk(text string) (Step, bool, error) {
 	if len(next) > MaxPageBytes {
 		return Step{}, false, newError(CodePageTooLarge, "The page on disk is larger than 256 KiB.")
 	}
+	var step Step
+	if !changes.Empty() {
+		step = Step{Rev: s.rev + 1, ClientID: DiskUser.ID, StepID: "disk-" + s.newID(), Author: DiskUser, Changes: changes, At: s.timestamp()}
+		if err := s.journalStep(step); err != nil {
+			return Step{}, false, err
+		}
+	}
 	// Accepted: the file holds text and still lacks the session's changes, rebased onto it.
 	s.resetDiskPending(text)
 	for _, rebased := range pending {
 		s.addDiskPending(rebased)
 	}
-	if changes.Empty() {
-		return Step{}, false, nil
+	if !changes.Empty() {
+		s.applyStep(next, step, "")
 	}
-	return s.applyStep(next, changes, DiskUser, DiskUser.ID, "disk-"+s.newID(), "", ""), true, nil
+	// The text on disk is kept at once: a restored session takes the changes since it from it.
+	_ = s.saveState()
+	return step, !changes.Empty(), nil
 }
 
 // resetDiskPending records that the file on disk holds text and nothing is pending.
@@ -1025,19 +1255,43 @@ func (s *Session) MarkSaved(rev int, text string, committed bool, commit string)
 		s.diskPending, s.diskPendingOK = nil, false
 	}
 	if committed {
-		s.authorMarks = slices.DeleteFunc(s.authorMarks, func(mark authorMark) bool { return mark.to <= rev })
-		if len(s.authorMarks) > 0 && s.authorMarks[0].from <= rev {
-			s.authorMarks[0].from = rev + 1
+		s.authorMarks = slices.DeleteFunc(s.authorMarks, func(mark AuthorMark) bool { return mark.To <= rev })
+		if len(s.authorMarks) > 0 && s.authorMarks[0].From <= rev {
+			s.authorMarks[0].From = rev + 1
 		}
 	} else {
 		commit = ""
+	}
+	s.saved = append(s.saved, SavedText{Rev: rev, Hash: hashText(text)})
+	if len(s.saved) > maxSavedTexts {
+		s.saved = s.saved[1:]
 	}
 	var saved SavedEvent
 	s.emit(EventSaved, func(seq int) any {
 		saved = SavedEvent{Seq: seq, Rev: rev, Hash: hashText(text), Committed: committed, Commit: commit, At: s.timestamp()}
 		return saved
 	})
+	_ = s.saveState()
 	return saved, nil
+}
+
+// SavedRev returns the latest revision at which the page on disk held the text with hash.
+func (s *Session) SavedRev(hash string) (int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.saved) - 1; i >= 0; i-- {
+		if s.saved[i].Hash == hash {
+			return s.saved[i].Rev, true
+		}
+	}
+	return 0, false
+}
+
+// DiskHash is the hash of the text last known on disk.
+func (s *Session) DiskHash() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return hashText(s.diskText)
 }
 
 // CommitAuthor names who authors a checkpoint commit of the text at rev: the person behind the
@@ -1047,8 +1301,8 @@ func (s *Session) CommitAuthor(rev int) (User, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := len(s.authorMarks) - 1; i >= 0; i-- {
-		if s.authorMarks[i].from <= rev {
-			return s.authorMarks[i].user, true
+		if s.authorMarks[i].From <= rev {
+			return s.authorMarks[i].User, true
 		}
 	}
 	return User{}, false

@@ -166,7 +166,7 @@ Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every
 | 429 | `rate_limited` | Too many steps; `Retry-After` gives the seconds to wait |
 | 501 | `not_supported` | A delegation this server cannot run yet: a `pr` result or a `card` target |
 | 503 | `stream_capacity` | The live stream cap is full; retry with back-off |
-| 503 | `notebook_unavailable` | The Worker cannot be reached for open or save |
+| 503 | `notebook_unavailable` | The Worker cannot be reached for open or save, or the API store cannot keep a step, suggestions or a delegation |
 | 504 | `notebook_timeout` | The Worker did not answer in time |
 
 ## Limits
@@ -203,7 +203,7 @@ The session writes text to disk through the Worker's existing `save_page` operat
 
 A **checkpoint** commits what has been flushed. A checkpoint happens after 60 seconds without steps, when the last participant leaves, on an explicit save (`POST P/save`), and before an agent's result is applied to the page. Commit authorship stays human only: the commit is authored by the person behind the most recent person-authored step in the checkpoint, never `disk` and never an agent. If the checkpoint holds only `disk` steps, no commit is made, because the change on disk already has its own history. Agents and other editors are named only in the message body. Each `saved` event says whether a commit was made.
 
-While the Worker cannot be reached, steps are still accepted and the session keeps the text; `saved` events stop until a flush succeeds. The step log and suggestions are persisted in the API store, so an API restart resumes the session with the same `epoch`.
+While the Worker cannot be reached, steps are still accepted and the session keeps the text; `saved` events stop until a flush succeeds. The step log and suggestions are persisted in the API store, so an API restart resumes the session with the same `epoch`. Every step is persisted before it is accepted, so the restored session holds every revision a client saw; its clients are new, and its events are numbered past every `seq` used before, so a stream that resumes from before the restart gets `resync`. With the memory store nothing is persisted, and a restart starts the page with a new `epoch`.
 
 `PUT` of a page that has a live session is refused with `page_live`, so an older client cannot overwrite live text.
 
