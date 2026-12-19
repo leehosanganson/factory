@@ -17,6 +17,7 @@ import { NotebookReview, PageMenu } from './notebook-review';
 import { LiveSession } from './live/session';
 import { livePath, openLive, pageTitle } from './live/transport';
 import { LiveGate, LiveStatusWord, useLiveStatus } from './live/live-status';
+import { LiveAgents, LivePeopleStack, SuggestionBar, SuggestionPopover, useLivePeople } from './live/live-people';
 
 // One notebook page, rendered from Markdown and edited in a Markdown editor, with its unsaved-text guard.
 
@@ -152,6 +153,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   // editorGeneration makes the live editor again when a remote change edits the hidden title.
   const [editorGeneration, setEditorGeneration] = useState(0);
   const liveStatus = useLiveStatus(liveSession);
+  const livePeople = useLivePeople(liveSession);
+  const editorBox = useRef<HTMLDivElement>(null);
   const csrfRef = useRef(csrf);
   csrfRef.current = csrf;
   // The preview renders the draft at a lower priority, so typing stays responsive on a long page.
@@ -519,6 +522,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
         <h1 id="notebook-page-title" title={title}>{title}</h1>
         {liveStatus && <LiveStatusWord status={liveStatus} />}
+        {livePeople && <LivePeopleStack people={livePeople} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         <PageMenu>
           <button type="button" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}><Icon name="download" />Markdown (.md)</button>
@@ -559,6 +563,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {handJob?.status === 'succeeded' && <NotebookReview key={handJob.id} name={name} jobID={handJob.id} csrf={csrf} level={2} threadID={handThread} onUpdate={() => setRevision(n => n + 1)} />}
       {notice && <p data-message="note" className="notebook-status">{notice}</p>}
       {liveSession && liveStatus && <LiveGate session={liveSession} status={liveStatus} />}
+      {livePeople && <LiveAgents people={livePeople} />}
+      {liveSession && livePeople && <SuggestionBar session={liveSession} people={livePeople} />}
       {offer !== null && (
         <section className="draft-offer" aria-label="Unsaved text from earlier">
           <p>You have unsaved text from earlier. Restore it to edit it, or discard it.</p>
@@ -574,7 +580,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {saveError && <p data-message="error" className="notebook-error">{saveError}</p>}
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
-        <div className="page-editor">
+        <div className="page-editor" ref={editorBox}>
           <p id="page-text-hint" className="sr-only">Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus
             key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={liveBinding}
@@ -609,6 +615,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               }
               return false;
             }} />
+          {liveSession && livePeople && <SuggestionPopover session={liveSession} people={livePeople} container={editorBox} />}
           {!handing && !offer && (selection || formatting) && (
             <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
               <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('heading')}>Heading</button>

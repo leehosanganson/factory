@@ -2,7 +2,7 @@
 // presence POSTs, as docs/roadmap/live-editing-contract.md describes. It only moves data; live/session.ts decides
 // what to send and when.
 
-import type { ErrorCode, LiveEvent, LiveEventType, PresenceRequest, Snapshot, Step, StepsRequest, StepsResponse } from './contract';
+import type { ErrorCode, LiveEvent, LiveEventType, PresenceRequest, Snapshot, Step, StepsRequest, StepsResponse, SuggestionBatchRequest, SuggestionDecisionRequest, SuggestionDecisionResponse } from './contract';
 
 const base = '/ui/api/v1/folder/notebooks';
 
@@ -82,6 +82,14 @@ export async function postSteps(path: string, csrf: string, request: StepsReques
 export async function postPresence(path: string, csrf: string, request: PresenceRequest): Promise<void> {
   const response = await post(`${path}/presence`, csrf, request);
   if (!response.ok) throw await failure(response);
+}
+
+// postDecision keeps or drops suggestions at url (P/suggestions/{id}/keep, .../drop, P/suggestions/keep-all or
+// .../drop-all). A retry with the same key and body returns the first answer.
+export async function postDecision(url: string, csrf: string, request: SuggestionDecisionRequest | SuggestionBatchRequest, key: string): Promise<SuggestionDecisionResponse> {
+  const response = await post(url, csrf, request, key);
+  if (!response.ok) throw await failure(response);
+  return await response.json() as SuggestionDecisionResponse;
 }
 
 const durable = new Set<LiveEventType>(['steps', 'suggestion.create', 'suggestion.update', 'suggestion.resolve', 'saved', 'delegation.status', 'delegation.done']);

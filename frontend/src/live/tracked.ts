@@ -1,0 +1,215 @@
+// Tracked changes and presence in the live page editor: how a suggestion's range and a cursor move through a change,
+// as the server moves them (docs/roadmap/live-editing-contract.md, "Suggestions"), and the editor decorations that
+// draw them. Colours come from classes in style.css, because the Content-Security-Policy refuses style attributes.
+
+import type { ChangeSet } from '@codemirror/state';
+import { Decoration, WidgetType, type EditorView } from '@codemirror/view';
+import type { Suggestion, User } from './contract';
+
+// mapRange moves a suggestion's range through a change: from with assoc 1 and to with assoc -1, both with assoc 1
+// when the range is empty, so text typed at either edge stays outside.
+export function mapRange(changes: ChangeSet, from: number, to: number): [number, number] {
+  if (from === to) {
+    const at = changes.mapPos(from, 1);
+    return [at, at];
+  }
+  const start = changes.mapPos(from, 1);
+  return [start, Math.max(start, changes.mapPos(to, -1))];
+}
+
+// touchesInside is true when a change edits text strictly inside from..to: an insertion between the edges, or a
+// deletion that overlaps the range. An empty range is touched only by a deletion that spans its point.
+export function touchesInside(changes: ChangeSet, from: number, to: number): boolean {
+  let touched = false;
+  changes.iterChanges((fromA, toA, fromB, toB) => {
+    if (fromA === toA) touched ||= fromB < toB && fromA > from && fromA < to;
+    else touched ||= fromA < to && toA > from;
+  });
+  return touched;
+}
+
+// The server's participant palette (internal/livepage), in order. Each has a class with readable label colours.
+const palette = ['#5e6ad2', '#d9730d', '#0f7b6c', '#e03e3e', '#9065b0', '#2f80ed', '#c4554d', '#448361'];
+
+// whoClass is the colour class for a participant's colour: its place in the palette, or one picked from the user's id
+// for a colour the palette does not have.
+export function whoClass(color: string, userID: string): string {
+  let index = palette.indexOf(color.toLowerCase());
+  if (index < 0) index = Array.from(userID).reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) >>> 0, 7) % palette.length;
+  return `live-who-${index}`;
+}
+
+const quoted = (text: string) => `“${text.length > 80 ? text.slice(0, 79) + '…' : text}”`;
+
+// describeSuggestion says what a suggestion does in a few words, for its popover and screen readers.
+export function describeSuggestion(suggestion: Pick<Suggestion, 'insert' | 'deleted'>): string {
+  if (suggestion.insert && suggestion.deleted) return `replace ${quoted(suggestion.deleted)} with ${quoted(suggestion.insert)}`;
+  if (suggestion.insert) return `insert ${quoted(suggestion.insert)}`;
+  return `delete ${quoted(suggestion.deleted)}`;
+}
+
+// whoLabel names a suggestion's author, marked as an agent when it is one and its name does not say so already.
+export function whoLabel(user: User): string {
+  return user.kind === 'agent' && !/\bagent\b/i.test(user.name) ? `${user.name} (agent)` : user.name;
+}
+
+// outdatedWords explain an outdated suggestion, which can only be dropped.
+export const outdatedWords = 'The text changed after this was suggested';
+
+export function suggestionLabel(suggestion: Suggestion, outdated = false): string {
+  return `Suggested by ${whoLabel(suggestion.author)}: ${describeSuggestion(suggestion)}${outdated ? `. Outdated: ${outdatedWords.toLowerCase()}` : ''}`;
+}
+
+// initial is the first letter of a name, for a face.
+export function initial(name: string): string {
+  return (Array.from(name.trim())[0] ?? '?').toUpperCase();
+}
+
+// ShownSuggestion is a suggestion where the editor shows it: from and to in the editor's text.
+export type ShownSuggestion = { suggestion: Suggestion; from: number; to: number; outdated: boolean; active: boolean };
+
+// ShownCursor is another participant's cursor in the editor's text.
+// moves counts the cursor's moves, so its name shows again for a moment after each one.
+export type ShownCursor = { name: string; colorClass: string; moves: number; anchor: number; head: number };
+
+type Activate = (id: string) => void;
+
+// SuggestionChip marks where a suggestion starts with its author's initial, named for screen readers and in a tooltip;
+// an agent's face is square. An outdated suggestion's chip adds an Outdated tag.
+class SuggestionChip extends WidgetType {
+  constructor(readonly id: string, readonly author: User, readonly outdated: boolean, readonly active: boolean, readonly activate: Activate) {
+    super();
+  }
+  eq(other: SuggestionChip) {
+    return other.id === this.id && other.author.name === this.author.name && other.outdated === this.outdated && other.active === this.active;
+  }
+  toDOM() {
+    const wrap = document.createElement('span');
+    wrap.className = 'live-suggest-mark';
+    wrap.dataset.suggestion = this.id;
+    const chip = document.createElement('span');
+    chip.className = `live-suggest-chip${this.outdated ? ' is-outdated' : ''}${this.active ? ' is-active' : ''}`;
+    chip.dataset.kind = this.author.kind;
+    chip.setAttribute('role', 'img');
+    chip.setAttribute('aria-label', `Suggested by ${whoLabel(this.author)}`);
+    chip.title = `Suggested by ${whoLabel(this.author)}`;
+    chip.textContent = initial(this.author.name);
+    wrap.append(chip);
+    if (this.outdated) {
+      const tag = document.createElement('span');
+      tag.className = 'live-suggest-tag';
+      tag.title = outdatedWords;
+      const why = document.createElement('span');
+      why.className = 'sr-only';
+      why.textContent = `: ${outdatedWords.toLowerCase()}`;
+      tag.append('Outdated', why);
+      wrap.append(tag);
+    }
+    wrap.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      this.activate(this.id);
+    });
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// SuggestionInsert shows a suggestion's new text after the text it replaces, underlined. The page itself never holds
+// it; the chip before it names who suggested it.
+class SuggestionInsert extends WidgetType {
+  constructor(readonly suggestion: Suggestion, readonly outdated: boolean, readonly active: boolean, readonly activate: Activate) {
+    super();
+  }
+  eq(other: SuggestionInsert) {
+    return other.suggestion.id === this.suggestion.id && other.suggestion.insert === this.suggestion.insert && other.outdated === this.outdated && other.active === this.active;
+  }
+  toDOM() {
+    const inserted = document.createElement('ins');
+    inserted.className = `live-suggest-insert${this.outdated ? ' is-outdated' : ''}${this.active ? ' is-active' : ''}`;
+    inserted.dataset.suggestion = this.suggestion.id;
+    inserted.textContent = this.suggestion.insert;
+    inserted.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      this.activate(this.suggestion.id);
+    });
+    return inserted;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// RemoteCaret is another participant's cursor: a thin caret with a small flag. Their name shows above it for a moment
+// after each move (a new widget restarts its fade), and while the pointer is on the flag.
+class RemoteCaret extends WidgetType {
+  constructor(readonly name: string, readonly colorClass: string, readonly moves: number) {
+    super();
+  }
+  eq(other: RemoteCaret) {
+    return other.name === this.name && other.colorClass === this.colorClass && other.moves === this.moves;
+  }
+  toDOM() {
+    const caret = document.createElement('span');
+    caret.className = `live-caret ${this.colorClass}`;
+    caret.setAttribute('aria-hidden', 'true');
+    const flag = document.createElement('span');
+    flag.className = 'live-caret-flag';
+    const name = document.createElement('span');
+    name.className = 'live-caret-name';
+    name.textContent = this.name;
+    caret.append(flag, name);
+    return caret;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// trackedDecorations draws the suggestions and the other participants' cursors, in the editor's positions.
+export function trackedDecorations(suggestions: ShownSuggestion[], cursors: ShownCursor[], activate: Activate) {
+  const ranges = [];
+  for (const { suggestion, from, to, outdated, active } of suggestions) {
+    const state = `${outdated ? ' is-outdated' : ''}${active ? ' is-active' : ''}`;
+    ranges.push(Decoration.widget({ widget: new SuggestionChip(suggestion.id, suggestion.author, outdated, active, activate), side: -1 }).range(from));
+    if (to > from) ranges.push(Decoration.mark({ class: `live-suggest-deleted${state}`, attributes: { 'data-suggestion': suggestion.id } }).range(from, to));
+    if (suggestion.insert) ranges.push(Decoration.widget({ widget: new SuggestionInsert(suggestion, outdated, active, activate), side: 1 }).range(to));
+  }
+  for (const cursor of cursors) {
+    const from = Math.min(cursor.anchor, cursor.head);
+    const to = Math.max(cursor.anchor, cursor.head);
+    if (to > from) ranges.push(Decoration.mark({ class: `live-remote-selection ${cursor.colorClass}` }).range(from, to));
+    ranges.push(Decoration.widget({ widget: new RemoteCaret(cursor.name, cursor.colorClass, cursor.moves), side: 2 }).range(cursor.head));
+  }
+  return ranges;
+}
+
+// fitCaretNames turns a name label that would run past the editor's right edge to the caret's left, so a cursor at the
+// end of a line never widens the page.
+export function fitCaretNames(view: EditorView) {
+  view.requestMeasure({
+    read: () => {
+      const right = view.contentDOM.getBoundingClientRect().right;
+      return Array.from(view.contentDOM.querySelectorAll<HTMLElement>('.live-caret'), (caret) => {
+        const name = caret.querySelector<HTMLElement>('.live-caret-name');
+        return { caret, flip: !!name && caret.getBoundingClientRect().left + name.offsetWidth > right };
+      });
+    },
+    write: (carets) => {
+      for (const { caret, flip } of carets) caret.classList.toggle('is-flipped', flip);
+    },
+  });
+}
+
+// SuggestionSpot is where a suggestion's text is, relative to a container's box: the top of its first line, the bottom
+// of its last line, and its left edge.
+export type SuggestionSpot = { top: number; bottom: number; left: number };
+
+export function suggestionSpot(view: EditorView, id: string, container: HTMLElement): SuggestionSpot | null {
+  const rects = Array.from(view.contentDOM.querySelectorAll(`[data-suggestion="${CSS.escape(id)}"]`), (node) => Array.from(node.getClientRects())).flat()
+    .filter((rect) => rect.width > 0 || rect.height > 0);
+  if (!rects.length) return null;
+  const box = container.getBoundingClientRect();
+  return { top: Math.min(...rects.map((rect) => rect.top)) - box.top, bottom: Math.max(...rects.map((rect) => rect.bottom)) - box.top, left: rects[0].left - box.left };
+}
