@@ -18,6 +18,7 @@ import { LiveSession } from './live/session';
 import { livePath, openLive, pageTitle } from './live/transport';
 import { LiveGate, LiveStatusWord, useLiveStatus } from './live/live-status';
 import { LiveAgents, LivePeopleStack, SuggestionBar, SuggestionPopover, useLivePeople } from './live/live-people';
+import { InstructField, ReplyField } from './live/delegate';
 
 // One notebook page, rendered from Markdown and edited in a Markdown editor, with its unsaved-text guard.
 
@@ -155,6 +156,19 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const liveStatus = useLiveStatus(liveSession);
   const livePeople = useLivePeople(liveSession);
   const editorBox = useRef<HTMLDivElement>(null);
+  // instructAt names the selection the field for an agent's instruction is under, once the selection has settled;
+  // dismissedAt is a selection whose field was dismissed. instructText is the instruction, kept across selections
+  // until it is sent.
+  const [{ at: instructAt, dismissed: dismissedAt }, setInstructState] = useState<{ at: string | null; dismissed: string | null }>({ at: null, dismissed: null });
+  // instructNow is the same state as it is now, for selection events that arrive before the page renders again.
+  const instructNow = useRef({ at: null as string | null, dismissed: null as string | null });
+  const setInstruct = (at: string | null, dismissed: string | null) => {
+    instructNow.current = { at, dismissed };
+    setInstructState({ at, dismissed });
+  };
+  const dismissInstruct = () => setInstruct(instructNow.current.at, instructNow.current.at);
+  const [instructText, setInstructText] = useState('');
+  const settle = useRef<{ timer?: number; pointer: boolean }>({ pointer: false });
   const csrfRef = useRef(csrf);
   csrfRef.current = csrf;
   // The preview renders the draft at a lower priority, so typing stays responsive on a long page.
@@ -284,6 +298,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
 
   // readSelection keeps the selected page text, with its line numbers in the saved page, for formatting and hand-off.
   function readSelection(view: EditorView) {
+    readInstructAt(view);
     if (handing) return;
     const { from, to } = view.state.selection.main;
     const selected = view.state.sliceDoc(from, to);
@@ -296,6 +311,76 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     const next = { text, file, title, hash: baseHash, start, end: start + text.split('\n').length - 1 };
     setSelection(current => sameHighlight(current, next) ? current : next);
   }
+
+  // selectionKey names the editor's selection while someone who can edit a live page has text selected.
+  function selectionKey(view: EditorView) {
+    const { from, to } = view.state.selection.main;
+    return from !== to && liveSession?.getStatus().canEdit && !view.state.readOnly ? `${from}-${to}` : null;
+  }
+
+  // readInstructAt shows the field for an agent's instruction under the selection once it settles: the pointer is up
+  // and the selection has stayed the same for a moment. It goes as soon as nothing is selected.
+  function readInstructAt(view: EditorView) {
+    window.clearTimeout(settle.current.timer);
+    const key = selectionKey(view);
+    const { at, dismissed } = instructNow.current;
+    if (!key) {
+      setInstruct(null, null);
+      return;
+    }
+    if (key === at) return;
+    // Someone else's change moves the selection while the instruction is being typed: the field stays with it.
+    if (document.activeElement?.closest('.live-instruct')) {
+      setInstruct(key, dismissed === at ? key : dismissed);
+      return;
+    }
+    setInstruct(null, dismissed);
+    settle.current.timer = window.setTimeout(() => {
+      if (!settle.current.pointer && selectionKey(view) === key) setInstruct(key, instructNow.current.dismissed);
+    }, 300);
+  }
+
+  // focusInstruct moves focus into the field for the selected text, showing it at once (Ctrl+Shift+Enter).
+  function focusInstruct(view: EditorView) {
+    const key = selectionKey(view);
+    if (!key) {
+      announce('Select some text first.');
+      return;
+    }
+    window.clearTimeout(settle.current.timer);
+    setInstruct(key, null);
+    requestAnimationFrame(() => document.getElementById('live-instruct')?.focus());
+  }
+
+  // A selection made with the pointer settles when the pointer is let go, wherever that is.
+  useEffect(() => {
+    const up = () => {
+      if (!settle.current.pointer) return;
+      settle.current.pointer = false;
+      if (pageEditor.current) readInstructAt(pageEditor.current);
+    };
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', up);
+    return () => {
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', up);
+    };
+  });
+
+  // Clicking anywhere outside the text and its field dismisses the field and leaves the selection as it was.
+  const instructShown = !!liveSession && !!instructAt && instructAt !== dismissedAt;
+  useEffect(() => {
+    if (!instructShown) return;
+    const away = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !editorBox.current?.contains(event.target)) {
+        const { at } = instructNow.current;
+        instructNow.current = { at, dismissed: at };
+        setInstructState({ at, dismissed: at });
+      }
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [instructShown]);
 
   // A new highlight is announced once. The reference only changes for a different selection, so repeated
   // selectionchange events with the same words do not announce again.
@@ -563,7 +648,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {handJob?.status === 'succeeded' && <NotebookReview key={handJob.id} name={name} jobID={handJob.id} csrf={csrf} level={2} threadID={handThread} onUpdate={() => setRevision(n => n + 1)} />}
       {notice && <p data-message="note" className="notebook-status">{notice}</p>}
       {liveSession && liveStatus && <LiveGate session={liveSession} status={liveStatus} />}
-      {livePeople && <LiveAgents people={livePeople} />}
+      {liveSession && livePeople && <LiveAgents session={liveSession} people={livePeople}
+        reply={(done) => <ReplyField session={liveSession} file={file} agents={setup.agents ?? []} done={done} />} />}
       {liveSession && livePeople && <SuggestionBar session={liveSession} people={livePeople} />}
       {offer !== null && (
         <section className="draft-offer" aria-label="Unsaved text from earlier">
@@ -580,7 +666,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {saveError && <p data-message="error" className="notebook-error">{saveError}</p>}
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
-        <div className="page-editor" ref={editorBox}>
+        <div className="page-editor" ref={editorBox} onPointerDownCapture={() => { settle.current.pointer = true; }}>
           <p id="page-text-hint" className="sr-only">Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus
             key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={liveBinding}
@@ -592,6 +678,11 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               // While the text is read-only, Ctrl/Cmd+S still must not open the browser's own Save page dialog.
               if (view.state.readOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
                 event.preventDefault();
+                return true;
+              }
+              if (liveSession && !view.state.readOnly && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key === 'Enter') {
+                event.preventDefault();
+                focusInstruct(view);
                 return true;
               }
               if (view.state.readOnly || event.isComposing || event.shiftKey || event.altKey) return false;
@@ -615,6 +706,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               }
               return false;
             }} />
+          {liveSession && instructShown && <InstructField session={liveSession} file={file} agents={setup.agents ?? []} at={instructAt!} text={instructText} onText={setInstructText}
+            onDismiss={dismissInstruct} onSent={dismissInstruct} container={editorBox} onNotReady={setup.refresh} />}
           {liveSession && livePeople && <SuggestionPopover session={liveSession} people={livePeople} container={editorBox} />}
           {!handing && !offer && (selection || formatting) && (
             <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
@@ -625,7 +718,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('numbered')}>Numbered list</button>
               <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('checklist')}>Checklist item</button>
               <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('link')}>Link</button>
-              {selection && <button type="button" onClick={startHighlightHandOff}>Hand this to an agent</button>}
+              {selection && !liveSession && <button type="button" onClick={startHighlightHandOff}>Hand this to an agent</button>}
             </div>
           )}
         </div>

@@ -6,7 +6,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
-import { expectPageValue, placePageCursor } from './page-editor.js';
+import { expectPageValue, placePageCursor, selectedPageText, selectPageText } from './page-editor.js';
 import { LiveMock } from './live-mock.js';
 
 // Live page editing against a mock live server (live-mock.ts): changes go out as steps, two tabs converge, held
@@ -541,4 +541,237 @@ test('someone who left while the connection was down is gone after it comes back
   await expect(status(page)).toHaveText('Saved');
   await expect(page.locator('.live-caret')).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Also on this page' })).toHaveCount(0);
+});
+
+// Telling an agent what to do: highlight text, type the instruction in the field under it, press Enter. The agent is
+// named with @ in the instruction; the work is followed in the agent area until its suggestions arrive.
+const field = (page: Page) => page.getByRole('combobox', { name: 'Tell an agent what to do with the selected text' });
+const atWork = (page: Page) => page.getByRole('list', { name: 'Agents at work' });
+const results = (page: Page) => page.getByRole('list', { name: 'Agent results' });
+const sessionAgents = [{ name: 'claude', label: 'Claude Code', ready: true }, { name: 'codex', label: 'Codex', ready: true }];
+
+// axeClean checks the page with axe in light and dark.
+async function axeClean(page: Page) {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    const found = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(found.violations.map((violation) => [violation.id, violation.nodes.map((node) => `${node.target.join(' ')}: ${node.failureSummary}`)])).toEqual([]);
+  }
+}
+
+// withAgents adds configured agents to the session, as a server with two agents answers it.
+async function withAgents(page: Page) {
+  for (const path of ['**/ui/session', '**/ui/login']) {
+    await page.route(path, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), agents: sessionAgents, execution_ready: true } });
+    });
+  }
+}
+
+// instruct selects words and sends an instruction about them from the field that settles under them.
+async function instruct(page: Page, editor: Locator, words: string, instruction: string) {
+  await selectPageText(editor, words);
+  await expect(field(page)).toBeVisible();
+  await field(page).fill(instruction);
+  await field(page).press('Enter');
+}
+
+test('highlighting text and telling an agent what to do sends suggestions work and follows it to its suggestions', async ({ page }) => {
+  await withAgents(page);
+  const mock = new LiveMock(planText);
+  mock.agentLabels = { codex: 'Codex' };
+  mock.edits = [{ find: 'Monday', insert: 'Tuesday' }];
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'Monday');
+  // The field settles under the selection without taking focus, and Tab from the text reaches it.
+  await expect(field(page)).toHaveAttribute('placeholder', 'Tell an agent what to do…');
+  await expect(editor).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(field(page)).toBeFocused();
+  // @ names the agent, picked from the configured agents, and shows it as a chip.
+  await page.keyboard.type('@co');
+  const list = page.getByRole('listbox', { name: 'Agents' });
+  await expect(list.getByRole('option')).toHaveText(['Codex']);
+  await page.keyboard.press('Enter');
+  await expect(list).toHaveCount(0);
+  await expect(page.locator('.live-instruct-chip')).toHaveText('To @Codex');
+  await expect(field(page)).toHaveValue('');
+  // Backspace at the start takes the agent off again; picking it once more puts it back.
+  await page.keyboard.press('Backspace');
+  await expect(page.locator('.live-instruct-chip')).toHaveCount(0);
+  await page.keyboard.type('@Co');
+  await page.keyboard.press('Tab');
+  await expect(field(page)).toHaveAccessibleDescription('To @Codex');
+  await page.keyboard.type('Move this to Tuesday.');
+  await page.keyboard.press('Enter');
+  await expect(field(page)).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  expect(mock.delegated).toHaveLength(1);
+  const [sent] = mock.delegated;
+  expect(sent.key).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+  expect(sent.csrf).toBeTruthy();
+  expect(sent.body).toEqual({ page: 'plan.md', target: { kind: 'selection', from: at('Monday'), to: at('Monday') + 'Monday'.length, rev: 0, quote: 'Monday' }, agent: 'codex', instruction: 'Move this to Tuesday.', result: 'suggestions' });
+  // The selection is left as it was.
+  expect(await selectedPageText(editor)).toBe('Monday');
+  const outcome = results(page).getByRole('button', { name: '1 suggestion', exact: true });
+  await expect(outcome).toBeVisible();
+  await expect(atWork(page)).toHaveCount(0);
+  await expect(suggestionBar(page)).toContainText('1 suggestion from Codex');
+  await outcome.click();
+  await expect(offer(page)).toHaveAccessibleName('Suggested by Codex (agent): replace “Monday” with “Tuesday”');
+  await expectPageValue(editor, planBody);
+});
+
+test('without @ the automatic agent takes the instruction; Ctrl+Shift+Enter moves into the field and Escape leaves the selection', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'Paint the hall.');
+  await page.keyboard.press('Control+Shift+Enter');
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type('Say which colour.');
+  await page.keyboard.press('Escape');
+  await expect(field(page)).toHaveCount(0);
+  await expect(editor).toBeFocused();
+  expect(await selectedPageText(editor)).toBe('Paint the hall.');
+  // Clicking away dismisses it too; a new selection brings it back with the draft.
+  await selectPageText(editor, 'hall');
+  await expect(field(page)).toHaveValue('Say which colour.');
+  await page.getByRole('heading', { name: 'Renovation plan', level: 1 }).click();
+  await expect(field(page)).toHaveCount(0);
+  await placePageCursor(editor, 0);
+  await selectPageText(editor, 'hall');
+  await field(page).press('Enter');
+  expect(mock.delegated.map((request) => [request.body.agent, request.body.instruction, request.body.target])).toEqual([['automatic', 'Say which colour.', { kind: 'selection', from: at('hall'), to: at('hall') + 4, rev: 0, quote: 'hall' }]]);
+  await expect(results(page)).toContainText('Automatic agent');
+});
+
+test('the field refuses an empty or over-long instruction and says plainly why the server refused one', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'Monday');
+  await field(page).press('Enter');
+  await expect(page.locator('.live-instruct')).toContainText('Say what the agent should do.');
+  await field(page).fill('x'.repeat(4097));
+  await expect(page.locator('.live-instruct')).toContainText('4,097 / 4,096 bytes');
+  await expect(page.getByRole('button', { name: 'Send to the agent' })).toBeDisabled();
+  await field(page).fill('Move this to Tuesday.');
+  await expect(page.locator('.live-instruct')).not.toContainText('bytes');
+  mock.executionReady = false;
+  await field(page).press('Enter');
+  await expect(page.locator('.live-instruct')).toContainText("Agents can't start yet. Finish AI model setup, then try again.");
+  // Someone changes the selected words before the request is sent.
+  mock.executionReady = true;
+  mock.remote([at('Monday') + 3, [0, 'X'], planText.length - at('Monday') - 3]);
+  await expectPageValue(editor, 'Buy tiles on MonXday.\nPaint the hall.');
+  await expect(field(page)).toBeFocused();
+  // The selection follows the change, so the request carries the text as it is now. A change that arrives at the
+  // server after the request was sent still refuses it.
+  await page.route('**/delegations', (route) => route.fulfill({ status: 409, json: { error: { code: 'target_changed', message: 'The target changed.' } } }), { times: 1 });
+  await field(page).press('Enter');
+  await expect(page.locator('.live-instruct')).toContainText('The text changed; select it again.');
+  await expect(atWork(page)).toHaveCount(0);
+  // A request whose answer is lost on the network is sent again with the same key, and starts the work once.
+  await page.keyboard.press('Escape');
+  mock.run = 'hold';
+  mock.failDelegations = 1;
+  await instruct(page, editor, 'tiles', 'Say which tiles.');
+  await expect(atWork(page)).toContainText('Automatic agent');
+  const retried = mock.delegated.slice(-2);
+  expect(retried[1].key).toBe(retried[0].key);
+  expect(retried[1].body).toEqual(retried[0].body);
+  expect(mock.delegationOf('d-1')?.instruction).toBe('Say which tiles.');
+});
+
+test('the person who asked can cancel an agent\'s work, and a cancel after it ended is quiet', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.run = 'hold';
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'hall');
+  await field(page).fill('Say which colour.');
+  await axeClean(page);
+  await field(page).press('Enter');
+  await expect(atWork(page)).toContainText('Making the change');
+  await axeClean(page);
+  await atWork(page).getByRole('button', { name: "Cancel Automatic agent's work" }).click();
+  await expect(atWork(page)).toHaveCount(0);
+  await expect(results(page)).toContainText('Cancelled');
+  expect(mock.cancels).toEqual(['d-1']);
+  await results(page).getByRole('button', { name: "Dismiss Automatic agent's result" }).click();
+  await expect(results(page)).toHaveCount(0);
+  // A second request ends while its Cancel is on its way: the server answers delegation_finished, and the page shows
+  // the outcome without an error.
+  await instruct(page, editor, 'tiles', 'Say which tiles.');
+  await expect(atWork(page)).toContainText('Making the change');
+  await page.route('**/delegations/d-2/cancel', async (route) => {
+    mock.finish('d-2', []);
+    await route.fulfill({ status: 409, json: { error: { code: 'delegation_finished', message: 'This delegation has already ended.' } } });
+  });
+  await atWork(page).getByRole('button', { name: "Cancel Automatic agent's work" }).click();
+  await expect(results(page)).toContainText('No changes: the agent left the page as it was.');
+  await expect(page.locator('.live-agent-area [data-message="error"]')).toHaveCount(0);
+});
+
+test('a reply note on a finished delegation goes back to the same agent about the same text', async ({ page }) => {
+  await withAgents(page);
+  const mock = new LiveMock(planText);
+  mock.agentLabels = { codex: 'Codex' };
+  mock.edits = [{ find: 'Monday', insert: 'Tuesday' }];
+  const editor = await openPlan(page, mock);
+  await instruct(page, editor, 'Monday', '@codex Move this to Tuesday.');
+  await expect(results(page).getByRole('button', { name: '1 suggestion', exact: true })).toBeVisible();
+  expect(mock.delegated[0].body.agent).toBe('codex');
+  expect(mock.delegated[0].body.instruction).toBe('Move this to Tuesday.');
+  const reply = results(page).getByRole('combobox', { name: 'Reply to Codex' });
+  await expect(reply).toHaveAttribute('placeholder', 'Reply with a note…');
+  await expect(results(page).locator('.live-instruct-chip')).toHaveText('To @Codex');
+  await reply.fill('Wednesday, not Tuesday.');
+  await reply.press('Enter');
+  await expect.poll(() => mock.delegated.length).toBe(2);
+  expect(mock.delegated[1].body).toEqual({ ...mock.delegated[0].body, instruction: 'Wednesday, not Tuesday.', parent_id: 'd-1' });
+  expect(mock.delegated[1].key).not.toBe(mock.delegated[0].key);
+  await expect(suggestionBar(page)).toContainText('2 suggestions from Codex');
+});
+
+test('a person who can only read is not offered the field, Cancel or a reply', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.canEdit = false;
+  mock.delegate('working', 'Reading the page');
+  const editor = await openPlan(page, mock);
+  await expect(atWork(page)).toContainText('Reading the page');
+  await selectPageText(editor, 'Monday');
+  await page.keyboard.press('Control+Shift+Enter');
+  await page.waitForTimeout(400);
+  await expect(field(page)).toHaveCount(0);
+  await expect(atWork(page).getByRole('button')).toHaveCount(0);
+  mock.delegate('done');
+  await expect(results(page)).toBeVisible();
+  await expect(results(page).getByRole('combobox')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Hand this to an agent' })).toHaveCount(0);
+  expect(mock.delegated).toEqual([]);
+});
+
+test('on a phone the field docks at the bottom; it, an agent at work and its outcome pass axe in light and dark', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = new LiveMock(planText);
+  mock.run = 'hold';
+  const editor = await openPlan(page, mock);
+  await selectPageText(editor, 'Monday');
+  await expect(page.locator('.live-instruct')).toHaveClass(/is-dock/);
+  const dock = (await page.locator('.live-instruct').boundingBox())!;
+  expect(dock.x).toBe(0);
+  expect(dock.width).toBe(390);
+  expect(Math.round(dock.y + dock.height)).toBe(844);
+  await field(page).fill('Move this to Tuesday.');
+  await expectNoHorizontalScroll(page);
+  await axeClean(page);
+  await field(page).press('Enter');
+  await expect(field(page)).toHaveCount(0);
+  await expect(atWork(page)).toContainText('Making the change');
+  await expectNoHorizontalScroll(page);
+  await axeClean(page);
+  mock.finish('d-1', [{ find: 'Monday', insert: 'Tuesday' }]);
+  await expect(results(page).getByRole('button', { name: '1 suggestion', exact: true })).toBeVisible();
+  await expectNoHorizontalScroll(page);
+  await axeClean(page);
 });
