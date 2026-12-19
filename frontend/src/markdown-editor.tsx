@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { Annotation, Compartment, EditorState, Prec, RangeSetBuilder, type Range } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Annotation, Compartment, EditorState, Prec, RangeSetBuilder, Transaction, type Range } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { parser as markdownParser, Strikethrough, TaskList } from '@lezer/markdown';
@@ -43,17 +43,78 @@ function activeLines(view: EditorView) {
   return lines;
 }
 
-// livePreview styles headings, quotes, code and task lines, and hides Markdown marks off the active lines. It only adds
-// decorations, so the text itself never changes.
+// ListBullet shows a list item's mark off the cursor line: a bullet for "-", "*" and "+", the number for a numbered list.
+class ListBullet extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(other: ListBullet) {
+    return other.text === this.text;
+  }
+  toDOM() {
+    const mark = document.createElement('span');
+    mark.className = 'cm-md-bullet';
+    mark.textContent = this.text;
+    return mark;
+  }
+}
+
+// toggleTask flips the task box on the line at pos between "[ ]" and "[x]" as one undoable edit.
+function toggleTask(view: EditorView, pos: number) {
+  const line = view.state.doc.lineAt(pos);
+  const found = /\[([ xX])\]/.exec(line.text.slice(pos - line.from));
+  if (!found || view.state.readOnly) return;
+  const at = pos + found.index + 1;
+  view.dispatch({ changes: { from: at, to: at + 1, insert: found[1] === ' ' ? 'x' : ' ' }, userEvent: 'input.toggle' });
+}
+
+// TaskBox is a task line's checkbox off the cursor line. Its name is the task's text.
+class TaskBox extends WidgetType {
+  constructor(readonly done: boolean, readonly label: string, readonly readOnly: boolean) {
+    super();
+  }
+  eq(other: TaskBox) {
+    return other.done === this.done && other.label === this.label && other.readOnly === this.readOnly;
+  }
+  toDOM(view: EditorView) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'cm-md-task-box';
+    box.addEventListener('change', () => toggleTask(view, view.posAtDOM(box)));
+    this.updateDOM(box);
+    return box;
+  }
+  // The same checkbox is kept when the task changes, so it keeps keyboard focus after a toggle.
+  updateDOM(dom: HTMLElement) {
+    const box = dom as HTMLInputElement;
+    box.checked = this.done;
+    box.disabled = this.readOnly;
+    box.setAttribute('aria-label', this.label);
+    return true;
+  }
+}
+
+// livePreview styles headings, quotes, code, lists and task lines, and hides Markdown marks off the active lines. It
+// only adds decorations, so the text itself never changes.
 function preview(view: EditorView): DecorationSet {
   const { doc } = view.state;
   const active = activeLines(view);
+  const isActive = (pos: number) => active.has(doc.lineAt(pos).number);
   const ranges: Range<Decoration>[] = [];
+  const fences: { from: number; to: number }[] = [];
   const lineClass = (from: number, to: number, name: string) => {
     for (let line = doc.lineAt(from).number; line <= doc.lineAt(to).number; line++) {
       ranges.push(Decoration.line({ class: name }).range(doc.line(line).from));
     }
   };
+  // markStart is where a list mark's indent begins on its line, so the indent hides with the mark.
+  const markStart = (pos: number) => {
+    const line = doc.lineAt(pos);
+    let start = pos;
+    while (start > line.from && doc.sliceString(start - 1, start) === ' ') start--;
+    return start;
+  };
+  const afterSpace = (pos: number) => (doc.sliceString(pos, pos + 1) === ' ' ? pos + 1 : pos);
   for (const { from, to } of view.visibleRanges) {
     syntaxTree(view.state).iterate({
       from, to,
@@ -61,14 +122,45 @@ function preview(view: EditorView): DecorationSet {
         const name = node.name;
         if (headingLines[name]) lineClass(node.from, node.from, headingLines[name]);
         else if (name === 'Blockquote') lineClass(node.from, node.to, 'cm-md-quote');
-        else if (name === 'FencedCode') lineClass(node.from, node.to, 'cm-md-fence');
-        else if (name === 'InlineCode') ranges.push(Decoration.mark({ class: 'cm-md-code' }).range(node.from, node.to));
-        else if (name === 'ListMark') ranges.push(Decoration.mark({ class: 'cm-md-list-mark' }).range(node.from, node.to));
-        else if (name === 'TaskMarker') {
+        else if (name === 'FencedCode') {
+          fences.push({ from: node.from, to: node.to });
+          lineClass(node.from, node.to, 'cm-md-fence');
+          // Off the cursor line the fence lines hold only hidden marks, so they shrink to the block's padding.
+          const first = doc.lineAt(node.from);
+          const last = doc.lineAt(node.to);
+          if (!isActive(first.from)) ranges.push(Decoration.line({ class: 'cm-md-fence-edge' }).range(first.from));
+          if (last.number !== first.number && /^\s*(`{3,}|~{3,})\s*$/.test(last.text) && !isActive(last.from)) {
+            ranges.push(Decoration.line({ class: 'cm-md-fence-edge' }).range(last.from));
+          }
+        } else if (name === 'InlineCode') ranges.push(Decoration.mark({ class: 'cm-md-code' }).range(node.from, node.to));
+        else if (name === 'ListMark') {
+          let depth = 0;
+          for (let parent = node.node.parent; parent; parent = parent.parent) {
+            if (parent.name === 'BulletList' || parent.name === 'OrderedList') depth++;
+          }
+          const task = node.node.nextSibling?.name === 'Task' ? node.node.nextSibling.getChild('TaskMarker') : null;
+          // A hanging indent keeps wrapped lines under the text, not under the bullet; nested lists indent by level.
+          lineClass(node.from, node.from, `cm-md-li cm-md-li-${Math.min(depth, 6)}`);
+          const prefix = { from: markStart(node.from), to: afterSpace(task ? task.to : node.to) };
+          if (isActive(node.from)) {
+            ranges.push(Decoration.mark({ class: 'cm-md-list-prefix' }).range(prefix.from, prefix.to));
+            ranges.push(Decoration.mark({ class: 'cm-md-list-mark' }).range(node.from, node.to));
+          } else {
+            const mark = doc.sliceString(node.from, node.to);
+            const widget = task
+              ? new TaskBox(/x/i.test(doc.sliceString(task.from, task.to)), doc.sliceString(afterSpace(task.to), doc.lineAt(task.to).to).trim() || 'Task', view.state.readOnly)
+              : new ListBullet(/^[-*+]$/.test(mark) ? '\u2022' : mark);
+            ranges.push(Decoration.replace({ widget }).range(prefix.from, prefix.to));
+          }
+        } else if (name === 'TaskMarker') {
           ranges.push(Decoration.mark({ class: 'cm-md-task-mark' }).range(node.from, node.to));
-          if (/x/i.test(doc.sliceString(node.from, node.to))) lineClass(node.from, node.from, 'cm-md-task-done');
+          const text = afterSpace(node.to);
+          const end = doc.lineAt(node.to).to;
+          if (/x/i.test(doc.sliceString(node.from, node.to)) && text < end) {
+            ranges.push(Decoration.mark({ class: 'cm-md-task-done' }).range(text, end));
+          }
         }
-        if (!hiddenMarks.has(name) || node.from === node.to || active.has(doc.lineAt(node.from).number)) return;
+        if (!hiddenMarks.has(name) || node.from === node.to || isActive(node.from)) return;
         // A link's URL is hidden only inside a [text](url) link, not when it stands alone as an autolink.
         if (name === 'URL' && node.node.parent?.name !== 'Link') return;
         let end = node.to;
@@ -77,13 +169,21 @@ function preview(view: EditorView): DecorationSet {
         ranges.push(hide.range(node.from, end));
       },
     });
+    // Blank lines between blocks shrink to one gap, the same between paragraphs, quotes, lists and code.
+    for (let pos = from; pos <= to;) {
+      const line = doc.lineAt(pos);
+      if (!line.text.trim() && !active.has(line.number) && !fences.some((fence) => line.from > fence.from && line.from < fence.to)) {
+        ranges.push(Decoration.line({ class: 'cm-md-gap' }).range(line.from));
+      }
+      pos = line.to + 1;
+    }
   }
   ranges.sort((a, b) => a.from - b.from || a.value.startSide - b.value.startSide);
   const builder = new RangeSetBuilder<Decoration>();
   let lastEnd = -1;
   for (const range of ranges) {
-    // Replaced ranges never overlap, so a mark inside a hidden mark is dropped.
-    if (range.value === hide) {
+    // Replaced ranges never overlap, so a later replaced range inside an earlier one is dropped.
+    if (range.value.point && range.from < range.to) {
       if (range.from < lastEnd) continue;
       lastEnd = range.to;
     }
@@ -99,7 +199,7 @@ const livePreview = ViewPlugin.fromClass(class {
   }
   update(update: ViewUpdate) {
     if (update.docChanged || update.selectionSet || update.viewportChanged || update.focusChanged
-      || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = preview(update.view);
+      || update.startState.readOnly !== update.state.readOnly || syntaxTree(update.startState) !== syntaxTree(update.state)) this.decorations = preview(update.view);
   }
 }, { decorations: (plugin) => plugin.decorations });
 
@@ -148,6 +248,8 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
             keydown: (event, view) => callbacks.current.onKeyDown?.(event, view) ?? false,
           })),
           history(),
+          // The cursor is drawn by the editor so it can use the accent ink at 2 px; its style is in style.css.
+          drawSelection(),
           keymap.of([...defaultKeymap, ...historyKeymap]),
           EditorView.lineWrapping,
           markdownLanguage,
@@ -200,7 +302,8 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
     while (end < current.length - start && end < value.length - start && current[current.length - 1 - end] === value[value.length - 1 - end]) end++;
     editor.dispatch({
       changes: { from: start, to: current.length - end, insert: value.slice(start, value.length - end) },
-      annotations: external.of(true),
+      // A change from outside, such as a restored draft or a review update, is not typing, so Ctrl+Z never reverts it.
+      annotations: [external.of(true), Transaction.addToHistory.of(false)],
     });
   }, [value]);
 

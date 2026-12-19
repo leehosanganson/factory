@@ -9,7 +9,8 @@ import { expectPageValue, pageValue, placePageCursor } from './page-editor.js';
 
 // The notebook page editor: Markdown kept as plain text, styled as it is typed, against mocked folder routes.
 const title = '# Renovation plan\n\n';
-const body = '## Kitchen\n\nThe **cabinets** need _paint_ and `oil`.\n\n> Ask the landlord first.\n\n- Buy tiles\n- [x] Hire a plumber\n\n```\nmeasure twice\n```\n';
+const long = 'Call the tiler about the grout colours, the delivery date, the price of the border tiles, the skirting boards and whether the old floor has to come up before the new tiles go down';
+const body = '## Kitchen\n\nThe **cabinets** need _paint_ and `oil`.\n\n> Ask the landlord first.\n\n- Buy tiles\n  - grey grout\n- [x] Hire a plumber\n- [ ] Sand the floor\n\n1. ' + long + '\n\n### Hallway\n\n```\nmeasure twice\n```\n';
 const pageText = title + body;
 const created = '2026-12-10T09:00:00Z';
 const sha = (content: string) => createHash('sha256').update(content).digest('hex');
@@ -147,6 +148,158 @@ test('Z typed in the editor types z and does not undo, and Ctrl+Z undoes typing'
   await expectPageValue(editor, body + 'zip');
 });
 
+test('task lines show a checkbox that toggles the Markdown as one undoable edit', async ({ page }) => {
+  const { editor } = await openPage(page);
+  await placePageCursor(editor, body.indexOf('Kitchen'));
+  const done = editor.getByRole('checkbox', { name: 'Hire a plumber', exact: true });
+  const open = editor.getByRole('checkbox', { name: 'Sand the floor', exact: true });
+  await expect(done).toBeChecked();
+  await expect(open).not.toBeChecked();
+  // Off the cursor line the marks give way to the checkbox, and only a done task's text is struck through.
+  await expect(line(page, 'plumber')).toHaveText('Hire a plumber');
+  const struck = line(page, 'plumber').getByText('Hire a plumber', { exact: true });
+  expect(await struck.evaluate((node) => getComputedStyle(node).textDecorationLine)).toBe('line-through');
+  expect(await line(page, 'Sand').evaluate((node) => getComputedStyle(node).textDecorationLine)).toBe('none');
+  const box = await done.boundingBox();
+  expect(box?.width).toBeGreaterThanOrEqual(24);
+  expect(box?.height).toBeGreaterThanOrEqual(24);
+  await open.click();
+  await expectPageValue(editor, body.replace('- [ ] Sand', '- [x] Sand'));
+  await expect(open).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+  // The editor's own undo reverts the toggle in one step.
+  await placePageCursor(editor, body.indexOf('Kitchen'));
+  await page.keyboard.press('Control+z');
+  await expectPageValue(editor, body);
+  // On the cursor line the raw marks show, muted and not struck through.
+  await placePageCursor(editor, body.indexOf('plumber'));
+  await expect(line(page, 'plumber')).toHaveText('- [x] Hire a plumber');
+  const marks = line(page, 'plumber').locator('.cm-md-task-mark');
+  await expect(marks).toHaveText('[x]');
+  expect(await marks.evaluate((node) => getComputedStyle(node).textDecorationLine)).toBe('none');
+  expect(await marks.evaluate((node) => getComputedStyle(node).color)).not.toBe(await line(page, 'plumber').evaluate((node) => getComputedStyle(node).color));
+});
+
+test('lists show bullets and numbers with a hanging indent, and nested lists indent by level', async ({ page }) => {
+  const { editor } = await openPage(page);
+  await placePageCursor(editor, body.indexOf('Kitchen'));
+  await expect(line(page, 'Buy tiles')).toHaveText('•Buy tiles');
+  await expect(line(page, 'grey grout')).toHaveText('•grey grout');
+  await expect(line(page, 'tiler')).toHaveText('1.' + long);
+  // textStart is where the words of a line begin, after its bullet; wrapped lines start there too.
+  const textStarts = (words: string) => line(page, words).evaluate((node) => {
+    const text = [...node.childNodes].filter((child) => child.nodeType === Node.TEXT_NODE).at(-1)!;
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    return [...range.getClientRects()].map((rect) => Math.round(rect.left));
+  });
+  const top = await textStarts('Buy tiles');
+  const nested = await textStarts('grey grout');
+  expect(nested[0] - top[0]).toBeGreaterThanOrEqual(20);
+  const wrapped = await textStarts('tiler');
+  expect(wrapped.length).toBeGreaterThan(1);
+  expect(new Set(wrapped).size).toBe(1);
+  expect(wrapped[0]).toBe(top[0]);
+  // On the cursor line the Markdown marks show as typed, and the text is never changed.
+  await placePageCursor(editor, body.indexOf('grey'));
+  await expect(line(page, 'grey grout')).toHaveText('  - grey grout');
+  expect(await pageValue(editor)).toBe(body);
+});
+
+test('the cursor is a 2 px accent line and the page shows when the editor has focus', async ({ page }) => {
+  const { editor } = await openPage(page);
+  await placePageCursor(editor, body.indexOf('Kitchen'));
+  const accent = await page.evaluate(() => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--accent)';
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  const cursor = page.locator('.markdown-editor .cm-cursor-primary');
+  await expect(cursor).toHaveCSS('border-left-width', '2px');
+  await expect(cursor).toHaveCSS('border-left-color', accent);
+  const rule = page.locator('.writing-page .page-tools');
+  await expect(rule).toHaveCSS('border-bottom-color', accent);
+  expect(await rule.evaluate((node) => getComputedStyle(node).boxShadow)).toContain(accent);
+  await page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 }).click();
+  await expect(rule).not.toHaveCSS('border-bottom-color', accent);
+  await expect(cursor).toBeHidden();
+});
+
+test('blocks share one gap and headings step down in size', async ({ page }) => {
+  const { editor } = await openPage(page);
+  await placePageCursor(editor, body.indexOf('Kitchen'));
+  const gaps = await page.locator('#page-text .cm-md-gap').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+  expect(gaps.length).toBeGreaterThanOrEqual(5);
+  for (const gap of gaps) expect(gap).toBeCloseTo(11.25, 0);
+  // Off the cursor line the fence lines shrink to the code block's padding.
+  const edges = await page.locator('#page-text .cm-md-fence-edge').evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+  expect(edges).toEqual([8, 8]);
+  const heading = (name: string) => page.locator(`#page-text .${name}`).evaluate((node) => {
+    const style = getComputedStyle(node);
+    return { size: style.fontSize, weight: style.fontWeight, above: parseFloat(style.paddingTop), below: parseFloat(style.paddingBottom) };
+  });
+  const h2 = await heading('cm-md-h2');
+  const h3 = await heading('cm-md-h3');
+  expect([h2.size, h2.weight, h3.size, h3.weight]).toEqual(['21px', '600', '17px', '600']);
+  expect(h2.above).toBeGreaterThan(h2.below);
+  expect(h3.above).toBeGreaterThan(h3.below);
+  // A fence line with the cursor shows its marks at full height.
+  await placePageCursor(editor, body.indexOf('```'));
+  await expect(page.locator('#page-text .cm-md-fence-edge')).toHaveCount(1);
+  await expect(line(page, '```').first()).toHaveText('```');
+});
+
+test('a restored draft is not undone by Ctrl+Z', async ({ page }) => {
+  const { editor } = await openPage(page);
+  await placePageCursor(editor);
+  await page.keyboard.type('Half a thought');
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Leave this page?', exact: true }).getByRole('button', { name: 'Leave', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  await page.getByRole('region', { name: 'Unsaved text from earlier' }).getByRole('button', { name: 'Restore it', exact: true }).click();
+  await expectPageValue(editor, body + 'Half a thought');
+  await placePageCursor(editor);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expectPageValue(editor, body + 'Half a thought');
+});
+
+test('while the text is read-only, typing does nothing and Ctrl+S does not save', async ({ page }) => {
+  const { editor, saves } = await openPage(page);
+  await placePageCursor(editor);
+  await page.keyboard.type('Kept for later.');
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Leave this page?', exact: true }).getByRole('button', { name: 'Leave', exact: true }).click();
+  await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toBeVisible();
+  await expect(editor).toHaveAttribute('aria-readonly', 'true');
+  await expect(editor.getByRole('checkbox', { name: 'Hire a plumber', exact: true })).toBeDisabled();
+  await placePageCursor(editor);
+  await page.keyboard.type('more');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toBeVisible();
+  expect(await pageValue(editor)).toBe(body);
+  expect(saves).toEqual([]);
+});
+
+test('pasted Markdown goes in as text and is saved', async ({ page }) => {
+  const { editor, saves } = await openPage(page);
+  await placePageCursor(editor);
+  const pasted = '## Garden\n\n- **beans**\n- [ ] peas\n';
+  await editor.evaluate((node, text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    node.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, pasted);
+  await expectPageValue(editor, body + pasted);
+  await page.keyboard.press('Control+s');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+  expect(saves.map((save) => save.content)).toEqual([pageText + pasted]);
+});
+
 test('the editor has no axe violations', async ({ page }) => {
   await openPage(page);
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
@@ -166,5 +319,18 @@ test.describe('on a phone', () => {
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390);
     const smallest = await page.evaluate(() => Math.min(...Array.from(document.querySelectorAll('#page-text, #page-text *'), (node) => parseFloat(getComputedStyle(node).fontSize))));
     expect(smallest).toBeGreaterThanOrEqual(14);
+  });
+
+  test('a task checkbox takes taps across 44 px', async ({ page }) => {
+    const { editor } = await openPage(page);
+    await placePageCursor(editor, body.indexOf('Kitchen'));
+    const box = editor.getByRole('checkbox', { name: 'Sand the floor', exact: true });
+    const area = (await box.boundingBox())!;
+    const [x, y] = [area.x + area.width / 2, area.y + area.height / 2];
+    const hits = await page.evaluate(([cx, cy]) => [[0, -21], [0, 21], [21, 0], [-21, 0]].map(([dx, dy]) => {
+      const hit = document.elementFromPoint(cx + dx, cy + dy);
+      return hit?.getAttribute('aria-label') ?? hit?.className ?? '';
+    }), [x, y]);
+    expect(hits).toEqual(Array(4).fill('Sand the floor'));
   });
 });
