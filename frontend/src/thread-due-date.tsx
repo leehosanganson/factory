@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './icons';
 import type { FormEvent } from 'react';
-import { announce } from './announcer';
+import { runAction } from './actions';
 
 // DueFields is the due date a request carries. An unset date is omitted, so it reads as undefined.
 export type DueFields = { due_date?: string };
@@ -64,6 +64,25 @@ export function DueSummary({ due, done }: { due?: string; done: boolean }) {
   return <>{dueDayWords(due)}{words?.overdue && <strong className="ticket-due is-overdue"> · Overdue</strong>}</>;
 }
 
+// writeDueDate saves a request's due date ('' clears it) and shows the saved date. A refusal throws with the reason to show.
+async function writeDueDate(threadID: string, due: string, csrf: string, changed: (fields: DueFields) => void) {
+  let response: Response;
+  try {
+    response = await fetch(`/ui/api/v1/threads/${encodeURIComponent(threadID)}/due-date`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: JSON.stringify({ due_date: due || null }),
+    });
+  } catch {
+    throw new Error('The due date was not saved. Check your connection, then try again.');
+  }
+  if (!response.ok) throw new Error('The due date was not saved. Try again.');
+  const saved = await response.json() as DueFields;
+  changed({ due_date: saved.due_date });
+}
+
 // ThreadDueDateControl sets or clears a request's due date. Only its submitter, the owner or an operator may change it; everyone else sees the date read-only.
 // showLabel false leaves out the "Due date:" line, for a page that already shows it in a summary line.
 export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, changed, showLabel = true }: {
@@ -78,37 +97,28 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
   const current = due ?? '';
   const [choice, setChoice] = useState(current);
   const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState('');
+  // saved hides the reason to turn Save on just after a save, until the choice changes.
+  const [saved, setSaved] = useState(false);
   const unchanged = choice === current;
-  // The reason to turn Save on is hidden while a status such as "Due date saved." shows, until the choice changes.
-  const showReason = unchanged && !pending && !notice;
+  const showReason = unchanged && !pending && !saved;
   useEffect(() => { setChoice(current); }, [current]);
-  useEffect(() => { setNotice(''); }, [threadID]);
+  useEffect(() => { setSaved(false); }, [threadID]);
   if (!canChange) {
     return due && showLabel ? <p className="thread-due">Due date: <DueSummary due={due} done={done} /></p> : null;
   }
   async function send(next: string) {
     setPending(true);
-    setNotice('');
-    try {
-      const response = await fetch(`/ui/api/v1/threads/${encodeURIComponent(threadID)}/due-date`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
-        credentials: 'same-origin',
-        cache: 'no-store',
-        body: JSON.stringify({ due_date: next || null }),
-      });
-      if (!response.ok) throw new Error(String(response.status));
-      const saved = await response.json() as DueFields;
-      changed({ due_date: saved.due_date });
-      setNotice(next ? 'Due date saved.' : 'Due date cleared.');
-      announce(next ? 'Due date saved.' : 'Due date cleared.');
-    } catch {
-      setNotice('The due date was not saved. Try again.');
-      announce('The due date was not saved. Try again.', 'assertive');
-    } finally {
-      setPending(false);
-    }
+    setSaved(false);
+    const previous = current;
+    const outcome = await runAction({
+      label: next ? 'Due date saved.' : 'Due date cleared.',
+      run: () => writeDueDate(threadID, next, csrf, changed),
+      // Undo writes the previous date back, even after the sheet has closed.
+      undo: () => writeDueDate(threadID, previous, csrf, changed),
+      target: `thread:${threadID}`,
+    });
+    setPending(false);
+    if (outcome.ok) setSaved(true);
   }
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -119,13 +129,12 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
    <form className="thread-owner thread-owner-form thread-due" onSubmit={save}>
       {showLabel && <p>Due date: <DueSummary due={due} done={done} /></p>}
       <label htmlFor="thread-due-input">Due date</label>
-      <input id="thread-due-input" type="date" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setNotice(''); }} />
+      <input id="thread-due-input" type="date" value={choice} disabled={pending} onChange={(event) => { setChoice(event.currentTarget.value); setSaved(false); }} />
       <div className="thread-owner-actions">
         <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={showReason ? 'thread-due-save-reason' : undefined}><Icon name="save" />{pending ? 'Saving…' : 'Save due date'}</button>
         {current && <button type="button" className="secondary" disabled={pending} onClick={() => void send('')}>Clear due date</button>}
         {showReason && <span className="muted disabled-reason" id="thread-due-save-reason">Pick a different date to turn on Save.</span>}
       </div>
-      {notice && <p className="muted" data-message="note">{notice}</p>}
     </form>
   );
 }

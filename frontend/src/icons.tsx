@@ -27,6 +27,7 @@ const icons = {
   edit: 'M4 16L17 3l4 4L8 20l-5 1z M14 6l4 4',
   trash: 'M3 6h18 M9 6V3h6v3 M5 6l1 15h12l1-15 M10 10v7 M14 10v7',
   copy: 'M9 9h12v12H9z M15 6V3H3v12h3',
+  undo: 'M9 14L4 9l5-5 M4 9h11a5 5 0 0 1 0 10h-4',
   history: 'M3 10a9 9 0 1 1 2 8 M3 4v6h6 M12 7v5l4 2',
   back: 'M21 12H3l7-7 M3 12l7 7',
   previous: 'M15 5l-7 7 7 7',
