@@ -13,10 +13,11 @@ import { NotebookReview, isNotebookRepository, notebookChecksSkippedLimitation, 
 import { RepositoryField, repositoryLabel } from './repository-field';
 import { Markdown } from './markdown';
 import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
-import { saveFollowup } from './draft-storage';
+import { loadAnswer, saveAnswer, saveFollowup } from './draft-storage';
 import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
+import { confirmLayer, MenuButton } from './layer';
 
 // A Job the server marks interrupted is still recorded as running, but a restart cut it off and Factory does not run it again by itself.
 const interruptedWords = 'Factory lost track of this while it was running, for example after a restart, so it did not finish.';
@@ -594,12 +595,17 @@ function WebsiteSteps() {
   );
 }
 // AnswerBox shows the question the agent asked and sends the answer as a normal follow-up. The box clears only after the follow-up is accepted.
-function AnswerBox({ agent, question, busy, send }: { agent: string; question: string; busy: boolean; send: (text: string) => Promise<boolean> }) {
-  const [text, setText] = useState('');
+function AnswerBox({ threadID, agent, question, busy, send }: { threadID: string; agent: string; question: string; busy: boolean; send: (text: string) => Promise<boolean> }) {
+  const [text, setText] = useState(() => loadAnswer(threadID));
+  // kept shows when the box opened with an answer typed earlier, for example before the review was closed.
+  const [kept] = useState(() => loadAnswer(threadID).trim() !== '');
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const answer = text.trim();
-    if (answer && (await send(answer))) setText('');
+    if (answer && (await send(answer))) {
+      setText('');
+      saveAnswer(threadID, '');
+    }
   }
   return (
     <section className="answer-request" aria-labelledby="answer-request-title">
@@ -609,13 +615,18 @@ function AnswerBox({ agent, question, busy, send }: { agent: string; question: s
         <label className="visually-hidden" htmlFor="answer-request-text">Your answer</label>
         <textarea
           id="answer-request-text"
+          data-kept
           placeholder="Write an answer to send it."
           rows={3}
           maxLength={262144}
           required
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+            saveAnswer(threadID, event.target.value);
+          }}
         />
+        {kept && text.trim() !== '' && <p className="draft-kept" role="note"><Icon name="save" />Draft kept</p>}
         <button type="submit" disabled={busy || !text.trim()}>
           <Icon name="reply" />Answer
         </button>
@@ -865,6 +876,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           {job.awaiting_answer && pendingAnswer && session.role === 'submitter' && (
             <AnswerBox
               key={'answer-' + job.id}
+              threadID={thread.id}
               agent={job.agent || threadAgentLabel(session.agents, thread, job.agent_name || thread.agent || job.requested_agent) || 'Agent'}
               question={job.awaiting_answer.question}
               busy={threadPending}
@@ -890,23 +902,14 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           <IconButton data-open-followup icon="reply" title="Send back" label="Send back" aria-expanded={open} disabled={threadStopping} onClick={() => setOpen(!open)}/>
         )}
         {canClose && (
-          <details className="close-options"
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || !event.currentTarget.open) return;
-              event.preventDefault();
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector('summary')?.focus();
-            }}
-            onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false; }}>
-            <summary className="icon-action" aria-label="More actions" title="More actions"><Icon name="more"/></summary>
-            <button type="button" className="secondary" disabled={threadPending} onClick={(event) => {
-              const menu = event.currentTarget.closest('details');
-              if (window.confirm(closeHelp)) void completeThread();
-              else if (menu) menu.open = false;
+          <MenuButton label="More actions" className="close-options" menuClassName="close-options-menu">
+            <button type="button" className="secondary" disabled={threadPending} onClick={() => {
+              void confirmLayer({ title: 'Close this request?', body: closeHelp, action: 'Close request' })
+                .then((ok) => { if (ok) void completeThread(); });
             }}>
               Close request
             </button>
-          </details>
+          </MenuButton>
         )}
       </div>
       {threadStopping && !open && <p className="muted">You can send new instructions once the request has stopped.</p>}
@@ -929,6 +932,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
             required
             disabled={threadStopping}
             ref={restoreFollowup}
+            data-kept
             onChange={(event) => {
               saveFollowup(thread.id, event.currentTarget.value);
             }}

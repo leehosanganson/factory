@@ -104,6 +104,7 @@ input, progress { accent-color: var(--brand); }
 .icon-action:focus-visible .icon-hint { display: block; }
 @media (hover: hover) { .icon-action:hover .icon-hint { display: block; } }
 button:not(.icon-action, .shell-icon, .new-request) > svg[aria-hidden], .pr-link > svg { vertical-align: -0.16em; margin-right: 7px; flex: none; }
+.draft-more-slot { display: contents; }
 .draft-more, .draft-options { display: flex; align-items: center; gap: 4px; }
 .draft-options { border-left: 1px solid var(--line); padding-left: 4px; }
 .workbench .draft-more > .icon-action { color: var(--ink); }
@@ -176,6 +177,14 @@ body:has(#login-title) { min-height: 100vh; background: radial-gradient(ellipse 
 .workbench .thread-review { min-width: 0; padding: 24px; background: var(--panel); overflow-wrap: anywhere; }
 .request-peek { position: fixed; inset: 0 0 0 auto; z-index: 11; width: var(--peek-width); background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 28px light-dark(#00000029, #000d); overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 64px; }
 .request-peek:focus { outline: none; }
+.peek-shade { position: fixed; inset: 0; z-index: 11; background: rgb(10 18 32 / 32%); }
+.confirm-layer { width: min(420px, calc(100vw - 32px)); padding: 24px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+.confirm-layer::backdrop { background: rgb(10 18 32 / 52%); }
+.confirm-layer h2 { margin: 0 0 8px; font-size: 1.125rem; overflow-wrap: anywhere; }
+.confirm-layer p { margin: 0 0 20px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.confirm-layer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.confirm-layer-actions button { min-height: 44px; }
+.draft-kept { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 0; color: var(--ok); font-size: .875rem; font-weight: 600; }
 .peek-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; position: sticky; top: 0; z-index: 2; padding: 4px 12px 4px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .request-back { display: inline-flex; min-height: 44px; align-items: center; gap: 8px; color: var(--accent); font-size: .875rem; font-weight: 600; }
 .request-back { text-decoration: none; }
@@ -938,7 +947,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 /* Change theme with the surrounding panel, without fading through low-contrast colours. */
 .page-tools button, .hand-off button { transition: none; }
 .page-download { position: relative; }
-.page-download [aria-expanded="true"] .icon-hint { visibility: hidden; }
+.icon-action[aria-expanded="true"] .icon-hint { visibility: hidden; }
 .download-options { position: absolute; z-index: 4; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); display: grid; width: max-content; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
 .download-options button { background: transparent; color: var(--ink); text-align: left; }
 .download-options button:is(:hover, :focus-visible) { background: var(--hover); }
@@ -1535,8 +1544,8 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .thread-review .task-reply :is(a, p, li, code) { overflow-wrap: anywhere; }
 .decision-actions .icon-action, .decision-actions .close-options { width: 44px; }
 .close-options { position: relative; }
-.close-options > summary { list-style: none; }
-.close-options > button.secondary { position: absolute; right: 0; top: 100%; z-index: 2; width: max-content; box-shadow: var(--shadow); }
+.close-options-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 4; }
+.close-options-menu > button.secondary { width: max-content; box-shadow: var(--shadow); }
 @media (width < 941px) {
   .peek-handle { position: absolute; left: 50%; transform: translateX(-50%); width: 100px; height: 44px; display: grid; place-items: center; touch-action: none; cursor: ns-resize; }
   .peek-handle::before { content: ''; width: 44px; height: 4px; border-radius: 4px; background: var(--line-strong); }

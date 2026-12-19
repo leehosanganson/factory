@@ -1,7 +1,8 @@
 import { Hint } from './hint';
 import { useChangeRequest } from './change-request';
 import { Icon, IconButton } from './icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLayer } from './layer';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
 import { requestStatus, StatusChip } from './status';
@@ -67,6 +68,10 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
     return () => { active = false; };
   }, [project, attempt]);
   const shown = goals?.filter((goal) => showClosed || !goal.closed);
+  // The filter popover is a non-modal layer, so Escape and focus return follow the shared rules.
+  const filters = useRef<HTMLDivElement>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  useLayer(filters, filtersOpen, { close: () => filters.current?.hidePopover(), initialFocus: 'none' });
   return (
     <section className="goals-page" aria-labelledby="goals-title">
       <div className="goal-heading">
@@ -74,7 +79,7 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
         {!creating && <div className="goal-actions">
           <IconButton icon="filter" label="Filter goals" title="Filter goals" popoverTarget="goal-filters" className={project || showClosed ? 'filtered' : ''} aria-describedby={project || showClosed ? 'goal-filters-on' : undefined}/>
           {(project || showClosed) && <span id="goal-filters-on" className="visually-hidden">Filters on</span>}
-          <div id="goal-filters" className="goal-filters" popover="auto">
+          <div id="goal-filters" className="goal-filters" popover="auto" ref={filters} onToggle={(event) => setFiltersOpen(event.newState === 'open')}>
             <label htmlFor="goal-filter">Project</label>
             <select id="goal-filter" value={project} onChange={(event) => setProject(event.target.value)}>
               <option value="">All projects</option>

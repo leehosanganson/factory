@@ -180,8 +180,15 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   await row.getByLabel('Task', { exact: true }).fill('Update the opening hours on the contact and footer pages.');
   await row.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(row.locator('.template-task')).toHaveText('Update the opening hours on the contact and footer pages.');
-  page.once('dialog', (dialog) => dialog.accept());
   await row.getByRole('button', { name: 'Delete', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete “Opening hours”?', exact: true });
+  await expect(confirm.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(row.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
+  expect(writes.map((write) => write.method)).toEqual(['PUT', 'PUT']);
+  await row.getByRole('button', { name: 'Delete', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Deleted “Opening hours”.' })).toBeVisible();
   await expect(row).toHaveCount(0);
   expect(writes.map((write) => write.method)).toEqual(['PUT', 'PUT', 'DELETE']);

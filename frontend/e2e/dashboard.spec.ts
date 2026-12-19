@@ -551,8 +551,15 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await expect(page.locator('.notice')).toHaveCSS('color', 'rgb(9, 116, 82)');
   await row.getByRole('button', { name: 'Resume' }).click();
   await expect(row.locator('.status')).toHaveText('Active');
-  page.once('dialog', (dialog) => dialog.accept());
-  await row.getByRole('button', { name: `Remove schedule ${await row.locator('h3').innerText()}`, exact: true }).click();
+  const remove = row.getByRole('button', { name: `Remove schedule ${await row.locator('h3').innerText()}`, exact: true });
+  await remove.click();
+  const confirm = page.getByRole('dialog', { name: 'Remove schedule?', exact: true });
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  await expect(row.locator('.status')).not.toHaveText('Removed');
+  await remove.click();
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(row.locator('.status')).toHaveText('Removed');
   await expect(page.getByRole('status').filter({ hasText: 'Schedule removed.' })).toBeVisible();
   expect(requests.filter((request) => request.method === 'GET' && request.path === `/ui/api/v1/schedules/${scheduleID}`).length).toBe(1);
@@ -762,7 +769,13 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   const followUp = page.getByLabel('Follow-up task', { exact: true });
   await followUp.fill('Keep this follow-up text');
+  // Escape closes the review even with text in the field, because the text is kept.
   await followUp.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
+  const card = page.locator(`[data-thread-id="${threadID}"]`);
+  await expect(card).toBeFocused();
+  await card.click();
+  await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toHaveValue('Keep this follow-up text');
   await page.reload();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
@@ -942,8 +955,8 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
     await expect(controls).toBeVisible();
     const complete = peek.getByRole('button', { name: 'Close request' });
     await peek.getByLabel('More actions', { exact: true }).click();
-    page.once('dialog', dialog => dialog.accept());
     await complete.click();
+    await page.getByRole('dialog', { name: 'Close this request?', exact: true }).getByRole('button', { name: 'Close request', exact: true }).click();
     const completion = await completionRequest.request;
     await selection.press('Enter');
     const selectionRoute = await selectionRequest.request;

@@ -3,6 +3,7 @@ import { Icon, IconButton } from './icons';
 import type { FormEvent, RefObject } from 'react';
 import { AgentField, type AgentChoice } from './agent-field';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
+import { confirmLayer } from './layer';
 
 // RequestTemplate is saved request wording for one project. can_edit is true for its creator and for operators.
 export type RequestTemplate = { id: string; project: string; name: string; task: string; agent: string; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
@@ -225,7 +226,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   }
 
   async function remove(template: RequestTemplate) {
-    if (!window.confirm(`Delete “${template.name}”? Requests already queued from it are not changed.`)) return;
+    if (!(await confirmLayer({ title: `Delete “${template.name}”?`, body: 'Requests already queued from it are not changed.', action: 'Delete', danger: true }))) return;
     setBusy(true);
     setError('');
     try {

@@ -19,8 +19,10 @@ const widths = [
 ];
 const staleText = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
 const unavailableText = "Factory's helper (the Worker) isn't connected, so notebooks can't open yet. It normally connects a few seconds after Factory starts; if it doesn't, run make up in the Factory folder to start it with your projects folder mounted, then try again.";
-const leaveText = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
-const discardText = 'Discard your unsaved text?';
+const leaveText = 'Your unsaved text stays in this tab until you save or discard it.';
+const discardText = 'The text you typed here is removed.';
+// Every confirm is a layer in the page, never a native browser dialog.
+const confirmLayer = (page: Page, title: string) => page.getByRole('dialog', { name: title, exact: true });
 const planText = [
   '# Renovation plan',
   '',
@@ -541,21 +543,20 @@ test('unsaved text asks before Cancel or leaving the page', async ({ page }) => 
   await open(page, freshMock());
   await openPlan(page);
   await page.getByLabel('Page text').fill('Half a thought');
-  // A click that opens a confirm does not finish until the confirm is answered, so the click is started
-  // first, the dialog is answered, and then the click is awaited.
-  const cancelling = page.waitForEvent('dialog');
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
-  const cancelClick = page.getByRole('button', { name: 'Discard edits', exact: true }).click();
-  const discard = await cancelling;
-  expect(discard.message()).toBe(discardText);
-  await discard.dismiss();
-  await cancelClick;
-  const leaving = page.waitForEvent('dialog');
-  const backClick = page.getByRole('link', { name: 'Back to pages', exact: true }).click();
-  const leave = await leaving;
-  expect(leave.message()).toBe(leaveText);
-  await leave.dismiss();
-  await backClick;
+  await page.getByRole('button', { name: 'Discard edits', exact: true }).click();
+  const discard = confirmLayer(page, 'Discard your edits?');
+  await expect(discard).toContainText(discardText);
+  // Discarding is destructive, so Cancel has focus first.
+  await expect(discard.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
+  await discard.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(discard).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Page options', exact: true })).toBeFocused();
+  await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  const leave = confirmLayer(page, 'Leave this page?');
+  await expect(leave).toContainText(leaveText);
+  await page.keyboard.press('Escape');
+  await expect(leave).toHaveCount(0);
   // Both dismissed: the editor still holds the text and the page is still open.
   await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
   await expect(page.getByLabel('Page text')).toHaveValue('Half a thought');
@@ -565,8 +566,8 @@ test('unsaved text survives leaving the page and is offered again on return', as
   await open(page, freshMock());
   await openPlan(page);
   await page.getByLabel('Page text').fill('Half a thought, typed before going back.');
-  page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await confirmLayer(page, 'Leave this page?').getByRole('button', { name: 'Leave', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Pages' })).toBeVisible();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
@@ -580,8 +581,8 @@ test('opening the editor keeps an offered draft visible until it is restored or 
   await open(page, freshMock());
   await openPlan(page);
   await page.getByLabel('Page text').fill('Kept for later.');
-  page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await confirmLayer(page, 'Leave this page?').getByRole('button', { name: 'Leave', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
   await expect(offer).toBeVisible();
@@ -602,8 +603,8 @@ test('a discarded draft is not offered again', async ({ page }) => {
   await open(page, freshMock());
   await openPlan(page);
   await page.getByLabel('Page text').fill('Something to throw away.');
-  page.once('dialog', (dialog) => void dialog.accept());
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
+  await confirmLayer(page, 'Leave this page?').getByRole('button', { name: 'Leave', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
   const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
   await offer.getByRole('button', { name: 'Discard it', exact: true }).click();
@@ -617,12 +618,11 @@ test('Sign out keeps the page open while unsaved text is not confirmed', async (
   await open(page, freshMock());
   await openPlan(page);
   await page.getByLabel('Page text').fill('Keep me.');
-  const signingOut = page.waitForEvent('dialog');
-  const signOutClick = page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  const prompt = await signingOut;
-  expect(prompt.message()).toBe(leaveText);
-  await prompt.dismiss();
-  await signOutClick;
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const prompt = confirmLayer(page, 'Leave this page?');
+  await expect(prompt).toContainText(leaveText);
+  await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(prompt).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   await expect(page.getByLabel('Page text')).toHaveValue('Keep me.');
 });
