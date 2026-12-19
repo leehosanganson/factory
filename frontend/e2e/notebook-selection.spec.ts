@@ -243,14 +243,14 @@ test('a triple-click on the last paragraph or a middle one gives the exact sourc
   const posted: Posted[] = [];
   await mockJobs(page, posted);
   await openPage(page, pageText);
-  await page.getByText('The garden is last.', { exact: true }).click({ clickCount: 3 });
+  await page.locator('.page-body').getByText('The garden is last.', { exact: true }).click({ clickCount: 3 });
   await expect(action(page)).toBeVisible();
   await action(page).click();
   await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
   await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted[0].body.task).toBe(expectedRequest('The garden is last.', '7-7', sha(pageText)));
-  await page.getByText('The bathroom can wait.', { exact: true }).click({ clickCount: 3 });
+  await page.locator('.page-body').getByText('The bathroom can wait.', { exact: true }).click({ clickCount: 3 });
   await action(page).click();
   await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
   await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
@@ -311,7 +311,7 @@ test('The editor is locked while the hand-off form is open, so the request keeps
   await openPage(page, pageText);
   await selectText(page, highlighted);
   await action(page).click();
-  await expect(page.getByLabel('Page text')).toHaveAttribute('readonly', '');
+  await expect(page.getByLabel('Page text')).toHaveAttribute('aria-readonly', 'true');
   await selectionForm(page).getByLabel('What should the agent do with this part?').fill(instruction);
   await selectionForm(page).getByRole('button', { name: sendName, exact: true }).click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
