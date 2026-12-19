@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"slices"
@@ -585,8 +586,14 @@ func folderDashboardRoute(path, method string) bool {
 	return false
 }
 
+// notebookQueryAllowed reports whether the request's query is one its notebook route takes.
+func notebookQueryAllowed(r *http.Request) bool {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	return err == nil && r.URL.RawQuery != "" && NotebookRouteQueryAllowed(r.URL.Path, r.Method, query)
+}
+
 func (h *Handler) serveFolder(w http.ResponseWriter, r *http.Request, principal string) {
-	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+	if (r.URL.RawQuery != "" || r.URL.ForceQuery) && !notebookQueryAllowed(r) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Query parameters are not supported.")
 		return
 	}

@@ -125,6 +125,8 @@ type Handler struct {
 	notebooks *notebookRegistry
 	// pages reads and writes notebook pages; it runs through notebooks unless a test replaces it.
 	pages notebookPages
+	// live holds the live sessions of the pages people have open.
+	live *livePages
 	// projectAddMu serializes adding a GitHub or link project, so two adds
 	// cannot pick the same alias.
 	projectAddMu     sync.Mutex
@@ -190,6 +192,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	config.RepositoryAliases = aliases
 	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
 	h.pages = workerPages{h: h}
+	h.live = newLivePages(systemLiveClock{})
 	h.readiness = newReadinessGate(h.probeReadiness)
 	if err := h.loadHarnessSettings(); err != nil {
 		return nil, err
