@@ -22,6 +22,9 @@ const (
 	CodePageTooLarge        = "page_too_large"
 	CodeRateLimited         = "rate_limited"
 	CodeStreamCapacity      = "stream_capacity"
+	CodeTargetChanged       = "target_changed"
+	CodeDelegationFinished  = "delegation_finished"
+	CodeNotSupported        = "not_supported"
 )
 
 // Error is a refusal with one of the contract's error codes. StaleRev errors carry Epoch, Rev and

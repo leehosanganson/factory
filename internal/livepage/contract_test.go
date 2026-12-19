@@ -72,8 +72,8 @@ var durableEvents = []string{EventSteps, EventSuggestionCreate, EventSuggestionU
 var errorCodes = []string{
 	"invalid_request", "invalid_changes", "unauthorized", "read_only", "not_found", "stale_rev", "epoch_changed",
 	"resync_required", "idempotency_conflict", "suggestion_outdated", "suggestion_resolved", "target_changed",
-	"delegation_finished", "page_live", "step_too_large", "page_too_large", "rate_limited", "stream_capacity",
-	"notebook_unavailable", "notebook_timeout",
+	"delegation_finished", "page_live", "step_too_large", "page_too_large", "rate_limited", "not_supported",
+	"stream_capacity", "notebook_unavailable", "notebook_timeout",
 }
 
 func TestFixturesDecodeStrictly(t *testing.T) {
