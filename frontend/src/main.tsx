@@ -37,7 +37,10 @@ import { ProjectChecksSettings, chosenNoChecksLimitation, noWebPagesLimitation }
 import { RequestTemplatesPanel, StartFromTemplate } from './request-templates';
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { WeeklyDigest } from './weekly-digest';
-import { NotebookScreen, NotebooksPage, confirmLeave, hasUnsavedText, readNotebooksOnce, notebookChecksSkippedLimitation, notebookReviewWords, refreshNotebookRepositories } from './notebooks';
+import { NotebookScreen, NotebooksPage } from './notebooks';
+import { confirmLeave, hasUnsavedText } from './notebook-page';
+import { readNotebooksOnce, notebookChecksSkippedLimitation, refreshNotebookRepositories } from './notebook-api';
+import { notebookReviewWords } from './notebook-review';
 import { RepositoryField } from './repository-field';
 import { AgentField } from './agent-field';
 import { NotificationChoices, useDoneAlerts } from './alerts';

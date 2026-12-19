@@ -1,0 +1,597 @@
+import { Icon, IconButton, IconLink } from './icons';
+import { confirmLayer } from './layer';
+import { Component, useDeferredValue, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
+import { AgentChip } from './thread-card';
+import { Markdown } from './markdown';
+import { formatPage } from './page-format';
+import type { FormatAction } from './page-format';
+import { tableCsv } from './table-csv';
+import { announce, useAnnounce } from './announcer';
+import { MarkdownEditor } from './markdown-editor';
+import type { EditorView } from '@codemirror/view';
+import { downloadFailure, messageOf, notebookCall, NotebookError, notebookWord, saveFile, type JobStatus, type PageInfo, type PageRead } from './notebook-api';
+import { historyHref, notebookHref } from './notebook-links';
+import { HandStatus, HandToAgent, readHighlight, sameHighlight, selectionAnnounced, shortened, type HandSetup, type Highlight, type PageFacts } from './notebook-hand';
+import { NotebookReview, PageMenu } from './notebook-review';
+
+// One notebook page, rendered from Markdown and edited in a Markdown editor, with its unsaved-text guard.
+
+const leaveWarning = 'Your unsaved text stays in this tab until you save or discard it.';
+const discardWarning = 'The text you typed here is removed.';
+const staleMessage = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
+
+// carriedNotice is one line shown on the page after a screen change, such as a restore. The page reads it
+// when it opens and clears it once it has been shown.
+let carriedNotice = '';
+
+// carryNotice sets the line the page shows when it next opens.
+export function carryNotice(notice: string) {
+  carriedNotice = notice;
+}
+
+// Unsaved text is kept in this tab's session storage, keyed by notebook, page and the version it was
+// typed against, so it is offered again when the person comes back to the same page.
+function draftKey(name: string, file: string, hash: string): string {
+  return `factory-notebook-draft:${name}/${file}/${hash}`;
+}
+
+function readDraft(key: string): string | null {
+  try {
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(key: string, text: string) {
+  try {
+    window.sessionStorage.setItem(key, text);
+  } catch {
+    // Storage can be unavailable; the text stays in the editor for this visit.
+  }
+}
+
+function clearDraft(key: string) {
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Nothing to clear when storage is unavailable.
+  }
+}
+
+// The open page's unsaved-text check. The App asks before any hash change, so a link, the Back
+// button or Sign out cannot silently drop typed text.
+let unsavedCheck: (() => boolean) | null = null;
+
+// hasUnsavedText is true while the open page has typed text that is not saved.
+export function hasUnsavedText(): boolean {
+  return !!unsavedCheck?.();
+}
+
+// confirmLeave resolves true when a navigation may go ahead. With unsaved text it asks first.
+export function confirmLeave(): Promise<boolean> {
+  if (!hasUnsavedText()) return Promise.resolve(true);
+  return confirmLayer({ title: 'Leave this page?', body: leaveWarning, action: 'Leave' });
+}
+
+// PageBoundary shows a plain message when a page cannot be drawn, so one bad page does not blank the dashboard.
+export class PageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    announce("Factory couldn't show this page. Reload the page to try again.", 'assertive');
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <section className="notebook-page" aria-labelledby="notebook-failed-title">
+          <h2 id="notebook-failed-title">Notebook unavailable</h2>
+          <p data-message="error" className="notebook-error">Factory couldn't show this page. Reload the page to try again.</p>
+        </section>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// The page text seam. A page's text is read from the server only by readPageText, changes only through NotebookPage's
+// draft state (setDraft), and is written back only by savePageText against the version it was read at.
+// Live editing replaces these two functions and the draft state, and leaves the rest of the page as it is.
+function readPageText(pagePath: string): Promise<PageRead> {
+  return notebookCall<PageRead>(pagePath);
+}
+
+function savePageText(pagePath: string, csrf: string, content: string, baseHash: string): Promise<{ page: PageInfo }> {
+  return notebookCall<{ page: PageInfo }>(pagePath, 'PUT', csrf, { content, base_hash: baseHash });
+}
+
+// NotebookPage shows one page rendered from Markdown, and edits it in a Markdown editor.
+export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
+  const [loaded, setLoaded] = useState<PageRead>();
+  const [failed, setFailed] = useState('');
+  const [mention, setMention] = useState<{ agent: string; remaining: string }>();
+  const [formatting, setFormatting] = useState(false);
+  const [raw, setRaw] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [baseHash, setBaseHash] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [notice, setNotice] = useState(() => carriedNotice);
+  const [latest, setLatest] = useState<PageRead>();
+  const [offer, setOffer] = useState<string | null>(null);
+  const [handing, setHanding] = useState(false);
+  const [handText, setHandText] = useState('');
+  const [handJob, setHandJob] = useState<JobStatus>();
+  const [revision, setRevision] = useState(0);
+  // highlight is the text selected on the page now, and handHighlight is the one the open form was started with.
+  const [highlight, setHighlight] = useState<Highlight | null>(null);
+  const [handHighlight, setHandHighlight] = useState<Highlight | null>(null);
+  const [handAgent, setHandAgent] = useState('');
+  const [handQuote, setHandQuote] = useState<string | null>(null);
+  const [handThread, setHandThread] = useState('');
+  const [preview, setPreview] = useState(false);
+  const [selection, setSelection] = useState<Highlight | null>(null);
+  const pageEditor = useRef<EditorView | null>(null);
+  const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [wordBusy, setWordBusy] = useState(false);
+  const [wordError, setWordError] = useState('');
+  // The preview renders the draft at a lower priority, so typing stays responsive on a long page.
+  const previewSource = useDeferredValue(draft);
+  const bodyRef = useRef<HTMLElement>(null);
+  const toolRef = useRef<HTMLButtonElement>(null);
+  // returnFocus is set when the form is cancelled, so focus goes back to the button that opened it.
+  const returnFocus = useRef(false);
+  // holdRef is set while the person presses the selection action. A tap can clear the selection before its click,
+  // so selection changes are ignored until the press ends.
+  const holdRef = useRef(false);
+  const holdTimer = useRef<number | undefined>(undefined);
+  const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
+  const dirty = !!loaded && draft !== loaded.content;
+  const title = loaded?.page.title || file;
+  // Hide only the repeated Markdown title. Keep its exact spacing in saves and line references.
+  const heading = '# ' + title + '\n';
+  const savedHeading = loaded?.content.startsWith(heading + '\n') ? heading + '\n' : heading;
+  const prefix = !raw && loaded?.content.startsWith(heading) && draft.startsWith(savedHeading) ? savedHeading : '';
+  const body = draft.slice(prefix.length);
+  // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
+  const unsaved = dirty || (handing && handText.trim() !== '');
+  const key = draftKey(name, file, baseHash);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = unsaved;
+
+  // The carried notice is shown once, so a later visit does not repeat it.
+  useEffect(() => {
+    carriedNotice = '';
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    readPageText(pagePath)
+      .then((value) => {
+        if (!active) return;
+        // A review can update this page. Never replace text typed while the update loaded.
+        if (revision && dirtyRef.current) return;
+        setLoaded(value);
+        setDraft(value.content);
+        setBaseHash(value.page.hash);
+        const stored = readDraft(draftKey(name, file, value.page.hash));
+        setOffer(stored !== null && stored !== value.content ? stored : null);
+      })
+      .catch((caught) => {
+        if (!active) return;
+        if (revision) setSaveError(messageOf(caught));
+        else setFailed(messageOf(caught));
+      });
+    return () => { active = false; };
+  }, [pagePath, name, file, revision]);
+
+  // The App checks this before any hash change, so a navigation with unsaved text asks first.
+  useEffect(() => {
+    unsavedCheck = () => dirtyRef.current;
+    return () => { unsavedCheck = null; };
+  }, []);
+
+  // While the editor holds unsaved text, the text is kept for this tab and a reload or close asks first.
+  // A stored draft the person has not chosen to restore or discard is left alone, so typing cannot overwrite it.
+  // Text edited back to match the page clears the stored draft.
+  useEffect(() => {
+    if (!loaded || !baseHash || offer !== null) return;
+    if (dirty) writeDraft(key, draft);
+    else clearDraft(key);
+  }, [loaded, baseHash, dirty, draft, key, offer]);
+
+  useEffect(() => {
+    if (!unsaved) return;
+    const warnOnClose = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnOnClose);
+    return () => window.removeEventListener('beforeunload', warnOnClose);
+  }, [unsaved]);
+
+  useEffect(() => {
+    if (!preview || handing) {
+      setHighlight(null);
+      return;
+    }
+    if (!loaded) return;
+    const page: PageFacts = { file, title: loaded.page.title || file, hash: loaded.page.hash };
+    const update = () => {
+      if (holdRef.current) return;
+      const next = readHighlight(bodyRef.current, page);
+      setHighlight((previous) => (sameHighlight(previous, next) ? previous : next));
+    };
+    update();
+    document.addEventListener('selectionchange', update);
+    return () => document.removeEventListener('selectionchange', update);
+  }, [preview, handing, loaded, pagePath, file]);
+
+  // readSelection keeps the selected page text, with its line numbers in the saved page, for formatting and hand-off.
+  function readSelection(view: EditorView) {
+    if (handing) return;
+    const { from, to } = view.state.selection.main;
+    const selected = view.state.sliceDoc(from, to);
+    const text = selected.trim();
+    if (!text) {
+      setSelection(null);
+      return;
+    }
+    const start = (prefix + view.state.sliceDoc(0, from + selected.indexOf(text))).split('\n').length;
+    const next = { text, file, title, hash: baseHash, start, end: start + text.split('\n').length - 1 };
+    setSelection(current => sameHighlight(current, next) ? current : next);
+  }
+
+  // A new highlight is announced once. The reference only changes for a different selection, so repeated
+  // selectionchange events with the same words do not announce again.
+  useEffect(() => {
+    if (highlight || selection) announce(selectionAnnounced);
+  }, [highlight, selection]);
+
+  // Focus returns to the button that opened the form once it closes after a cancel.
+  useEffect(() => {
+    if (!handing && returnFocus.current) {
+      returnFocus.current = false;
+      toolRef.current?.focus();
+    }
+  }, [handing]);
+
+  // A pending hold timer is dropped when the page leaves the screen, so it never sets state after unmount.
+  useEffect(() => () => window.clearTimeout(holdTimer.current), []);
+
+  async function cancelHanding() {
+    if (handText.trim() !== '' && !(await confirmLayer({ title: 'Discard your text?', body: discardWarning, action: 'Discard', danger: true }))) return;
+    returnFocus.current = true;
+    setHanding(false);
+    setMention(undefined);
+    setHandText('');
+    setHandHighlight(null);
+  }
+
+  // holdSelection keeps the selection action mounted while it is pressed. When the press ends, the selection is
+  // read again after a short pause, so a selection that was cleared by the press goes away.
+  function holdSelection() {
+    holdRef.current = true;
+    const release = () => {
+      window.clearTimeout(holdTimer.current);
+      holdTimer.current = window.setTimeout(() => {
+        holdRef.current = false;
+        if (!loaded) return;
+        const page: PageFacts = { file, title: loaded.page.title || file, hash: loaded.page.hash };
+        setHighlight((previous) => {
+          const next = readHighlight(bodyRef.current, page);
+          return sameHighlight(previous, next) ? previous : next;
+        });
+      }, 400);
+    };
+    window.addEventListener('pointerup', release, { once: true });
+    window.addEventListener('pointercancel', release, { once: true });
+  }
+
+  // startHighlightHandOff opens the form for the highlight the person selected, and keeps it for the whole form.
+  function startHighlightHandOff() {
+    holdRef.current = false;
+    setHandHighlight(highlight || selection);
+    setHanding(true);
+  }
+
+  // clearHighlight drops the selection and returns the open form to a whole-page hand-off. Its text is kept.
+  function clearHighlight() {
+    window.getSelection()?.removeAllRanges();
+    setHandHighlight(null);
+  }
+
+  useAnnounce(failed, 'assertive');
+  useAnnounce(!failed && !loaded && 'Loading page', 'polite', 1000);
+  useAnnounce(notice);
+  useAnnounce(wordBusy && 'Preparing the Word file', 'polite', 1000);
+  useAnnounce(wordError, 'assertive');
+  useAnnounce(saveError, 'assertive');
+  if (failed) {
+    return (
+      <section className="notebook-page" aria-labelledby="notebook-page-title">
+        <p><IconLink icon="back" label="Back to pages" href={notebookHref(name)} /></p>
+        <h1 id="notebook-page-title">Page</h1>
+        <p data-message="error" className="notebook-error">{failed}</p>
+      </section>
+    );
+  }
+  if (!loaded) return <p className="muted" data-message="note">Loading page…</p>;
+
+  // applyFormat runs one toolbar action on the editor's selection as one edit, so the editor's undo reverts it.
+  function applyFormat(action: FormatAction) {
+    const view = pageEditor.current;
+    if (!view || view.state.readOnly) return;
+    const { from, to } = view.state.selection.main;
+    const edit = formatPage(view.state.doc.toString(), from, to, action);
+    const unchanged = view.state.sliceDoc(edit.from, edit.to) === edit.insert;
+    view.dispatch({
+      ...(unchanged ? {} : { changes: { from: edit.from, to: edit.to, insert: edit.insert } }),
+      selection: { anchor: edit.selectStart, head: edit.selectEnd },
+      userEvent: 'input.format',
+      scrollIntoView: true,
+    });
+    view.focus();
+  }
+
+  // downloadWord saves the saved page as a Word file, which Factory makes from the page's Markdown.
+  async function downloadWord() {
+    setWordBusy(true);
+    setWordError('');
+    try {
+      const { blob, fileName } = await notebookWord(name, file);
+      saveFile(blob, fileName);
+    } catch (caught) {
+      setWordError(caught instanceof NotebookError && caught.message ? caught.message : downloadFailure);
+    } finally {
+      setWordBusy(false);
+    }
+  }
+
+  // downloadTable saves one table of the saved page as <page>-table-<n>.csv, made in the browser from the cells shown.
+  function downloadTable(table: HTMLTableElement, number: number) {
+    saveFile(new Blob([tableCsv(table)], { type: 'text/csv;charset=utf-8' }), `${file.replace(/\.md$/, '')}-table-${number}.csv`);
+  }
+
+  // copyPage puts the rendered page on the clipboard as HTML, with plain text as the fallback, so Word and
+  // Google Docs keep the headings, bold text, lists and tables.
+  async function copyPage() {
+    const body = bodyRef.current;
+    if (!body) return;
+    const title = loaded!.page.title || loaded!.page.file;
+    try {
+      if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) throw new Error('clipboard unavailable');
+      const wrapper = document.createElement('div');
+      const heading = document.createElement('h1');
+      heading.textContent = title;
+      wrapper.append(heading, ...Array.from(body.childNodes, (node) => node.cloneNode(true)));
+      // The sideways-scroll cue under a wide table is screen help, not page text.
+      // The Download as CSV button under each table is screen help too.
+      wrapper.querySelectorAll('.markdown-table-cue, .markdown-table-tools').forEach((cue) => cue.remove());
+      const cues = new Set(Array.from(body.querySelectorAll('.markdown-table-cue, .markdown-table-tools'), (cue) => cue.textContent ?? ''));
+      const text = body.innerText.split('\n').filter((line) => !cues.has(line)).join('\n');
+      const html = new Blob([wrapper.innerHTML], { type: 'text/html' });
+      const plain = new Blob([`${title}\n\n${text}`], { type: 'text/plain' });
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': html, 'text/plain': plain })]);
+      setCopyNote({ ok: true, text: 'Copied. Paste it into Word or Google Docs.' });
+      announce('Copied');
+    } catch {
+      setCopyNote({ ok: false, text: "This browser won't let Factory copy the page. Select the text on the page and copy it instead." });
+      announce("This browser won't let Factory copy the page. Select the text on the page and copy it instead.", 'assertive');
+    }
+  }
+
+  function offerMention(view: EditorView) {
+    const { from, to: end } = view.state.selection.main;
+    if (from !== end || (end < body.length && body[end] !== '\n')) return false;
+    const start = body.lastIndexOf('\n', end - 1) + 1;
+    const line = body.slice(start, end);
+    if (!line.startsWith('@')) return false;
+    const command = line.slice(1).toLowerCase();
+    for (const agent of setup.agents ?? []) {
+      for (const alias of [agent.label, agent.name]) {
+        if (!alias || !(command === alias.toLowerCase() || command.startsWith(alias.toLowerCase() + ' '))) continue;
+        const remaining = prefix + body.slice(0, start) + body.slice(end + 1);
+        setMention({ agent: agent.name, remaining });
+        setHandText(line.slice(alias.length + 1).trim());
+        setHanding(true);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function restoreOffer() {
+    if (offer === null) return;
+    setDraft(offer);
+    setOffer(null);
+    setSaveError('');
+    setNotice('');
+  }
+
+  function discardOffer() {
+    clearDraft(key);
+    setOffer(null);
+  }
+
+  async function cancelEditing() {
+    if (dirty && !(await confirmLayer({ title: 'Discard your edits?', body: discardWarning, action: 'Discard', danger: true }))) return;
+    clearDraft(key);
+    setDraft(loaded!.content);
+    setStale(false);
+    setSaveError('');
+    setLatest(undefined);
+  }
+
+  async function save() {
+    if (saving || !dirty || handing) return;
+    setSaving(true);
+    setSaveError('');
+    setNotice('');
+    try {
+      const value = await savePageText(pagePath, csrf, draft, baseHash);
+      clearDraft(key);
+      setLoaded({ page: value.page, content: draft });
+      setBaseHash(value.page.hash);
+      setStale(false);
+      setLatest(undefined);
+      setNotice('Saved.');
+    } catch (caught) {
+      const isStale = caught instanceof NotebookError && caught.code === 'page_changed';
+      setStale(isStale);
+      setSaveError(isStale ? staleMessage : messageOf(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // reload fetches the newest version. It appears below the editor, and the person's text stays in the editor.
+  async function reload() {
+    setSaveError('');
+    try {
+      const value = await readPageText(pagePath);
+      setLatest(value);
+      setBaseHash(value.page.hash);
+      setStale(false);
+      setNotice('Reloaded. The newest version is shown under the editor. Your text is still in the editor.');
+    } catch (caught) {
+      setSaveError(messageOf(caught));
+    }
+  }
+
+  const live = handJob?.status === 'running' || handJob?.status === 'queued';
+  const agent = live && handAgent ? handAgent : setup.agents?.length === 1 ? setup.agents[0].label : 'Agent';
+  return (
+    <section className={`notebook-page page-view writing-page${preview ? ' with-preview' : ''}`} aria-labelledby="notebook-page-title">
+      <div className="page-tools">
+        <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
+        <h1 id="notebook-page-title">{title}</h1>
+        {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
+        <PageMenu>
+          <button type="button" onClick={() => saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}><Icon name="download" />Markdown (.md)</button>
+          <button type="button" disabled={wordBusy} onClick={() => void downloadWord()}><Icon name="download" />{wordBusy ? 'Preparing the Word file…' : 'Word (.docx)'}</button>
+          <a href={historyHref(name, file)}><Icon name="history" />History</a>
+          <button type="button" onClick={() => void copyPage()}><Icon name="copy" />Copy formatted text</button>
+          <button type="button" title="To make a PDF, choose Save as PDF as the destination in the print dialog." aria-description="To make a PDF, choose Save as PDF as the destination in the print dialog." onClick={() => window.print()}><Icon name="print" />Print or save as PDF</button>
+          <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); }}><Icon name="expand" />{preview ? 'Write' : 'Preview'}</button>
+          <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}><Icon name="code" />Formatting</button>
+          {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}><Icon name="edit" />{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
+          {dirty && <button type="button" disabled={saving || handing} onClick={() => void cancelEditing()}><Icon name="trash" />Discard edits</button>}
+        </PageMenu>
+        <IconButton icon="assign" label="Assign" title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>
+          <AgentChip name={agent} avatarOnly />
+        </IconButton>
+        {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={() => void cancelHanding()}
+          onClear={clearHighlight} highlight={handHighlight} setup={setup} initialAgent={mention?.agent || ''}
+          unsaved={(mention?.remaining ?? draft) !== loaded.content}
+          onSent={(threadID, job, agentLabel, quote) => {
+            setHandAgent(agentLabel === 'the agent' ? 'Agent' : agentLabel);
+            if (mention) setDraft(mention.remaining);
+            setMention(undefined);
+            setHandThread(threadID);
+            setHandJob(job);
+            setHandQuote(quote);
+            setHanding(false);
+            setHandText('');
+            setHandHighlight(null);
+            setSelection(null);
+          }} />}
+      </div>
+      <h1 className="print-title">{title}</h1>
+      {highlight && !handing && <div className="selection-action" role="region" aria-label="Selected text">
+        <p className="selection-words" aria-hidden="true">{shortened(highlight.text, 60)}</p>
+        <button type="button" onMouseDown={event => event.preventDefault()} onPointerDown={holdSelection} onClick={startHighlightHandOff}>Hand this to an agent</button>
+      </div>}
+      {handJob && <HandStatus key={handThread} job={handJob} setJob={setHandJob} quote={handQuote} csrf={csrf} name={name} threadID={handThread} />}
+      {handJob?.status === 'succeeded' && <NotebookReview key={handJob.id} name={name} jobID={handJob.id} csrf={csrf} level={2} threadID={handThread} onUpdate={() => setRevision(n => n + 1)} />}
+      {notice && <p data-message="note" className="notebook-status">{notice}</p>}
+      {offer !== null && (
+        <section className="draft-offer" aria-label="Unsaved text from earlier">
+          <p>You have unsaved text from earlier. Restore it to edit it, or discard it.</p>
+          <div className="actions">
+            <button type="button" onClick={restoreOffer}>Restore it</button>
+            <button type="button" className="secondary" onClick={discardOffer}>Discard it</button>
+          </div>
+        </section>
+      )}
+      {wordBusy && <p data-message="note" className="notebook-status">Preparing the Word file…</p>}
+      {wordError && <p data-message="error" className="notebook-error">{wordError}</p>}
+      {copyNote && <p data-message={copyNote.ok ? 'note' : 'error'} className={copyNote.ok ? 'notebook-status' : 'notebook-error'}>{copyNote.text}</p>}
+      {saveError && <p data-message="error" className="notebook-error">{saveError}</p>}
+      {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
+      <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
+        <div className="page-editor">
+          <p id="page-text-hint" className="sr-only">Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
+          <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus
+            value={body} readOnly={saving || handing || offer !== null}
+            onView={(view) => { pageEditor.current = view; }}
+            onSelectionChange={readSelection}
+            onChange={(text) => { setDraft(prefix + text); setSelection(null); setNotice(''); }}
+            onKeyDown={(event, view) => {
+              // While the text is read-only, Ctrl/Cmd+S still must not open the browser's own Save page dialog.
+              if (view.state.readOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+                event.preventDefault();
+                return true;
+              }
+              if (view.state.readOnly || event.isComposing || event.shiftKey || event.altKey) return false;
+              if (!(event.ctrlKey || event.metaKey)) {
+                if (event.key === 'Enter' && offerMention(view)) {
+                  event.preventDefault();
+                  return true;
+                }
+                return false;
+              }
+              const key = event.key.toLowerCase();
+              if (key === 's') {
+                event.preventDefault();
+                void save();
+                return true;
+              }
+              if (key === 'b' || key === 'i') {
+                event.preventDefault();
+                applyFormat(key === 'b' ? 'bold' : 'italic');
+                return true;
+              }
+              return false;
+            }} />
+          {!handing && !offer && (selection || formatting) && (
+            <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('heading')}>Heading</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+B Meta+B" onClick={() => applyFormat('bold')}>Bold</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} aria-keyshortcuts="Control+I Meta+I" onClick={() => applyFormat('italic')}>Italic</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('bullet')}>Bulleted list</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('numbered')}>Numbered list</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('checklist')}>Checklist item</button>
+              <button type="button" className="secondary page-format-button" disabled={saving} onClick={() => applyFormat('link')}>Link</button>
+              {selection && <button type="button" onClick={startHighlightHandOff}>Hand this to an agent</button>}
+            </div>
+          )}
+        </div>
+        <section className="page-preview" aria-label="Preview">
+          <article className="page-body" aria-label="Page" ref={bodyRef}>
+            <PageBoundary>
+              <Markdown source={previewSource} shift={1} skipTitle={loaded.page.title} tableDownload={downloadTable} />
+            </PageBoundary>
+          </article>
+        </section>
+      </div>
+      {latest && (
+        <section className="latest-version" aria-label="Latest version">
+          <h2>Latest version</h2>
+          <div className="page-body">
+            <PageBoundary>
+              <Markdown source={latest.content} shift={1} />
+            </PageBoundary>
+          </div>
+        </section>
+      )}
+    </section>
+  );
+}
