@@ -500,8 +500,8 @@ func TestDeriveThreadStatusUsesRecoveryClassificationAndUnknownStatePrecedence(t
 	if got := DeriveThreadStatus(unknown, nil); got != ThreadStatusNeedAttention {
 		t.Fatalf("unknown lifecycle status=%q, want need_attention", got)
 	}
-	if got := DeriveThreadStatus(nil, nil); got != ThreadStatusNeedAttention {
-		t.Fatalf("empty member set status=%q, want need_attention", got)
+	if got := DeriveThreadStatus(nil, nil); got != ThreadStatusTodo {
+		t.Fatalf("empty member set status=%q, want todo", got)
 	}
 }
 

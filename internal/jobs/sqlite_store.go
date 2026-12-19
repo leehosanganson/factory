@@ -295,22 +295,60 @@ func (s *SQLiteStore) migrate(ctx context.Context) error {
 		if err != nil {
 			return errors.New("read SQLite migration")
 		}
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
+		if err := s.applyMigration(ctx, version, filepath.Base(name), string(payload)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// sqliteForeignKeysOffMarker opens a migration that rebuilds a table. SQLite cannot change
+// foreign key enforcement inside a transaction, and dropping a parent table with enforcement on
+// cascades deletes into its children, so such a migration runs with enforcement off on its own
+// connection and commits only when every foreign key still holds.
+const sqliteForeignKeysOffMarker = "-- factory:foreign-keys-off"
+
+func (s *SQLiteStore) applyMigration(ctx context.Context, version int, name, payload string) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return errors.New("begin SQLite migration")
+	}
+	defer conn.Close()
+	rebuild := strings.HasPrefix(payload, sqliteForeignKeysOffMarker)
+	if rebuild {
+		if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys=OFF`); err != nil {
 			return errors.New("begin SQLite migration")
 		}
-		if _, err := tx.ExecContext(ctx, string(payload)); err != nil {
-			_ = tx.Rollback()
-			return errors.New("apply SQLite job store migration")
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO factory_schema_migrations(version,name,applied_at) VALUES(?,?,?)`, version, filepath.Base(name), time.Now().UTC().Format(time.RFC3339Nano))
+		defer func() { _, _ = conn.ExecContext(context.Background(), `PRAGMA foreign_keys=ON`) }()
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return errors.New("begin SQLite migration")
+	}
+	if _, err := tx.ExecContext(ctx, payload); err != nil {
+		_ = tx.Rollback()
+		return errors.New("apply SQLite job store migration")
+	}
+	if rebuild {
+		rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
 		if err != nil {
 			_ = tx.Rollback()
-			return errors.New("record SQLite migration")
+			return errors.New("check SQLite migration foreign keys")
 		}
-		if err := tx.Commit(); err != nil {
-			return errors.New("commit SQLite migration")
+		violation := rows.Next()
+		_ = rows.Close()
+		if violation || rows.Err() != nil {
+			_ = tx.Rollback()
+			return errors.New("SQLite migration would break a foreign key")
 		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO factory_schema_migrations(version,name,applied_at) VALUES(?,?,?)`, version, name, time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		_ = tx.Rollback()
+		return errors.New("record SQLite migration")
+	}
+	if err := tx.Commit(); err != nil {
+		return errors.New("commit SQLite migration")
 	}
 	return nil
 }
@@ -424,7 +462,7 @@ func (s *SQLiteStore) AdmitAs(key, principalID string, request Request) (Snapsho
 		return Snapshot{}, false, errors.New("create SQLite job identifier")
 	}
 	var sequence int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(queue_sequence),0)+1 FROM factory_jobs`).Scan(&sequence); err != nil {
+	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
 		return Snapshot{}, false, errors.New("allocate SQLite queue position")
 	}
 	now := time.Now().UTC()
@@ -532,7 +570,7 @@ func (s *SQLiteStore) AdmitThreadAs(idempotencyKey, principalID string, request 
 		return ThreadSnapshot{}, false, errors.New("create SQLite job identifier")
 	}
 	var sequence int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(queue_sequence),0)+1 FROM factory_jobs`).Scan(&sequence); err != nil {
+	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
 		return ThreadSnapshot{}, false, errors.New("allocate SQLite queue position")
 	}
 	now := time.Now().UTC()

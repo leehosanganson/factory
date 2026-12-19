@@ -248,9 +248,10 @@ type addThreadJobResponse struct {
 	Replayed bool              `json:"replayed"`
 }
 
-// inheritedAgent is the agent a follow-up takes when its body omits "agent": the explicit
-// choice the Thread's latest Job carried. An Automatic run never pins the Thread, and a
-// choice the Controller no longer knows falls back to Automatic instead of stranding the follow-up.
+// inheritedAgent is the agent a follow-up takes when its body omits "agent": the agent assigned
+// to the Thread when one is, or else the explicit choice the Thread's latest Job carried. An
+// Automatic run or assignment never pins a name, and a choice the Controller no longer knows
+// falls back to Automatic instead of stranding the follow-up.
 func (h *Handler) inheritedAgent(store restjobs.ThreadStore, threadID string, caller restserver.Principal) string {
 	var thread restjobs.ThreadSnapshot
 	var err error
@@ -259,10 +260,16 @@ func (h *Handler) inheritedAgent(store restjobs.ThreadStore, threadID string, ca
 	} else {
 		thread, err = store.GetThread(threadID)
 	}
-	if err != nil || len(thread.Jobs) == 0 {
+	if err != nil {
 		return ""
 	}
-	name := thread.Jobs[len(thread.Jobs)-1].Request.Agent
+	name := thread.Thread.Agent
+	if name == restjobs.AgentAutomatic {
+		return ""
+	}
+	if name == "" && len(thread.Jobs) > 0 {
+		name = thread.Jobs[len(thread.Jobs)-1].Request.Agent
+	}
 	if h.agentChoiceError(name) != "" {
 		return ""
 	}

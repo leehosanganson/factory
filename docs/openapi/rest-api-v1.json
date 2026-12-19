@@ -241,6 +241,27 @@
         }
       }
     },
+    "/v1/threads/{id}/agent": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+      "put": {
+        "operationId": "setThreadAgent",
+        "summary": "Assign the agent for a request",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
+        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. The submitter, the current owner, or an operator may set it. On a todo Thread a non-empty agent atomically admits the first Job with the ticket's task, submitted as the Thread's submitter; concurrent assignments start at most one Job. On a Thread with Jobs it only pins the agent, which later follow-ups that omit agent use. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key and agent replay with replayed true, and the same key with another agent conflicts.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAgentInput" } } } },
+        "responses": {
+          "200": { "description": "The Thread and the Job the assignment started, or null.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAgentResponse" } } } },
+          "400": { "description": "Body must include agent. An unknown agent is refused with invalid_request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The request does not exist or this principal may not set its agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "405": { "description": "Only PUT is supported on this path." },
+          "409": { "description": "agent_not_ready when the agent is not ready, thread_closed when the request is completed, or idempotency_conflict when the key was used with another agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/v1/templates": {
       "get": {
         "operationId": "listRequestTemplates",
@@ -1743,6 +1764,8 @@
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Operator-configured repository alias; not a URL or filesystem path." },
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
           "agent": { "$ref": "#/components/schemas/AgentName" },
+          "start": { "type": "boolean", "default": true, "description": "False creates a todo ticket with no Job: the response job is null. A ticket takes only repository, task and owner; a non-empty agent, sources or web_research is refused with 400 invalid_request. Assign an agent with PUT /v1/threads/{id}/agent to start it." },
+          "owner": { "type": "string", "description": "Only with start false: an enabled submitter or operator to own the ticket (invalid_owner otherwise), or an empty string for none." },
           "web_research": { "type": "boolean", "description": "Optional for the first hand-off on a ready Projects-folder notebook only. Ask the Worker to search with up to 1024 bytes of the task text. Refused if no Worker offers it. See NotebookSourceListing.web_research for dashboard availability. Defaults to false." },
           "sources": { "type": "array", "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "minLength": 5, "maxLength": 79, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}\\.([Pp][Dd][Ff]|[Tt][Xx][Tt]|[Mm][Dd]|[Cc][Ss][Vv])$" }, "description": "Optional, for a ready notebook in the projects folder only: file names in the notebook's sources/ folder that the agent is given to read and cite. Names that look like secrets are refused. The Worker checks each file again before the agent starts, and a missing or unusable file fails the job." }
         }
@@ -1772,11 +1795,11 @@
         "required": [ "thread", "job", "replayed", "links" ],
         "properties": {
           "thread": { "$ref": "#/components/schemas/Thread" },
-          "job": { "$ref": "#/components/schemas/JobSnapshot" },
+          "job": { "anyOf": [ { "$ref": "#/components/schemas/JobSnapshot" }, { "type": "null" } ], "description": "The initial Job, or null for a Thread created with start false." },
           "replayed": { "type": "boolean" },
           "links": {
             "type": "object",
-            "required": [ "self", "job" ],
+            "required": [ "self" ],
             "properties": { "self": { "type": "string" }, "job": { "type": "string" } }
           }
         }
@@ -1807,7 +1830,7 @@
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string" },
-          "status": { "type": "string", "enum": [ "need_attention", "needs_answer", "in_progress", "done" ] },
+          "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
           "completed_at": { "type": "string", "format": "date-time" },
@@ -1830,7 +1853,7 @@
         "required": [ "id", "status", "created_at" ],
         "properties": {
           "id": { "type": "string" },
-          "status": { "type": "string", "enum": [ "need_attention", "needs_answer", "in_progress", "done" ] },
+          "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
           "created_at": { "type": "string", "format": "date-time" },
           "finished_at": { "type": "string", "format": "date-time" },
           "needs_answer": { "type": "boolean" },
@@ -1913,6 +1936,23 @@
           "due_date": { "type": "string", "format": "date" }
         }
       },
+      "ThreadAgentInput": {
+        "type": "object",
+        "required": [ "agent" ],
+        "additionalProperties": false,
+        "properties": {
+          "agent": { "type": "string", "maxLength": 64, "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$", "description": "A configured agent name, automatic to let Factory choose, or an empty string to clear the agent. Required." }
+        }
+      },
+      "ThreadAgentResponse": {
+        "type": "object",
+        "required": [ "thread", "job", "replayed" ],
+        "properties": {
+          "thread": { "type": "object", "description": "The dashboard Thread projection. assigned_agent is the agent's name for the submitter and its label for anyone else; task is shown to the submitter only." },
+          "job": { "anyOf": [ { "type": "object", "required": [ "id", "status", "created_at", "updated_at" ], "properties": { "id": { "type": "string" }, "status": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" } } }, { "type": "null" } ], "description": "The first Job this assignment started, or null when it only set or cleared the agent." },
+          "replayed": { "type": "boolean" }
+        }
+      },
       "ThreadOwnerInput": {
         "type": "object",
         "required": [ "owner" ],
@@ -1957,8 +1997,11 @@
           "submitted_by": { "type": "string" },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" },
-          "job_ids": { "type": "array", "minItems": 1, "items": { "type": "string" } },
-          "status": { "type": "string", "enum": [ "need_attention", "needs_answer", "in_progress", "done" ], "description": "Aggregate projection from member Jobs; does not close the Thread." },
+          "job_ids": { "type": "array", "items": { "type": "string" }, "description": "Member Job IDs in order; empty for a todo ticket." },
+          "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ], "description": "Aggregate projection from member Jobs; todo for a Thread with no Jobs. Does not close the Thread." },
+          "task": { "type": "string", "description": "Ticket text of a Thread created with start false. Omitted for a Thread created with a run." },
+          "repository": { "type": "string", "description": "Repository alias of a Thread created with start false; its first Job runs there." },
+          "agent": { "type": "string", "description": "Assigned agent: a configured agent name or automatic. Omitted when no agent is assigned." },
           "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit authenticated owner completion action." },
           "completed_by": { "type": "string", "description": "Authenticated principal that explicitly completed the Thread." },
           "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and teammates on the project; teammates see the owner label but never who submitted the request." },

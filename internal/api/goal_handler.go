@@ -511,10 +511,7 @@ func (h *Handler) setThreadGoal(w http.ResponseWriter, r *http.Request, threadID
 			return
 		}
 	}
-	repository := ""
-	if len(snapshot.Jobs) > 0 {
-		repository = snapshot.Jobs[0].Request.Repository
-	}
+	repository := restjobs.ThreadRepository(snapshot)
 	if err := goals.SetThreadGoal(caller.ID, threadID, goalID, repository); err != nil {
 		h.writeManagerError(w, err)
 		return

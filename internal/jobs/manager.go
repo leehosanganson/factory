@@ -767,6 +767,7 @@ type LocalManager struct {
 	threads             map[string]*threadRecord
 	threadIdempotency   map[idempotencyIdentity]string
 	threadJobKeys       map[threadJobIdentity]string
+	threadAgentKeys     map[threadJobIdentity]agentKeyRecord
 	requestTemplates    map[string]RequestTemplate
 	projectCheckPresets map[string]string
 	goals               map[string]Goal
@@ -817,6 +818,7 @@ func NewManager(config Config) (*LocalManager, error) {
 		threads:             make(map[string]*threadRecord),
 		threadIdempotency:   make(map[idempotencyIdentity]string),
 		threadJobKeys:       make(map[threadJobIdentity]string),
+		threadAgentKeys:     make(map[threadJobIdentity]agentKeyRecord),
 		requestTemplates:    make(map[string]RequestTemplate),
 		projectCheckPresets: make(map[string]string),
 		goals:               make(map[string]Goal),
@@ -1856,6 +1858,11 @@ func (m *LocalManager) removeThreadForJobLocked(entry *job) {
 		delete(m.threads, entry.threadID)
 		// A removed request leaves its Goal, so the Goal's membership and cap count stay accurate.
 		delete(m.goalThreads, entry.threadID)
+		for identity := range m.threadAgentKeys {
+			if identity.threadID == entry.threadID {
+				delete(m.threadAgentKeys, identity)
+			}
+		}
 		for identity, threadID := range m.threadIdempotency {
 			if threadID == entry.threadID {
 				delete(m.threadIdempotency, identity)

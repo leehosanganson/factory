@@ -40,7 +40,7 @@ func (s *PostgresStore) GetThreadForRepositories(id string, repositories []strin
 	}
 	defer tx.Rollback()
 	var alias sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT (j.request_json::jsonb)->>'repository' FROM factory_threads t JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=$1`, id).Scan(&alias)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE((j.request_json::jsonb)->>'repository',NULLIF(t.repository,'')) FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=$1`, id).Scan(&alias)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
@@ -72,15 +72,16 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 	}
 	defer tx.Rollback()
 	if snapshotSequence == 0 {
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(queue_sequence),0) FROM factory_jobs`).Scan(&snapshotSequence); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT GREATEST(COALESCE((SELECT MAX(queue_sequence) FROM factory_jobs),0),COALESCE((SELECT MAX(list_sequence) FROM factory_threads),0))`).Scan(&snapshotSequence); err != nil {
 			return ThreadPage{}, errors.New("read PostgreSQL Thread listing snapshot")
 		}
 	}
-	query := `SELECT t.id,j.queue_sequence FROM factory_threads t JOIN factory_jobs j ON j.id=t.initial_job_id WHERE j.queue_sequence<=$1`
+	// A Thread created without a run keeps its own listing position; any other Thread takes its first Job's.
+	query := `SELECT t.id,COALESCE(t.list_sequence,j.queue_sequence) AS list_position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
 	args := []any{snapshotSequence}
 	if beforeSequence != 0 {
 		args = append(args, beforeSequence)
-		query += ` AND j.queue_sequence<$` + fmt.Sprint(len(args))
+		query += ` AND COALESCE(t.list_sequence,j.queue_sequence)<$` + fmt.Sprint(len(args))
 	}
 	if filter.submitter != "" {
 		args = append(args, filter.submitter)
@@ -95,11 +96,11 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 				args = append(args, alias)
 				marks = append(marks, "$"+fmt.Sprint(len(args)))
 			}
-			query += ` AND (j.request_json::jsonb)->>'repository' IN (` + strings.Join(marks, ",") + `)`
+			query += ` AND COALESCE((j.request_json::jsonb)->>'repository',NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
 		}
 	}
 	args = append(args, limit+1)
-	query += ` ORDER BY j.queue_sequence DESC LIMIT $` + fmt.Sprint(len(args))
+	query += ` ORDER BY list_position DESC LIMIT $` + fmt.Sprint(len(args))
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return ThreadPage{}, errors.New("read PostgreSQL Thread listing")
@@ -153,7 +154,7 @@ func (s *PostgresStore) AdmitThreadJobAs(threadID, key, principalID string, requ
 }
 
 func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,'') FROM factory_threads WHERE id=$1`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent FROM factory_threads WHERE id=$1`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND submitter=$2`
@@ -162,7 +163,7 @@ func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, pr
 	var thread Thread
 	var completedAt, ownerAt sql.NullTime
 	var completedBy, ownerBy sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread record")
