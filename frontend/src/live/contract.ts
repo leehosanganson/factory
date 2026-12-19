@@ -204,6 +204,7 @@ export type ErrorCode =
   | 'step_too_large'
   | 'page_too_large'
   | 'rate_limited'
+  | 'not_supported'
   | 'stream_capacity'
   | 'notebook_unavailable'
   | 'notebook_timeout';
