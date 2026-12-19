@@ -1,0 +1,172 @@
+// The notebook HTTP calls: every request the notebook screens send to the dashboard's notebook routes under
+// /ui/api/v1/folder/notebooks and the request routes under /ui/api, with the shapes they answer and the downloads.
+
+export type NotebookSummary = { name: string; title: string };
+export type PageInfo = { file: string; title: string; hash: string; size: number; updated_at: string };
+export type PageList = { pages: PageInfo[]; truncated: boolean; skipped: { file: string; problem: string }[] };
+export type PageRead = { page: PageInfo; content: string };
+type Version = { id: string; time: string; who: string; description: string };
+export type VersionList = { versions: Version[]; truncated: boolean };
+export type VersionRead = { version: Version; content: string };
+export type JobStatus = { id: string; status: string };
+
+// notebookChecksSkippedLimitation is the fixed limitation the Worker records on a notebook job. It is how the
+// dashboard knows a job ran in a notebook, because a job snapshot names only its project.
+export const notebookChecksSkippedLimitation = 'Factory did not run checks because this is a notebook.';
+
+const base = '/ui/api/v1/folder/notebooks';
+
+const handFailure = "Factory couldn't send this to an agent. Try again.";
+export const downloadFailure = "Factory couldn't prepare this download. Try again.";
+
+export class NotebookError extends Error {
+  code: string;
+  // pages names the pages a refusal is about, such as the pages that clash or changed since a Keep.
+  pages: string[];
+  constructor(code: string, message: string, pages: string[] = []) {
+    super(message);
+    this.code = code;
+    this.pages = pages;
+  }
+}
+
+export function messageOf(caught: unknown): string {
+  return caught instanceof Error && caught.message ? caught.message : "Factory couldn't finish this. Try again.";
+}
+
+// notebookRetryDelays waits before each retry of a call the Worker refused as not connected yet: three tries in
+// about six seconds. A refused call was never queued, so the same call can be sent again with its Idempotency-Key.
+const notebookRetryDelays = [2000, 4000];
+
+// notebookCall sends one request to the notebook routes. Changes send the CSRF token. A refusal as not connected
+// (503 notebook_unavailable) is retried a few times; any other failure is thrown at once.
+export async function notebookCall<T>(path: string, method = 'GET', csrf = '', body?: unknown, key?: string): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (key) headers['Idempotency-Key'] = key;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers,
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const value = await response.json().catch(() => ({}));
+    if (response.ok) return value as T;
+    if (response.status === 503 && value.error?.code === 'notebook_unavailable' && attempt < notebookRetryDelays.length) {
+      await new Promise((resolve) => window.setTimeout(resolve, notebookRetryDelays[attempt]));
+      continue;
+    }
+    const pages = Array.isArray(value.error?.pages) ? value.error.pages.filter((page: unknown): page is string => typeof page === 'string') : [];
+    throw new NotebookError(value.error?.code ?? '', value.error?.message || "Factory couldn't finish this. Try again.", pages);
+  }
+}
+
+// saveFile starts a browser download of text or a zip under the name the person sees. The link is removed and the
+// object URL is released once the save has started.
+export function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// notebookZip fetches the zip of a notebook's pages. A refusal carries its message, as other notebook calls do.
+export async function notebookZip(name: string): Promise<Blob> {
+  const response = await fetch(`${base}/${encodeURIComponent(name)}/download`, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) {
+    const value = await response.json().catch(() => ({}));
+    throw new NotebookError(value.error?.code ?? '', value.error?.message || downloadFailure);
+  }
+  return response.blob();
+}
+
+// wordFileName reads the file name from a Word download's Content-Disposition: the UTF-8 name when it is there, then the
+// plain name, then the page's own name.
+function wordFileName(disposition: string | null, file: string): string {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? '');
+  const name = encoded ? decodePart(encoded[1]) : /filename="([^"]+)"/.exec(disposition ?? '')?.[1] ?? '';
+  return name.endsWith('.docx') && !/[\\/]/.test(name) ? name : `${file.replace(/\.md$/, '')}.docx`;
+}
+
+// notebookWord fetches one saved page as a Word file, made by Factory from the page's Markdown. A refusal carries its
+// message, as other notebook calls do.
+export async function notebookWord(name: string, file: string): Promise<{ blob: Blob; fileName: string }> {
+  const stem = file.replace(/\.md$/, '');
+  const response = await fetch(`${base}/${encodeURIComponent(name)}/download/${encodeURIComponent(stem)}.docx`, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) {
+    const value = await response.json().catch(() => ({}));
+    throw new NotebookError(value.error?.code ?? '', value.error?.message || downloadFailure);
+  }
+  return { blob: await response.blob(), fileName: wordFileName(response.headers.get('Content-Disposition'), file) };
+}
+
+export function decodePart(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return '';
+  }
+}
+
+// The Worker's limitation identifies finished notebook jobs even if the shared list is unavailable.
+// The limitation string must match LimitationNotebookChecksSkipped in internal/jobs/manager.go.
+let notebookRepositories = new Set<string>();
+
+export function isNotebookRepository(name: string): boolean {
+  return notebookRepositories.has(name);
+}
+
+// loadNotebooks reads the shared notebooks. It rejects when the list cannot be read.
+export async function loadNotebooks(): Promise<NotebookSummary[]> {
+  const value = await notebookCall<{ notebooks: NotebookSummary[] }>('');
+  return value.notebooks;
+}
+
+// readNotebooksOnce reads the notebook list once, without the retries loadNotebooks waits through. It rejects on any failure.
+export async function readNotebooksOnce(signal: AbortSignal): Promise<NotebookSummary[]> {
+  const response = await fetch(base, { credentials: 'same-origin', cache: 'no-store', signal });
+  if (!response.ok) throw new Error('The notebook list could not be read.');
+  const value = await response.json() as { notebooks?: NotebookSummary[] };
+  return value.notebooks ?? [];
+}
+
+// refreshNotebookRepositories reads the notebook names. A failed read keeps the names already known.
+export async function refreshNotebookRepositories(): Promise<void> {
+  try {
+    const value = await notebookCall<{ notebooks: NotebookSummary[] }>('');
+    notebookRepositories = new Set(value.notebooks.map((notebook) => notebook.name));
+  } catch {
+    // Keep the names already known; the limitation still marks finished notebook jobs.
+  }
+}
+
+// WorkingHandOff is one hand-off to a notebook that an agent is still working on, or whose changes wait for review.
+export type WorkingHandOff = { notebook: string; job_id: string; thread_id: string; status: string; changes_waiting: boolean; request: string };
+
+// jobCall sends one request to the request routes, such as admitting a job. Changes send the CSRF token and
+// the idempotency key, so a retried admission returns the job it already made. Reads send no key.
+export async function jobCall<T>(path: string, method = 'GET', csrf = '', body?: unknown, key?: string): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (key) headers['Idempotency-Key'] = key;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
+  const response = await fetch(`/ui/api${path}`, {
+    method,
+    headers,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new NotebookError(value.error?.code ?? value.code ?? '', value.error?.message || value.message || handFailure);
+  }
+  return value as T;
+}

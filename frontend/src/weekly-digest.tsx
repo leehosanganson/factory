@@ -3,7 +3,7 @@ import { Icon, IconButton, IconLink } from './icons';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { threadLabel } from './thread-card';
-import { notebookPageHref, notebookResultHref } from './notebooks';
+import { notebookPageHref, notebookResultHref } from './notebook-links';
 import { announce, useAnnounce } from './announcer';
 import { Page } from './page';
 import { MenuButton } from './layer';

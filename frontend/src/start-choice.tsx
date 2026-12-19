@@ -1,7 +1,8 @@
 import { Icon } from './icons';
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
-import { loadNotebooks, notebookHref, type NotebookSummary } from './notebooks';
+import { loadNotebooks, type NotebookSummary } from './notebook-api';
+import { notebookHref } from './notebook-links';
 
 // The server lists notebook folders in repositories too, so a name is a project only if it is not a notebook.
 // A repository that is not a folder project is a GitHub or link project, which is never a notebook: no list call is needed.
