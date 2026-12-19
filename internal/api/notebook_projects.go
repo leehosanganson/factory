@@ -274,39 +274,97 @@ func isNotebookPath(path string) bool {
 	return path == "/v1/folder/notebooks" || strings.HasPrefix(path, "/v1/folder/notebooks/")
 }
 
-func parseNotebookRoute(path string) (notebookRoute, bool) {
-	if path == "/v1/folder/notebooks" {
-		return notebookRoute{root: true}, true
-	}
-	parts := strings.Split(strings.TrimPrefix(path, "/v1/folder/notebooks/"), "/")
-	switch {
-	case len(parts) == 1 && parts[0] == "working":
-		return notebookRoute{working: true}, true
-	case len(parts) == 2 && parts[0] != "" && parts[1] == "pages":
-		return notebookRoute{name: parts[0]}, true
-	case len(parts) == 2 && parts[0] != "" && parts[1] == "download":
-		return notebookRoute{name: parts[0], download: true}, true
-	case len(parts) == 3 && parts[0] != "" && parts[1] == "download" && strings.HasSuffix(parts[2], ".docx") && parts[2] != ".docx":
-		return notebookRoute{name: parts[0], file: strings.TrimSuffix(parts[2], ".docx") + ".md", docx: true}, true
-	case len(parts) == 2 && parts[0] != "" && parts[1] == "sources":
-		return notebookRoute{name: parts[0], sources: true}, true
-	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
-		return notebookRoute{name: parts[0], file: parts[2]}, true
-	case len(parts) == 4 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history":
-		return notebookRoute{name: parts[0], file: parts[2], history: true}, true
-	case len(parts) == 5 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "":
-		return notebookRoute{name: parts[0], file: parts[2], version: parts[4]}, true
-	case len(parts) == 6 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "" && parts[5] == "restore":
-		return notebookRoute{name: parts[0], file: parts[2], version: parts[4], restore: true}, true
-	case len(parts) == 3 && parts[0] != "" && parts[1] == "results" && parts[2] != "":
-		return notebookRoute{name: parts[0], result: parts[2]}, true
-	case len(parts) == 4 && parts[0] != "" && parts[1] == "results" && parts[2] != "" && slices.Contains(notebookResultActions, parts[3]):
-		return notebookRoute{name: parts[0], result: parts[2], resultAction: parts[3]}, true
-	}
-	return notebookRoute{}, false
+// notebookRouteSpec is one notebook route: its path after /v1/folder/notebooks, the methods it takes,
+// and the notebookRoute it parses to. In a pattern, {name}, {file}, {version} and {result} match one
+// non-empty segment, {docx} a segment ending in .docx, and {action} one of notebookResultActions.
+type notebookRouteSpec struct {
+	pattern string
+	methods []string
+	route   func(params map[string]string) notebookRoute
 }
 
-// NotebookRouteAllowed exposes the API's route check for comparison with the dashboard proxy.
+// notebookRoutes is the one list of notebook routes. The API serves it and the dashboard proxy allows
+// it, through NotebookRouteAllowed, so a new route is added here only.
+var notebookRoutes = []notebookRouteSpec{
+	{"", []string{http.MethodGet, http.MethodPost}, func(map[string]string) notebookRoute { return notebookRoute{root: true} }},
+	{"working", []string{http.MethodGet}, func(map[string]string) notebookRoute { return notebookRoute{working: true} }},
+	{"{name}/pages", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"]} }},
+	{"{name}/download", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], download: true} }},
+	{"{name}/download/{docx}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: strings.TrimSuffix(p["docx"], ".docx") + ".md", docx: true}
+	}},
+	{"{name}/sources", []string{http.MethodGet, http.MethodPost}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], sources: true} }},
+	{"{name}/pages/{file}", []string{http.MethodGet, http.MethodPut}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], file: p["file"]} }},
+	{"{name}/pages/{file}/history", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: p["file"], history: true}
+	}},
+	{"{name}/pages/{file}/history/{version}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: p["file"], version: p["version"]}
+	}},
+	{"{name}/pages/{file}/history/{version}/restore", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: p["file"], version: p["version"], restore: true}
+	}},
+	{"{name}/results/{result}", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], result: p["result"]} }},
+	{"{name}/results/{result}/{action}", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], result: p["result"], resultAction: p["action"]}
+	}},
+}
+
+// match returns the route's parameters when parts, the path after /v1/folder/notebooks/ split at each
+// slash, fits its pattern. The notebook list itself has no parts.
+func (spec notebookRouteSpec) match(parts []string) (map[string]string, bool) {
+	var pattern []string
+	if spec.pattern != "" {
+		pattern = strings.Split(spec.pattern, "/")
+	}
+	if len(pattern) != len(parts) {
+		return nil, false
+	}
+	params := map[string]string{}
+	for i, segment := range pattern {
+		part := parts[i]
+		name, isParam := strings.CutPrefix(segment, "{")
+		if !isParam {
+			if part != segment {
+				return nil, false
+			}
+			continue
+		}
+		name = strings.TrimSuffix(name, "}")
+		switch {
+		case part == "":
+			return nil, false
+		case name == "docx" && (!strings.HasSuffix(part, ".docx") || part == ".docx"):
+			return nil, false
+		case name == "action" && !slices.Contains(notebookResultActions, part):
+			return nil, false
+		}
+		params[name] = part
+	}
+	return params, true
+}
+
+// findNotebookRoute returns the route spec a notebook path matches and its parsed route.
+func findNotebookRoute(path string) (notebookRouteSpec, notebookRoute, bool) {
+	var parts []string
+	if path != "/v1/folder/notebooks" {
+		parts = strings.Split(strings.TrimPrefix(path, "/v1/folder/notebooks/"), "/")
+	}
+	for _, spec := range notebookRoutes {
+		if params, ok := spec.match(parts); ok {
+			return spec, spec.route(params), true
+		}
+	}
+	return notebookRouteSpec{}, notebookRoute{}, false
+}
+
+func parseNotebookRoute(path string) (notebookRoute, bool) {
+	_, route, ok := findNotebookRoute(path)
+	return route, ok
+}
+
+// NotebookRouteAllowed reports whether method on path, an API path, is a notebook route. The dashboard
+// proxy uses it, so the proxy allows exactly the routes the API serves.
 func NotebookRouteAllowed(path, method string) bool {
 	return isNotebookPath(path) && notebookRouteAllowed(path, method)
 }
@@ -317,31 +375,8 @@ func NotebookResultActions() []string {
 }
 
 func notebookRouteAllowed(path, method string) bool {
-	route, ok := parseNotebookRoute(path)
-	switch {
-	case !ok:
-		return false
-	case route.root:
-		return method == http.MethodGet || method == http.MethodPost
-	case route.working:
-		return method == http.MethodGet
-	case route.download || route.docx:
-		return method == http.MethodGet
-	case route.sources:
-		return method == http.MethodGet || method == http.MethodPost
-	case route.result != "" && route.resultAction == "":
-		return method == http.MethodGet
-	case route.result != "":
-		return method == http.MethodPost
-	case route.restore:
-		return method == http.MethodPost
-	case route.history || route.version != "":
-		return method == http.MethodGet
-	case route.file == "":
-		return method == http.MethodGet
-	default:
-		return method == http.MethodGet || method == http.MethodPut
-	}
+	spec, _, ok := findNotebookRoute(path)
+	return ok && slices.Contains(spec.methods, method)
 }
 
 func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principal string) {
