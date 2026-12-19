@@ -6,6 +6,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
 import { ConfirmHost, confirmLayer } from './layer';
+import { Announcer, useAnnounce, announce } from './announcer';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { threadLabel, type CardAction, type Thread } from './thread-card';
 import { jobStatus, requestStatus, StatusChip } from './status';
@@ -296,7 +297,8 @@ function App() {
   useEffect(() => {
     if (shownRoute.current !== route) { shownRoute.current = route; setNoticeText(''); setSetupNotice(''); }
   }, [route]);
-  const setNotice = useCallback((message: string, tone: 'error' | 'success' = 'error') => { setNoticeText(message); setNoticeTone(tone); }, []);
+  // A notice is the result of the person's own action, so it is announced each time it is set, even with the same words.
+  const setNotice = useCallback((message: string, tone: 'error' | 'success' = 'error') => { setNoticeText(message); setNoticeTone(tone); announce(message, tone === 'error' ? 'assertive' : 'polite'); }, []);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState('');
   const [recoveryRefresh, setRecoveryRefresh] = useState(0);
@@ -935,10 +937,19 @@ function App() {
       setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key) ?? '');
     }}/> : null;
   const readiness = session.execution_ready === false ? <SetupSummary needs={['an AI model']} /> : null;
+  useAnnounce(!sessionLoaded && 'Opening Factory', 'polite', 1000);
+  useAnnounce(signInNotice);
+  useAnnounce(loginHint);
+  useAnnounce(loginError, 'assertive');
+  useAnnounce(setupNotice);
+  // A message is read when it changes, so a failed refresh that repeats the same words is read once.
+  useAnnounce(!!requestID && thread?.id !== requestID && unavailable !== requestID && 'Loading request', 'polite', 1000);
+  useAnnounce(!!requestID && thread?.id !== requestID && unavailable === requestID && 'This request is not available.', 'assertive');
+  useAnnounce(threadPageError, 'assertive');
 
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
-  if (!sessionLoaded) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a></div></header><main><p className="session-opening" role="status">Opening Factory…</p></main></>;
+  if (!sessionLoaded) return <><header className="topbar"><div className="brand-group"><a className="brand" href="/ui">Factory</a></div></header><main><p className="session-opening" data-message="note">Opening Factory…</p></main></>;
   if (!session.authenticated)
     return (
       <>
@@ -954,9 +965,9 @@ function App() {
             <a className="brand" href="/ui">Factory</a>
             <p className="login-promise">{factoryPromise}</p>
             <h1 id="login-title">Sign in</h1>
-            <p className="sign-in-notice" role="status">{signInNotice}</p>
+            <p className="sign-in-notice" data-message="note">{signInNotice}</p>
             {loginHint && (
-              <p className="notice success" role="status">
+              <p className="notice success" data-message="note">
                 {loginHint}
               </p>
             )}
@@ -996,7 +1007,7 @@ function App() {
               </button>
             </form>
             <ProviderButtons providers={session.sign_in_providers ?? []} pending={providerPending} onChoose={(provider) => void providerSignIn(provider)} onBack={clearProviderPending} />
-            <p className="error" role="alert">
+            <p className="error" data-message="error">
               {loginError}
             </p>
             <InstallApp place="sign-in" />
@@ -1043,7 +1054,7 @@ function App() {
         />
         <main>
           {setupNotice && (
-            <p className="notice success" role="status">
+            <p className="notice success" data-message="note">
               {setupNotice}
             </p>
           )}
@@ -1069,7 +1080,7 @@ function App() {
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage key={goalID} csrf={session.csrf || ''} id={goalID}/>); }
   const review = (
     <section className="thread-review" aria-label={fullPage ? "Request review" : undefined}>
-      {notice && <div className={`notice ${noticeTone}`} role="status">{notice}</div>}
+      {notice && <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>{notice}</div>}
       {thread?.id === requestID ? <RequestReview
         key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
         threadHeading={threadHeading} session={session} people={people} firstRequestID={firstRequestID}
@@ -1080,8 +1091,8 @@ function App() {
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
         readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}
       /> : unavailable === requestID ? (
-        <><p role="status">This request is not available.</p>{!fullPage && <IconLink className="request-back" icon="back" label="Back to Requests" href="#workbench" />}</>
-      ) : <p role="status">Loading request…</p>}
+        <><p data-message="note">This request is not available.</p>{!fullPage && <IconLink className="request-back" icon="back" label="Back to Requests" href="#workbench" />}</>
+      ) : <p data-message="note">Loading request…</p>}
     </section>
   );
   if (fullPage) return frame(<><IconLink className="request-back" icon="back" label="← Requests" href="#workbench" />{review}</>);
@@ -1109,7 +1120,7 @@ function App() {
         </div>
         <IconButton icon="refresh" label="Refresh" className="secondary" onClick={refreshBoard} />
       </div>
-      {!requestID && <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
+      {!requestID && <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>
         {notice}
       </div>}
       <section id="threads-title" className="panel threads-panel owner-board" aria-label={boardScope === 'project' ? 'Requests on this project' : 'Your requests'}>
@@ -1145,7 +1156,7 @@ function App() {
                 Load older requests
               </button>
             )}
-            <span role="status" className="muted">
+            <span data-message="note" className="muted">
               {threadLoading ||
                 threadPageError ||
                 (threadPagination.expired
@@ -1165,7 +1176,7 @@ function App() {
                 Load older requests
               </button>
             )}
-            <span role="status" className="muted">
+            <span data-message="note" className="muted">
               {projectStatus || threadPageError}
             </span>
           </div>
@@ -1178,7 +1189,7 @@ function App() {
           <div className="section-heading">
             <h2 id="inbox-title">Inbox</h2>
           </div>
-          <div className="notification-list" aria-live="polite">
+          <div className="notification-list">
             {notifications.length ? (
               notifications.map((item) => (
                 <article className="thread-row" key={item.id}>
@@ -1235,7 +1246,7 @@ function App() {
             setRecoveryRefresh((current) => current + 1);
           }} />
       </div>
-      <div className={`notice ${noticeTone}`} role="status" aria-live="polite">
+      <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>
         {notice}
       </div>
       <div className="layout">
@@ -1270,7 +1281,7 @@ function App() {
         <section className="panel jobs-panel" aria-labelledby="jobs-title">
           <div className="section-heading">
             <h2 id="jobs-title">Recent requests</h2>
-            <span className="muted" role="status">
+            <span className="muted" data-message="note">
               {loading}
             </span>
           </div>
@@ -1281,7 +1292,7 @@ function App() {
       <section className="panel schedules-panel" aria-labelledby="schedules-title">
         <div className="section-heading">
           <h2 id="schedules-title">Schedules</h2>
-          <span className="muted" role="status">
+          <span className="muted" data-message="note">
             {scheduleLoading}
           </span>
         </div>
@@ -1289,7 +1300,7 @@ function App() {
           A schedule sends the same task again and again, for example every weekday morning. Each run appears under Recent runs.
         </p>
         {schedulePrefill && (
-          <p className="schedule-prefill" role="status">
+          <p className="schedule-prefill" data-message="note">
             Filled in from your request. Choose how often it runs, then select Create schedule.
           </p>
         )}
@@ -1307,7 +1318,7 @@ function App() {
             Create schedule
           </button>
         </form>
-        <div className="schedule-list" aria-live="polite">
+        <div className="schedule-list">
           {schedules.length ? (
             schedules.map((schedule) => (
               <ScheduleCard
@@ -1367,7 +1378,7 @@ function RecoveryCount({ refresh, csrf }: { refresh: number; csrf: string }) {
   }, [refresh, attempt]);
 
   return <section className="panel" aria-labelledby="recovery-count-title">
-    <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span role="status">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Not loaded' : count}</span></div>
+    <div className="section-heading"><h2 id="recovery-count-title">Requests needing recovery</h2><span data-message="note">{count === 'loading' ? 'Loading…' : count === 'unavailable' ? 'Not loaded' : count}</span></div>
     <HelperStatus csrf={csrf} refresh={refresh} />
     {(count === 'unavailable' || retrying) && <p className="muted">Factory could not load this count. <button type="button" className="secondary" disabled={retrying} onClick={() => { setRetrying(true); setAttempt((value) => value + 1); }}>Try again</button></p>}
     <p className="muted">A request needs recovery when Factory restarted while its work was running. Factory does not run it again, because it may already have changed something outside Factory. If the count is above 0, open each request under Recent requests and check what it did before choosing a recovery action.</p>
@@ -1445,9 +1456,9 @@ function HelperStatus({ csrf, refresh }: { csrf: string; refresh: number }) {
   return <StatusRow tone={line.tone} text={line.text} link={line.link} />;
 }
 
-// StatusRow is a plain live region beside the count; the dot carries the state, and the text stays the muted body colour for contrast.
+// StatusRow is a plain line beside the count; the dot carries the state, and the text stays the muted body colour for contrast.
 function StatusRow({ tone, text, link }: HelperLine & { tone: HelperLine['tone'] }) {
-  return <div className={`helper-status helper-status-${tone}`} aria-live="polite">
+  return <div className={`helper-status helper-status-${tone}`}>
     <span className="helper-dot" aria-hidden="true" />
     <p className="muted">{text}{link && <> <a href={link.href}>{link.label}</a>.</>}</p>
   </div>;
@@ -1494,20 +1505,21 @@ function WorkerSessions({ csrf }: { csrf: string }) {
 
   // The table is folded away by default, so the page starts with the forms people use. The count is the rows loaded so far.
   const count = loaded ? ` (${sessions.length}${hasMore ? '+' : ''})` : '';
+  useAnnounce(error && `Could not load helper sessions: ${error}`, 'assertive');
   return (
     <section className="panel worker-sessions-panel" aria-labelledby="worker-sessions-title">
       <details className="worker-sessions-disclosure">
         <summary>
           <h2 id="worker-sessions-title">Helper sessions{count}</h2>
         </summary>
-        <span className="muted" role="status">
+        <span className="muted" data-message="note">
           {loading ? 'Loading…' : ''}
         </span>
         <p className="muted">
           Helpers that have connected to Factory. The time last seen is a hint only; it does not prove a helper is running now.
         </p>
         {error && (
-          <p className="error" role="alert">
+          <p className="error" data-message="error">
             Could not load helper sessions: {error}{' '}
             <button className="secondary" type="button" disabled={loading} onClick={() => void load()}>
               Retry
@@ -1773,7 +1785,7 @@ function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; histo
     }
   }
   return (
-    <section id="detail" className="panel detail" aria-labelledby="detail-title" aria-live="polite">
+    <section id="detail" className="panel detail" aria-labelledby="detail-title">
       <p className="eyebrow">Request details</p>
       <h2 id="detail-title">{jobLabel(job)}</h2>
       <details className="technical-details">
@@ -1872,9 +1884,10 @@ function RecentRequests({ jobs, onOpen, onNewRequest }: { onNewRequest: () => vo
   function showMore() {
     if (shown + recentRequestsStep >= newest.length) focusAt.current = shown;
     setShown(shown + recentRequestsStep);
+    announce(`Showing ${Math.min(shown + recentRequestsStep, newest.length)} of ${newest.length} requests.`);
   }
   return <>
-    <div className="job-list" aria-live="polite" ref={list}>
+    <div className="job-list" ref={list}>
       {visible.length ? (
         visible.map((job) => (
           <article className="job-row" key={job.id}>
@@ -1900,7 +1913,7 @@ function RecentRequests({ jobs, onOpen, onNewRequest }: { onNewRequest: () => vo
       )}
     </div>
     {newest.length > recentRequestsStep && <div className="job-more">
-      <p className="muted" role="status">Showing {visible.length} of {newest.length} requests.</p>
+      <p className="muted" data-message="note">Showing {visible.length} of {newest.length} requests.</p>
       {visible.length < newest.length && <button type="button" className="secondary" onClick={showMore}>Show more requests</button>}
     </div>}
   </>;
@@ -1920,4 +1933,4 @@ function shorten(text: string): string {
 }
 
 // An invite link opens its own page, before any account or setup check.
-createRoot(document.getElementById('root')!).render(<StrictMode>{window.location.pathname === '/ui/invite' ? <InvitePage/> : <SetupGate><App/></SetupGate>}</StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><Announcer/>{window.location.pathname === '/ui/invite' ? <InvitePage/> : <SetupGate><App/></SetupGate>}</StrictMode>);

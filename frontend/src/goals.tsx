@@ -6,6 +6,7 @@ import { useLayer } from './layer';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
 import { requestStatus, StatusChip } from './status';
+import { announce, useAnnounce } from './announcer';
 
 // GoalRef is the Goal a request belongs to, as a request detail shows it.
 export type GoalRef = { id: string; name: string };
@@ -72,6 +73,8 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
   const filters = useRef<HTMLDivElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   useLayer(filters, filtersOpen, { close: () => filters.current?.hidePopover(), initialFocus: 'none' });
+  useAnnounce(failed && loadFailure, 'assertive');
+  useAnnounce(!failed && !goals && 'Loading goals', 'polite', 1000);
   return (
     <section className="goals-page" aria-labelledby="goals-title">
       <div className="goal-heading">
@@ -92,8 +95,8 @@ export function GoalsPage({ csrf, repositories }: { csrf: string; repositories?:
       </div>
       {creating && <GoalForm csrf={csrf} repositories={repositories} cancel={() => setCreating(false)}/>}
       {!creating && <>
-        {failed && <p className="notice" role="status">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
-        {!failed && !goals && <p className="muted" role="status">Loading goals…</p>}
+        {failed && <p className="notice" data-message="note">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+        {!failed && !goals && <p className="muted" data-message="note">Loading goals…</p>}
         {goals && goals.length === 0 && <div className="empty">
           <p>{project ? 'No goals in this project.' : 'No goals yet.'}</p>
         </div>}
@@ -135,6 +138,7 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
       setPending(false);
     }
   }
+  useAnnounce(error, 'assertive');
   return (
     <form className="goal-form" onSubmit={create} aria-label="New goal">
       <RepositoryField id="goal-project" label="Project" repositories={repositories} onChange={setProject}/>
@@ -143,7 +147,7 @@ export function GoalForm({ csrf, repositories, cancel }: { csrf: string; reposit
       <p id="goal-visibility" className="muted">Everyone on this project can see this.</p>
       <label htmlFor="goal-description">What does done look like? (optional)</label>
       <textarea id="goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
-      {error && <p className="notice error" role="alert">{error}</p>}
+      {error && <p className="notice error" data-message="error">{error}</p>}
       <div className="goal-actions">
         <button type="submit" disabled={pending || !project} aria-describedby={!pending && !project ? 'goal-create-reason' : undefined}>{pending ? 'Creating…' : 'Create goal'}</button>
         {!pending && !project && <p className="muted disabled-reason" id="goal-create-reason">Choose a project to create a goal.</p>}
@@ -194,17 +198,20 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
       setNotice((failure as Error).message);
     }
   }
+  useAnnounce(failed && 'Factory could not open this goal.', 'assertive');
+  useAnnounce(!failed && !detail && 'Loading goal', 'polite', 1000);
+  useAnnounce(notice, 'assertive');
   return (
     <section className="goal-page" aria-labelledby="goal-title">
       <p><a className="goal-link" href="#goals">All goals</a></p>
-      {failed && <p className="notice error" role="alert">Factory could not open this goal. It may not exist, or you may not be able to see it.</p>}
-      {!failed && !detail && <p className="muted" role="status">Loading goal…</p>}
+      {failed && <p className="notice error" data-message="error">Factory could not open this goal. It may not exist, or you may not be able to see it.</p>}
+      {!failed && !detail && <p className="muted" data-message="note">Loading goal…</p>}
       {detail && (
         <>
           <h1 id="goal-title">{detail.goal.name}</h1>
           <p className="goal-meta"><span className="muted">{detail.goal.project}</span> <span className={`goal-state ${detail.goal.closed ? 'closed' : 'open'}`}>{detail.goal.closed ? 'Closed' : 'Open'}</span></p>
           {detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
-          {notice && <p className="notice error" role="alert">{notice}</p>}
+          {notice && <p className="notice error" data-message="error">{notice}</p>}
           <section aria-labelledby="goal-progress-title">
             <h2 id="goal-progress-title">Progress</h2>
             <GoalProgress progress={detail.progress}/>
@@ -320,6 +327,8 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
   const failed = list?.failed ?? false;
   const options: GoalRef[] = (list?.goals ?? []).map((goal) => ({ id: goal.id, name: goal.name }));
   if (current && value === current.id && !options.some((option) => option.id === current.id)) options.push(current);
+  // A background load that fails is news, not an error in the person's own action; a hidden picker says nothing.
+  useAnnounce(failed && !(hideWhenEmpty && options.length === 0) && 'Factory could not load the goals for this project.');
   if (hideWhenEmpty && options.length === 0) return null;
   return (
     <>
@@ -329,7 +338,7 @@ export function GoalSelect({ id, label = 'Goal', csrf, repository, value, curren
         {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
       </select>
       {help && <p className="muted">{help}</p>}
-      {failed && <p className="muted" role="status">Factory could not load the goals for this project. <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+      {failed && <p className="muted" data-message="note">Factory could not load the goals for this project. <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
       {!repository && <p className="muted">Choose a project to pick a goal.</p>}
     </>
   );
@@ -357,8 +366,10 @@ export function ThreadGoalControl({ threadID, repository, goal, csrf, changed }:
       const value = await goalCall<{ goal: GoalRef | null }>(`/threads/${encodeURIComponent(threadID)}/goal`, 'PUT', csrf, { goal_id: choice || null });
       changed(value.goal);
       setNotice(value.goal ? 'Goal updated.' : 'Request removed from its goal.');
+      announce(value.goal ? 'Goal updated.' : 'Request removed from its goal.');
     } catch (failure) {
       setNotice((failure as Error).message);
+      announce((failure as Error).message, 'assertive');
     } finally {
       setPending(false);
     }
@@ -370,7 +381,7 @@ export function ThreadGoalControl({ threadID, repository, goal, csrf, changed }:
         <button type="submit" className="secondary" disabled={pending || unchanged} aria-describedby={unchanged && !pending ? 'thread-goal-save-reason' : undefined}><Icon name="save" />{pending ? 'Saving…' : 'Save goal'}</button>
         {unchanged && !pending && <span className="muted disabled-reason" id="thread-goal-save-reason">Pick a different goal to turn on Save.</span>}
       </div>
-      {notice && <p className="muted" role="status">{notice}</p>}
+      {notice && <p className="muted" data-message="note">{notice}</p>}
     </form>
   );
 }

@@ -2,6 +2,7 @@ import { Hint } from './hint';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import { ProviderButtons, inviteLanding, inviteOutcomeMessages, providerNames, startProviderSignIn } from './sign-in-providers';
+import { useAnnounce } from './announcer';
 
 // The token travels in the address's fragment (#...), which browsers never send to a server or in a Referer header.
 // The page posts it in a request body, so it stays out of every request line and access log.
@@ -164,7 +165,12 @@ export function InvitePage() {
     else setError(message);
   }
 
-  if (state.step === 'checking') return <Frame><p className="session-opening" role="status">Checking your invite link…</p></Frame>;
+  useAnnounce(state.step === 'checking' && 'Checking your invite link', 'polite', 1000);
+  useAnnounce(state.step === 'blocked' && state.message, 'assertive');
+  useAnnounce(error, 'assertive');
+  useAnnounce(fieldError?.message, 'assertive');
+
+  if (state.step === 'checking') return <Frame><p className="session-opening" data-message="note">Checking your invite link…</p></Frame>;
 
   if (state.step === 'invalid' || state.step === 'blocked') {
     const invalid = state.step === 'invalid';
@@ -174,7 +180,7 @@ export function InvitePage() {
         <h1 id="invite-title" tabIndex={-1} ref={heading}>{invalid ? "This invite link can't be used" : 'Try again in a few minutes'}</h1>
         {invalid
           ? <p>This invite link doesn't work any more. Ask the person who invited you for a new one.</p>
-          : <p role="alert">{state.message}</p>}
+          : <p data-message="error">{state.message}</p>}
         <div className="actions">
           {!invalid && <button type="button" onClick={() => { setState({ step: 'checking' }); setAttempt((current) => current + 1); }}>Try again</button>}
           <a className="invite-sign-in" href="/ui">I already have an account</a>
@@ -202,7 +208,7 @@ export function InvitePage() {
         <label htmlFor="invite-confirm">Confirm password</label>
         <input id="invite-confirm" name="confirm_password" type="password" autoComplete="new-password" maxLength={1024} value={confirm} onChange={(event) => { setConfirm(event.target.value); edited('confirm'); }} readOnly={busy} {...fieldProps('confirm')} ref={confirmField}/>
         {fieldMessage('confirm')}
-        {error && <p className="error invite-error" role="alert">{error}</p>}
+        {error && <p className="error invite-error" data-message="error">{error}</p>}
         <button type="submit" className="invite-submit" aria-disabled={busy || providerPending !== ''}>{busy ? 'Creating your account…' : 'Create account and sign in'}</button>
       </form>
       {state.providers.length > 0 && <>

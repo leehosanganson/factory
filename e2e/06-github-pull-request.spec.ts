@@ -30,14 +30,14 @@ test.describe("@github", () => {
 
     await page.getByLabel("GitHub token").fill(token);
     await page.getByRole("button", { name: "Connect GitHub" }).click();
-    await expect(page.getByText("Connected as e2e-fake-user.")).toBeVisible();
+    await expect(page.locator("#root").getByText("Connected as e2e-fake-user.")).toBeVisible();
     // The token is sent once and never shown again, so the page must not hold it.
     expect(await page.content()).not.toContain(token);
     await shot(page, "16-github-connected");
 
     await page.getByLabel("Add a repository").fill(repository);
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: `${repository} was added.` })).toBeVisible({ timeout: 60_000 });
+    await expect(page.locator("[data-message]").filter({ hasText: `${repository} was added.` })).toBeVisible({ timeout: 60_000 });
     expect(await page.content()).not.toContain(token);
 
     await page.getByRole("complementary", { name: "Workspace navigation" }).getByRole("link", { name: "Requests", exact: true }).click();

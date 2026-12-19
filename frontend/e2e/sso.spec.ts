@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Browser, Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -62,9 +62,10 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await expect(page.getByRole('button', { name: 'Continue with Google', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Continue with GitHub', exact: true }).click();
   await chooseAtProvider(page, 'GitHub', 'octo-operator');
-  // It is advice, not an error: a status note, announced to screen readers.
+  // It is advice, not an error: a note, announced politely to screen readers.
   await expect(page.locator('.sign-in-notice')).toHaveText(unlinked);
-  await expect(page.locator('.sign-in-notice')).toHaveAttribute('role', 'status');
+  await expect(page.locator('.sign-in-notice')).toHaveAttribute('data-message', 'note');
+  await expect(page.locator('[data-announcer="polite"]')).toContainText(unlinked);
   await expect(page).toHaveURL(`${url}/ui/`);
   await expect(signOut(page)).toHaveCount(0);
 
@@ -83,7 +84,7 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await linkedCard(page).getByRole('button', { name: 'Continue to Google', exact: true }).click();
   await chooseAtProvider(page, 'Google', 'operator@example.com');
   await expect(page).toHaveURL(`${url}/ui/#account`);
-  await expect(linkedCard(page).getByRole('status')).toHaveText('Linked. You can now sign in with it from the sign-in page.');
+  await expect(linkedCard(page).locator('[data-message="note"]')).toHaveText('Linked. You can now sign in with it from the sign-in page.');
   await expect(google).toContainText('Linked as operator@example.com');
   await expect(signOut(page)).toBeVisible();
 
@@ -145,5 +146,5 @@ test('an admin links Google, signs in with it and still gives the two-step code,
   await twoStepCard(page).getByLabel('Password', { exact: true }).fill(operatorPassword);
   await twoStepCard(page).getByLabel('6-digit code or recovery code', { exact: true }).fill(recovery[0]);
   await twoStepCard(page).getByRole('button', { name: 'Turn off two-step sign-in', exact: true }).click();
-  await expect(twoStepCard(page).getByRole('status')).toHaveText('Two-step sign-in is off. Your other signed-in browsers were signed out.');
+  await expect(twoStepCard(page).locator('[data-message="note"]')).toHaveText('Two-step sign-in is off. Your other signed-in browsers were signed out.');
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { useAnnounce } from './announcer';
 
 // Sign-in with Google or GitHub for accounts that already exist. The provider
 // sends the browser back to the server, which answers with an address whose
@@ -190,17 +191,22 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
     setAttempt((n) => n + 1);
   }
 
+  useAnnounce(state.step === 'loading' && 'Loading linked sign-ins', 'polite', 1000);
+  useAnnounce(state.step === 'failed' && 'Factory could not load your linked sign-ins.', 'assertive');
+  useAnnounce(landing?.message, landing?.ok ? 'polite' : 'assertive');
+  useAnnounce(notice);
+  useAnnounce(error?.message, 'assertive');
   if (state.step === 'hidden') return null;
   let body;
-  if (state.step === 'loading') body = <p role="status">Loading…</p>;
+  if (state.step === 'loading') body = <p data-message="note">Loading…</p>;
   else if (state.step === 'failed') body = <>
-    <p className="github-field-error" role="alert">Factory could not load your linked sign-ins.</p>
+    <p className="github-field-error" data-message="error">Factory could not load your linked sign-ins.</p>
     <div className="actions"><button type="button" onClick={() => { setState({ step: 'loading' }); setAttempt((n) => n + 1); }}>Try again</button></div>
   </>;
   else body = <>
     <p>Link your Google or GitHub account to sign in with it instead of your Factory password. Two-step sign-in, when it's on, still asks for your code.</p>
-    {landing && <p className={landing.ok ? 'notice success' : 'github-field-error'} role={landing.ok ? 'status' : 'alert'}>{landing.message}</p>}
-    {notice && <p className="notice success" role="status">{notice}</p>}
+    {landing && <p className={landing.ok ? 'notice success' : 'github-field-error'} data-message={landing.ok ? 'note' : 'error'}>{landing.message}</p>}
+    {notice && <p className="notice success" data-message="note">{notice}</p>}
     {!state.password && <p className="muted sign-in-providers-note">Your account has no Factory password, so linking and unlinking are turned off. Ask your Factory admin to reset your password if you want to change them.</p>}
     <ul className="linked-sign-ins">
       {state.providers.map((provider) => {
@@ -225,8 +231,8 @@ export function LinkedSignIns({ csrf }: { csrf: string }) {
               : `Confirm your password. Afterwards, ${name} no longer signs you in; your password still does.`}</p>
             <label htmlFor={`link-${provider}-password`}>Password</label>
             <input id={`link-${provider}-password`} type="password" autoComplete="current-password" ref={passwordField} value={password} maxLength={1024} readOnly={busy} onChange={(event) => { setPassword(event.target.value); if (error?.field === 'password') setError(null); }} aria-invalid={error?.field === 'password' ? true : undefined} aria-describedby={error?.field === 'password' ? `link-${provider}-password-error` : undefined}/>
-            {error?.field === 'password' && <p className="two-step-field-error" id={`link-${provider}-password-error`} role="alert">{error.message}</p>}
-            {error?.field === 'form' && <p className="github-field-error" role="alert">{error.message}</p>}
+            {error?.field === 'password' && <p className="two-step-field-error" id={`link-${provider}-password-error`} data-message="error">{error.message}</p>}
+            {error?.field === 'form' && <p className="github-field-error" data-message="error">{error.message}</p>}
             <div className="actions">
               <button type="submit" className={open.action === 'unlink' ? 'danger' : undefined} aria-disabled={busy}>{busy ? (open.action === 'link' ? `Opening ${name}…` : 'Unlinking…') : open.action === 'link' ? `Continue to ${name}` : `Unlink ${name}`}</button>
               <button type="button" className="secondary" onClick={close}>Cancel</button>

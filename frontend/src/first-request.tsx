@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { repositoryLabel } from './repository-field';
+import { useAnnounce } from './announcer';
 
 // The project every new Factory starts with: an empty Git repository the helper can change safely.
 export const practiceProject = 'local';
@@ -19,6 +20,7 @@ export function FirstRequestOffer({ onSend }: { onSend: (task: string, key: stri
     setPending(true); setError('');
     try { await onSend(task, key.current); } catch (cause) { setError((cause as Error).message); } finally { setPending(false); }
   };
+  useAnnounce(error, 'assertive');
   return <section className="first-request" aria-labelledby="first-request-title">
     <p className="eyebrow">Your AI model is ready</p>
     <h2 id="first-request-title">Try Factory with a practice task</h2>
@@ -29,6 +31,6 @@ export function FirstRequestOffer({ onSend }: { onSend: (task: string, key: stri
       <textarea id="first-request-task" aria-describedby="practice-security" rows={2} maxLength={262144} required value={task} onChange={(event) => { setTask(event.currentTarget.value); key.current = crypto.randomUUID(); }}/>
       <div className="actions"><button type="submit" aria-disabled={pending}>{pending ? 'Sending…' : 'Send a first request'}</button></div>
     </form>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" data-message="error">{error}</p>}
   </section>;
 }

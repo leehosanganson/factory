@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -82,7 +82,7 @@ test('the operator sees the link card and can add a public link', { tag: '@core'
   await expect(region.getByText('Finished work comes back as a download', { exact: false })).toBeVisible();
   await region.getByLabel('Public link').fill('https://gitlab.com/group/website.git');
   await region.getByRole('button', { name: 'Add link' }).click();
-  await expect(region.getByRole('status').filter({ hasText: 'website was added' })).toContainText('website was added');
+  await expect(region.locator('[data-message="note"]').filter({ hasText: 'website was added' })).toContainText('website was added');
   await expect(region.getByText('Download only (no pull request)')).toBeVisible();
   const post = stub.sent.find((item) => item.method === 'POST');
   expect(post?.body).toContain('https://gitlab.com/group/website.git');
@@ -97,7 +97,7 @@ test('a refused link is explained under the field in plain words, and the typed 
   const region = linkRegion(page);
   await region.getByLabel('Public link').fill('http://gitlab.com/group/project');
   await region.getByRole('button', { name: 'Add link' }).click();
-  await expect(region.getByRole('alert').first()).toContainText('Paste a public https link');
+  await expect(region.locator('[data-message="error"]').first()).toContainText('Paste a public https link');
   await expect(region.getByLabel('Public link')).toHaveValue('http://gitlab.com/group/project');
 });
 
@@ -131,7 +131,7 @@ async function captureLinkStates(page: Page, name: string, width: number, height
   await stubLinks(page, [], { status: 400, body: { error: { code: 'invalid_request', message: refusal } } });
   await linkRegion(page).getByLabel('Public link').fill('http://gitlab.com/group/project');
   await linkRegion(page).getByRole('button', { name: 'Add link' }).click();
-  await expect(linkRegion(page).getByRole('alert').first()).toContainText('Paste a public https link');
+  await expect(linkRegion(page).locator('[data-message="error"]').first()).toContainText('Paste a public https link');
   await shot(page, `${name}-settings-error`);
 
   await page.unrouteAll({ behavior: 'ignoreErrors' });

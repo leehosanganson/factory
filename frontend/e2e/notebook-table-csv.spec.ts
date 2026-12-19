@@ -1,6 +1,6 @@
 import { visitPage } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -109,7 +109,7 @@ test('the CSV buttons stay out of copied text, the print view and the editor', a
   await openPage(page);
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: 'Copy formatted text', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Copied.' })).toBeVisible();
   const copied = await page.evaluate(() => (window as unknown as { __copied: Record<string, string>[] }).__copied);
   expect(copied[0]['text/html']).toContain('Lee Joinery, Ltd');
   expect(copied[0]['text/html']).not.toContain('CSV');

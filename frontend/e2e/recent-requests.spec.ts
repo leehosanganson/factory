@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -41,7 +41,7 @@ test('Recent requests shows the 10 newest, then 10 more each time Show more requ
   await expect(titles(page)).toHaveCount(10);
   await expect(titles(page).first()).toHaveText(label(25));
   await expect(titles(page).last()).toHaveText(label(16));
-  const status = panel(page).getByRole('status').filter({ hasText: 'Showing' });
+  const status = panel(page).locator('[data-message="note"]').filter({ hasText: 'Showing' });
   await expect(status).toHaveText('Showing 10 of 25 requests.');
 
   const more = panel(page).getByRole('button', { name: 'Show more requests', exact: true });

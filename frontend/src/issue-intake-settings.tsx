@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { reportIntakeNeedsToken, useIntakeStore } from './github-settings';
+import { announce, useAnnounce } from './announcer';
 
 type IntakeSource = { alias: string; repository: string; label: string; enabled: boolean; last_checked_at?: string; last_error: string };
 type GitHubState = { available: boolean; connected: boolean };
@@ -125,8 +126,11 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
       setSources((current) => (current || []).map((row) => (row.alias === item.alias ? saved : row)));
       setLabels((current) => ({ ...current, [item.alias]: saved.label }));
       setNotices((current) => ({ ...current, [item.alias]: notice }));
+      announce(notice);
     } catch (cause) {
-      setErrors((current) => ({ ...current, [item.alias]: cause instanceof RequestFailure && cause.message ? cause.message : saveFailure }));
+      const message = cause instanceof RequestFailure && cause.message ? cause.message : saveFailure;
+      setErrors((current) => ({ ...current, [item.alias]: message }));
+      announce(message, 'assertive');
     } finally {
       setBusy('');
     }
@@ -142,6 +146,10 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
     <h2 id="issue-intake-title">Start work from GitHub issues</h2>
   </>;
 
+  useAnnounce(starting && 'Factory is starting or busy, so issue settings cannot be loaded yet.', 'assertive');
+  useAnnounce(loadError, 'assertive');
+  useAnnounce(!sources && !loadError && !starting && 'Loading issue settings', 'polite', 1000);
+
   // Keep the token notice in sync on Code, without rendering the intake form there.
   if (hidden || monitorOnly) return null;
 
@@ -155,7 +163,7 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
   if (starting) {
     return <section className="panel narrow github-settings issue-intake" aria-labelledby="issue-intake-title">
       {heading}
-      <p role="status">Factory is starting or busy, so issue settings cannot be loaded yet. Wait a moment, then select Try again.</p>
+      <p data-message="note">Factory is starting or busy, so issue settings cannot be loaded yet. Wait a moment, then select Try again.</p>
       <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </section>;
   }
@@ -178,13 +186,13 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
       <li>Anyone who can add the label can start agent work with that issue's text, so only people trusted to start work should be able to add it.</li>
     </ul>
     {loadError && <>
-      <p className="github-field-error" role="alert">{loadError}</p>
+      <p className="github-field-error" data-message="error">{loadError}</p>
       <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </>}
-    {!sources && !loadError && <p role="status">Loading issue settings...</p>}
+    {!sources && !loadError && <p data-message="note">Loading issue settings...</p>}
     {sources && sources.length === 0 && <p className="muted">Add a repository in Code settings to start work from its issues.</p>}
     {sources && sources.length > 0 && !connected && <div className="issue-intake-help">
-      <p className="github-field-error" role="alert">Connect GitHub first, in Code settings.</p>
+      <p className="github-field-error" data-message="error">Connect GitHub first, in Code settings.</p>
       <div className="issue-intake-actions"><button type="button" className="secondary" onClick={() => { window.location.hash = '#settings/code/github-token'; }}>Fix this in GitHub settings</button></div>
     </div>}
     {connected && sources?.map((item) => {
@@ -217,10 +225,10 @@ export function IssueIntakeSettings({ csrf, monitorOnly }: { csrf: string; monit
           <p className="muted issue-intake-note">{item.enabled ? <>When the request is created, Factory removes <code>{item.label}</code> from the issue. It does not close the issue or add a comment. When the change's pull request opens, it names the issue, so GitHub links the pull request on the issue's page.</> : <>This label takes effect when you turn intake on.</>}</p>
           <div className="actions"><button type="submit" disabled={busy === item.alias || label.trim() === ''} aria-describedby={busy !== item.alias && label.trim() === '' ? `issue-label-reason-${item.alias}` : undefined}>Save label</button>{busy !== item.alias && label.trim() === '' && <p className="muted disabled-reason" id={`issue-label-reason-${item.alias}`}>Enter a label to watch.</p>}</div>
         </form>
-        <p role="status" className="muted">{status}</p>
-        {problem && <p className="github-field-error" role="alert">{problem}</p>}
+        <p data-message="note" className="muted">{status}</p>
+        {problem && <p className="github-field-error" data-message="error">{problem}</p>}
         {action}
-        {error && <p className="github-field-error" role="alert">{error}</p>}
+        {error && <p className="github-field-error" data-message="error">{error}</p>}
       </div>;
     })}
   </section>;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Icon } from './icons';
 import type { FormEvent } from 'react';
+import { announce } from './announcer';
 
 // DueFields is the due date a request carries. An unset date is omitted, so it reads as undefined.
 export type DueFields = { due_date?: string };
@@ -101,8 +102,10 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
       const saved = await response.json() as DueFields;
       changed({ due_date: saved.due_date });
       setNotice(next ? 'Due date saved.' : 'Due date cleared.');
+      announce(next ? 'Due date saved.' : 'Due date cleared.');
     } catch {
       setNotice('The due date was not saved. Try again.');
+      announce('The due date was not saved. Try again.', 'assertive');
     } finally {
       setPending(false);
     }
@@ -122,7 +125,7 @@ export function ThreadDueDateControl({ threadID, due, done, canChange, csrf, cha
         {current && <button type="button" className="secondary" disabled={pending} onClick={() => void send('')}>Clear due date</button>}
         {showReason && <span className="muted disabled-reason" id="thread-due-save-reason">Pick a different date to turn on Save.</span>}
       </div>
-      {notice && <p className="muted" role="status">{notice}</p>}
+      {notice && <p className="muted" data-message="note">{notice}</p>}
     </form>
   );
 }

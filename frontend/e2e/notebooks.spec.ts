@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -478,11 +478,11 @@ test('saving an edited page sends its base hash and shows the new text', async (
   await open(page, mock);
   await openPlan(page);
   // Opening the editor shows no banner or notice, only the text and the actions.
-  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]')).toHaveCount(0);
   await checkAt(page, 'editor');
   await page.getByLabel('Page text').fill('New kitchen plan.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved.' })).toBeVisible();
   await expect(page.getByLabel('Page text')).toHaveValue('New kitchen plan.');
   expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: '# Renovation plan\n\nNew kitchen plan.' }]);
 });
@@ -496,7 +496,7 @@ test('a stale save keeps the typed text and offers Reload beside Cancel', async 
   // Someone else changes the page after this person opened it.
   mock.notebooks['house-plan'].pages['plan.md'] = '# Renovation plan\n\nChanged by someone else.';
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(staleText);
+  await expect(page.locator('[data-message="error"]')).toHaveText(staleText);
   await expect(page.getByLabel('Page text')).toHaveValue(typed);
   await checkAt(page, 'stale');
   await page.getByRole('button', { name: 'Reload', exact: true }).click();
@@ -532,7 +532,7 @@ test('save errors from the server show a plain message and keep the text', async
   await page.getByLabel('Page text').fill(typed);
   for (const failure of failures) {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByRole('alert')).toHaveText(failure.message, { timeout: 15_000 });
+    await expect(page.locator('[data-message="error"]')).toHaveText(failure.message, { timeout: 15_000 });
     await expect(page.getByLabel('Page text')).toHaveValue(typed);
     await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCount(0);
   }
@@ -656,7 +656,7 @@ test('a notebook list that cannot load says so, and Try again loads it', async (
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await visitPage(page, 'Notebooks');
-  const alert = page.getByRole('alert').filter({ has: page.getByRole('button', { name: 'Try again', exact: true }) });
+  const alert = page.locator('[data-message="error"]').filter({ has: page.getByRole('button', { name: 'Try again', exact: true }) });
   await expect(alert).toBeVisible();
   failing = false;
   await alert.getByRole('button', { name: 'Try again', exact: true }).click();
@@ -679,7 +679,7 @@ test('a notebook call answered unavailable once is retried, and the list and pag
   });
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
   await openPlan(page);
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]')).toHaveCount(0);
   expect(seen.size).toBeGreaterThanOrEqual(2);
 });
 
@@ -704,7 +704,7 @@ test('repeated unavailable answers end in the plain message after the bounded re
   await expect(page.getByRole('link', { name: 'House renovation plan', exact: true })).toBeVisible();
   failing = true;
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: unavailableText })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('[data-message="error"]').filter({ hasText: unavailableText })).toBeVisible({ timeout: 15_000 });
   // One call and two retries, about six seconds in all, and no further attempts after the message.
   expect(pageCalls).toBe(3);
   await page.waitForTimeout(500);
@@ -785,7 +785,7 @@ test('on a phone the editor switches between Write and Preview by keyboard, keep
   await expect(previewPane(page)).toBeHidden();
   await expect(page.getByLabel('Page text')).toHaveValue(typed);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved.' })).toBeVisible();
   expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: '# Renovation plan\n\n' + typed }]);
 });
 

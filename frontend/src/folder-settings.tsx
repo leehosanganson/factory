@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { IconButton } from './icons';
 import type { FormEvent } from 'react';
 import { ProjectSetupChecks } from './project-checks';
+import { useAnnounce } from './announcer';
 
 type FolderProject = { name: string; versioned: boolean; state: string; reason: string };
 type FolderView = { path: string; available: boolean; projects: FolderProject[]; truncated: boolean; refresh_pending: boolean; message?: string };
@@ -123,17 +124,21 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
     return { id: '', status: 'done', message: 'The projects folder was checked again.' };
   });
 
+  useAnnounce(!view && !loadError && !hidden && 'Loading your projects folder', 'polite', 1000);
+  useAnnounce(loadError, 'assertive');
+  useAnnounce(note);
+  useAnnounce(error, 'assertive');
   if (hidden) return null;
 
   return <section className="panel narrow github-settings" aria-labelledby="folder-title">
     <h2 id="folder-title">Your projects folder</h2>
     <p>Each folder is a project. Each result has its own branch to apply or undo.</p>
     {view?.path && <p className="folder-path"><span>Projects folder: <code>{view.path}</code></span> <IconButton icon="copy" label="Copy" onClick={() => void navigator.clipboard.writeText(view.path).then(() => setNote('Copied the folder path.'), () => setError('Could not copy the path. Select it and copy it by hand.'))} /></p>}
-    {!view && !loadError && <p role="status">Loading your projects folder...</p>}
-    {loadError && <p className="error" role="alert">{loadError}</p>}
+    {!view && !loadError && <p data-message="note">Loading your projects folder...</p>}
+    {loadError && <p className="error" data-message="error">{loadError}</p>}
     {view && !view.available && <p className="muted">{view.message || 'Your projects folder is not available yet. Check that Factory was started with its projects folder, then refresh this page.'}</p>}
     {view?.available && <>
-      {view.refresh_pending && <p className="muted" role="status">Checking the folder again...</p>}
+      {view.refresh_pending && <p className="muted" data-message="note">Checking the folder again...</p>}
       {view.truncated && <p className="muted">There are more folders than Factory shows. Remove some to see the rest.</p>}
       {view.projects.length === 0 && <p className="muted">No projects yet. Create an empty project below, or add one to the folder yourself.</p>}
       <ul className="github-repositories" aria-label="Projects in your folder">
@@ -150,7 +155,7 @@ export function FolderSettings({ csrf, onProjectsChanged }: { csrf: string; onPr
       </form>
     </>}
     {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}
-    <p role="status" className="github-note">{note}</p>
-    {error && <p className="error" role="alert">{error}</p>}
+    <p data-message="note" className="github-note">{note}</p>
+    {error && <p className="error" data-message="error">{error}</p>}
   </section>;
 }

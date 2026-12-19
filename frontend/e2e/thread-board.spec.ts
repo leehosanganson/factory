@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -94,7 +94,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(oldest).toBeVisible();
   await expect(load).toBeFocused();
   await expect(load).toBeDisabled();
-  await expect(board.getByRole('status')).toHaveText(/No older requests in this view/);
+  await expect(board.locator('[data-message="note"]')).toHaveText(/No older requests in this view/);
   await checkPrivacy();
   const poll = page.waitForResponse(firstPage);
   await page.clock.runFor(5000);
@@ -172,13 +172,19 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
     await expect(ticket).toBeVisible();
     expect(writes).toHaveLength(0);
     // Start on the card's drag grip, not an interactive control or icon in the card.
-    await ticket.locator('.drag-grip').dragTo(lane(page, 'In progress drop zone'));
+    // The drop zone shows only while dragging when In progress already has cards, so start the drag, wait for it, then drop.
+    await ticket.locator('.drag-grip').hover();
+    await page.mouse.down();
+    await page.mouse.move(10, 10, { steps: 2 });
+    const dropZone = lane(page, 'In progress drop zone');
+    await dropZone.hover();
+    await page.mouse.up();
     await expect(queue).toBeDisabled();
     await expect(drafts.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await expect(ticket).not.toHaveAttribute('draggable', 'true');
     expect(writes).toHaveLength(1);
   } finally { release(); }
-  await expect(ticket.getByRole('alert')).toBeVisible();
+  await expect(ticket.locator('[data-message="error"]')).toBeVisible();
   await queue.click();
   const heading = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
   await expect(heading).toBeFocused();
@@ -260,7 +266,7 @@ test('Queue keeps keyboard focus through a failed admission and can be retried i
     await page.keyboard.press('Enter');
     expect(writes).toHaveLength(1);
   } finally { release(); }
-  await expect(ticket.getByRole('alert')).toBeVisible();
+  await expect(ticket.locator('[data-message="error"]')).toBeVisible();
   await expect(queue).toBeEnabled();
   await expect(queue).toBeFocused();
   await page.keyboard.press('Enter');
@@ -285,7 +291,8 @@ test('a replaced account session does not retain the old tab draft', async ({ pa
   await expect(otherTab.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.bringToFront();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText(draftTask)).toHaveCount(0);
+  // The tab notices the replaced session on focus or its next 5 s check, then clears unsent text and reloads.
+  await expect(page.getByText(draftTask)).toHaveCount(0, { timeout: 15_000 });
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
   await expect(page.locator('#new-request')).toBeVisible();
@@ -324,8 +331,10 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await signIn(page, submitterToken);
   await addDraft(page, 'First request for a follow-up');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
+  const review = page.getByRole('dialog', { name: 'Request review', exact: true });
+  await expect(review.getByRole('heading', { level: 2 })).toBeVisible();
+  // The card under the pointer shows its own Send back on hover, so use the one in the review.
+  await review.getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Second request in the same Thread');
   // The notice is dropped once a board refresh shows the request has moved on. The fixture's follow-up can finish
   // before the first refresh after sending, so board refreshes wait until the notice has been seen.
@@ -474,7 +483,7 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   await expect(lane(page, 'Ready to review').locator('[data-thread-id="shared-done"]')).toHaveCount(1);
   await search.fill('missing');
   await expect(page.locator('[data-thread-id]')).toHaveCount(0);
-  await expect(page.getByRole('status').filter({ hasText: 'No matching requests' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'No matching requests' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search', exact: true }).click();
   await expect(page.locator('[data-thread-id]')).toHaveCount(3);
 });
@@ -566,7 +575,7 @@ test('owned pagination keeps loaded cards on cursor rejection and resumes after 
   await load.click();
   await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await load.press('Enter');
-  await expect(board.getByRole('status')).toHaveText(/expired.*Refresh/);
+  await expect(board.locator('[data-message="note"]')).toHaveText(/expired.*Refresh/);
   await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await expect(load).toBeFocused();
   await expect(load).toBeDisabled();
@@ -739,7 +748,7 @@ for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
     const card = page.locator('.draft-ticket').first();
     await card.evaluate((node) => node.setAttribute('data-original-card', 'true'));
     await card.getByRole('button', { name: 'Send', exact: true }).click();
-    await expect(card.getByRole('alert')).toBeVisible();
+    await expect(card.locator('[data-message="error"]')).toBeVisible();
     await card.getByRole('button', { name: 'More', exact: true }).click();
     await card.getByRole('button', { name: 'Edit', exact: true }).click();
     if (change === 'task' || change === 'cancel') await card.getByLabel('Edit specification').fill('Changed task');
@@ -748,7 +757,7 @@ for (const change of ['task', 'repository', 'unchanged', 'cancel']) {
     await expect(card).toHaveAttribute('data-original-card', 'true');
     await card.getByRole('button', { name: 'Send', exact: true }).click();
     await expect.poll(() => writes.length).toBe(2);
-    await expect(card.getByRole('alert')).toBeVisible();
+    await expect(card.locator('[data-message="error"]')).toBeVisible();
     expect(writes[1].body).toEqual({ repository: change === 'repository' ? 'other' : 'fixture', task: change === 'task' ? 'Changed task' : 'Original task' });
     if (change === 'task' || change === 'repository') expect(writes[1].key).not.toBe(writes[0].key);
     else expect(writes[1].key).toBe(writes[0].key);
@@ -898,9 +907,9 @@ test('the Queued notice clears once that request leaves In progress', async ({ p
   await signIn(page, submitterToken);
   await addDraft(page, task);
   await lane(page, 'Drafts').getByRole('button', { name: 'Send', exact: true }).click();
-  const notice = page.getByText(`Sent: ${task}`);
+  const notice = page.locator('#root').getByText(`Sent: ${task}`);
   await expect(notice).toBeVisible();
-  await expect(page.locator('.thread-review [role="status"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
+  await expect(page.locator('.thread-review [data-message="note"]', { hasText: 'Waiting to start' })).toHaveText('Waiting to start. Factory will pick this up shortly.');
   await page.clock.runFor(5000);
   await expect(notice).toBeVisible();
   status = 'done';
@@ -931,7 +940,7 @@ test('the Follow-up sent notice clears once the follow-up finishes, not before',
   await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Send back', exact: true }).click();
   await page.getByLabel('Follow-up task', { exact: true }).fill('Also fix the header');
   await page.getByRole('button', { name: 'Send instructions', exact: true }).click();
-  const notice = page.getByText('Follow-up sent. It appears below.', { exact: true });
+  const notice = page.locator('#root').getByText('Follow-up sent. It appears below.', { exact: true });
   await expect(notice).toBeVisible();
   // The board still shows the request's earlier finished state: keep the notice.
   await page.clock.runFor(5000);

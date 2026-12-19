@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -163,14 +163,14 @@ test('Restore saves the old version as a new save and returns to the page with a
   await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, restore this version', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: restored })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: restored })).toBeVisible();
   await expect(page.locator('.markdown')).toContainText('Start here.');
   expect(mock.restores).toEqual([{ version: oldestID, baseHash: sha(currentText) }]);
   expect(mock.current).toBe(startText);
   // The notice is shown once: a later visit to the page does not repeat it.
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: restored })).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]').filter({ hasText: restored })).toHaveCount(0);
 });
 
 test('a stale Restore is refused, writes nothing, and offers Reload History', async ({ page }) => {
@@ -182,7 +182,7 @@ test('a stale Restore is refused, writes nothing, and offers Reload History', as
   mock.current = '# Renovation plan\n\nChanged by someone else.';
   await page.getByRole('button', { name: 'Restore this version', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, restore this version', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(staleRestore);
+  await expect(page.locator('[data-message="error"]')).toHaveText(staleRestore);
   await expect(page.getByRole('region', { name: 'Confirm restore', exact: true })).toHaveCount(0);
   expect(mock.restores).toEqual([{ version: oldestID, baseHash: sha(currentText) }]);
   expect(mock.current).toBe('# Renovation plan\n\nChanged by someone else.');

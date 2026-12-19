@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -96,7 +96,7 @@ test('a card whose check failed offers the same follow-up and shows a plain erro
   await failedCard.hover();
   const button = failedCard.getByRole('button', { name: cardButton, exact: true });
   await button.click();
-  await expect(failedCard.getByRole('alert')).toHaveText('Factory is starting up or busy. Nothing was sent. Try again.');
+  await expect(failedCard.locator('[data-message="error"]')).toHaveText('Factory is starting up or busy. Nothing was sent. Try again.');
   await expect(button).toBeEnabled();
   await expect(lane(page, 'finished').locator(`[data-thread-id="${failedID}"]`)).toBeVisible();
 });

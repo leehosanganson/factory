@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { threadLabel } from './thread-card';
 import { notebookPageHref, notebookResultHref } from './notebooks';
+import { announce, useAnnounce } from './announcer';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
@@ -161,7 +162,9 @@ function DigestRows({ items, heading, describe }: { items: DigestItem[]; heading
 export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }: { timeZone?: string }) {
   const cr = useChangeRequest();
   // weekStart is null for the current week; otherwise the YYYY-MM-DD the viewer picked with the week controls.
-  const [weekStart, setWeekStart] = useState<string | null>(null);
+  const [weekStart, setWeekStartState] = useState<string | null>(null);
+  const [moved, setMoved] = useState(false);
+  const setWeekStart = (week: string | null) => { setMoved(true); setWeekStartState(week); };
   const [digest, setDigest] = useState<Digest | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -194,11 +197,17 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
     try {
       await navigator.clipboard.writeText(digestText(digest, cr));
       setCopied('Copied. Paste it into chat or email.');
+      announce('Copied');
     } catch {
       setCopied('Copy did not work here. Select the text in the list and copy it.');
+      announce('Copy did not work here. Select the text in the list and copy it.', 'assertive');
     }
   }
 
+  useAnnounce(loading && !digest && 'Loading this week', 'polite', 1000);
+  useAnnounce(error, 'assertive');
+  // After the person moves to another week, the new week's name is read once it loads.
+  useAnnounce(moved && digest && !loading ? weekLabel(digest, true) : '');
   const empty = !!digest && digest.counts.finished + digest.counts.needs_attention + digest.counts.in_progress + digest.counts.waiting === 0;
   const viewingCurrent = !!digest && digest.week_start === digest.current_week_start;
   // Next week is offered only up to the current week; a later week has nothing yet to show.
@@ -206,15 +215,15 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   return <section className="panel digest-panel" aria-label="Weekly summary">
     <div className="digest-header">
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
-      <h1 className="digest-week" aria-live="polite">{digest ? weekLabel(digest, true) : 'This week'}</h1>
+      <h1 className="digest-week">{digest ? weekLabel(digest, true) : 'This week'}</h1>
       <IconButton icon="next" label="Next week" title="Next week" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)} />
     </div>
-    {copied && <p className="digest-copied" role="status">{copied}</p>}
-    {loading && !digest && <p className="muted" role="status">Loading this week…</p>}
-    {error && <p className="error" role="alert">{error} <button type="button" className="secondary" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+    {copied && <p className="digest-copied" data-message="note">{copied}</p>}
+    {loading && !digest && <p className="muted" data-message="note">Loading this week…</p>}
+    {error && <p className="error" data-message="error">{error} <button type="button" className="secondary" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
     {digest && <>
       <div className="digest-tools">
-        <div className="digest-counts" aria-live="polite">
+        <div className="digest-counts">
           {lanes.map(([key, icon, label]) => <span key={key} data-lane={key} title={label}><Icon name={icon}/>{digest.counts[key]}<span className="sr-only"> {label}</span></span>)}
         </div>
         {!viewingCurrent && <IconButton icon="digest" label="This week" title="This week" onClick={() => setWeekStart(null)}/>}

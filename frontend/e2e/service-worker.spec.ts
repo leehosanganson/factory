@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';

@@ -28,7 +28,7 @@ export async function expectNoBannedNotebookWords(page: Page, scope?: string) {
   const area = scope ?? '.notebook-page';
   // The screen has loaded when its main heading is shown and no loading message remains.
   await expect(page.locator(`${area} h1, ${area} h2`).first()).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: /^Loading/ })).toHaveCount(0);
+  await expect(page.locator('[data-message="note"]').filter({ hasText: /^Loading/ })).toHaveCount(0);
   const readable = await page.evaluate((selector) => {
     const root = selector ? document.querySelector(selector) : document.body;
     if (!root) return `missing scope ${selector}`;

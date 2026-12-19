@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
@@ -137,7 +137,7 @@ test('Combine the changes asks first, sends one combine with a key, and then lin
   expect(mock.calls.filter((call) => call === 'combine')).toHaveLength(0);
   await checkScreen(browser, 'combine-confirm', { dir: shots, tap: true });
   await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: combineStarting })).toBeVisible();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: combineStarting })).toBeVisible();
   expect(mock.keys.combine).toHaveLength(1);
   await checkScreen(browser, 'combining', { dir: shots });
   await expectAxeClean(browser);
@@ -156,10 +156,10 @@ test('a reload during a combine keeps the combining state and does not offer the
   await clashed(browser, mock);
   await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: combineStarting })).toBeVisible();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: combineStarting })).toBeVisible();
   await browser.reload();
   await expect(browser.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
-  await expect(browser.getByRole('status').filter({ hasText: combineStarting })).toBeVisible();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: combineStarting })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);
   expect(mock.keys.combine).toHaveLength(1);
   mock.combineStatus = 'succeeded';
@@ -186,7 +186,7 @@ test('a combine that Factory refuses at its limit offers the hand choices, and K
   await browser.getByRole('button', { name: 'Keep mine', exact: true }).click();
   await expect(browser.getByRole('button', { name: 'Yes, keep mine', exact: true })).toBeFocused();
   await browser.getByRole('button', { name: 'Yes, keep mine', exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: mineNotice })).toBeFocused();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: mineNotice })).toBeFocused();
   expect(mock.bodies.filter((body) => body.includes('"choice":"mine"'))).toHaveLength(1);
   await expect(browser.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
 });
@@ -204,7 +204,7 @@ test('a combine that fails leaves the hand choices, and Cancel returns focus to 
   expect(mock.bodies.filter((body) => body.includes('"choice"'))).toHaveLength(0);
   await browser.getByRole('button', { name: 'Keep both', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, keep both', exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: 'Kept both versions.' })).toBeVisible();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: 'Kept both versions.' })).toBeVisible();
 });
 
 test('a second click on Yes while Combine is starting sends one request', async ({ page: browser }) => {
@@ -214,7 +214,7 @@ test('a second click on Yes while Combine is starting sends one request', async 
   await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
   const yes = browser.getByRole('button', { name: 'Yes, combine the changes', exact: true });
   await yes.dblclick();
-  await expect(browser.getByRole('status').filter({ hasText: combineStarting })).toBeVisible();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: combineStarting })).toBeVisible();
   expect(mock.keys.combine).toHaveLength(1);
   expect(mock.calls.filter((call) => call === 'combine')).toHaveLength(1);
 });
@@ -238,7 +238,7 @@ test('Use Factory\'s asks first, sends one choose with the factory choice, and s
   expect(mock.calls.filter((call) => call === 'choose')).toHaveLength(0);
   await browser.getByRole('button', { name: "Use Factory's", exact: true }).click();
   await browser.getByRole('button', { name: "Yes, use Factory's", exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: "Kept. Factory's version of the pages you both changed is now in your notebook." })).toBeFocused();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: "Kept. Factory's version of the pages you both changed is now in your notebook." })).toBeFocused();
   expect(mock.calls.filter((call) => call === 'choose')).toHaveLength(1);
   expect(mock.keys.choose).toHaveLength(1);
   expect(mock.bodies.filter((body) => body === '{"choice":"factory"}')).toHaveLength(1);
@@ -255,7 +255,7 @@ test('Keep both asks first, sends one choose with the both choice, and says both
   await expect(browser.getByRole('button', { name: 'Keep both', exact: true })).toBeFocused();
   await browser.getByRole('button', { name: 'Keep both', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, keep both', exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: 'Kept both versions. Each page you both changed has your text, then Factory' })).toBeFocused();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: 'Kept both versions. Each page you both changed has your text, then Factory' })).toBeFocused();
   expect(mock.calls.filter((call) => call === 'choose')).toHaveLength(1);
   expect(mock.bodies.filter((body) => body === '{"choice":"both"}')).toHaveLength(1);
 });
@@ -270,7 +270,7 @@ test('Discard from the hand choices asks first, then removes the result and says
   expect(mock.calls.filter((call) => call === 'discard')).toHaveLength(0);
   await browser.getByRole('button', { name: 'Discard these changes', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: 'Discarded. These changes are not in your notebook.' })).toBeFocused();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: 'Discarded. These changes are not in your notebook.' })).toBeFocused();
   expect(mock.calls.filter((call) => call === 'discard')).toHaveLength(1);
 });
 
@@ -280,7 +280,7 @@ test('a result that was released says so, and Discard stays available', async ({
   await openReview(browser, mock);
   await browser.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(browser.getByRole('alert').filter({ hasText: releasedMessage })).toBeVisible();
+  await expect(browser.locator('[data-message="error"]').filter({ hasText: releasedMessage })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
   await expect(browser.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);
   await expect(browser.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
@@ -292,7 +292,7 @@ test('Combine refused because the changes no longer clash says so and offers Kee
   await clashed(browser, mock);
   await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
-  await expect(browser.getByRole('alert').filter({ hasText: noClashMessage })).toBeVisible();
+  await expect(browser.locator('[data-message="error"]').filter({ hasText: noClashMessage })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);
 });
@@ -303,7 +303,7 @@ test('a combine on a result that is already kept says it is done, with no choice
   await clashed(browser, mock);
   await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
-  await expect(browser.getByRole('alert').filter({ hasText: supersededWords })).toBeVisible();
+  await expect(browser.locator('[data-message="error"]').filter({ hasText: supersededWords })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Keep mine', exact: true })).toHaveCount(0);
 });
 
@@ -317,7 +317,7 @@ test('Keep both that would make a page too long says so, and the hand choices st
   await expect(browser.getByText(limitWords, { exact: true })).toBeVisible();
   await browser.getByRole('button', { name: 'Keep both', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, keep both', exact: true }).click();
-  await expect(browser.getByRole('alert').filter({ hasText: mock.choose.message })).toBeVisible();
+  await expect(browser.locator('[data-message="error"]').filter({ hasText: mock.choose.message })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Keep both', exact: true })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Keep mine', exact: true })).toBeVisible();
   expect(mock.bodies.filter((body) => body.includes('"choice":"both"'))).toHaveLength(1);
@@ -333,7 +333,7 @@ test('a hand choice that finds its original settled says so, and Discard is stil
   await expect(browser.getByText(limitWords, { exact: true })).toBeVisible();
   await browser.getByRole('button', { name: 'Keep mine', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, keep mine', exact: true }).click();
-  await expect(browser.getByRole('alert').filter({ hasText: mock.choose.message })).toBeVisible();
+  await expect(browser.locator('[data-message="error"]').filter({ hasText: mock.choose.message })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Keep mine', exact: true })).toHaveCount(0);
   await expect(browser.getByRole('button', { name: "Use Factory's", exact: true })).toHaveCount(0);
   await expect(browser.getByRole('button', { name: 'Keep both', exact: true })).toHaveCount(0);
@@ -342,6 +342,6 @@ test('a hand choice that finds its original settled says so, and Discard is stil
   await browser.getByRole('button', { name: 'Discard these changes', exact: true }).click();
   await expect(browser.getByRole('button', { name: 'Yes, discard these changes', exact: true })).toBeFocused();
   await browser.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
-  await expect(browser.getByRole('status').filter({ hasText: 'Discarded. These changes are not in your notebook.' })).toBeVisible();
+  await expect(browser.locator('[data-message="note"]').filter({ hasText: 'Discarded. These changes are not in your notebook.' })).toBeVisible();
   expect(mock.calls.filter((call) => call === 'discard')).toHaveLength(1);
 });

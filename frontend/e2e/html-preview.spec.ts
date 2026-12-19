@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -147,7 +147,7 @@ test('a page that cannot be loaded shows a plain error and no preview', async ({
   const changesSection = await openChanges(page, await runtime(testInfo), { failAbout: true });
   const row = changesSection.locator('.changed-files > li').filter({ hasText: 'about.htm' });
   await row.getByRole('button', { name: 'Preview', exact: true }).click();
-  await expect(row.getByRole('alert')).toHaveText('The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.');
+  await expect(row.locator('[data-message="error"]')).toHaveText('The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.');
   await expect(row.locator('iframe')).toHaveCount(0);
 });
 

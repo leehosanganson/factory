@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -55,7 +55,7 @@ test('one tap saves a random ntfy link, sends a test, and shows the code to scan
   await expect(card.getByText('Install the free ntfy app on your phone. Scan this code with your phone\'s camera, or copy the link, then add it in the app. A test message is waiting.')).toBeVisible();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Copy' })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
   expect(posted[0]?.action).toBe('save');
   expect(posted[0]?.url).toMatch(topicPattern);
   expect(posted[0]?.origin).toBe(new URL(page.url()).origin);
@@ -116,7 +116,7 @@ test('the other ways stay reachable: the secure-address note, the paste form, an
   await expect(form.getByLabel('Alert link')).toBeFocused();
   await form.getByLabel('Alert link').fill('https://hooks.slack.com/services/T000/B000/XXXX');
   await form.getByRole('button', { name: 'Save and send a test' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: 'https://hooks.slack.com/services/T000/B000/XXXX', origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
 });
 
@@ -124,7 +124,7 @@ test('a save that the server refuses says so and shows no code', async ({ page }
   await openNotifications(page, () => ({ status: 500, json: { error: { code: 'phone_alerts_unavailable', message: 'Factory could not save the alert link.' } } }));
   const card = phoneCard(page);
   await card.getByRole('button', { name: 'Set up with ntfy.sh' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Factory could not save the alert link.' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'Factory could not save the alert link.' })).toBeVisible();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
   await expect(card.getByRole('button', { name: 'Set up with ntfy.sh' })).toBeVisible();
 });

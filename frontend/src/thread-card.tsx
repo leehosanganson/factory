@@ -151,6 +151,6 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
       {showProject && thread.project && <span><Icon name="folder"/>{repositoryLabel(thread.project, folders)}</span>}
       <DueLine due={thread.due_date} done={thread.status === 'done'} />
     </div>}
-    {error && <p className="draft-error" role="alert">{error}</p>}
+    {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }

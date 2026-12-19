@@ -1,6 +1,6 @@
 import { visitPage, visitSettings } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -95,7 +95,7 @@ test('the offer appears after the first passing model test, and the edited task 
   expect(posted[0].body).toEqual({ repository: 'local', task: editedTask });
   await expect(page).toHaveURL(/#request\/first-request-1$/);
   await expect(review(page).getByRole('heading', { name: editedTask, exact: true })).toBeFocused();
-  await expect(review(page).getByRole('status').filter({ hasText: sentLine })).toHaveText(sentLine);
+  await expect(review(page).locator('[data-message="note"]').filter({ hasText: sentLine })).toHaveText(sentLine);
   await expect(review(page).getByText('Factory could not load the goals', { exact: false })).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
   // Settings' cards are gone, not left behind on the Requests page.
@@ -199,7 +199,7 @@ test('with a ready model and no requests, the Requests page offers the ready-mad
   await expect.poll(() => posted.length).toBe(1);
   expect(posted[0].body).toEqual({ repository: 'local', task: readyTask });
   await expect(review(page).getByRole('heading', { name: readyTask, exact: true })).toBeVisible();
-  await expect(review(page).getByRole('status').filter({ hasText: sentLine })).toHaveText(sentLine);
+  await expect(review(page).locator('[data-message="note"]').filter({ hasText: sentLine })).toHaveText(sentLine);
   await expect(offer(page)).toHaveCount(0);
 });
 
@@ -209,7 +209,7 @@ test('a refused send says why, keeps the offer, and a retry reuses the same requ
   const posted = await mockRequests(page, [], 1);
   await signIn(page, token);
   await offer(page).getByRole('button', { name: sendButton, exact: true }).click();
-  await expect(offer(page).getByRole('alert')).toHaveText(notReadyLine);
+  await expect(offer(page).locator('[data-message="error"]')).toHaveText(notReadyLine);
   await expect(taskField(page)).toHaveValue(readyTask);
   await offer(page).getByRole('button', { name: sendButton, exact: true }).click();
   await expect(review(page).getByRole('heading', { name: readyTask, exact: true })).toBeVisible();

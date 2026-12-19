@@ -4,6 +4,7 @@ import { isAppleDevice, isHandheld, phoneWay } from './phone-address';
 import { PhoneAlertsChoices, PhoneAlertsSaved, PhoneAlertsSetup, PhoneAlertsSetupCode, usePhoneAlerts } from './phone-alerts';
 import { QrCode } from './qr-code';
 import { threadLabel, type Thread } from './thread-card';
+import { useAnnounce } from './announcer';
 
 const storageKey = 'factory.alerts';
 const baseTitle = document.title;
@@ -232,19 +233,21 @@ const homeScreenHint = 'On iPhone or iPad, add Factory to your Home Screen first
 const phoneHelpUrl = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-web-ui.md#notifications-on-your-phone';
 
 export function AlertsControl({ alerts }: { alerts: ReturnType<typeof useDoneAlerts> }) {
+  useAnnounce(alerts.enabled && alerts.push === 'on' && alerts.pushNote);
+  useAnnounce(alerts.enabled && alerts.push === 'failed' && `Notifications when Factory is closed could not be turned on: ${alerts.pushNote}`, 'assertive');
   // The callers say why an unsupported browser cannot show notifications, so there is no control to show.
   if (alerts.allowed === 'unsupported') return null;
   if (alerts.enabled && alerts.push === 'on') return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
     <p>Notifications are on for this browser: you get one when a request finishes, even when Factory is closed.</p>
     <div className="alerts-actions"><button className="secondary" type="button" onClick={() => void alerts.sendTest()}>Send a test</button><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
-    {alerts.pushNote && <p className="alerts-note muted" role="status">{alerts.pushNote}</p>}
+    {alerts.pushNote && <p className="alerts-note muted" data-message="note">{alerts.pushNote}</p>}
   </section>;
   if (alerts.enabled) return <section className="alerts-control alerts-panel" aria-label="Notifications">
     <strong className="alerts-title">Notifications</strong>
     <p>You will get a notification when a request finishes or needs you, while Factory is open in a tab.{needsHomeScreen() ? ` ${homeScreenHint}` : ''}</p>
     <div className="alerts-actions"><button className="secondary alerts-off" type="button" onClick={() => void alerts.turnOff()}>Turn off</button></div>
-    {alerts.push === 'failed' && <p className="alerts-note phone-alerts-failure" role="alert">Notifications when Factory is closed could not be turned on: {alerts.pushNote}</p>}
+    {alerts.push === 'failed' && <p className="alerts-note phone-alerts-failure" data-message="error">Notifications when Factory is closed could not be turned on: {alerts.pushNote}</p>}
   </section>;
   // Explain a block only after the person asks, so the page does not open with a warning.
   if (alerts.allowed === 'denied' && alerts.asked) return <p className="alerts-control">This browser blocks notifications from Factory. To get them, allow notifications for this site in the browser's settings.</p>;

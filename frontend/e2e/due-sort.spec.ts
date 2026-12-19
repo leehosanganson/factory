@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { dayFrom, mockDue, signIn } from './due-date-fixtures.js';
 import type { DueRow } from './due-date-fixtures.js';

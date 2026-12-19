@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -98,7 +98,7 @@ test('an empty webhook field gets a plain message and nothing is saved', async (
   await card.getByRole('button', { name: 'Slack', exact: true }).click();
   const form = card.getByRole('form', { name: 'Send alerts to Slack' });
   await form.getByRole('button', { name: 'Save and send a test' }).click();
-  await expect(form.getByRole('alert')).toHaveText('Paste the link Slack gave you. It starts with https://hooks.slack.com/.');
+  await expect(form.locator('[data-message="error"]')).toHaveText('Paste the link Slack gave you. It starts with https://hooks.slack.com/.');
   await expect(form.getByLabel('Slack link')).toBeFocused();
   expect(posted).toEqual([]);
 });
@@ -111,7 +111,7 @@ test('a Slack webhook link is saved through the same endpoint, then a test is se
   await form.getByLabel('Slack link').fill(slackLink);
   await expect(page.locator('#chat-webhook-hint')).toBeEmpty();
   await form.getByRole('button', { name: 'Save and send a test' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: slackLink, origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
   expect(posted[1]).toEqual({ action: 'test' });
   await expect(card.getByText('Messages go through Slack and name your request. Keep the link private.', { exact: true })).toBeVisible();
@@ -125,7 +125,7 @@ test('a Discord webhook link is saved through the same endpoint and the panel na
   await form.getByLabel('Discord link').fill(discordLink);
   await expect(page.locator('#chat-webhook-hint')).toBeEmpty();
   await form.getByRole('button', { name: 'Save and send a test' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: discordLink, origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
   expect(posted[1]).toEqual({ action: 'test' });
   await expect(card.getByText('Messages go through Discord and name your request. Keep the link private.', { exact: true })).toBeVisible();

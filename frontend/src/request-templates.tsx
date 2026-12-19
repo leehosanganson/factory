@@ -4,6 +4,7 @@ import type { FormEvent, RefObject } from 'react';
 import { AgentField, type AgentChoice } from './agent-field';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { confirmLayer } from './layer';
+import { useAnnounce } from './announcer';
 
 // RequestTemplate is saved request wording for one project. can_edit is true for its creator and for operators.
 export type RequestTemplate = { id: string; project: string; name: string; task: string; agent: string; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
@@ -160,17 +161,19 @@ export function SaveAsTemplate({ csrf, project, task, agent, agents }: { csrf: s
     }
   }
 
+  useAnnounce(saved);
+  useAnnounce(error, 'assertive');
   if (!open) {
     return <div className="save-template">
       <button type="button" className="secondary" onClick={() => { setSaved(''); setOpen(true); }}><Icon name="save" />Save for reuse</button>
-      {saved && <p className="muted" role="status">{saved}</p>}
+      {saved && <p className="muted" data-message="note">{saved}</p>}
     </div>;
   }
   return <form className="save-template template-form" aria-label="Save for reuse" onSubmit={(event) => void submit(event)}>
     <label htmlFor="save-template-name">Name for this saved request</label>
     <input id="save-template-name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)} aria-describedby="save-template-help"/>
     <p className="muted" id="save-template-help">Keep it short, like “Update opening hours”. Anyone who can start requests in {repositoryLabel(project, folders)} can use it.</p>
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" data-message="error">{error}</p>}
     <div className="actions">
       <button type="submit" disabled={busy || !name.trim()} aria-describedby={!busy && !name.trim() ? 'save-template-reason' : undefined}><Icon name="save" />{busy ? 'Saving…' : 'Save'}</button>
       {!busy && !name.trim() && <p className="muted disabled-reason" id="save-template-reason">Enter a name to save it.</p>}
@@ -240,15 +243,18 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
     }
   }
 
+  useAnnounce(notice);
+  useAnnounce(error, 'assertive');
+  useAnnounce(failed && !templates && loadFailure);
   const count = templates?.length ?? 0;
   if (!failed && !count) return null;
   return <details className="panel request-templates-panel">
     <summary><span className="templates-summary-title">Saved requests</span></summary>
-    {!failed && <p className="muted" role="status">{count} saved</p>}
+    {!failed && <p className="muted" data-message="note">{count} saved</p>}
     <p className="muted">Saved requests are wording you use again, such as “Update the opening hours on the contact page”. Start a new request from one in its project. Only the person who saved it, or an operator, can rename, edit or delete it.</p>
-    {failed && !templates && <p className="muted" role="status">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={retry}>Try again</button></p>}
-    {notice && <p className="muted" role="status">{notice}</p>}
-    {error && <p className="error" role="alert">{error}</p>}
+    {failed && !templates && <p className="muted" data-message="note">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={retry}>Try again</button></p>}
+    {notice && <p className="muted" data-message="note">{notice}</p>}
+    {error && <p className="error" data-message="error">{error}</p>}
     {projects.map((project) => {
       const rows = (templates ?? []).filter((template) => template.project === project);
       if (rows.length === 0) return null;

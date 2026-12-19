@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -42,7 +42,7 @@ test('a refused assignment opens the draft and reuses its key on Send', async ({
   await page.getByRole('dialog').getByLabel('Task').fill('Check the opening hours.');
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   const ticket = page.locator('.draft-ticket');
-  await expect(ticket.getByRole('alert')).toContainText(writeMessage);
+  await expect(ticket.locator('[data-message="error"]')).toContainText(writeMessage);
   expect(keys).toHaveLength(1);
   expect(keys[0]).toBeTruthy();
   await ticket.getByRole('button', { name: 'Send' }).click();
@@ -61,8 +61,8 @@ test('a read that gets not_ready is retried, and the board loads without an erro
 
   await expect(page.getByRole('region', { name: 'Your requests', exact: true })).toBeVisible();
   await expect(page.locator(`[data-thread-id="${thread.id}"]`)).toBeVisible();
-  await expect(page.getByText(finalMessage)).toHaveCount(0);
-  await expect(page.getByText(writeMessage)).toHaveCount(0);
+  await expect(page.locator('#root').getByText(finalMessage)).toHaveCount(0);
+  await expect(page.locator('#root').getByText(writeMessage)).toHaveCount(0);
   await expect(page.locator('.notice.error')).toHaveCount(0);
   expect(threadReads()).toBeGreaterThanOrEqual(2);
 });
@@ -74,8 +74,8 @@ test('a read that keeps getting not_ready shows the final sentence once', async 
 
   await signInAsOperator(page, fixture);
 
-  await expect(page.getByText(finalMessage)).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText(finalMessage)).toHaveCount(1);
+  await expect(page.locator('#root').getByText(finalMessage)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('#root').getByText(finalMessage)).toHaveCount(1);
   expect(threadReads()).toBeGreaterThanOrEqual(4);
 });
 
@@ -94,10 +94,10 @@ test('a write that gets not_ready is not retried', async ({ page }, testInfo) =>
   await page.getByLabel('Task', { exact: true }).first().fill('Tidy the notes.');
   await page.getByRole('button', { name: 'Send request' }).click();
 
-  await expect(page.getByText(writeMessage)).toBeVisible();
+  await expect(page.locator('#root').getByText(writeMessage)).toBeVisible();
   await page.waitForTimeout(4_500);
   expect(posts).toBe(1);
-  await expect(page.getByText(finalMessage)).toHaveCount(0);
+  await expect(page.locator('#root').getByText(finalMessage)).toHaveCount(0);
 });
 
 test('the final sentence shows once in project scope too', async ({ page }, testInfo) => {
@@ -109,7 +109,7 @@ test('the final sentence shows once in project scope too', async ({ page }, test
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
 
-  await expect(page.getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.locator('#root').getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
   await page.getByRole('button', { name: 'Everyone on this project', exact: true }).click();
-  await expect(page.getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
+  await expect(page.locator('#root').getByText(finalMessage)).toHaveCount(1, { timeout: 20_000 });
 });

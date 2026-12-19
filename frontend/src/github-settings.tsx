@@ -4,6 +4,7 @@ import { IconButton } from './icons';
 import type { FormEvent } from 'react';
 import { githubTokenLink, tokenPage } from './github-token-link';
 import { ProjectSetupChecks } from './project-checks';
+import { useAnnounce } from './announcer';
 
 type Repository = { alias: string; repository: string; base_branch: string };
 type GitHubStatus = { available: boolean; connected: boolean; login?: string; token_last_four?: string; projects: Repository[] };
@@ -229,6 +230,13 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     return `${name} was removed. Queued requests for it were cancelled.`;
   });
 
+  useAnnounce(starting && startingText, 'assertive');
+  useAnnounce(!status && !loadError && !starting && !missing && 'Loading GitHub settings', 'polite', 1000);
+  useAnnounce(loadError, 'assertive');
+  useAnnounce(note);
+  useAnnounce(errors.token, 'assertive');
+  useAnnounce(errors.repository && repositoryProblem(codes.repository, errors.repository), 'assertive');
+  useAnnounce(errors.general, 'assertive');
   if (missing || status?.available === false) {
     return <section className="panel narrow github-settings" aria-labelledby="github-title">
       <p className="eyebrow">GitHub setup</p><h2 id="github-title" tabIndex={-1}>GitHub connection</h2>
@@ -240,16 +248,16 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   if (starting) {
     return <section className="panel narrow github-settings" aria-labelledby="github-title">
       <p className="eyebrow">GitHub setup</p><h2 id="github-title" tabIndex={-1}>GitHub connection</h2>
-      <p role="status">{startingText}</p>
+      <p data-message="note">{startingText}</p>
       <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </section>;
   }
 
   return <section id="github-connection" className="panel narrow github-settings" aria-labelledby="github-title">
     <p className="eyebrow">GitHub setup</p><h2 id="github-title" tabIndex={-1}>GitHub connection</h2>
-    {!status && !loadError && <p role="status">Loading GitHub settings...</p>}
+    {!status && !loadError && <p data-message="note">Loading GitHub settings...</p>}
     {loadError && <>
-      <p className="github-field-error" role="alert">{loadError}</p>
+      <p className="github-field-error" data-message="error">{loadError}</p>
       <div className="actions"><button type="button" onClick={() => setAttempt((current) => current + 1)}>Try again</button></div>
     </>}
     {status && !status.connected && <>
@@ -266,10 +274,10 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       <p className="muted">To do it by hand, open <a href={tokenPage} target="_blank" rel="noreferrer">GitHub's token page</a> (it opens in a new tab), choose "Generate new token", and set Contents: Read and write, Issues: Read and write, and Pull requests: Read and write.</p>
       </>}
       <form className="github-form" onSubmit={connect}>
-        {errors.token && <p className="github-field-error" role="alert">{errors.token}</p>}
+        {errors.token && <p className="github-field-error" id="github-token-error" data-message="error">{errors.token}</p>}
         {rejected && <div className="actions"><NewTokenLink label="Create a new GitHub token"/></div>}
         <label htmlFor="github-token">GitHub token</label>
-        <input id="github-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste the token GitHub gave you" aria-describedby="github-token-help" aria-invalid={errors.token ? true : undefined} disabled={busy}/>
+        <input id="github-token" type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="Paste the token GitHub gave you" aria-describedby={errors.token ? 'github-token-help github-token-error' : 'github-token-help'} aria-invalid={errors.token ? true : undefined} disabled={busy}/>
         <p id="github-token-help" className="muted">{rejected ? 'Paste your new token, then select Connect GitHub.' : token.trim() === '' ? 'Paste the token, then select Connect GitHub.' : 'Factory stores the token encrypted and never shows it again.'}</p>
         <div className="actions"><button type="submit" disabled={busy || token.trim() === ''}>Connect GitHub</button></div>
       </form>
@@ -300,9 +308,9 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       </ul>
       <form className="github-form" onSubmit={add}>
         <div className="label-hint"><label htmlFor="github-repository">Add a repository</label><Hint id="github-repository-help" label="Repository format">Use owner/repo, for example acme/website, or paste the GitHub link.</Hint></div>
-        <input id="github-repository" value={repository} onChange={(event) => setRepository(event.target.value)} placeholder="owner/repo" autoComplete="off" spellCheck={false} aria-describedby="github-repository-help" aria-invalid={errors.repository ? true : undefined} disabled={busy}/>
+        <input id="github-repository" value={repository} onChange={(event) => setRepository(event.target.value)} placeholder="owner/repo" autoComplete="off" spellCheck={false} aria-describedby={errors.repository ? 'github-repository-help github-repository-error' : 'github-repository-help'} aria-invalid={errors.repository ? true : undefined} disabled={busy}/>
 
-        {errors.repository && <p className="github-field-error" role="alert">{repositoryProblem(codes.repository, errors.repository)}</p>}
+        {errors.repository && <p className="github-field-error" id="github-repository-error" data-message="error">{repositoryProblem(codes.repository, errors.repository)}</p>}
         {newTokenCodes.includes(codes.repository ?? '') && <div className="github-help">
           <div className="actions"><NewTokenLink label="Create a new GitHub token"/></div>
           {permissionCodes.includes(codes.repository ?? '') && <small className="muted">Allow changing files and opening pull requests.</small>}
@@ -312,7 +320,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
       </form>
     </>}
     {checksFor && <ProjectSetupChecks key={checksFor} project={checksFor} csrf={csrf} onDone={() => setChecksFor('')}/>}
-    <p role="status" className="github-note">{note}</p>
-    {errors.general && <p className="error" role="alert">{errors.general}</p>}
+    <p data-message="note" className="github-note">{note}</p>
+    {errors.general && <p className="error" data-message="error">{errors.general}</p>}
   </section>;
 }

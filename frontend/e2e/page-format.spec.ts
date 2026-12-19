@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import { formatPage } from '../src/page-format.js';
 import type { FormatAction } from '../src/page-format.js';
 

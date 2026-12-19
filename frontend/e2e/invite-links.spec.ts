@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Browser, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -75,7 +75,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
   await expect(passwordField).toBeFocused();
   await expect(passwordField).toHaveAttribute('aria-invalid', 'true');
   await expect(passwordField).toHaveAccessibleDescription(/^Use a password of at least 16 characters\./);
-  await expect(invited.page.getByRole('alert')).toHaveCount(0);
+  await expect(invited.page.locator('[data-message="error"]')).toHaveCount(0);
   const chosen = 'morgan picks a long phrase';
   await invited.page.getByLabel('Username', { exact: true }).fill('operator');
   await invited.page.getByLabel('Password', { exact: true }).fill(chosen);

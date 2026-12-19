@@ -3,6 +3,7 @@ import { IconButton } from './icons';
 import type { FormEvent } from 'react';
 import { QrCode } from './qr-code';
 import { isPrivateHost } from './phone-address';
+import { announce, useAnnounce } from './announcer';
 
 type Status = { available: boolean; configured: boolean; service?: string; host?: string; saved_at?: string; last_failure?: string; last_failure_at?: string };
 
@@ -85,10 +86,13 @@ export function usePhoneAlerts(csrf: string, enabled: boolean) {
     try {
       const value = await call(csrf, body);
       setStatus(value);
-      setNote(done(value));
+      const said = done(value);
+      setNote(said);
+      announce(said);
       return true;
     } catch (failure) {
       setError(failedPrefix + (failure as Error).message);
+      announce(failedPrefix + (failure as Error).message, 'assertive');
       return false;
     } finally {
       setBusy(false);
@@ -209,6 +213,8 @@ export function PhoneAlertsChat({ s, kind, onCancel }: { s: PhoneAlertsState; ki
     void s.saveLink(url);
   }
   const hint = link.trim() && !chatLinkIsWebhook(link) ? chatLinkHint : '';
+  useAnnounce(hint);
+  useAnnounce(problem, 'assertive');
   return <form className="phone-alerts-form phone-alerts-chat" onSubmit={submit} aria-labelledby="chat-alerts-title">
     <h3 id="chat-alerts-title">Send alerts to {words.name}</h3>
     <p>Alerts name your request or notebook, and reach you anywhere you use {words.name}.</p>
@@ -216,8 +222,8 @@ export function PhoneAlertsChat({ s, kind, onCancel }: { s: PhoneAlertsState; ki
     <p className="phone-alerts-privacy">Keep the link private. Anyone who has it can post to that channel. Factory stores it encrypted and does not show it again.</p>
     <label htmlFor="chat-webhook-link">{words.name} link</label>
     <input ref={field} id="chat-webhook-link" name="url" type="text" inputMode="url" value={link} onChange={(event) => setLink(event.currentTarget.value)} maxLength={2048} placeholder={words.placeholder} autoComplete="off" spellCheck={false} aria-describedby="chat-webhook-hint" autoFocus/>
-    <p className="muted phone-alerts-hint" id="chat-webhook-hint" aria-live="polite">{hint}</p>
-    {problem && <p className="phone-alerts-failure" role="alert">{problem}</p>}
+    <p className="muted phone-alerts-hint" id="chat-webhook-hint">{hint}</p>
+    {problem && <p className="phone-alerts-failure" data-message="error">{problem}</p>}
     <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setProblem(''); onCancel(); }}>Cancel</button></div>
   </form>;
 }
@@ -239,13 +245,14 @@ export function PhoneAlertsOwnServer({ s, onCancel }: { s: PhoneAlertsState; onC
     setProblem('');
     void s.oneTap(checked.base);
   }
+  useAnnounce(problem, 'assertive');
   return <form className="phone-alerts-form phone-alerts-own" onSubmit={submit} aria-labelledby="own-ntfy-title">
     <h3 id="own-ntfy-title">Use my own ntfy server</h3>
     <p>Your own ntfy server is one you or your IT team run, instead of the public ntfy.sh service. Most people do not need one.</p>
     <p className="phone-alerts-privacy">Messages go through your server, not ntfy.sh, so alerts name your request or notebook. Anyone who knows the link can read the messages.</p>
     <label htmlFor="own-ntfy-server">Server address</label>
     <input ref={field} id="own-ntfy-server" name="server" type="text" inputMode="url" value={server} onChange={(event) => setServer(event.currentTarget.value)} placeholder="https://ntfy.example.com" autoComplete="off" spellCheck={false} maxLength={512} autoFocus/>
-    {problem && <p className="phone-alerts-failure" role="alert">{problem}</p>}
+    {problem && <p className="phone-alerts-failure" data-message="error">{problem}</p>}
     <div className="phone-alerts-actions"><button type="submit" disabled={s.busy}>{s.busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={s.busy} onClick={() => { setProblem(''); onCancel(); }}>Cancel</button></div>
   </form>;
 }
@@ -336,8 +343,8 @@ export function PhoneAlertsSaved({ s }: { s: PhoneAlertsState }) {
     </div>
     {privacy && <p className={`phone-alerts-privacy${publicRelay ? ' calm' : ''}`}>{privacy}</p>}
     {status.last_failure && !s.open && <p className="phone-alerts-failure">The last alert was not sent{status.last_failure_at ? ` (${new Date(status.last_failure_at).toLocaleString()})` : ''}: {status.last_failure} Check the link, then use Send a test.</p>}
-    {note && <p className="phone-alerts-note" role="status">{note}</p>}
-    {error && <p className="phone-alerts-failure" role="alert">{error}</p>}
+    {note && <p className="phone-alerts-note" data-message="note">{note}</p>}
+    {error && <p className="phone-alerts-failure" data-message="error">{error}</p>}
   </div>;
 }
 
@@ -349,8 +356,8 @@ export function PhoneAlertsSetup({ s }: { s: PhoneAlertsState }) {
   if (!open) return <div className="phone-alerts phone-alerts-fallback">
     <button className="secondary notify-app" type="button" ref={setupButton} onClick={begin}>Use a phone app instead</button>
     <p className="notify-app-helper">Works with ntfy, Slack or Discord.</p>
-    {note && <p className="phone-alerts-note" role="status">{note}</p>}
-    {error && <p className="phone-alerts-failure" role="alert">{error}</p>}
+    {note && <p className="phone-alerts-note" data-message="note">{note}</p>}
+    {error && <p className="phone-alerts-failure" data-message="error">{error}</p>}
   </div>;
   return <div className="phone-alerts">
     <form className="phone-alerts-form" onSubmit={(event) => void save(event)} aria-labelledby="phone-alerts-title">
@@ -369,7 +376,7 @@ export function PhoneAlertsSetup({ s }: { s: PhoneAlertsState }) {
       <p className="muted phone-alerts-hint" id="phone-alert-link-hint">Your team uses Slack or Discord? Paste the link the chat gives you for incoming messages (Slack and Discord call it a "webhook" link) instead.</p>
       <div className="phone-alerts-actions"><button type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save and send a test'}</button><button className="secondary" type="button" disabled={busy} onClick={cancel}>Cancel</button></div>
     </form>
-    {!status.configured && note && <p className="phone-alerts-note" role="status">{note}</p>}
-    {!status.configured && error && <p className="phone-alerts-failure" role="alert">{error}</p>}
+    {!status.configured && note && <p className="phone-alerts-note" data-message="note">{note}</p>}
+    {!status.configured && error && <p className="phone-alerts-failure" data-message="error">{error}</p>}
   </div>;
 }
