@@ -127,6 +127,8 @@ type Handler struct {
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.
 	live *livePages
+	// results reads agent results for delegations; nil runs through the Worker.
+	results delegationResults
 	// projectAddMu serializes adding a GitHub or link project, so two adds
 	// cannot pick the same alias.
 	projectAddMu     sync.Mutex

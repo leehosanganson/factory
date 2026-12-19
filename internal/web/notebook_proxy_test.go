@@ -28,6 +28,8 @@ func TestNotebookProxyMatchesAPI(t *testing.T) {
 		live, live + "/events", live + "/steps", live + "/presence", live + "/save",
 		live + "/suggestions/keep-all", live + "/suggestions/drop-all", live + "/suggestions/s-1/keep",
 		live + "/suggestions/s-1/drop", live + "/suggestions/s-1/other", live + "/suggestions//keep", live + "/other",
+		"/house/delegations", "/house/delegations/d-1", "/house/delegations/d-1/cancel", "/house/delegations/d-1/other",
+		"/house/delegations//cancel",
 	}
 	for _, action := range restapi.NotebookResultActions() {
 		paths = append(paths, result+"/"+action)
@@ -110,6 +112,13 @@ func TestNotebookProxyAllowsOnlyNotebookRouteShapes(t *testing.T) {
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/s-1/keep", http.MethodPost, true},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/s-1/drop", http.MethodPost, true},
 		{"/ui/api/v1/folder/notebooks/house/pages/plan.md/live/suggestions/s-1/other", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/delegations", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/delegations", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/delegations/d-1", http.MethodGet, true},
+		{"/ui/api/v1/folder/notebooks/house/delegations/d-1", http.MethodPost, false},
+		{"/ui/api/v1/folder/notebooks/house/delegations/d-1/cancel", http.MethodPost, true},
+		{"/ui/api/v1/folder/notebooks/house/delegations/d-1/cancel", http.MethodGet, false},
+		{"/ui/api/v1/folder/notebooks/house/delegations/d-1/other", http.MethodPost, false},
 	}
 	for _, tc := range cases {
 		if got := dashboardProxyAllowed(tc.path, tc.method); got != tc.want {
@@ -191,7 +200,8 @@ func testNotebookProxyWrites(t *testing.T, handler http.Handler, token string) {
 	}
 	// Live writes need CSRF and the same origin; with them they reach the API, which answers in JSON.
 	live := "/ui/api/v1/folder/notebooks/house/pages/plan.md/live"
-	for _, path := range []string{live + "/steps", live + "/presence", live + "/save", live + "/suggestions/s-1/keep", live + "/suggestions/drop-all"} {
+	delegations := "/ui/api/v1/folder/notebooks/house/delegations"
+	for _, path := range []string{live + "/steps", live + "/presence", live + "/save", live + "/suggestions/s-1/keep", live + "/suggestions/drop-all", delegations, delegations + "/d-1/cancel"} {
 		if rejected := send(http.MethodPost, path, `{"epoch":"e1"}`, "", "https://factory.example"); rejected.Code != http.StatusForbidden {
 			t.Fatalf("%s without CSRF status=%d; want 403", path, rejected.Code)
 		}

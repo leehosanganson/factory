@@ -102,7 +102,7 @@ Statuses are `open`, `outdated`, `kept` and `dropped`. Anyone who can edit the p
 - `target` is one of `{kind: "selection", from, to, rev, quote}`, `{kind: "section", heading_path}` or `{kind: "card", card_id}`. A selection's positions are at `rev` and `quote` is the exact selected text; the server maps the range to the current revision and refuses with `target_changed` when the text there no longer equals `quote`. `heading_path` lists headings from the top level down to the section's own heading. `page` is required for selection and section targets and omitted for a card.
 - `agent` is the id of one of the configured agents (the same choices the dashboard already lists).
 - `instruction` is what the person asks for: not empty, at most 4 KiB.
-- `result` is `suggestions` (tracked changes in the page) or `pr` (a pull request with checks).
+- `result` is `suggestions` (tracked changes in the page) or `pr` (a pull request with checks). Until pull request results ship, a `pr` result and a `card` target are refused with `not_supported`.
 - `parent_id` is set when a person sends a finished delegation back with a note; `instruction` is then the note.
 
 The answer is a `Delegation` with `status` `queued`. Status moves through `queued`, `working`, then one of `done`, `failed` or `cancelled`, and `activity` is a short line for the page while it works ("Reading sources"). Everyone on the page receives `delegation.status` on each change and `delegation.done` once at the end. A finished `suggestions` delegation lists its `suggestion_ids` in `outcome`; a finished `pr` delegation gives `pull_request_url`. `GET .../delegations/{id}` returns the current state. `POST .../delegations/{id}/cancel` cancels a queued or working delegation and returns it; cancelling a finished one is `delegation_finished`.
@@ -164,6 +164,7 @@ Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every
 | 413 | `step_too_large` | The request body or the inserted text is over the step limit |
 | 413 | `page_too_large` | The page would grow past 256 KiB |
 | 429 | `rate_limited` | Too many steps; `Retry-After` gives the seconds to wait |
+| 501 | `not_supported` | A delegation this server cannot run yet: a `pr` result or a `card` target |
 | 503 | `stream_capacity` | The live stream cap is full; retry with back-off |
 | 503 | `notebook_unavailable` | The Worker cannot be reached for open or save |
 | 504 | `notebook_timeout` | The Worker did not answer in time |

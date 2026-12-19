@@ -331,6 +331,19 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return nil, err
 		}
 		return json.Marshal(review)
+	case "result_page":
+		var args struct {
+			ShortID string `json:"short_id"`
+			Path    string `json:"path"`
+		}
+		if err := json.Unmarshal(call.Args, &args); err != nil {
+			return nil, projectsfolder.ErrBadInput
+		}
+		page, err := folder.ResultPage(ctx, call.Notebook, args.ShortID, args.Path)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(page)
 	case "working":
 		shortIDs, err := folder.WaitingResults(ctx, call.Notebook)
 		if err != nil {

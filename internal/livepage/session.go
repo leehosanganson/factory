@@ -141,6 +141,8 @@ type Session struct {
 	colors  map[string]string
 
 	suggestions []*Suggestion
+	// delegations holds the latest state of the page's delegations, in the order they arrived.
+	delegations []Delegation
 
 	keys     map[string]stepAnswer
 	keyOrder []stepKey
@@ -265,6 +267,11 @@ func (s *Session) Open(user User, canEdit bool) (Snapshot, error) {
 	for _, suggestion := range s.suggestions {
 		if suggestion.Status == SuggestionOpen || suggestion.Status == SuggestionOutdated {
 			snapshot.Suggestions = append(snapshot.Suggestions, *suggestion)
+		}
+	}
+	for _, delegation := range s.delegations {
+		if !DelegationFinished(delegation.Status) {
+			snapshot.Delegations = append(snapshot.Delegations, delegation)
 		}
 	}
 	return snapshot, nil
@@ -730,13 +737,7 @@ func (s *Session) AddSuggestions(author User, delegationID string, rev int, inpu
 	if rev < s.logBase() {
 		return nil, revError(CodeResyncRequired, "The page moved on too far for this result.", s.epoch, s.rev)
 	}
-	open := 0
-	for _, suggestion := range s.suggestions {
-		if suggestion.Status == SuggestionOpen {
-			open++
-		}
-	}
-	if open+len(inputs) > MaxOpenSuggestions {
+	if s.openSuggestions()+len(inputs) > MaxOpenSuggestions {
 		return nil, ErrTooManySuggestions
 	}
 	steps := s.log[rev-s.logBase():]
@@ -744,6 +745,16 @@ func (s *Session) AddSuggestions(author User, delegationID string, rev int, inpu
 	if len(steps) > 0 {
 		length = steps[0].Changes.Length()
 	}
+	changes := make([]ChangeSet, 0, len(steps))
+	for _, step := range steps {
+		changes = append(changes, step.Changes)
+	}
+	return s.addSuggestions(author, delegationID, length, changes, inputs)
+}
+
+// addSuggestions adds inputs given in a document of length units, mapped through changes to the
+// current text. The caller holds s.mu and has checked the open suggestion limit.
+func (s *Session) addSuggestions(author User, delegationID string, length int, changes []ChangeSet, inputs []SuggestionInput) ([]Suggestion, error) {
 	doc := utf16.Encode([]rune(s.text))
 	created := make([]*Suggestion, 0, len(inputs))
 	for _, input := range inputs {
@@ -751,11 +762,11 @@ func (s *Session) AddSuggestions(author User, delegationID string, rev int, inpu
 			return nil, newError(CodeInvalidChanges, "A suggestion range is outside the page.")
 		}
 		suggestion := &Suggestion{Author: author, DelegationID: delegationID, From: input.From, To: input.To, Insert: input.Insert, Status: SuggestionOpen}
-		for _, step := range steps {
-			if step.Changes.touchesInside(suggestion.From, suggestion.To) {
+		for _, change := range changes {
+			if change.touchesInside(suggestion.From, suggestion.To) {
 				suggestion.Status = SuggestionOutdated
 			}
-			suggestion.From, suggestion.To = mapRange(step.Changes, suggestion.From, suggestion.To)
+			suggestion.From, suggestion.To = mapRange(change, suggestion.From, suggestion.To)
 		}
 		if splitsPair(doc, suggestion.From) || splitsPair(doc, suggestion.To) {
 			return nil, newError(CodeInvalidChanges, "A suggestion boundary splits a surrogate pair.")

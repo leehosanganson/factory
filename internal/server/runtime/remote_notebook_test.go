@@ -210,6 +210,12 @@ func TestNotebookResultCallsRunThroughTheFolder(t *testing.T) {
 		t.Fatalf("review: %+v", review)
 	}
 
+	page := roundTrip(t, deliverNow(ctx, root, notebookCallFor(t, "p1", "result_page", name, map[string]string{"short_id": short, "path": "pages/welcome.md"})))
+	var pageText projectsfolder.ResultPageText
+	if !page.OK || json.Unmarshal(page.Data, &pageText) != nil || pageText.After != "# Welcome\n\nfrom the agent\n" || !pageText.Changed || !pageText.OtherPages || pageText.Base == pageText.After {
+		t.Fatalf("result_page: %+v", page)
+	}
+
 	keep := deliverNow(ctx, root, notebookCallFor(t, "k1", "keep", name, args))
 	if !keep.OK {
 		t.Fatalf("keep: %+v", keep)
