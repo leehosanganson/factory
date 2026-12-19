@@ -1,4 +1,4 @@
-import { test, expect } from './fixture.js';
+import { test, expect, reopen } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile } from './runtime.js';
 
@@ -17,11 +17,11 @@ test('configured password login preserves roles and sign-out login mode', async 
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Schedules', exact: true })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Tasks and schedules', exact: true })).toHaveCount(0);
-  await page.reload();
+  await reopen(page);
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByLabel('Username', { exact: true })).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await page.getByLabel('Username', { exact: true }).fill('operator');
   await page.getByLabel('Password', { exact: true }).fill(runtime.token);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();

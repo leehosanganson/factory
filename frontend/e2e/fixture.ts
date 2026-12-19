@@ -11,3 +11,14 @@ export const test: typeof base = base.extend<{ page: Page }>({
     await use(page);
   },
 });
+
+// reopen loads the current page again as a fresh navigation. page.reload() just after page.route() sometimes failed the
+// navigation itself with net::ERR_TOO_MANY_RETRIES; leaving for about:blank first is the same page load (same tab, so
+// cookies, localStorage and sessionStorage are kept) without that race. whileAway runs on about:blank, for routes that
+// must not catch the old page's background requests.
+export async function reopen(page: Page, whileAway?: () => Promise<unknown>) {
+  const url = page.url();
+  await page.goto('about:blank');
+  await whileAway?.();
+  await page.goto(url);
+}

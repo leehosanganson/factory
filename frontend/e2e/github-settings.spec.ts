@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -444,7 +444,7 @@ test('screenshots of the GitHub states for review', async ({ page }) => {
     await shot(label, 'not-connected-token-error');
 
     github.answer(connected);
-    await page.reload();
+    await reopen(page);
     await openSettings(page);
     await expect(page.getByText('Connected as octo-user. Factory uses the GitHub token ending in 1234.', { exact: true })).toBeVisible();
     await shot(label, 'connected');
@@ -456,7 +456,7 @@ test('screenshots of the GitHub states for review', async ({ page }) => {
     await shot(label, 'connected-repository-error');
 
     github.answer({ status: 500, body: {} });
-    await page.reload();
+    await reopen(page);
     await openSettings(page);
     await expect(page.locator('[data-message="error"]').filter({ hasText: 'Factory could not load your GitHub settings.' })).toBeVisible();
     await shot(label, 'error');

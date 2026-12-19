@@ -1,6 +1,6 @@
 import { visitPage, visitSettings } from './navigation.js';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -150,7 +150,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(offer(page)).toBeVisible();
     await check();
     await mockAISetup(page, { ready: true, repositories: ['fixture'] });
-    await page.reload();
+    await reopen(page);
     await expect(page.locator('.empty-requests')).toBeVisible();
     await check();
   });

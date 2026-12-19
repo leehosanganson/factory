@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -84,7 +84,7 @@ test('finished request before and after the helper text change, desktop and phon
   await page.getByLabel('Access token').fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${threadID}"]`).click();
   const review = page.getByRole('dialog', { name: 'Request review', exact: true });
   await expect(review.getByRole('heading', { level: 2 })).toBeVisible();

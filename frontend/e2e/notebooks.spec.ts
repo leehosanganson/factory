@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -600,7 +600,7 @@ test('opening the editor keeps an offered draft visible until it is restored or 
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(offer).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toBeVisible();
   await checkAt(page, 'restore-offer');
   await page.getByRole('region', { name: 'Unsaved text from earlier' }).getByRole('button', { name: 'Restore it', exact: true }).click();
@@ -617,7 +617,7 @@ test('a discarded draft is not offered again', async ({ page }) => {
   const offer = page.getByRole('region', { name: 'Unsaved text from earlier' });
   await offer.getByRole('button', { name: 'Discard it', exact: true }).click();
   await expect(offer).toHaveCount(0);
-  await page.reload();
+  await reopen(page);
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toHaveCount(0);
 });

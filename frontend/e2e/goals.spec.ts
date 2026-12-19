@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -245,7 +245,7 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   await picker.scrollIntoViewIfNeeded();
   await shot(page, `new-request-goal-${suffix}`);
   await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
-  await page.reload();
+  await reopen(page);
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => attached).toEqual({ goal_id: 'goal_launch' });

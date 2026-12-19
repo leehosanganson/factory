@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from './fixture.js';
+import { expect, reopen, test, type Locator, type Page } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
@@ -75,7 +75,7 @@ test('Escape closes draft actions and returns focus to More', async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   await board(page);
   await page.evaluate(() => sessionStorage.setItem('factory.drafts.v1', JSON.stringify([{ key: 'draft', requestKey: 'draft', request: { task: 'Add a vegan lunch option', repository: 'fixture' } }])));
-  await page.reload();
+  await reopen(page);
   await page.locator('.drafts-tray summary').click();
   const more = page.getByRole('button', { name: 'More', exact: true });
   await more.click();

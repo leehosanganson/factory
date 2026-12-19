@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -72,7 +72,7 @@ test('an operator adds a teammate, passes the starting password on once, and the
   await expect(teammateCard(page).getByLabel('Name', { exact: true })).toBeFocused();
   await expect(issuedPanel(page)).toHaveCount(0);
   await expect(page.getByText(starting)).toHaveCount(0);
-  await page.reload();
+  await reopen(page);
   await openTeammates(page);
   await expect(page.getByText(starting)).toHaveCount(0);
 

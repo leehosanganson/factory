@@ -1,5 +1,5 @@
 import { visitPage, visitSettings } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -102,7 +102,7 @@ test('blocked submissions explain setup and preserve input', async ({ page }) =>
   await page.getByLabel('Access token').fill(fixture.token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await expect(page.getByRole('link', { name: 'Choose an AI model' })).toBeVisible();
   await page.getByRole('button', { name: 'New request' }).click();
   await page.getByLabel('Project', { exact: true }).selectOption('fixture');
@@ -585,23 +585,27 @@ test('operator sees the recovery count and can refresh it without inferring Work
   await expect(count).toHaveText('0');
   await expect(panel.locator('.helper-status')).toBeVisible();
 
+  // Each answer stays until it is removed, not { times: 1 }: a background read of the count could use up a one-time
+  // answer before the Refresh click, and the click would then get the real count.
   const operationsURL = '**/ui/api/v1/operations';
   const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
   await page.route(operationsURL, async (route) => {
     expect(route.request().method()).toBe('GET');
     await route.fulfill({ json: { recovery_needed: 3, running: 9 } });
-  }, { times: 1 });
+  });
   await refresh.click();
   await expect(count).toHaveText('3');
+  await page.unroute(operationsURL);
 
-  await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }), { times: 1 });
+  await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }));
   await refresh.click();
   await expect(count).toHaveText('Not loaded');
   await expect(panel).not.toContainText('private diagnostic');
+  await page.unroute(operationsURL);
 
   await refresh.click();
   await expect(count).toHaveText('0');
-  await page.route(operationsURL, (route) => route.fulfill({ json: { running: 9 } }), { times: 1 });
+  await page.route(operationsURL, (route) => route.fulfill({ json: { running: 9 } }));
   await refresh.click();
   await expect(count).toHaveText('Not loaded');
 });
@@ -616,22 +620,25 @@ test('a recovery count that cannot be read says so, and Try again reads it', asy
   const count = panel.locator('[data-message="note"]');
   await expect(count).toHaveText('0');
 
+  // Each answer stays until it is removed, so a background read of the count cannot use it up before the click.
   const operationsURL = '**/ui/api/v1/operations';
-  await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }), { times: 1 });
+  await page.route(operationsURL, (route) => route.fulfill({ status: 503, json: { error: { message: 'private diagnostic' } } }));
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(count).toHaveText('Not loaded');
   await expect(panel).not.toContainText('private diagnostic');
   const retry = panel.getByRole('button', { name: 'Try again', exact: true });
   await expect(retry).toBeVisible();
+  await page.unroute(operationsURL);
 
-  await page.route(operationsURL, (route) => route.fulfill({ json: { recovery_needed: 2, running: 1 } }), { times: 1 });
+  await page.route(operationsURL, (route) => route.fulfill({ json: { recovery_needed: 2, running: 1 } }));
   await retry.click();
   await expect(count).toHaveText('2');
   await expect(panel.getByRole('button', { name: 'Try again', exact: true })).toHaveCount(0);
+  await page.unroute(operationsURL);
 
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route(operationsURL, async (route) => { await held; await route.fulfill({ json: { recovery_needed: 3, running: 1 } }); }, { times: 1 });
+  await page.route(operationsURL, async (route) => { await held; await route.fulfill({ json: { recovery_needed: 3, running: 1 } }); });
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(count).toHaveText('Loading…');
   await expect(panel).not.toContainText('could not load');
@@ -714,7 +721,7 @@ test('unsent task text and draft cards survive a reload in this tab until they a
   const drafts = threads.getByRole('region', { name: 'Drafts', exact: true });
   await page.getByRole('button', { name: 'New request' }).click();
   await threads.getByLabel('Task', { exact: true }).fill('Keep this unsent task text');
-  await page.reload();
+  await reopen(page);
   await page.getByRole('button', { name: 'New request' }).click();
   await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('Keep this unsent task text');
 
@@ -724,14 +731,14 @@ test('unsent task text and draft cards survive a reload in this tab until they a
   await expect(page.locator('.draft-ticket')).toBeHidden();
   await page.locator('.drafts-tray summary').click();
   await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await expect(drafts.getByText('Keep this unsent task text')).toBeVisible();
   await expect(threads.getByLabel('Task', { exact: true })).toHaveValue('');
 
   await drafts.locator('.draft-ticket').getByRole('button', { name: 'More', exact: true }).click();
   await drafts.locator('.draft-ticket').getByRole('button', { name: 'Discard', exact: true }).click();
   await expect(drafts.getByText('Keep this unsent task text')).toHaveCount(0);
-  await page.reload();
+  await reopen(page);
   await expect(drafts.getByText('Keep this unsent task text')).toHaveCount(0);
 });
 
@@ -746,13 +753,13 @@ test('a queued draft is removed from browser storage once it is sent', async ({ 
   await threads.getByLabel('Project', { exact: true }).selectOption('fixture');
   await threads.getByLabel('Task', { exact: true }).fill('Queue this draft and then reload');
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
-  await page.reload();
+  await reopen(page);
   await page.locator('.drafts-tray summary').click();
   await expect(drafts.getByText('Queue this draft and then reload')).toBeVisible();
 
   await drafts.locator('.draft-ticket').getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await expect(threads.locator('.ticket-open', { hasText: 'Queue this draft and then reload' })).toBeVisible();
   await expect(drafts.getByText('Queue this draft and then reload')).toHaveCount(0);
   await expect(drafts.locator('.draft-ticket')).toHaveCount(0);
@@ -784,7 +791,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   await card.click();
   await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toHaveValue('Keep this follow-up text');
-  await page.reload();
+  await reopen(page);
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
   await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toHaveValue('Keep this follow-up text');
@@ -793,7 +800,7 @@ test('a follow-up typed in a request survives a reload and is cleared once it is
   // The sent notice clears itself once the quick fixture job finishes, so check the request instead.
   await expect(page.locator('.submitted-specification')).toContainText('Keep this follow-up text');
   await expect(followUp).toHaveValue('');
-  await page.reload();
+  await reopen(page);
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
   await page.getByLabel('Request review').getByRole('button', { name: 'Send back', exact: true }).click();
   await expect(followUp).toBeVisible();
@@ -855,7 +862,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await expect(page.locator('.submitted-specification')).toContainText(sourceEditTask);
   await expect(page.locator('.ticket-board').getByText(sourceEditTask).first()).toBeVisible();
 
-  await page.reload();
+  await reopen(page);
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
@@ -892,7 +899,7 @@ for (const role of ['submitter', 'operator'] as const) {
       await page.route('**/ui/api/v1/jobs?limit=100', (route) => route.fulfill({ json: { jobs: [] } }));
       await page.route('**/ui/api/v1/schedules', (route) => route.fulfill({ json: { schedules: [] } }));
     }
-    await page.reload();
+    await reopen(page);
 
     const select = threads.locator(`[data-thread-id="${threadID}"]`);
     const detail = page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 });
@@ -1101,7 +1108,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   const review = page.getByRole('dialog', { name: 'Request review' });
   await expect(review.locator('.specification-text')).toHaveText(sourceEditTask);
   await expect(review.locator('.task-reply')).toHaveText(operatorReply);
-  await page.reload();
+  await reopen(page);
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await expect(page.locator('.thread-result h2')).toHaveAttribute('data-current-thread', threadID);
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();

@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Browser, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -93,7 +93,7 @@ test('an admin sends an invite link once, and the invited person chooses their o
   expect(new URL(invited.page.url()).hash).toBe('');
   await invited.context.close();
 
-  await page.reload();
+  await reopen(page);
   await visitSettings(page, 'teammates');
   await expect(teammateCard(page).locator('li', { hasText: 'Morgan Diaz' }).getByText('Active')).toBeVisible();
   await expect(pendingInvites(page)).toHaveCount(0);

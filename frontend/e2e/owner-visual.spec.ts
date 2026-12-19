@@ -1,4 +1,4 @@
-import { test, expect } from './fixture.js';
+import { test, expect, reopen } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
@@ -25,7 +25,7 @@ for (const width of [1440, 1024, 390]) {
     await page.getByLabel('Access token').fill(fixture.submitterToken);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
-    await page.reload();
+    await reopen(page);
     const card = page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`);
     await expect(card).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.ticket-owner .ticket-face')).toHaveText('AR');

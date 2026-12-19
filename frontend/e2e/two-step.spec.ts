@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -120,7 +120,7 @@ test('a teammate turns on two-step sign-in, signs in with a code or a recovery c
   await twoStepCard(page).getByRole('button', { name: 'Turn off two-step sign-in', exact: true }).click();
   await expectFieldError(page, offPassword, 'two-step-off-password-error', 'That password is not right.');
   await twoStepCard(page).getByRole('button', { name: 'Keep it on', exact: true }).click();
-  await page.reload();
+  await reopen(page);
   await expect(twoStepCard(page).getByText('Two-step sign-in is on.', { exact: false })).toBeVisible();
   for (const code of codes) await expect(page.getByText(code)).toHaveCount(0);
   await signOut(page).click();

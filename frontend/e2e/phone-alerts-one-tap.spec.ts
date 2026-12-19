@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -95,7 +95,7 @@ test('the topic is shown only after setup, not after a reload', async ({ page })
 
   // The session cookie keeps the operator signed in across the reload. The sign-in form
   // shows only until that session is read, so wait for the dashboard rather than typing into it.
-  await page.reload();
+  await reopen(page);
   await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
   await expect(page.getByText('Alerts are on: your phone (ntfy app).', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Change alerts' }).click();

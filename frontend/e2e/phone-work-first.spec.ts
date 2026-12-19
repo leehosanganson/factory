@@ -1,5 +1,5 @@
 import { openBoardFilters } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -279,12 +279,12 @@ test('the peek and full page reload the addressed request; missing requests have
   await signIn(page);
   await page.locator('[data-thread-id="run-thread"]').click();
   await expect(page).toHaveURL(/#request\/run-thread$/);
-  await page.reload();
+  await reopen(page);
   const title = review(page).getByRole('heading', { level: 2 });
   await expect(title).toHaveText('Update the pricing page');
   await page.getByRole('link', { name: 'Open full page' }).click();
   await expect(page).toHaveURL(/#request\/run-thread\/page$/);
-  await page.reload();
+  await reopen(page);
   await expect(page.getByRole('region', { name: 'Request review' }).getByRole('heading', { level: 2 })).toHaveText('Update the pricing page');
   await expect(page.locator('.ticket-board')).toHaveCount(0);
   await page.getByRole('link', { name: '← Requests' }).click();

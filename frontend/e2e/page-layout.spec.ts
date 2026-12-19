@@ -1,4 +1,4 @@
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -185,7 +185,7 @@ test('Done and Stopped rows fold away and stay folded after a reload', async ({ 
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(done.locator('[data-thread-id="closed"]')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Stopped', exact: true }).locator('[data-thread-id="stopped"]')).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(done.locator('[data-thread-id="closed"]')).toHaveCount(0);
   await toggle.click();
