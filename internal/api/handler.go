@@ -2004,46 +2004,6 @@ func writeStreamProgress(w http.ResponseWriter, controller *http.ResponseControl
 	return writeStreamControl(w, controller, streamDeadline, "workflow_progress", data)
 }
 
-func writeStreamHeartbeat(w http.ResponseWriter, controller *http.ResponseController, streamDeadline time.Time) error {
-	return writeStreamFrame(w, controller, streamDeadline, ": heartbeat\n\n")
-}
-
-func writeStreamControl(w http.ResponseWriter, controller *http.ResponseController, streamDeadline time.Time, event, data string) error {
-	return writeStreamFrame(w, controller, streamDeadline, fmt.Sprintf("event: %s\ndata: %s\n\n", event, data))
-}
-
-func setStreamWriteDeadline(controller *http.ResponseController, streamDeadline time.Time) error {
-	writeDeadline := time.Now().Add(eventStreamWriteTimeout)
-	if streamDeadline.Before(writeDeadline) {
-		writeDeadline = streamDeadline
-	}
-	if !time.Now().Before(writeDeadline) {
-		return context.DeadlineExceeded
-	}
-	if err := controller.SetWriteDeadline(writeDeadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return err
-	}
-	return nil
-}
-
-func writeStreamFrame(w http.ResponseWriter, controller *http.ResponseController, streamDeadline time.Time, frame string) error {
-	if err := setStreamWriteDeadline(controller, streamDeadline); err != nil {
-		return err
-	}
-	_, writeErr := io.WriteString(w, frame)
-	if writeErr == nil {
-		writeErr = controller.Flush()
-	}
-	return errors.Join(writeErr, clearStreamWriteDeadline(controller))
-}
-
-func clearStreamWriteDeadline(controller *http.ResponseController) error {
-	if err := controller.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return err
-	}
-	return nil
-}
-
 func safeEventType(value string) bool {
 	switch value {
 	case "queued", "running", "succeeded", "failed", "canceled", "cancel_requested", "provider_observed", "operator_disposition", "stage_progress":
