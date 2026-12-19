@@ -1,0 +1,961 @@
+package livepage
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+)
+
+// Limits from the contract.
+const (
+	MaxStepBytes          = 64 << 10  // inserted UTF-8 text in one step
+	MaxPageBytes          = 256 << 10 // page size after a step
+	StepsPerSecond        = 20
+	StepBurst             = 40
+	PresenceIntervalMS    = 100
+	StreamLifetimeSeconds = 600
+	MaxParticipants       = 32
+	MaxLogSteps           = 1000
+	MaxLogBytes           = 2 << 20
+	MaxOpenSuggestions    = 500
+	MaxBatchIDs           = 500
+
+	// IdempotencyTTL is how long a step_id is remembered per page and person.
+	IdempotencyTTL = 15 * time.Minute
+	// StreamOpenTimeout is how long an opened client may go without a stream before it is forgotten.
+	StreamOpenTimeout = 30 * time.Second
+	// presenceFanoutInterval allows at most 10 presence events per second per client.
+	presenceFanoutInterval = 100 * time.Millisecond
+	// maxPendingEvents is how far a subscriber may fall behind before it is told to resync.
+	maxPendingEvents = 1024
+)
+
+// Resync reasons.
+const (
+	ResyncEpochChanged = "epoch_changed"
+	ResyncLogTrimmed   = "log_trimmed"
+	ResyncTooSlow      = "too_slow"
+)
+
+// DiskUser authors steps imported from a change on disk.
+var DiskUser = User{ID: "disk", Name: "Disk", Kind: KindDisk}
+
+// participantColors is the participant palette; each user on a page keeps the first colour given.
+var participantColors = []string{"#5e6ad2", "#d9730d", "#0f7b6c", "#e03e3e", "#9065b0", "#2f80ed", "#c4554d", "#448361"}
+
+var idempotencyKey = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+// Clock gives the session the time and delayed calls; tests inject a manual one.
+type Clock interface {
+	Now() time.Time
+	AfterFunc(d time.Duration, f func())
+}
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time                      { return time.Now() }
+func (systemClock) AfterFunc(d time.Duration, f func()) { time.AfterFunc(d, f) }
+
+// Options configure a new Session.
+type Options struct {
+	// Epoch names this incarnation of the page's session.
+	Epoch string
+	// Text is the page text, as read from disk, at revision 0.
+	Text string
+	// Clock defaults to the system clock.
+	Clock Clock
+	// NewID returns a unique id for clients, steps and suggestions; it defaults to random hex.
+	NewID func() string
+}
+
+// Event is one stream event. Seq is 0 for events that are not durable (presence, participants,
+// resync); Data is one of the event data types in contract.go.
+type Event struct {
+	Type  string
+	Epoch string
+	Seq   int
+	Data  any
+}
+
+// ID is the SSE id, {epoch}:{seq}, or "" for an event that is not durable.
+func (e Event) ID() string {
+	if e.Seq == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", e.Epoch, e.Seq)
+}
+
+// SuggestionInput is one replacement in an agent's result: replace From..To with Insert.
+type SuggestionInput struct {
+	From   int
+	To     int
+	Insert string
+}
+
+// State is the session's current text and counters, for flushing to disk.
+type State struct {
+	Epoch    string
+	Rev      int
+	Seq      int
+	SavedRev int
+	Text     string
+	Hash     string
+}
+
+// Session is the live state of one page: text, revision, a capped step log, durable events,
+// participants, subscribers and suggestions. It is safe for concurrent use and keeps nothing on
+// disk.
+type Session struct {
+	mu    sync.Mutex
+	clock Clock
+	newID func() string
+	epoch string
+	text  string
+	rev   int
+	seq   int
+	// stepSeq is the seq of the last steps event.
+	stepSeq int
+
+	log      []Step // the last steps; log[i].Rev == rev-len(log)+i+1
+	logSizes []int
+	logBytes int
+
+	events      []Event // the last durable events; events[i].Seq == seq-len(events)+i+1
+	eventSizes  []int
+	eventBytes  int
+	subscribers map[*Subscription]struct{}
+
+	clients []*client
+	colors  map[string]string
+
+	suggestions []*Suggestion
+
+	keys     map[string]stepAnswer
+	keyOrder []stepKey
+
+	savedRev int
+	// diskText is the text last known on disk, and diskPending the changes since then, in order,
+	// so a change on disk can be mapped onto the current text. diskPendingOK is false when the
+	// pending changes are no longer known.
+	diskText      string
+	diskPending   []ChangeSet
+	diskPendingOK bool
+
+	// authorMarks lists the person-authored steps since the last commit, one mark per run of
+	// steps by one person, so a checkpoint can name its human author.
+	authorMarks []authorMark
+}
+
+type client struct {
+	participant Participant
+	streamed    bool
+	tokens      float64
+	refilled    time.Time
+	lastFanout  time.Time
+	pending     bool
+	timerArmed  bool
+}
+
+type stepKey struct {
+	key string
+	at  time.Time
+}
+
+type stepAnswer struct {
+	body     [32]byte
+	response StepsResponse
+}
+
+type authorMark struct {
+	from, to int // the run's first and last revisions
+	user     User
+}
+
+// NewSession starts a session at revision 0 with the given text.
+func NewSession(opts Options) *Session {
+	session := &Session{
+		clock:         opts.Clock,
+		newID:         opts.NewID,
+		epoch:         opts.Epoch,
+		text:          opts.Text,
+		subscribers:   map[*Subscription]struct{}{},
+		colors:        map[string]string{},
+		keys:          map[string]stepAnswer{},
+		diskText:      opts.Text,
+		diskPendingOK: true,
+	}
+	if session.clock == nil {
+		session.clock = systemClock{}
+	}
+	if session.newID == nil {
+		session.newID = randomID
+	}
+	return session
+}
+
+func randomID() string {
+	var raw [12]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(raw[:])
+}
+
+// Open registers a new client for user and returns the snapshot it starts from. A 33rd client is
+// refused with stream_capacity. A client that does not subscribe within StreamOpenTimeout is
+// forgotten.
+func (s *Session) Open(user User, canEdit bool) (Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.clients) >= MaxParticipants {
+		return Snapshot{}, newError(CodeStreamCapacity, "Live page capacity is full.")
+	}
+	color, ok := s.colors[user.ID]
+	if !ok {
+		color = participantColors[len(s.colors)%len(participantColors)]
+		s.colors[user.ID] = color
+	}
+	now := s.clock.Now()
+	c := &client{
+		participant: Participant{ClientID: "c-" + s.newID(), User: user, Color: color, CanEdit: canEdit},
+		tokens:      StepBurst,
+		refilled:    now,
+	}
+	s.clients = append(s.clients, c)
+	s.broadcast(Event{Type: EventParticipantJoin, Epoch: s.epoch, Data: ParticipantJoinEvent{Participant: copyParticipant(c.participant)}}, "")
+	id := c.participant.ClientID
+	s.clock.AfterFunc(StreamOpenTimeout, func() { s.forgetUnstreamed(id) })
+
+	snapshot := Snapshot{
+		Epoch:        s.epoch,
+		Rev:          s.rev,
+		Seq:          s.seq,
+		Text:         s.text,
+		Hash:         hashText(s.text),
+		SavedRev:     s.savedRev,
+		Participants: make([]Participant, 0, len(s.clients)),
+		Suggestions:  []Suggestion{},
+		Delegations:  []Delegation{},
+		You:          You{ClientID: id, User: user, CanEdit: canEdit},
+		Limits: Limits{
+			MaxStepBytes:          MaxStepBytes,
+			MaxPageBytes:          MaxPageBytes,
+			StepsPerSecond:        StepsPerSecond,
+			PresenceIntervalMS:    PresenceIntervalMS,
+			StreamLifetimeSeconds: StreamLifetimeSeconds,
+		},
+	}
+	for _, other := range s.clients {
+		snapshot.Participants = append(snapshot.Participants, copyParticipant(other.participant))
+	}
+	for _, suggestion := range s.suggestions {
+		if suggestion.Status == SuggestionOpen || suggestion.Status == SuggestionOutdated {
+			snapshot.Suggestions = append(snapshot.Suggestions, *suggestion)
+		}
+	}
+	return snapshot, nil
+}
+
+func (s *Session) forgetUnstreamed(clientID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.client(clientID); c != nil && !c.streamed {
+		s.removeClient(clientID)
+	}
+}
+
+// Leave forgets a client, tells everyone, and closes its subscriptions.
+func (s *Session) Leave(clientID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.removeClient(clientID)
+}
+
+func (s *Session) removeClient(clientID string) {
+	index := slices.IndexFunc(s.clients, func(c *client) bool { return c.participant.ClientID == clientID })
+	if index < 0 {
+		return
+	}
+	s.clients = slices.Delete(s.clients, index, index+1)
+	for sub := range s.subscribers {
+		if sub.clientID == clientID {
+			delete(s.subscribers, sub)
+			sub.finish(nil)
+		}
+	}
+	s.broadcast(Event{Type: EventParticipantLeave, Epoch: s.epoch, Data: ParticipantLeaveEvent{ClientID: clientID}}, "")
+}
+
+// Participants returns the clients on the page.
+func (s *Session) Participants() []Participant {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]Participant, 0, len(s.clients))
+	for _, c := range s.clients {
+		out = append(out, copyParticipant(c.participant))
+	}
+	return out
+}
+
+// State returns the current text and counters.
+func (s *Session) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return State{Epoch: s.epoch, Rev: s.rev, Seq: s.seq, SavedRev: s.savedRev, Text: s.text, Hash: hashText(s.text)}
+}
+
+// Step applies one change sent against base_rev.
+func (s *Session) Step(req StepsRequest) (StepsResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.editor(req.Epoch, req.ClientID)
+	if err != nil {
+		return StepsResponse{}, err
+	}
+	if !idempotencyKey.MatchString(req.StepID) {
+		return StepsResponse{}, newError(CodeInvalidRequest, "step_id must be 1 to 128 characters of A-Z, a-z, 0-9, _ or -.")
+	}
+	now := s.clock.Now()
+	key := c.participant.User.ID + "\x00" + req.StepID
+	body := stepBodyHash(req)
+	s.pruneKeys(now)
+	if answer, ok := s.keys[key]; ok {
+		if answer.body != body {
+			return StepsResponse{}, newError(CodeIdempotencyConflict, "This key was used for a different request.")
+		}
+		return answer.response, nil
+	}
+	if wait := c.take(now); wait > 0 {
+		return StepsResponse{}, &Error{Code: CodeRateLimited, Message: "Too many steps; wait and send again.", RetryAfter: wait}
+	}
+	if req.BaseRev > s.rev || req.BaseRev < 0 {
+		return StepsResponse{}, newError(CodeInvalidChanges, "base_rev is not a revision of this page.")
+	}
+	if req.BaseRev < s.rev {
+		if req.BaseRev < s.logBase() {
+			return StepsResponse{}, revError(CodeResyncRequired, "The page moved on too far; open it again.", s.epoch, s.rev)
+		}
+		stale := revError(CodeStaleRev, "The page changed; rebase and send again.", s.epoch, s.rev)
+		stale.Steps = slices.Clone(s.log[req.BaseRev-s.logBase():])
+		return StepsResponse{}, stale
+	}
+	if insertedBytes(req.Changes) > MaxStepBytes {
+		return StepsResponse{}, newError(CodeStepTooLarge, "The step inserts more than 64 KiB.")
+	}
+	text, err := req.Changes.Apply(s.text)
+	if err != nil {
+		return StepsResponse{}, newError(CodeInvalidChanges, err.Error())
+	}
+	if len(text) > MaxPageBytes {
+		return StepsResponse{}, newError(CodePageTooLarge, "The page would grow past 256 KiB.")
+	}
+	step := s.applyStep(text, req.Changes, c.participant.User, req.ClientID, req.StepID, "", "")
+	response := StepsResponse{Rev: step.Rev, Seq: s.stepSeq}
+	s.keys[key] = stepAnswer{body: body, response: response}
+	s.keyOrder = append(s.keyOrder, stepKey{key: key, at: now})
+	return response, nil
+}
+
+// editor finds a client that may edit, after checking the epoch.
+func (s *Session) editor(epoch, clientID string) (*client, error) {
+	if epoch != s.epoch {
+		return nil, revError(CodeEpochChanged, "The page's session restarted; open it again.", s.epoch, s.rev)
+	}
+	c := s.client(clientID)
+	if c == nil {
+		return nil, newError(CodeNotFound, "Unknown client.")
+	}
+	if !c.participant.CanEdit {
+		return nil, newError(CodeReadOnly, "You may read this page but not edit it.")
+	}
+	return c, nil
+}
+
+func (s *Session) client(clientID string) *client {
+	for _, c := range s.clients {
+		if c.participant.ClientID == clientID {
+			return c
+		}
+	}
+	return nil
+}
+
+// take spends one step token, refilling at StepsPerSecond up to StepBurst, and returns how long to
+// wait when none is left.
+func (c *client) take(now time.Time) time.Duration {
+	c.tokens = min(StepBurst, c.tokens+now.Sub(c.refilled).Seconds()*StepsPerSecond)
+	c.refilled = now
+	if c.tokens >= 1 {
+		c.tokens--
+		return 0
+	}
+	return time.Duration((1 - c.tokens) / StepsPerSecond * float64(time.Second))
+}
+
+func (s *Session) pruneKeys(now time.Time) {
+	drop := 0
+	for drop < len(s.keyOrder) && now.Sub(s.keyOrder[drop].at) > IdempotencyTTL {
+		delete(s.keys, s.keyOrder[drop].key)
+		drop++
+	}
+	s.keyOrder = s.keyOrder[drop:]
+}
+
+func stepBodyHash(req StepsRequest) [32]byte {
+	body, _ := json.Marshal(req)
+	return sha256.Sum256(body)
+}
+
+func insertedBytes(changes ChangeSet) int {
+	total := 0
+	for _, section := range changes {
+		for i, line := range section.Insert {
+			if i > 0 {
+				total++
+			}
+			total += len(line)
+		}
+	}
+	return total
+}
+
+// logBase is the oldest revision a step can still be based on.
+func (s *Session) logBase() int { return s.rev - len(s.log) }
+
+// applyStep records an accepted change that turned the text into text, sends the steps event,
+// and maps the suggestions (except keptID) through it. s.stepSeq is the steps event's seq.
+func (s *Session) applyStep(text string, changes ChangeSet, author User, clientID, stepID, suggestionID, keptID string) Step {
+	s.rev++
+	s.text = text
+	step := Step{Rev: s.rev, ClientID: clientID, StepID: stepID, Author: author, Changes: changes, SuggestionID: suggestionID, At: s.timestamp()}
+	size := jsonSize(step)
+	s.log = append(s.log, step)
+	s.logSizes = append(s.logSizes, size)
+	s.logBytes += size
+	for len(s.log) > MaxLogSteps || s.logBytes > MaxLogBytes {
+		s.logBytes -= s.logSizes[0]
+		s.log, s.logSizes = s.log[1:], s.logSizes[1:]
+	}
+	if author.Kind == KindPerson {
+		if last := len(s.authorMarks) - 1; last >= 0 && s.authorMarks[last].user == author {
+			s.authorMarks[last].to = s.rev
+		} else {
+			s.authorMarks = append(s.authorMarks, authorMark{from: s.rev, to: s.rev, user: author})
+		}
+	}
+	if author != DiskUser && s.diskPendingOK {
+		s.diskPending = append(s.diskPending, changes)
+		if len(s.diskPending) > MaxLogSteps {
+			s.diskPending, s.diskPendingOK = nil, false
+		}
+	}
+	s.stepSeq = s.emit(EventSteps, func(seq int) any {
+		return StepsEvent{Epoch: s.epoch, Seq: seq, Steps: []Step{step}}
+	})
+	for _, suggestion := range s.suggestions {
+		if suggestion.ID == keptID || (suggestion.Status != SuggestionOpen && suggestion.Status != SuggestionOutdated) {
+			continue
+		}
+		touched := changes.touchesInside(suggestion.From, suggestion.To)
+		suggestion.From, suggestion.To = mapRange(changes, suggestion.From, suggestion.To)
+		if touched && suggestion.Status == SuggestionOpen {
+			suggestion.Status = SuggestionOutdated
+			s.emitSuggestion(EventSuggestionUpdate, suggestion)
+		}
+	}
+	return step
+}
+
+// mapRange maps a suggestion range as the contract says: from with assoc 1 and to with assoc -1,
+// both with assoc 1 when the range is empty, so text typed at either edge stays outside.
+func mapRange(changes ChangeSet, from, to int) (int, int) {
+	if from == to {
+		pos := changes.MapPos(from, 1)
+		return pos, pos
+	}
+	newFrom, newTo := changes.MapPos(from, 1), changes.MapPos(to, -1)
+	return newFrom, max(newFrom, newTo)
+}
+
+func (s *Session) timestamp() string { return s.clock.Now().UTC().Format(time.RFC3339) }
+
+// emit records a durable event under the next seq and sends it to every subscriber.
+func (s *Session) emit(eventType string, data func(seq int) any) int {
+	s.seq++
+	event := Event{Type: eventType, Epoch: s.epoch, Seq: s.seq, Data: data(s.seq)}
+	size := jsonSize(event.Data)
+	s.events = append(s.events, event)
+	s.eventSizes = append(s.eventSizes, size)
+	s.eventBytes += size
+	for len(s.events) > MaxLogSteps || s.eventBytes > MaxLogBytes {
+		s.eventBytes -= s.eventSizes[0]
+		s.events, s.eventSizes = s.events[1:], s.eventSizes[1:]
+	}
+	s.broadcast(event, "")
+	return s.seq
+}
+
+func (s *Session) emitSuggestion(eventType string, suggestion *Suggestion) int {
+	copied := *suggestion
+	return s.emit(eventType, func(seq int) any { return SuggestionEvent{Seq: seq, Rev: s.rev, Suggestion: copied} })
+}
+
+// broadcast sends an event to every subscriber except those of the client skip.
+func (s *Session) broadcast(event Event, skip string) {
+	for sub := range s.subscribers {
+		if skip != "" && sub.clientID == skip {
+			continue
+		}
+		if !sub.push(event) {
+			delete(s.subscribers, sub)
+		}
+	}
+}
+
+func jsonSize(value any) int {
+	data, _ := json.Marshal(value)
+	return len(data)
+}
+
+func hashText(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+func copyParticipant(p Participant) Participant {
+	if p.Cursor != nil {
+		cursor := *p.Cursor
+		p.Cursor = &cursor
+	}
+	return p
+}
+
+// Presence records a client's cursor and fans it out to the others, at most once per 100 ms per
+// client: updates inside the window are folded into one sent when it ends.
+func (s *Session) Presence(req PresenceRequest) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if req.Epoch != s.epoch {
+		return revError(CodeEpochChanged, "The page's session restarted; open it again.", s.epoch, s.rev)
+	}
+	c := s.client(req.ClientID)
+	if c == nil {
+		return newError(CodeNotFound, "Unknown client.")
+	}
+	c.participant.Cursor = nil
+	if req.Cursor != nil {
+		cursor := *req.Cursor
+		c.participant.Cursor = &cursor
+	}
+	now := s.clock.Now()
+	if elapsed := now.Sub(c.lastFanout); elapsed >= presenceFanoutInterval {
+		s.sendPresence(c, now)
+		return nil
+	}
+	c.pending = true
+	if !c.timerArmed {
+		c.timerArmed = true
+		id := c.participant.ClientID
+		s.clock.AfterFunc(presenceFanoutInterval-now.Sub(c.lastFanout), func() { s.flushPresence(id) })
+	}
+	return nil
+}
+
+func (s *Session) flushPresence(clientID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.client(clientID)
+	if c == nil {
+		return
+	}
+	c.timerArmed = false
+	if c.pending {
+		s.sendPresence(c, s.clock.Now())
+	}
+}
+
+func (s *Session) sendPresence(c *client, now time.Time) {
+	c.pending = false
+	c.lastFanout = now
+	participant := copyParticipant(c.participant)
+	s.broadcast(Event{Type: EventPresence, Epoch: s.epoch, Data: PresenceEvent{ClientID: participant.ClientID, Cursor: participant.Cursor}}, c.participant.ClientID)
+}
+
+// Subscribe opens a client's event stream from fromSeq. It first replays the durable events after
+// fromSeq, then one participant.join per participant, then live events. When the epoch differs or
+// the events after fromSeq have left the log, the subscription holds one resync event and ends.
+func (s *Session) Subscribe(clientID, epoch string, fromSeq int) (*Subscription, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.client(clientID)
+	if c == nil {
+		return nil, newError(CodeNotFound, "Unknown client.")
+	}
+	c.streamed = true
+	sub := &Subscription{session: s, clientID: clientID, notify: make(chan struct{}, 1)}
+	reason := ""
+	switch {
+	case epoch != s.epoch:
+		reason = ResyncEpochChanged
+	case fromSeq < s.seq-len(s.events) || fromSeq > s.seq:
+		reason = ResyncLogTrimmed
+	}
+	if reason != "" {
+		sub.finish(&Event{Type: EventResync, Epoch: s.epoch, Data: ResyncEvent{Reason: reason, Epoch: s.epoch}})
+		return sub, nil
+	}
+	sub.queue = append(sub.queue, s.events[len(s.events)-(s.seq-fromSeq):]...)
+	for _, other := range s.clients {
+		sub.queue = append(sub.queue, Event{Type: EventParticipantJoin, Epoch: s.epoch, Data: ParticipantJoinEvent{Participant: copyParticipant(other.participant)}})
+	}
+	sub.notify <- struct{}{}
+	s.subscribers[sub] = struct{}{}
+	return sub, nil
+}
+
+// Subscription is one client's event stream. A subscriber that falls more than 1024 events
+// behind gets a resync (too_slow) and the subscription ends.
+type Subscription struct {
+	session  *Session
+	clientID string
+
+	mu     sync.Mutex
+	queue  []Event
+	done   bool
+	notify chan struct{}
+}
+
+// push queues an event; it reports false when the subscription has ended.
+func (sub *Subscription) push(event Event) bool {
+	sub.mu.Lock()
+	if sub.done {
+		sub.mu.Unlock()
+		return false
+	}
+	if len(sub.queue) >= maxPendingEvents {
+		sub.mu.Unlock()
+		sub.finish(&Event{Type: EventResync, Epoch: event.Epoch, Data: ResyncEvent{Reason: ResyncTooSlow, Epoch: event.Epoch}})
+		return false
+	}
+	sub.queue = append(sub.queue, event)
+	sub.mu.Unlock()
+	sub.wake()
+	return true
+}
+
+// finish ends the subscription; a last event replaces anything still queued.
+func (sub *Subscription) finish(last *Event) {
+	sub.mu.Lock()
+	if !sub.done {
+		sub.done = true
+		if last != nil {
+			sub.queue = []Event{*last}
+		}
+	}
+	sub.mu.Unlock()
+	sub.wake()
+}
+
+func (sub *Subscription) wake() {
+	select {
+	case sub.notify <- struct{}{}:
+	default:
+	}
+}
+
+// Next waits for the next event. It returns false when the subscription has ended and every
+// queued event was read, or when done is closed.
+func (sub *Subscription) Next(done <-chan struct{}) (Event, bool) {
+	for {
+		sub.mu.Lock()
+		if len(sub.queue) > 0 {
+			event := sub.queue[0]
+			sub.queue = sub.queue[1:]
+			sub.mu.Unlock()
+			return event, true
+		}
+		ended := sub.done
+		sub.mu.Unlock()
+		if ended {
+			return Event{}, false
+		}
+		select {
+		case <-sub.notify:
+		case <-done:
+			return Event{}, false
+		}
+	}
+}
+
+// Close ends the subscription without removing the client from the page.
+func (sub *Subscription) Close() {
+	sub.session.mu.Lock()
+	delete(sub.session.subscribers, sub)
+	sub.session.mu.Unlock()
+	sub.finish(nil)
+}
+
+// AddSuggestions adds an agent's result as suggestions. Positions are at rev and are mapped to the
+// current revision; one whose range was edited since is added as outdated. A result that would
+// pass MaxOpenSuggestions is refused with ErrTooManySuggestions and nothing is added.
+func (s *Session) AddSuggestions(author User, delegationID string, rev int, inputs []SuggestionInput) ([]Suggestion, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rev > s.rev || rev < 0 {
+		return nil, newError(CodeInvalidChanges, "rev is not a revision of this page.")
+	}
+	if rev < s.logBase() {
+		return nil, revError(CodeResyncRequired, "The page moved on too far for this result.", s.epoch, s.rev)
+	}
+	open := 0
+	for _, suggestion := range s.suggestions {
+		if suggestion.Status == SuggestionOpen {
+			open++
+		}
+	}
+	if open+len(inputs) > MaxOpenSuggestions {
+		return nil, ErrTooManySuggestions
+	}
+	steps := s.log[rev-s.logBase():]
+	length := utf16Len(s.text)
+	if len(steps) > 0 {
+		length = steps[0].Changes.Length()
+	}
+	doc := utf16.Encode([]rune(s.text))
+	created := make([]*Suggestion, 0, len(inputs))
+	for _, input := range inputs {
+		if input.From < 0 || input.From > input.To || input.To > length {
+			return nil, newError(CodeInvalidChanges, "A suggestion range is outside the page.")
+		}
+		suggestion := &Suggestion{Author: author, DelegationID: delegationID, From: input.From, To: input.To, Insert: input.Insert, Status: SuggestionOpen}
+		for _, step := range steps {
+			if step.Changes.touchesInside(suggestion.From, suggestion.To) {
+				suggestion.Status = SuggestionOutdated
+			}
+			suggestion.From, suggestion.To = mapRange(step.Changes, suggestion.From, suggestion.To)
+		}
+		if splitsPair(doc, suggestion.From) || splitsPair(doc, suggestion.To) {
+			return nil, newError(CodeInvalidChanges, "A suggestion boundary splits a surrogate pair.")
+		}
+		suggestion.Deleted = string(utf16.Decode(doc[suggestion.From:suggestion.To]))
+		created = append(created, suggestion)
+	}
+	out := make([]Suggestion, 0, len(created))
+	now := s.timestamp()
+	for _, suggestion := range created {
+		suggestion.ID = "s-" + s.newID()
+		suggestion.CreatedRev = s.rev
+		suggestion.CreatedAt = now
+		s.suggestions = append(s.suggestions, suggestion)
+		s.emitSuggestion(EventSuggestionCreate, suggestion)
+		out = append(out, *suggestion)
+	}
+	return out, nil
+}
+
+func utf16Len(text string) int {
+	n := 0
+	for _, r := range text {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// Keep applies one suggestion as a step authored by the client's person.
+func (s *Session) Keep(epoch, clientID, id string) (SuggestionDecisionResponse, error) {
+	return s.decide(epoch, clientID, []string{id}, true, false)
+}
+
+// Drop drops one suggestion.
+func (s *Session) Drop(epoch, clientID, id string) (SuggestionDecisionResponse, error) {
+	return s.decide(epoch, clientID, []string{id}, false, false)
+}
+
+// KeepAll keeps the listed suggestions in order, skipping any that are decided or outdated.
+func (s *Session) KeepAll(epoch, clientID string, ids []string) (SuggestionDecisionResponse, error) {
+	return s.decide(epoch, clientID, ids, true, true)
+}
+
+// DropAll drops the listed suggestions, skipping any that are decided or outdated.
+func (s *Session) DropAll(epoch, clientID string, ids []string) (SuggestionDecisionResponse, error) {
+	return s.decide(epoch, clientID, ids, false, true)
+}
+
+func (s *Session) decide(epoch, clientID string, ids []string, keep, batch bool) (SuggestionDecisionResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, err := s.editor(epoch, clientID)
+	if err != nil {
+		return SuggestionDecisionResponse{}, err
+	}
+	if len(ids) > MaxBatchIDs {
+		return SuggestionDecisionResponse{}, newError(CodeInvalidRequest, "List at most 500 suggestions.")
+	}
+	var targets []*Suggestion
+	for _, id := range ids {
+		index := slices.IndexFunc(s.suggestions, func(suggestion *Suggestion) bool { return suggestion.ID == id })
+		if index < 0 {
+			return SuggestionDecisionResponse{}, newError(CodeNotFound, "Unknown suggestion.")
+		}
+		if !slices.Contains(targets, s.suggestions[index]) {
+			targets = append(targets, s.suggestions[index])
+		}
+	}
+	want := SuggestionDropped
+	if keep {
+		want = SuggestionKept
+	}
+	if !batch {
+		switch status := targets[0].Status; {
+		case status == want:
+			return SuggestionDecisionResponse{Rev: s.rev, Seq: s.seq, Suggestions: []Suggestion{*targets[0]}}, nil
+		case keep && status == SuggestionOutdated:
+			return SuggestionDecisionResponse{}, newError(CodeSuggestionOutdated, "The text under this suggestion changed; it can only be dropped.")
+		case status == SuggestionKept || status == SuggestionDropped:
+			return SuggestionDecisionResponse{}, newError(CodeSuggestionResolved, "This suggestion was already decided.")
+		}
+	}
+	user := c.participant.User
+	for _, suggestion := range targets {
+		decided := suggestion.Status == SuggestionKept || suggestion.Status == SuggestionDropped
+		if decided || suggestion.Status == SuggestionOutdated && (keep || batch) {
+			continue
+		}
+		if keep {
+			if err := s.keepOne(c, suggestion); err != nil {
+				return SuggestionDecisionResponse{}, err
+			}
+		}
+		suggestion.Status = want
+		decider := user
+		suggestion.DecidedBy = &decider
+		suggestion.DecidedAt = s.timestamp()
+		s.emitSuggestion(EventSuggestionResolve, suggestion)
+	}
+	out := make([]Suggestion, 0, len(targets))
+	for _, suggestion := range targets {
+		out = append(out, *suggestion)
+	}
+	return SuggestionDecisionResponse{Rev: s.rev, Seq: s.seq, Suggestions: out}, nil
+}
+
+func (s *Session) keepOne(c *client, suggestion *Suggestion) error {
+	length := utf16Len(s.text)
+	changes := ChangeSet{}
+	if suggestion.From > 0 {
+		changes = append(changes, ChangeSection{Keep: suggestion.From})
+	}
+	replace := ChangeSection{Delete: suggestion.To - suggestion.From, Replace: true}
+	if suggestion.Insert != "" {
+		replace.Insert = strings.Split(suggestion.Insert, "\n")
+	}
+	changes = append(changes, replace)
+	if suggestion.To < length {
+		changes = append(changes, ChangeSection{Keep: length - suggestion.To})
+	}
+	text, err := changes.Apply(s.text)
+	if err != nil {
+		return newError(CodeInvalidChanges, err.Error())
+	}
+	if len(text) > MaxPageBytes {
+		return newError(CodePageTooLarge, "The page would grow past 256 KiB.")
+	}
+	s.applyStep(text, changes, c.participant.User, c.participant.ClientID, "keep-"+s.newID(), suggestion.ID, suggestion.ID)
+	suggestion.To = suggestion.From + utf16Len(suggestion.Insert)
+	return nil
+}
+
+// ImportDisk applies text found on disk that the session did not write. The change since the text
+// last known on disk is mapped over the steps accepted since and applied as a step authored by
+// DiskUser. It reports false when the text on disk adds nothing.
+func (s *Session) ImportDisk(text string) (Step, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var changes ChangeSet
+	pending := make([]ChangeSet, 0, len(s.diskPending))
+	if s.diskPendingOK {
+		changes = Diff(s.diskText, text)
+		for _, step := range s.diskPending {
+			rebased, err := step.Map(changes, true)
+			if err != nil {
+				return Step{}, false, err
+			}
+			if changes, err = changes.Map(step, false); err != nil {
+				return Step{}, false, err
+			}
+			pending = append(pending, rebased)
+		}
+	} else {
+		// The changes since the last flush are unknown: the text on disk wins.
+		changes = Diff(s.text, text)
+		pending = nil
+	}
+	s.diskText, s.diskPending, s.diskPendingOK = text, pending, true
+	if changes.Empty() {
+		return Step{}, false, nil
+	}
+	next, err := changes.Apply(s.text)
+	if err != nil {
+		return Step{}, false, newError(CodeInvalidChanges, err.Error())
+	}
+	if len(next) > MaxPageBytes {
+		return Step{}, false, newError(CodePageTooLarge, "The page on disk is larger than 256 KiB.")
+	}
+	return s.applyStep(next, changes, DiskUser, DiskUser.ID, "disk-"+s.newID(), "", ""), true, nil
+}
+
+// MarkSaved records that the text at rev was written to disk, and committed when committed is
+// true, then sends a saved event.
+func (s *Session) MarkSaved(rev int, text string, committed bool, commit string) (SavedEvent, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rev > s.rev || rev < s.savedRev {
+		return SavedEvent{}, newError(CodeInvalidRequest, "rev is not after the last save.")
+	}
+	s.savedRev = rev
+	s.diskText = text
+	if rev >= s.logBase() {
+		s.diskPending, s.diskPendingOK = nil, true
+		for _, step := range s.log[rev-s.logBase():] {
+			s.diskPending = append(s.diskPending, step.Changes)
+		}
+	} else {
+		s.diskPending, s.diskPendingOK = nil, false
+	}
+	if committed {
+		s.authorMarks = slices.DeleteFunc(s.authorMarks, func(mark authorMark) bool { return mark.to <= rev })
+		if len(s.authorMarks) > 0 && s.authorMarks[0].from <= rev {
+			s.authorMarks[0].from = rev + 1
+		}
+	} else {
+		commit = ""
+	}
+	var saved SavedEvent
+	s.emit(EventSaved, func(seq int) any {
+		saved = SavedEvent{Seq: seq, Rev: rev, Hash: hashText(text), Committed: committed, Commit: commit, At: s.timestamp()}
+		return saved
+	})
+	return saved, nil
+}
+
+// CommitAuthor names who authors a checkpoint commit of the text at rev: the person behind the
+// most recent person-authored step since the last commit. It reports false when there is none,
+// for example when the checkpoint holds only disk steps.
+func (s *Session) CommitAuthor(rev int) (User, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.authorMarks) - 1; i >= 0; i-- {
+		if s.authorMarks[i].from <= rev {
+			return s.authorMarks[i].user, true
+		}
+	}
+	return User{}, false
+}
