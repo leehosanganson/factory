@@ -4,8 +4,9 @@ import { createContext, useContext, type ReactNode } from 'react';
 export const PageNotices = createContext<ReactNode>(null);
 
 // Page is the one layout for every main page: a header row with the page title (the page's only h1), an optional
-// count or subtitle and a tools slot on the right, then one slot for page-level messages, then the body. Keyboard
-// order follows the reading order: back link, title, tools, messages, body.
+// count and a tools slot on the right, an optional subtitle under it, then one slot for page-level messages, then the
+// body. The tools stay on the title row at every width; the title shortens first. Keyboard order follows the reading
+// order: back link, title, tools, messages, body.
 export function Page({ id, title, count, subtitle, back, tools, messages, className, label, children }: {
   id: string;
   title: ReactNode;
@@ -25,8 +26,10 @@ export function Page({ id, title, count, subtitle, back, tools, messages, classN
   return <Frame className={'page-frame' + (className ? ' ' + className : '')} data-page={id} aria-label={label}>
     <header className="page-head">
       {back}
-      <h1 id={titleID}>{title}</h1>
-      {count !== undefined && count !== null && count !== false && <span className="page-count">{count}</span>}
+      <div className="page-title">
+        <h1 id={titleID}>{title}</h1>
+        {count !== undefined && count !== null && count !== false && <span className="page-count">{count}</span>}
+      </div>
       {tools && <div className="page-actions">{tools}</div>}
       {subtitle && <p className="page-subtitle">{subtitle}</p>}
     </header>

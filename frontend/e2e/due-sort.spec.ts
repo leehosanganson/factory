@@ -50,7 +50,8 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await due(page).selectOption({ label: 'Overdue' });
       await expect(titles(page, 'work')).toHaveText(['Already late']);
       await expect(page.locator('[data-lane="attention"]')).toHaveCount(0);
-      await expect(page.locator('.all-clear')).toContainText('All clear');
+      // The filter hides the requests that need you, so the board says so rather than All clear.
+      await expect(page.locator('.hidden-needs-you')).toContainText('2 need you · hidden by filter');
       await expect(page.locator('[data-lane="finished"] .lane-empty')).toHaveText('No requests here.');
 
       await due(page).selectOption({ label: 'Due in the next 7 days' });

@@ -89,7 +89,8 @@ test.describe('weekly digest', () => {
   test('lists finished, needing attention, in progress and waiting requests with counts', async ({ page }) => {
     await openDigest(page, currentWeek);
     await expect(page.locator('.digest-week')).toHaveText(/Dec 7.*13, 2026/);
-    await expect(page.locator('.digest-header .review-kicker')).toHaveCount(0);
+    // Nothing (such as a kicker line) sits above the title: the header opens with the title.
+    expect(await page.locator('[data-page="digest"] .page-head').evaluate((head) => head.firstElementChild?.firstElementChild?.tagName)).toBe('H1');
     await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 need you', '1 in progress', '1 waiting to start']);
     const finished = page.locator('#digest-finished').locator('..');
     await expect(finished.getByText('Ship the login page')).toBeVisible();
@@ -205,10 +206,15 @@ test.describe('weekly digest on a phone', () => {
     await openDigest(page, currentWeek);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    // Grouping and copying fold behind one menu, so the week's name keeps the title row.
+    await page.getByRole('button', { name: 'More week actions', exact: true }).click();
     for (const name of ['Previous week', 'Group by owner', 'Next week', 'Copy as text']) {
       const box = await page.getByRole('button', { name, exact: true }).boundingBox();
       expect(box?.height ?? 0, name).toBeGreaterThanOrEqual(44);
     }
+    const head = (await page.locator('[data-page="digest"] .page-head h1').boundingBox())!;
+    const tools = (await page.locator('[data-page="digest"] .page-actions').boundingBox())!;
+    expect(tools.y).toBeLessThan(head.y + head.height);
     const link = page.getByRole('link', { name: 'Pull request #42' });
     expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     const dir = process.env.DIGEST_SHOT_DIR;

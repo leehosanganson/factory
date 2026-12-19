@@ -125,7 +125,7 @@ for (const [label, viewport] of viewports) {
       await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Stopped' })).toHaveCSS('color', grey);
       await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Working' })).toHaveCSS('color', primaryBlue);
       await expect(page.locator('[data-lane="answer"]')).toHaveCount(0);
-      const jump = page.getByRole('button', { name: '1 request needs your answer', exact: true });
+      const jump = page.getByRole('button', { name: '1 request needs you', exact: true });
       await expect(jump).toHaveCount(0);
       await captureBoard(page, label, 'board');
       if (label === 'desktop') {

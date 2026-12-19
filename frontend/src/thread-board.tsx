@@ -338,13 +338,22 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     </section>;
   };
   const failedRows = laneRows('failed');
-  const clear = !laneRows('attention').length;
+  // All clear is about every loaded request, not just the ones the filter shows: a filter never hides that
+  // something needs the person. When it does hide such requests, the Needs you slot says so and offers to show them.
+  const needsYou = laneRows('attention').length;
+  const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
+  const clear = !needsYou;
+  const clearFilters = () => { setOwnerFilter('any'); setDueFilter('any'); setQuery(''); };
   const board = <>
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
       {heading(failedGroup, failedRows.length)}
       <div className="ticket-stack">{cards(failedRows)}</div>
     </section>}
-    {clear && <p className="all-clear"><Icon name="checkCircle"/>All clear<span className="visually-hidden">: nothing needs you</span></p>}
+    {clear && !hiddenNeedsYou && <p className="all-clear"><Icon name="checkCircle"/>All clear<span className="visually-hidden">: nothing needs you</span></p>}
+    {clear && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
+      <Icon name={statuses.needs_you.icon}/>{hiddenNeedsYou} {hiddenNeedsYou === 1 ? 'needs' : 'need'} you · hidden by filter
+      <button type="button" className="secondary" onClick={clearFilters}>Show</button>
+    </p>}
     <div className="ticket-lanes" data-count={clear ? 2 : 3}>{boardLanes.filter(group => !clear || group.id !== 'attention').map(lane)}</div>
     {rowGroups.map(rowGroup)}
   </>;
@@ -354,19 +363,22 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     query.trim() && `“${query.trim()}”`,
   ].filter(Boolean).join(' · ');
   const filterToggle = { 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
+  // On a phone the Mine and Everyone switch opens the page body, so the title row keeps room for the title.
+  const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
+    <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
+    <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button>
+  </div>;
   const tools = <>
-    {onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
-      <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
-      <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone<span className={phone ? 'visually-hidden' : undefined}> on this project</span></button>
-    </div>}
-    {firstAnswer && firstAnswer !== visibleAnswer && <IconButton className="answer-jump" icon="question"
-      label={awaitingAnswer.length + (awaitingAnswer.length === 1 ? ' request needs' : ' requests need') + ' your answer'}
-      onClick={() => onSelect(firstAnswer, 'answer')}>{awaitingAnswer.length}</IconButton>}
+    {!phone && scopeSwitch}
+    {/* On a phone only the count shows; the words stay in the button's name. */}
+    {firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
+      <Icon name="question"/>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
+    </button>}
     <RequestComposer repositories={repositories} agents={agents} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create}/>
     <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
     {filterWords ? <span className="filter-on">
       <button type="button" className="secondary filter-button" {...filterToggle}><Icon name="filter"/><span className="visually-hidden">Filter: </span><span className="filter-label">{filterWords}</span></button>
-      <IconButton icon="close" label="Clear filters" onClick={() => { setOwnerFilter('any'); setDueFilter('any'); setQuery(''); }}/>
+      <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>
     </span> : <button type="button" className="secondary filter-button" {...filterToggle}><Icon name="filter"/><span className="filter-label">Filter</span></button>}
   </>;
 
@@ -375,6 +387,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
     {noMatches && <p data-message="note">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
   </>}>
+    {phone && scopeSwitch}
     {intro}
     <section id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
       <div className="board-filter-fields">

@@ -269,11 +269,16 @@ test.describe('owner digest', () => {
   test('grouped digest fits a phone without horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDigest(page);
-    await page.getByLabel('Group by owner').click();
+    // On a phone, grouping sits behind the More menu, which closes once a choice is made.
+    const more = page.getByRole('button', { name: 'More week actions', exact: true });
+    await more.click();
+    await page.getByRole('button', { name: 'Group by owner', exact: true }).click();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
-    await expect(page.getByLabel('Group by owner')).toBeVisible();
-    expect((await page.getByRole('button', { name: 'Group by owner' }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await more.click();
+    await expect(page.getByRole('button', { name: 'Group by owner', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    expect((await page.getByRole('button', { name: 'Group by owner', exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press('Escape');
     await shoot(page, 'digest-grouped-owner-phone.png');
   });
 });

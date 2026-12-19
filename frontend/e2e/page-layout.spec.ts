@@ -51,24 +51,46 @@ const mainPages = [
   ['Tasks and schedules', '#operations', 'Tasks and schedules'],
 ] as const;
 
+// geometry measures where the header sits against the page: the gap from the header to the first content, whether
+// the tools share the title row, and where a back arrow's glyph sits against the page's left edge.
+const geometry = (frame: Element) => {
+  const box = (el: Element | null | undefined) => el?.getBoundingClientRect();
+  const head = box(frame.querySelector('.page-head'))!;
+  const h1 = box(frame.querySelector('.page-head h1'))!;
+  const tools = box(frame.querySelector('.page-head > .page-actions'));
+  let first: DOMRect | undefined;
+  for (const el of frame.querySelectorAll('.page-messages *, .page-content *')) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) { first = rect; break; }
+  }
+  return {
+    gap: first ? first.top - head.bottom : null,
+    toolsOnTitleRow: !tools || (tools.top < h1.bottom && tools.bottom > h1.top),
+    backGlyph: (box(frame.querySelector('.page-head > .icon-action svg'))?.left ?? null) as number | null,
+    left: frame.getBoundingClientRect().left,
+    titleLeft: h1.left,
+  };
+};
+
 for (const [width, height] of [[1440, 900], [390, 844]] as const) {
   test(`every main page uses the one page layout at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await serveFolder(page);
     await signIn(page, (await fixture()).token);
+    const gaps = new Map<string, number>();
     for (const [name, hash, title] of mainPages) {
       await test.step(name, async () => {
         await page.evaluate((target) => { location.hash = target; }, hash);
         const frame = page.locator('main .page-frame');
         await expect(frame).toHaveCount(1);
-        const heading = frame.locator(':scope > .page-head > h1');
+        const heading = frame.locator(':scope > .page-head h1');
         await expect(heading).toHaveText(title);
         await expect(page.locator('h1')).toHaveCount(1);
         // Header, message slot and body come in that order, so keyboard order is title, tools, then body.
         await expect(frame.locator(':scope > *')).toHaveCount(3);
         expect(await frame.evaluate((el) => [...el.children].map((child) => child.className))).toEqual(['page-head', 'page-messages', 'page-content']);
         const order = await frame.evaluate((el) => {
-          const h1 = el.querySelector('.page-head > h1')!;
+          const h1 = el.querySelector('.page-head h1')!;
           const tools = el.querySelector('.page-head > .page-actions');
           const body = el.querySelector('.page-content')!;
           const before = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -78,8 +100,21 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
         if (width === 390) {
           expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
         }
+        // The page has settled once its first content shows; loading notes sit in the same message slot.
+        await expect(frame.locator('.page-messages > [data-message="note"]').filter({ hasText: /Loading/ })).toHaveCount(0);
+        const measured = await frame.evaluate(geometry);
+        // The tools never wrap under the title, at any width.
+        expect(measured.toolsOnTitleRow).toBe(true);
+        // A back arrow's glyph lines up with the page's left edge, so its target reaches into the gutter.
+        if (measured.backGlyph !== null) expect(Math.abs(measured.backGlyph - measured.left)).toBeLessThanOrEqual(2);
+        else expect(measured.titleLeft).toBe(measured.left);
+        expect(measured.gap).not.toBeNull();
+        gaps.set(name, measured.gap!);
       });
     }
+    // One vertical rhythm: the same gap from the header to the first content on every page.
+    const values = [...gaps.values()];
+    expect(Math.max(...values) - Math.min(...values), JSON.stringify(Object.fromEntries(gaps))).toBeLessThanOrEqual(2);
   });
 }
 
@@ -171,4 +206,80 @@ test('Filter shows the active filter as its label and clears it', async ({ page 
   await expect(tools.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
   await expect(page.getByLabel('Owner', { exact: true })).toHaveValue('any');
   await expect(page.locator('[data-thread-id]')).toHaveCount(boardThreads.length);
+});
+
+const template = { id: 'tpl-hours', project: 'fixture', name: 'Update opening hours', task: 'Update the opening hours.', agent: '', can_edit: true, created_by: 'Submitter', created_at: created, updated_at: created };
+
+test('a filter that hides a request needing you says so instead of All clear, and Show clears it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route('**/ui/api/v1/templates**', (route) => route.fulfill({ json: { templates: [template] } }));
+  await openBoard(page, boardThreads);
+  const tools = page.locator('.page-head .page-actions');
+  await tools.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByLabel('Search requests').fill('Request review');
+  await tools.getByRole('button', { name: /^Filter: / }).click();
+  await expect(page.locator('[data-thread-id]')).toHaveCount(1);
+  await expect(page.getByText('All clear')).toHaveCount(0);
+  const note = page.locator('.hidden-needs-you');
+  await expect(note).toContainText('1 needs you · hidden by filter');
+  // With the question out of sight, the jump to it says, in words, that a request needs the person.
+  const jump = tools.getByRole('button', { name: '1 request needs you', exact: true });
+  await expect(jump).toBeVisible();
+  await expect(jump).toHaveText('1 request needs you');
+
+  // No group heading stands alone: a group shows its requests, or, folded, how many it holds.
+  const lonely = await page.locator('main .page-content').evaluate((content) => {
+    const shown = (el: Element) => { const box = el.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
+    return [...content.querySelectorAll('h2, summary')].filter(shown).filter((heading) => {
+      const group = heading.closest('section, details')!;
+      const count = Number(group.querySelector('.lane-count')?.textContent ?? 0);
+      const body = [...group.querySelectorAll('*')].some((el) => shown(el) && !heading.contains(el) && !el.contains(heading));
+      return !body && !count;
+    }).map((heading) => heading.textContent);
+  });
+  expect(lonely).toEqual([]);
+  await expect(page.locator('.request-templates-panel summary')).toContainText('1');
+  for (const name of ['Run failed', 'Done', 'Stopped']) await expect(page.getByRole('region', { name, exact: true })).toHaveCount(0);
+
+  await note.getByRole('button', { name: 'Show', exact: true }).click();
+  await expect(tools.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Search requests')).toHaveValue('');
+  await expect(note).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Needs you', exact: true }).locator('[data-thread-id="question"]')).toBeVisible();
+});
+
+test('on a phone the board tools stay on the title row with a filter on, and the jump keeps its words in its name', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page, boardThreads);
+  const tools = page.locator('.page-head .page-actions');
+  await tools.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByLabel('Search requests').fill('Request review');
+  const active = tools.getByRole('button', { name: '\u201cRequest review\u201d', exact: false });
+  await expect(active).toHaveAccessibleName('Filter: \u201cRequest review\u201d');
+  await expect(tools.getByRole('button', { name: 'Clear filters', exact: true })).toBeVisible();
+  const jump = tools.getByRole('button', { name: '1 request needs you', exact: true });
+  await expect(jump).toBeVisible();
+  // Only the count shows on a phone; the words are clipped away but stay in the name.
+  expect((await jump.locator('.jump-words').boundingBox())!.width).toBeLessThanOrEqual(1);
+  const measured = await page.locator('main .page-frame').evaluate(geometry);
+  expect(measured.toolsOnTitleRow).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('on a phone the active filter names itself when the header has room, and shows only its icon when not', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page, boardThreads.filter((row) => row.id !== 'question'));
+  const tools = page.locator('.page-head .page-actions');
+  await tools.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.getByLabel('Search requests').fill('review');
+  const active = tools.getByRole('button', { name: 'Filter: \u201creview\u201d', exact: true });
+  await expect(active).toBeVisible();
+  const label = active.locator('.filter-label');
+  await expect(label).toHaveText('\u201creview\u201d');
+  expect((await label.boundingBox())!.width).toBeGreaterThan(40);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect.poll(async () => (await label.boundingBox())!.width).toBeLessThanOrEqual(1);
+  await expect(active).toHaveAccessibleName('Filter: \u201creview\u201d');
+  expect(await page.locator('main .page-frame').evaluate(geometry)).toMatchObject({ toolsOnTitleRow: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });

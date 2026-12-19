@@ -186,9 +186,15 @@ test.describe('on a phone', () => {
   test('the page tools fit in one row at 320px even with filters open', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 844 });
     await signIn(page);
+    // The title and the tools share one row; the Mine and Everyone switch opens the page body below them.
     const scope = page.getByRole('group', { name: 'Which requests to show' });
     const filters = page.getByRole('button', { name: 'Filter', exact: true });
-    expect(await scope.boundingBox()).toMatchObject({ height: 44, y: (await filters.boundingBox())!.y });
+    const title = (await page.getByRole('heading', { level: 1, name: 'Requests' }).boundingBox())!;
+    const filter = (await filters.boundingBox())!;
+    expect(filter.y).toBeLessThan(title.y + title.height);
+    expect(filter.y + filter.height).toBeGreaterThan(title.y);
+    expect(await page.getByRole('button', { name: 'Refresh', exact: true }).boundingBox()).toMatchObject({ y: filter.y });
+    expect((await scope.boundingBox())!.y).toBeGreaterThan(filter.y + filter.height);
     await expectNoSidewaysScroll(page);
     await filters.click();
     await expect(page.getByLabel('Search requests')).toBeVisible();

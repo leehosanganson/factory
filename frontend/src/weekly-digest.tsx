@@ -6,6 +6,9 @@ import { threadLabel } from './thread-card';
 import { notebookPageHref, notebookResultHref } from './notebooks';
 import { announce, useAnnounce } from './announcer';
 import { Page } from './page';
+import { MenuButton } from './layer';
+import { useNarrowScreen } from './phone-fold';
+import { phoneLayout } from './app-shell';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
@@ -162,6 +165,7 @@ function DigestRows({ items, heading, describe }: { items: DigestItem[]; heading
 
 export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }: { timeZone?: string }) {
   const cr = useChangeRequest();
+  const phone = useNarrowScreen(phoneLayout);
   // weekStart is null for the current week; otherwise the YYYY-MM-DD the viewer picked with the week controls.
   const [weekStart, setWeekStartState] = useState<string | null>(null);
   const [moved, setMoved] = useState(false);
@@ -221,8 +225,14 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
       <IconButton icon="next" label="Next week" title="Next week" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)} />
       {digest && !viewingCurrent && <IconButton icon="digest" label="This week" title="This week" onClick={() => setWeekStart(null)}/>}
-      {digest && !empty && <IconButton icon="person" label="Group by owner" title="Group by owner" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}/>}
-      {digest && <IconButton icon="copy" label="Copy as text" title="Copy as text" onClick={() => void copyText()}/>}
+      {/* On a phone the title row keeps room for the week: grouping and copying fold behind one menu. */}
+      {digest && (phone ? <MenuButton label="More week actions" className="page-more" menuClassName="page-more-menu">
+        {!empty && <button type="button" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}><Icon name="person"/>Group by owner</button>}
+        <button type="button" onClick={() => void copyText()}><Icon name="copy"/>Copy as text</button>
+      </MenuButton> : <>
+        {!empty && <IconButton icon="person" label="Group by owner" title="Group by owner" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}/>}
+        <IconButton icon="copy" label="Copy as text" title="Copy as text" onClick={() => void copyText()}/>
+      </>)}
     </>}
     messages={<>
       {copied && <p className="digest-copied" data-message="note">{copied}</p>}
