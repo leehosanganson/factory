@@ -14,6 +14,8 @@ import { tableCsv } from './table-csv';
 import { announce, useAnnounce, useAnnounceChange } from './announcer';
 import { Page } from './page';
 import { runAction, ToastSlot, UndoChip, useToastLive } from './actions';
+import { MarkdownEditor } from './markdown-editor';
+import type { EditorView } from '@codemirror/view';
 
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
 // They use the dashboard's notebook routes under /ui/api/v1/folder/notebooks.
@@ -1356,7 +1358,7 @@ function PageMenu({ children, label = 'Page options' }: { children: ReactNode; l
   return <MenuButton label={label} className="page-download" menuClassName="download-options">{children}</MenuButton>;
 }
 
-// NotebookPage shows one page rendered from Markdown, and edits it in a textarea.
+// NotebookPage shows one page rendered from Markdown, and edits it in a Markdown editor.
 function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
   const [loaded, setLoaded] = useState<PageRead>();
   const [failed, setFailed] = useState('');
@@ -1383,9 +1385,7 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   const [handThread, setHandThread] = useState('');
   const [preview, setPreview] = useState(false);
   const [selection, setSelection] = useState<Highlight | null>(null);
-  const pageArea = useRef<HTMLTextAreaElement>(null);
-  // pendingSelection is a selection to restore after the draft changes without the browser's undo, such as in a fallback.
-  const pendingSelection = useRef<[number, number] | null>(null);
+  const pageEditor = useRef<EditorView | null>(null);
   const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [wordBusy, setWordBusy] = useState(false);
   const [wordError, setWordError] = useState('');
@@ -1481,28 +1481,20 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     return () => document.removeEventListener('selectionchange', update);
   }, [preview, handing, loaded, pagePath, file]);
 
-  // React's onSelect skips some programmatic selections, including setSelectionRange after formatting.
-  useEffect(() => {
-    const area = pageArea.current;
-    if (!area || handing) return;
-    const update = () => {
-      const selected = area.value.slice(area.selectionStart, area.selectionEnd);
-      const text = selected.trim();
-      if (!text) {
-        setSelection(null);
-        return;
-      }
-      const start = (prefix + area.value.slice(0, area.selectionStart + selected.indexOf(text))).split('\n').length;
-      const next = { text, file, title, hash: baseHash, start, end: start + text.split('\n').length - 1 };
-      setSelection(current => sameHighlight(current, next) ? current : next);
-    };
-    area.addEventListener('select', update);
-    area.addEventListener('selectionchange', update);
-    return () => {
-      area.removeEventListener('select', update);
-      area.removeEventListener('selectionchange', update);
-    };
-  }, [loaded, handing, prefix, file, title, baseHash]);
+  // readSelection keeps the selected page text, with its line numbers in the saved page, for formatting and hand-off.
+  function readSelection(view: EditorView) {
+    if (handing) return;
+    const { from, to } = view.state.selection.main;
+    const selected = view.state.sliceDoc(from, to);
+    const text = selected.trim();
+    if (!text) {
+      setSelection(null);
+      return;
+    }
+    const start = (prefix + view.state.sliceDoc(0, from + selected.indexOf(text))).split('\n').length;
+    const next = { text, file, title, hash: baseHash, start, end: start + text.split('\n').length - 1 };
+    setSelection(current => sameHighlight(current, next) ? current : next);
+  }
 
   // A new highlight is announced once. The reference only changes for a different selection, so repeated
   // selectionchange events with the same words do not announce again.
@@ -1517,14 +1509,6 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
       toolRef.current?.focus();
     }
   }, [handing]);
-
-  // A formatting edit that could not use the browser's undo sets the draft, then the selection is put back here.
-  useEffect(() => {
-    const selection = pendingSelection.current;
-    if (!selection || !pageArea.current) return;
-    pendingSelection.current = null;
-    pageArea.current.setSelectionRange(selection[0], selection[1]);
-  }, [draft]);
 
   // A pending hold timer is dropped when the page leaves the screen, so it never sets state after unmount.
   useEffect(() => () => window.clearTimeout(holdTimer.current), []);
@@ -1588,27 +1572,20 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   }
   if (!loaded) return <p className="muted" data-message="note">Loading page…</p>;
 
-  // applyFormat runs one toolbar action on the editor's selection. The change goes through the browser's insertText
-  // command where it works, so Undo reverts it. Where it does not, the draft is set directly.
+  // applyFormat runs one toolbar action on the editor's selection as one edit, so the editor's undo reverts it.
   function applyFormat(action: FormatAction) {
-    const area = pageArea.current;
-    if (!area || area.readOnly) return;
-    const edit = formatPage(area.value, area.selectionStart, area.selectionEnd, action);
-    const next = area.value.slice(0, edit.from) + edit.insert + area.value.slice(edit.to);
-    area.focus();
-    if (next === area.value) {
-      area.setSelectionRange(edit.selectStart, edit.selectEnd);
-      return;
-    }
-    area.setSelectionRange(edit.from, edit.to);
-    const inserted = document.execCommand('insertText', false, edit.insert);
-    if (inserted && area.value === next) {
-      area.setSelectionRange(edit.selectStart, edit.selectEnd);
-      setDraft(prefix + next);
-      return;
-    }
-    pendingSelection.current = [edit.selectStart, edit.selectEnd];
-    setDraft(prefix + next);
+    const view = pageEditor.current;
+    if (!view || view.state.readOnly) return;
+    const { from, to } = view.state.selection.main;
+    const edit = formatPage(view.state.doc.toString(), from, to, action);
+    const unchanged = view.state.sliceDoc(edit.from, edit.to) === edit.insert;
+    view.dispatch({
+      ...(unchanged ? {} : { changes: { from: edit.from, to: edit.to, insert: edit.insert } }),
+      selection: { anchor: edit.selectStart, head: edit.selectEnd },
+      userEvent: 'input.format',
+      scrollIntoView: true,
+    });
+    view.focus();
   }
 
   // downloadWord saves the saved page as a Word file, which Factory makes from the page's Markdown.
@@ -1658,9 +1635,9 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     }
   }
 
-  function offerMention(area: HTMLTextAreaElement) {
-    const end = area.selectionEnd;
-    if (area.selectionStart !== end || (end < body.length && body[end] !== '\n')) return false;
+  function offerMention(view: EditorView) {
+    const { from, to: end } = view.state.selection.main;
+    if (from !== end || (end < body.length && body[end] !== '\n')) return false;
     const start = body.lastIndexOf('\n', end - 1) + 1;
     const line = body.slice(start, end);
     if (!line.startsWith('@')) return false;
@@ -1798,27 +1775,38 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
         <div className="page-editor">
-          <label className="sr-only" htmlFor="page-text">Page text</label>
           <p id="page-text-hint" className="sr-only">Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
-          <textarea id="page-text" ref={pageArea} autoFocus className="page-textarea" aria-describedby="page-text-hint"
-            value={body} rows={18} readOnly={saving || handing || offer !== null}
-            onChange={event => { setDraft(prefix + event.target.value); setSelection(null); setNotice(''); }}
-            onKeyDown={event => {
+          <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus
+            value={body} readOnly={saving || handing || offer !== null}
+            onView={(view) => { pageEditor.current = view; }}
+            onSelectionChange={readSelection}
+            onChange={(text) => { setDraft(prefix + text); setSelection(null); setNotice(''); }}
+            onKeyDown={(event, view) => {
               // While the text is read-only, Ctrl/Cmd+S still must not open the browser's own Save page dialog.
-              if (event.currentTarget.readOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault();
-              if (event.currentTarget.readOnly || event.nativeEvent.isComposing || event.shiftKey || event.altKey) return;
+              if (view.state.readOnly && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+                event.preventDefault();
+                return true;
+              }
+              if (view.state.readOnly || event.isComposing || event.shiftKey || event.altKey) return false;
               if (!(event.ctrlKey || event.metaKey)) {
-                if (event.key === 'Enter' && offerMention(event.currentTarget)) event.preventDefault();
-                return;
+                if (event.key === 'Enter' && offerMention(view)) {
+                  event.preventDefault();
+                  return true;
+                }
+                return false;
               }
               const key = event.key.toLowerCase();
               if (key === 's') {
                 event.preventDefault();
                 void save();
-              } else if (key === 'b' || key === 'i') {
+                return true;
+              }
+              if (key === 'b' || key === 'i') {
                 event.preventDefault();
                 applyFormat(key === 'b' ? 'bold' : 'italic');
+                return true;
               }
+              return false;
             }} />
           {!handing && !offer && (selection || formatting) && (
             <div className="page-format" role="group" aria-label="Formatting" aria-controls="page-text">

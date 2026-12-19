@@ -6,6 +6,7 @@ import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { expectPageValue } from './page-editor.js';
 import { expectNoBannedNotebookWords } from './notebook-wording.js';
 
 // The notebook screens against mocked /ui/api/v1/folder/notebooks routes. The mock keeps files
@@ -483,7 +484,7 @@ test('saving an edited page sends its base hash and shows the new text', async (
   await page.getByLabel('Page text').fill('New kitchen plan.');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved.' })).toBeVisible();
-  await expect(page.getByLabel('Page text')).toHaveValue('New kitchen plan.');
+  await expectPageValue(page.getByLabel('Page text'), 'New kitchen plan.');
   expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: '# Renovation plan\n\nNew kitchen plan.' }]);
 });
 
@@ -497,11 +498,11 @@ test('a stale save keeps the typed text and offers Reload beside Cancel', async 
   mock.notebooks['house-plan'].pages['plan.md'] = '# Renovation plan\n\nChanged by someone else.';
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toHaveText(staleText);
-  await expect(page.getByLabel('Page text')).toHaveValue(typed);
+  await expectPageValue(page.getByLabel('Page text'), typed);
   await checkAt(page, 'stale');
   await page.getByRole('button', { name: 'Reload', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Latest version' })).toContainText('Changed by someone else.');
-  await expect(page.getByLabel('Page text')).toHaveValue(typed);
+  await expectPageValue(page.getByLabel('Page text'), typed);
   await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCount(0);
   await checkAt(page, 'latest-version');
 });
@@ -533,7 +534,7 @@ test('save errors from the server show a plain message and keep the text', async
   for (const failure of failures) {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.locator('[data-message="error"]')).toHaveText(failure.message, { timeout: 15_000 });
-    await expect(page.getByLabel('Page text')).toHaveValue(typed);
+    await expectPageValue(page.getByLabel('Page text'), typed);
     await expect(page.getByRole('button', { name: 'Reload', exact: true })).toHaveCount(0);
   }
   await checkAt(page, 'save-error', false);
@@ -552,13 +553,13 @@ test('unsaved text asks before Cancel or leaving the page', async ({ page }) => 
   await discard.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(discard).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Page options', exact: true })).toBeFocused();
-  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought');
+  await expectPageValue(page.getByLabel('Page text'), 'Half a thought');
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('button', { name: 'Discard edits', exact: true }).click();
   await expect(discard).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(discard).toHaveCount(0);
-  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought');
+  await expectPageValue(page.getByLabel('Page text'), 'Half a thought');
   await page.getByRole('link', { name: 'Back to pages', exact: true }).click();
   const leave = confirmLayer(page, 'Leave this page?');
   await expect(leave).toContainText(leaveText);
@@ -566,7 +567,7 @@ test('unsaved text asks before Cancel or leaving the page', async ({ page }) => 
   await expect(leave).toHaveCount(0);
   // Both dismissed: the editor still holds the text and the page is still open.
   await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
-  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought');
+  await expectPageValue(page.getByLabel('Page text'), 'Half a thought');
 });
 
 test('unsaved text survives leaving the page and is offered again on return', async ({ page }) => {
@@ -581,7 +582,7 @@ test('unsaved text survives leaving the page and is offered again on return', as
   await expect(offer).toContainText('You have unsaved text from earlier.');
   await checkAt(page, 'restore-offer');
   await offer.getByRole('button', { name: 'Restore it', exact: true }).click();
-  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought, typed before going back.');
+  await expectPageValue(page.getByLabel('Page text'), 'Half a thought, typed before going back.');
 });
 
 test('opening the editor keeps an offered draft visible until it is restored or discarded', async ({ page }) => {
@@ -603,7 +604,7 @@ test('opening the editor keeps an offered draft visible until it is restored or 
   await expect(page.getByRole('region', { name: 'Unsaved text from earlier' })).toBeVisible();
   await checkAt(page, 'restore-offer');
   await page.getByRole('region', { name: 'Unsaved text from earlier' }).getByRole('button', { name: 'Restore it', exact: true }).click();
-  await expect(page.getByLabel('Page text')).toHaveValue('Kept for later.');
+  await expectPageValue(page.getByLabel('Page text'), 'Kept for later.');
 });
 
 test('a discarded draft is not offered again', async ({ page }) => {
@@ -631,7 +632,7 @@ test('Sign out keeps the page open while unsaved text is not confirmed', async (
   await prompt.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(prompt).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 })).toBeVisible();
-  await expect(page.getByLabel('Page text')).toHaveValue('Keep me.');
+  await expectPageValue(page.getByLabel('Page text'), 'Keep me.');
 });
 
 test('the notebook screens pass the wording and layout checks at both widths', async ({ page }) => {
@@ -783,7 +784,7 @@ test('on a phone the editor switches between Write and Preview by keyboard, keep
   await write.focus();
   await page.keyboard.press('Space');
   await expect(previewPane(page)).toBeHidden();
-  await expect(page.getByLabel('Page text')).toHaveValue(typed);
+  await expectPageValue(page.getByLabel('Page text'), typed);
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved.' })).toBeVisible();
   expect(mock.saves).toEqual([{ file: 'plan.md', baseHash: sha(planText), content: '# Renovation plan\n\n' + typed }]);

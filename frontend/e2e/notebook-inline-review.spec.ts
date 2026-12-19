@@ -3,6 +3,7 @@ import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { expectPageValue } from './page-editor.js';
 
 // A finished hand-off's result shows inline below the page title. Keep and Discard act on it there, against mocked routes.
 const heading = '# Renovation plan\n\n';
@@ -57,7 +58,7 @@ async function handOff(page: Page) {
   await page.getByRole('link', { name: 'Notebooks', exact: true }).click();
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-  await expect(page.locator('#page-text')).toHaveValue(before);
+  await expectPageValue(page.locator('#page-text'), before);
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await page.getByLabel('What should the agent do?').fill(task);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
@@ -75,7 +76,7 @@ test('keeping an inline result shows the updated text on the page', async ({ pag
   await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await review.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(review.locator('[data-message="note"]')).toHaveText('Kept. These changes are now in your notebook.');
-  await expect(page.locator('#page-text')).toHaveValue(after);
+  await expectPageValue(page.locator('#page-text'), after);
   expect(notebook.actions).toEqual(['keep']);
   expect(notebook.pageReads).toBeGreaterThan(reads);
 });
@@ -91,7 +92,7 @@ test('keeping an inline result does not replace text typed on the page and not y
   await expect(review.locator('[data-message="note"]')).toHaveText('Kept. These changes are now in your notebook.');
   // The page is read again after Keep; the typed draft stays because it is not saved yet.
   await expect.poll(() => notebook.pageReads).toBeGreaterThan(reads);
-  await expect(page.locator('#page-text')).toHaveValue(typed);
+  await expectPageValue(page.locator('#page-text'), typed);
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
   expect(notebook.actions).toEqual(['keep']);
 });
@@ -102,7 +103,7 @@ test('discarding an inline result leaves the page text unchanged', async ({ page
   await review.getByRole('button', { name: 'Discard these changes', exact: true }).click();
   await review.getByRole('button', { name: 'Yes, discard these changes', exact: true }).click();
   await expect(review.locator('[data-message="note"]')).toHaveText('Discarded. These changes are not in your notebook.');
-  await expect(page.locator('#page-text')).toHaveValue(before);
+  await expectPageValue(page.locator('#page-text'), before);
   expect(notebook.actions).toEqual(['discard']);
   expect(notebook.content).toBe(heading + before);
 });

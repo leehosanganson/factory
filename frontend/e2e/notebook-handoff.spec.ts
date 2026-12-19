@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { expectPageValue } from './page-editor.js';
 import { checkScreen, cropScreen } from './notebook-screens.js';
 import { expectNoBannedNotebookWords } from './notebook-wording.js';
 
@@ -111,10 +112,10 @@ test('a named mention needs confirmation and removes only the sent line', async 
   await expect(prompt).toBeFocused();
   await expect(prompt).toHaveValue('Add questions');
   await expect(page.locator('#hand-off-help')).toContainText('sent to Anthropic');
-  await expect(area).toHaveValue(draft);
+  await expectPageValue(area, draft);
   expect(posted).toHaveLength(0);
   await prompt.press('Enter');
-  await expect(area).toHaveValue('Notes\nKeep this too');
+  await expectPageValue(area, 'Notes\nKeep this too');
   expect(posted.map(post => post.body)).toEqual([{ repository: 'house-plan', task: 'Add questions', agent: 'anthropic' }]);
   await expect(page.locator('.review-after')).toContainText('Who is the builder?', { timeout: 10_000 });
 });
@@ -180,7 +181,7 @@ test('the request and Send fit on the first phone screen', async ({ page }) => {
   // The page stays readable below the request, so the person still sees what they are asking about.
   const panel = await page.locator('.hand-off').boundingBox();
   const text = page.getByLabel('Page text');
-  await expect(text).toHaveValue(/kitchen/);
+  await expectPageValue(text, /kitchen/);
   await expect(text).toBeInViewport();
   const area = await text.boundingBox();
   expect(area!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height);

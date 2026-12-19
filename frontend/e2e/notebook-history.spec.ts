@@ -4,6 +4,7 @@ import type { Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { expectPageValue } from './page-editor.js';
 import { checkScreen } from './notebook-screens.js';
 
 // The History screens of a page, against mocked folder routes. The mock keeps versions in memory and checks the
@@ -217,5 +218,5 @@ test('unsaved text on the page still asks before leaving for History', async ({ 
   await leave.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(leave).toHaveCount(0);
   await expect(page).toHaveURL(/#notebook\/house-plan\/plan\.md$/);
-  await expect(page.getByLabel('Page text')).toHaveValue('Half a thought before history.');
+  await expectPageValue(page.getByLabel('Page text'), 'Half a thought before history.');
 });

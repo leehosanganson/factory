@@ -3,6 +3,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
+import { expectPageValue } from './page-editor.js';
 
 // One action model: a change shows one toast in the page's message slot with Undo for 10 seconds, then leaves an Undo
 // chip on its card or line. Z undoes the latest change. Requests and notebooks are mocked; sign-in is the real runtime.
@@ -379,7 +380,7 @@ async function keepInline(page: Page) {
   await page.getByRole('link', { name: 'Notebooks', exact: true }).click();
   await page.getByRole('link', { name: 'House renovation plan', exact: true }).click();
   await page.getByRole('link', { name: 'Renovation plan', exact: true }).click();
-  await expect(page.locator('#page-text')).toHaveValue(before);
+  await expectPageValue(page.locator('#page-text'), before);
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await page.getByLabel('What should the agent do?').fill(task);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
@@ -387,7 +388,7 @@ async function keepInline(page: Page) {
   await expect(review.locator('.review-after')).toContainText(after, { timeout: 10_000 });
   await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await review.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-  await expect(page.locator('#page-text')).toHaveValue(after);
+  await expectPageValue(page.locator('#page-text'), after);
   return review;
 }
 
@@ -404,7 +405,7 @@ test.describe('undo on a notebook page', () => {
     await expect(shown).toContainText('Kept. These changes are now in your notebook.');
     await expect(page.locator('.action-toast')).toHaveCount(1);
     await shown.getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(page.locator('#page-text')).toHaveValue(before);
+    await expectPageValue(page.locator('#page-text'), before);
     expect(notebook.actions).toEqual(['keep', 'restore-before']);
     await expect(page.locator('.action-toast')).toHaveCount(0);
     await expect(review.locator('[data-message="note"]')).toHaveText('The pages show the versions from before this was kept.');
@@ -424,7 +425,7 @@ test.describe('undo on a notebook page', () => {
     const chip = review.getByRole('button', { name: /^Undo: Kept/ });
     await expect(chip).toBeVisible();
     await chip.click();
-    await expect(page.locator('#page-text')).toHaveValue(before);
+    await expectPageValue(page.locator('#page-text'), before);
     expect(notebook.actions).toEqual(['keep', 'restore-before']);
     await expect(chip).toHaveCount(0);
   });
