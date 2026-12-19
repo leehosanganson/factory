@@ -9,7 +9,8 @@ import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-d
 import { ProjectChecksChoice, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
-import { NotebookReview, isNotebookRepository, notebookChecksSkippedLimitation, notebookReviewWords } from './notebooks';
+import { NotebookReview, notebookReviewWords } from './notebook-review';
+import { isNotebookRepository, notebookChecksSkippedLimitation } from './notebook-api';
 import { RepositoryField, repositoryLabel } from './repository-field';
 import { Markdown } from './markdown';
 import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
