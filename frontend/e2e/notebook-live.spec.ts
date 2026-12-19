@@ -281,14 +281,17 @@ test('agent suggestions show as tracked changes; one is kept from its popover an
   mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday');
   mock.suggest(at('hall'), at('hall'), 'white ');
   const editor = await openPlan(page, mock);
-  await expect(page.locator('.live-suggest-insert')).toHaveText(['Suggested by Research agent (agent): Tuesday', 'Suggested by Research agent (agent): white ']);
+  await expect(page.locator('.live-suggest-insert')).toHaveText(['Tuesday', 'white ']);
+  // Each suggestion's chip shows its author's initial and names them for screen readers and in a tooltip.
+  await expect(page.getByRole('img', { name: 'Suggested by Research agent' })).toHaveCount(2);
+  await expect(page.locator('.live-suggest-chip').first()).toHaveAttribute('title', 'Suggested by Research agent');
   await expect(page.locator('.live-suggest-deleted')).toHaveText('Monday');
   await expect(page.locator('.live-suggest-chip[data-kind="agent"]')).toHaveCount(2);
   await expect(suggestionBar(page)).toContainText('2 suggestions from Research agent');
   // The page text itself never holds a suggestion.
   await expectPageValue(editor, planBody);
   await clickAt(page, page.locator('.live-suggest-insert').first());
-  const keepOffer = page.getByRole('group', { name: 'Suggested by Research agent (agent): replace “Monday” with “Tuesday”' });
+  const keepOffer = page.getByRole('group', { name: 'Suggested by Research agent: replace “Monday” with “Tuesday”' });
   await keepOffer.getByRole('button', { name: 'Keep', exact: true }).click();
   // The keep comes back as one step from the server, made with this tab's client, and is applied once.
   await expect.poll(() => mock.text).toBe(title + 'Buy tiles on Tuesday.\nPaint the hall.');
@@ -297,7 +300,7 @@ test('agent suggestions show as tracked changes; one is kept from its popover an
   await expect(page.locator('.live-suggest-deleted')).toHaveCount(0);
   // Keyboard: the caret on a suggestion offers it, Tab reaches its buttons.
   await placePageCursor(editor, 'Buy tiles on Tuesday.\nPaint the '.length);
-  await expect(offer(page)).toHaveAccessibleName('Suggested by Research agent (agent): insert “white ”');
+  await expect(offer(page)).toHaveAccessibleName('Suggested by Research agent: insert “white ”');
   await page.keyboard.press('Tab');
   await expect(offer(page).getByRole('button', { name: 'Keep', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
@@ -341,9 +344,16 @@ test('an outdated suggestion is dimmed and can only be dropped', async ({ page }
   mock.remote([at('Monday') + 3, [0, 'X'], planText.length - at('Monday') - 3]);
   await expectPageValue(editor, 'Buy tiles on MonXday.\nPaint the hall.');
   await expect(page.locator('.live-suggest-insert')).toHaveClass(/is-outdated/);
+  // The text shows an Outdated tag, explained for screen readers and in a tooltip, and the bar counts it.
+  const tag = page.locator('.markdown-editor .live-suggest-tag');
+  await expect(tag).toHaveText('Outdated: the text changed after this was suggested');
+  await expect(tag).toHaveAttribute('title', 'The text changed after this was suggested');
+  await expect(suggestionBar(page)).toContainText('1 suggestion from Research agent · 1 outdated');
   await expect(suggestionBar(page).getByRole('button', { name: 'Keep all' })).toBeDisabled();
   await clickAt(page, page.locator('.live-suggest-insert'));
-  await expect(offer(page)).toContainText('Text changed');
+  await expect(offer(page)).toHaveAccessibleName('Suggested by Research agent: replace “Monday” with “Tuesday”. Outdated: the text changed after this was suggested');
+  await expect(offer(page)).toContainText('Outdated');
+  await expect(offer(page)).toContainText('The text changed after this was suggested.');
   await expect(offer(page).getByRole('button', { name: 'Keep', exact: true })).toHaveCount(0);
   await offer(page).getByRole('button', { name: 'Drop', exact: true }).click();
   await expect(suggestionBar(page)).toHaveCount(0);
@@ -402,7 +412,7 @@ test('an agent at work shows with its activity, and its suggestions arrive when 
   const agents = page.getByRole('list', { name: 'Agents at work' });
   await expect(agents).toContainText('Research agent');
   await expect(agents).toContainText('Reading the page');
-  await expect(page.getByRole('list', { name: 'Also on this page' })).toContainText('Research agent (agent): Reading the page');
+  await expect(page.getByRole('list', { name: 'Also on this page' })).toContainText('Research agent: Reading the page');
   mock.delegate('working', 'Writing suggestions');
   await expect(agents).toContainText('Writing suggestions');
   // No typing is shown for an agent: nothing in the text changes while it works.
@@ -425,11 +435,18 @@ test('suggestions, presence and an agent at work pass axe in light and dark and 
   mock.delegate('working', 'Reading the page');
   const editor = await openPlan(page, mock);
   await expect(page.locator('.live-caret')).toHaveCount(2);
+  // Ben edits inside the second suggestion, which is now outdated and tagged.
+  mock.remote([at('hall') + 2, [0, 'X'], planText.length - at('hall') - 2]);
+  await expect(page.locator('.markdown-editor .live-suggest-tag')).toBeVisible();
   await placePageCursor(editor, at('Monday') - title.length + 2);
   await expect(offer(page)).toBeVisible();
   await expectNoHorizontalScroll(page);
   for (const colorScheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme });
+    // Reduced motion ends the buttons' colour transitions at once, so axe measures the new scheme's colours. The
+    // pointer on a caret's flag shows its name, so axe checks the name too.
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+    await page.locator('.live-caret-flag').first().hover({ force: true });
+    await expect(page.locator('.live-caret-name').first()).toBeVisible();
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
     expect(results.violations.map((violation) => violation.id)).toEqual([]);
   }
@@ -437,4 +454,91 @@ test('suggestions, presence and an agent at work pass axe in light and dark and 
   const box = (await offer(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
+});
+
+test('Drop all drops the outdated suggestions too, one at a time after the batch', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday');
+  mock.suggest(at('hall'), at('hall') + 'hall'.length, 'hallway');
+  const editor = await openPlan(page, mock);
+  mock.remote([at('Monday') + 3, [0, 'X'], planText.length - at('Monday') - 3]);
+  await expect(suggestionBar(page)).toContainText('2 suggestions from Research agent · 1 outdated');
+  await suggestionBar(page).getByRole('button', { name: 'Drop all' }).click();
+  await expect(suggestionBar(page)).toHaveCount(0);
+  await expectPageValue(editor, 'Buy tiles on MonXday.\nPaint the hall.');
+  // The batch skips the outdated one, as the server does, so it is dropped on its own.
+  expect(mock.decisions.map((decision) => [decision.path, decision.body.ids])).toEqual([['drop-all', ['s-1', 's-2']], ['s-1/drop', undefined]]);
+  expect(mock.suggestions.map((suggestion) => suggestion.status)).toEqual(['dropped', 'dropped']);
+  expect(mock.refused).toEqual([]);
+});
+
+test('a keep that fails on the network is retried with the same Idempotency-Key', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday');
+  const editor = await openPlan(page, mock);
+  mock.failDecisions = 1;
+  await suggestionBar(page).getByRole('button', { name: 'Keep all' }).click();
+  await expectPageValue(editor, 'Buy tiles on Tuesday.\nPaint the hall.');
+  expect(mock.decisions).toHaveLength(2);
+  expect(mock.decisions[1].key).toBe(mock.decisions[0].key);
+  expect(mock.decisions[1].body).toEqual(mock.decisions[0].body);
+  expect(mock.text).toBe(title + 'Buy tiles on Tuesday.\nPaint the hall.');
+});
+
+test('Escape from a suggestion\'s popover closes it and puts the caret back in the text', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.suggest(at('hall'), at('hall'), 'white ');
+  const editor = await openPlan(page, mock);
+  await placePageCursor(editor, 'Buy tiles on Monday.\nPaint the '.length);
+  await expect(offer(page)).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(offer(page).getByRole('button', { name: 'Keep', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeFocused();
+  await expect(offer(page)).toHaveCount(0);
+  // The caret still on the suggestion does not offer it again until it leaves and comes back.
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await expect(offer(page)).toBeVisible();
+  expect(mock.decisions).toEqual([]);
+});
+
+test('a person who can only read sees suggestions without Keep or Drop', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.canEdit = false;
+  mock.suggest(at('Monday'), at('Monday') + 'Monday'.length, 'Tuesday');
+  await openPlan(page, mock);
+  await expect(page.locator('.live-suggest-insert')).toHaveText('Tuesday');
+  await expect(suggestionBar(page)).toContainText('1 suggestion from Research agent');
+  await expect(suggestionBar(page).getByRole('button', { name: 'Next suggestion' })).toBeVisible();
+  await suggestionBar(page).getByRole('button', { name: 'Next suggestion' }).click();
+  await expect(offer(page)).toHaveAccessibleName('Suggested by Research agent: replace “Monday” with “Tuesday”');
+  await expect(page.getByRole('button', { name: /^(Keep|Drop)/ })).toHaveCount(0);
+  expect(mock.decisions).toEqual([]);
+});
+
+test('after the server forgets this tab, the new client announces the cursor without a move', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  const editor = await openPlan(page, mock);
+  await placePageCursor(editor, 3);
+  await expect.poll(() => mock.presenceFrom).toContain('client-1');
+  mock.drop();
+  await expect.poll(() => mock.openCount).toBe(2);
+  await expect.poll(() => mock.presenceFrom).toContain('client-2');
+  await expect(editor).toBeFocused();
+});
+
+test('someone who left while the connection was down is gone after it comes back', async ({ page }) => {
+  const mock = new LiveMock(planText);
+  mock.join('c-ben-1', { id: 'u-ben', name: 'Ben', kind: 'person' }, { anchor: at('Paint'), head: at('Paint') });
+  await openPlan(page, mock);
+  await expect(page.locator('.live-caret')).toHaveCount(1);
+  mock.offline = true;
+  await expect(status(page)).toHaveText('Offline');
+  // No participant.leave reaches this tab; after reconnecting, the server no longer names Ben.
+  mock.leave('c-ben-1');
+  mock.offline = false;
+  await expect(status(page)).toHaveText('Saved');
+  await expect(page.locator('.live-caret')).toHaveCount(0);
+  await expect(page.getByRole('list', { name: 'Also on this page' })).toHaveCount(0);
 });

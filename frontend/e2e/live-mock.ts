@@ -46,6 +46,12 @@ export class LiveMock {
   // refused lists the error codes the live routes answered, in order.
   readonly refused: string[] = [];
   presence = 0;
+  // presenceFrom lists the client of each presence POST the mock accepted, in order.
+  readonly presenceFrom: string[] = [];
+  // canEdit is what each new client may do; false opens the page read-only, and decisions are refused with read_only.
+  canEdit = true;
+  // failDecisions makes the next N keep and drop POSTs fail as a lost network would, after they are recorded.
+  failDecisions = 0;
   // streamsRefused counts event streams refused with HTTP 404 because the mock forgot their client.
   streamsRefused = 0;
   // offline makes every live route fail as a lost network would.
@@ -76,8 +82,10 @@ export class LiveMock {
     await page.route((url) => url.pathname.startsWith(path + '/suggestions/'), (route) => this.decide(route, page, path, user));
     await page.route(at('/presence'), (route) => {
       if (this.offline) return route.abort('internetdisconnected');
-      if (!this.known.has((route.request().postDataJSON() as { client_id: string }).client_id)) return this.error(route, 404, 'not_found');
+      const client = (route.request().postDataJSON() as { client_id: string }).client_id;
+      if (!this.known.has(client)) return this.error(route, 404, 'not_found');
       this.presence++;
+      this.presenceFrom.push(client);
       return route.fulfill({ status: 204 });
     });
   }
@@ -140,7 +148,7 @@ export class LiveMock {
       participants: [...this.participants.values()].map((participant) => ({ ...participant })),
       suggestions: this.suggestions.filter((suggestion) => suggestion.status === 'open' || suggestion.status === 'outdated').map((suggestion) => ({ ...suggestion })),
       delegations: [...this.delegations.values()],
-      you: { client_id: `client-${this.clients}`, user, can_edit: true },
+      you: { client_id: `client-${this.clients}`, user, can_edit: this.canEdit },
     };
   }
 
@@ -205,11 +213,16 @@ export class LiveMock {
     const tail = new URL(request.url()).pathname.slice(path.length + '/suggestions/'.length);
     this.decisions.push({ path: tail, key: headers['idempotency-key'], csrf: headers['x-csrf-token'], body });
     if (this.offline) return route.abort('internetdisconnected');
+    if (this.failDecisions > 0) {
+      this.failDecisions--;
+      return route.abort('internetdisconnected');
+    }
     if (!headers['x-csrf-token']) return route.fulfill({ status: 403, body: 'Forbidden' });
     if (!headers['idempotency-key']) return this.error(route, 400, 'invalid_request');
     const earlier = this.answers.get(headers['idempotency-key']);
     if (earlier) return route.fulfill(earlier);
     if (body.epoch !== this.epoch) return this.error(route, 409, 'epoch_changed', { epoch: this.epoch, rev: this.rev });
+    if (!this.canEdit) return this.error(route, 403, 'read_only');
     const batch = tail === 'keep-all' || tail === 'drop-all';
     const keep = batch ? tail === 'keep-all' : tail.endsWith('/keep');
     const ids = batch ? body.ids ?? [] : [decodeURIComponent(tail.slice(0, tail.lastIndexOf('/')))];

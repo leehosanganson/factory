@@ -3,7 +3,7 @@ import { Icon } from '../icons';
 import { useAnnounce } from '../announcer';
 import type { User } from './contract';
 import type { Decision, LivePeople, LiveSession } from './session';
-import { initial, whoLabel } from './tracked';
+import { initial, outdatedWords, whoLabel, type SuggestionSpot } from './tracked';
 
 // Who is on a live page and what they suggest: the faces in the page header, the line for an agent at work, the bar
 // for the suggestions waiting, and the Keep and Drop offer for one suggestion.
@@ -19,13 +19,27 @@ function Face({ user, colorClass }: { user: User; colorClass?: string }) {
   return <span className={`live-face${colorClass ? ' ' + colorClass : ''}`} data-kind={user.kind} aria-hidden="true">{initial(user.name)}</span>;
 }
 
-// The page header shows at most this many faces; the rest are counted.
+// The page header shows at most this many faces, and a phone one; the rest are counted.
 const facesShown = 3;
+const facesShownPhone = 1;
+
+type ShownFace = { key: string; user: User; colorClass?: string; words: string };
+
+// MoreFaces counts the faces not shown, with their names for screen readers and in a tooltip.
+function MoreFaces({ faces, className }: { faces: ShownFace[]; className: string }) {
+  return (
+    <li className={className} title={faces.map((face) => face.user.name).join(', ')}>
+      <span className="live-face live-face-more" aria-hidden="true">+{faces.length}</span>
+      <span className="sr-only">{faces.map((face) => face.words).join(', ')}</span>
+    </li>
+  );
+}
 
 // LivePeopleStack shows the others on the page: each person once, however many tabs they have, and each agent at work.
+// A phone shows one face and counts the rest, so the title keeps its room.
 export function LivePeopleStack({ people }: { people: LivePeople }) {
   const seen = new Set<string>();
-  const faces: { key: string; user: User; colorClass?: string; words: string }[] = [];
+  const faces: ShownFace[] = [];
   for (const agent of people.agents) {
     if (seen.has(agent.agent.id)) continue;
     seen.add(agent.agent.id);
@@ -37,16 +51,19 @@ export function LivePeopleStack({ people }: { people: LivePeople }) {
     faces.push({ key: person.clientID, user: person.user, colorClass: person.colorClass, words: whoLabel(person.user) });
   }
   if (!faces.length) return null;
-  const more = faces.length - facesShown;
+  const wide = faces.length > facesShown ? facesShown - 1 : faces.length;
+  const narrow = faces.length > facesShownPhone + 1 ? facesShownPhone : faces.length;
+  // A face is shown at both widths, at the wide width only (and counted on a phone), or only counted.
+  const shown = faces.slice(0, wide);
   return (
     <ul className="live-people" aria-label="Also on this page">
-      {faces.slice(0, more > 0 ? facesShown - 1 : facesShown).map((face) => (
-        <li key={face.key} title={face.words}><Face user={face.user} colorClass={face.colorClass} /><span className="sr-only">{face.words}</span></li>
+      {shown.map((face, index) => (
+        <li key={face.key} title={face.words} className={index >= narrow ? 'live-people-wide' : undefined}>
+          <Face user={face.user} colorClass={face.colorClass} /><span className="sr-only">{face.words}</span>
+        </li>
       ))}
-      {more > 0 && <li title={faces.slice(facesShown - 1).map((face) => face.user.name).join(', ')}>
-        <span className="live-face live-face-more" aria-hidden="true">+{more + 1}</span>
-        <span className="sr-only">{faces.slice(facesShown - 1).map((face) => face.words).join(', ')}</span>
-      </li>}
+      {wide < faces.length && <MoreFaces className={narrow < wide ? 'live-people-wide' : ''} faces={faces.slice(wide)} />}
+      {narrow < wide && <MoreFaces className="live-people-narrow" faces={faces.slice(narrow)} />}
     </ul>
   );
 }
@@ -70,13 +87,15 @@ export function LiveAgents({ people }: { people: LivePeople }) {
 
 const count = (n: number) => `${n} ${n === 1 ? 'suggestion' : 'suggestions'}`;
 
-// SuggestionBar counts the suggestions waiting and offers Keep all and Drop all for exactly the ones it shows.
+// SuggestionBar counts the suggestions waiting, and the outdated ones among them, and offers Keep all (the ones that can
+// still be kept) and Drop all, for exactly the ones it shows.
 export function SuggestionBar({ session, people }: { session: LiveSession; people: LivePeople }) {
   useAnnounce(people.error, 'assertive');
   const shown = people.suggestions;
   if (!shown.length && !people.error) return null;
   const authors = [...new Set(shown.map((suggestion) => suggestion.author.name))];
-  const words = authors.length === 1 ? `${count(shown.length)} from ${authors[0]}` : count(shown.length);
+  const outdated = shown.filter((suggestion) => suggestion.outdated).length;
+  const words = (authors.length === 1 ? `${count(shown.length)} from ${authors[0]}` : count(shown.length)) + (outdated ? ` · ${outdated} outdated` : '');
   const author = shown[0]?.author;
   const keepable = shown.filter((suggestion) => !suggestion.outdated).map((suggestion) => suggestion.id);
   const index = shown.findIndex((suggestion) => suggestion.id === people.active);
@@ -86,10 +105,10 @@ export function SuggestionBar({ session, people }: { session: LiveSession; peopl
       {shown.length > 0 && <>
         <p className="live-suggest-count">{author && authors.length === 1 && <Face user={author} />}<span>{words}</span></p>
         <div className="live-suggest-actions">
-          <button type="button" className="secondary icon-only" aria-label="Next suggestion" title="Next suggestion" onClick={() => next && session.showSuggestion(next.id)}><Icon name="next" /></button>
+          <button type="button" className="secondary" aria-label="Next suggestion" title="Next suggestion" onClick={() => next && session.showSuggestion(next.id)}>Next<Icon name="next" /></button>
           {people.canEdit && <>
-            <button type="button" className="secondary" disabled={people.busy || !keepable.length} onClick={() => void session.decide('keep', keepable)}><Icon name="check" />Keep all</button>
-            <button type="button" className="secondary" disabled={people.busy} onClick={() => void session.decide('drop', shown.map((suggestion) => suggestion.id))}><Icon name="close" />Drop all</button>
+            <button type="button" className="live-ghost" disabled={people.busy} onClick={() => void session.decide('drop', shown.map((suggestion) => suggestion.id))}><Icon name="close" />Drop all</button>
+            <button type="button" disabled={people.busy || !keepable.length} onClick={() => void session.decide('keep', keepable)}><Icon name="check" />Keep all</button>
           </>}
         </div>
       </>}
@@ -98,12 +117,28 @@ export function SuggestionBar({ session, people }: { session: LiveSession; peopl
   );
 }
 
+// popoverGap is the room between a suggestion and its popover; a phone shows the popover as a sheet at the bottom of the
+// screen instead, so it never hides the text below the suggestion.
+const popoverGap = 6;
+const phoneQuery = '(max-width: 640px)';
+
+type Place = { sheet: true } | { sheet: false; top: number; left: number };
+
+// placeBeside puts a popover above the suggestion when the editor has room for it there, and below it otherwise.
+function placeBeside(spot: SuggestionSpot, height: number, width: number, box: HTMLElement): Place {
+  const top = spot.top - height - popoverGap >= 0 ? spot.top - height - popoverGap : spot.bottom + popoverGap;
+  return { sheet: false, top: Math.round(top), left: Math.round(Math.max(0, Math.min(spot.left, box.clientWidth - width))) };
+}
+
+const samePlace = (a: Place | null, b: Place | null) =>
+  a === b || (!!a && !!b && (a.sheet || b.sheet ? a.sheet === b.sheet : a.top === b.top && a.left === b.left));
+
 // SuggestionPopover offers Keep and Drop for the suggestion under the caret or clicked. It sits right after the editor,
 // so Tab from the text reaches it, and Escape goes back to the text.
 export function SuggestionPopover({ session, people, container }: { session: LiveSession; people: LivePeople; container: RefObject<HTMLElement | null> }) {
   const suggestion = people.suggestions.find((entry) => entry.id === people.active);
   const ref = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
+  const [place, setPlace] = useState<Place | null>(null);
   useAnnounce(suggestion ? `${suggestion.label}.${people.canEdit ? ' Press Tab to keep or drop it.' : ''}` : '');
 
   const id = suggestion?.id;
@@ -116,33 +151,35 @@ export function SuggestionPopover({ session, people, container }: { session: Liv
     const measure = () => {
       const box = container.current;
       const spot = box && session.popoverAt(id, box);
-      if (!box || !spot) {
-        setPlace(null);
-        return;
-      }
-      const width = ref.current?.offsetWidth ?? 0;
-      const next = { top: Math.round(spot.top), left: Math.round(Math.max(0, Math.min(spot.left, box.clientWidth - width))) };
-      setPlace((previous) => (previous && previous.top === next.top && previous.left === next.left ? previous : next));
+      let next: Place | null = null;
+      if (box && spot) next = window.matchMedia(phoneQuery).matches ? { sheet: true } : placeBeside(spot, ref.current?.offsetHeight ?? 0, ref.current?.offsetWidth ?? 0, box);
+      setPlace((previous) => (samePlace(previous, next) ? previous : next));
     };
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [session, container, id, at]);
 
+  // The sheet covers the bottom of the screen, so the suggestion is scrolled clear of it.
+  const sheet = place?.sheet ?? false;
+  useLayoutEffect(() => {
+    if (sheet && id) session.revealActive((ref.current?.offsetHeight ?? 0) + 16);
+  }, [session, sheet, id]);
+
   if (!suggestion) return null;
   async function decide(decision: Decision) {
     if (await session.decide(decision, suggestion!.id)) session.focusEditor();
   }
   return (
-    <div ref={ref} className="live-suggest-pop" role="group" aria-label={suggestion.label} data-outdated={suggestion.outdated || undefined}
-      style={place ? { top: place.top, left: place.left } : { visibility: 'hidden' }}
+    <div ref={ref} className={`live-suggest-pop${sheet ? ' is-sheet' : ''}`} role="group" aria-label={suggestion.label} data-outdated={suggestion.outdated || undefined}
+      style={!place ? { visibility: 'hidden' } : place.sheet ? undefined : { top: place.top, left: place.left }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         event.preventDefault();
-        session.activate(null);
-        session.focusEditor();
+        session.dismiss();
       }}>
-      <p className="live-suggest-by"><Face user={suggestion.author} /><span>{whoLabel(suggestion.author)}</span>{suggestion.outdated && <span className="live-suggest-stale">Text changed</span>}</p>
+      <p className="live-suggest-by"><Face user={suggestion.author} /><span>{suggestion.author.name}</span>{suggestion.outdated && <span className="live-suggest-tag">Outdated</span>}</p>
+      {suggestion.outdated && <p className="live-suggest-why">{outdatedWords}. It can only be dropped.</p>}
       {people.canEdit && <div className="live-suggest-pop-actions">
         {!suggestion.outdated && <button type="button" disabled={people.busy} onClick={() => void decide('keep')}><Icon name="check" />Keep</button>}
         <button type="button" className="secondary" disabled={people.busy} onClick={() => void decide('drop')}><Icon name="close" />Drop</button>

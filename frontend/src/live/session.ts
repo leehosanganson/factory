@@ -4,10 +4,10 @@
 
 import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from '@codemirror/collab';
 import { Annotation, ChangeSet, EditorState, StateEffect, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
-import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
-import type { ChangeSetJSON, Cursor, Delegation, LiveEvent, Participant, Snapshot, Step, Suggestion, User, WriteState } from './contract';
+import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import type { ChangeSetJSON, Cursor, Delegation, LiveEvent, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, User, WriteState } from './contract';
 import { LiveError, openLive, openStream, postDecision, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
-import { coordsBelow, fitCaretNames, mapRange, suggestionLabel, touchesInside, trackedDecorations, whoClass, type ShownCursor, type ShownSuggestion } from './tracked';
+import { fitCaretNames, mapRange, suggestionLabel, suggestionSpot, touchesInside, trackedDecorations, whoClass, type ShownCursor, type ShownSuggestion, type SuggestionSpot } from './tracked';
 
 // liveRemote marks an editor change that came from the session, so the editor never sends it back.
 const liveRemote = Annotation.define<boolean>();
@@ -122,9 +122,25 @@ function decisionMessage(error: LiveError): string {
     case 'suggestion_outdated': return 'The text under this suggestion changed. Drop it instead.';
     case 'suggestion_resolved': return 'Someone already decided this suggestion.';
     case 'read_only': return 'You can read this page but not change it.';
+    case 'not_found': return 'This suggestion is no longer on the page. The page was opened again.';
     case 'network': return 'Factory could not reach the server. Try again.';
     default: return error.code ? error.message : "Factory couldn't finish this. Reload the page, then try again.";
   }
+}
+
+const sameUser = (a: User, b: User) => a.id === b.id && a.name === b.name && a.kind === b.kind;
+
+function sameList<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): boolean {
+  return a.length === b.length && a.every((x, i) => same(x, b[i]));
+}
+
+// samePeople is true when two LivePeople would show the same, compared field by field, which is cheap enough to run on
+// every keystroke.
+function samePeople(a: LivePeople, b: LivePeople): boolean {
+  return a.canEdit === b.canEdit && a.active === b.active && a.activeAt === b.activeAt && a.busy === b.busy && a.error === b.error
+    && sameList(a.people, b.people, (x, y) => x.clientID === y.clientID && x.colorClass === y.colorClass && sameUser(x.user, y.user))
+    && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && sameUser(x.agent, y.agent))
+    && sameList(a.suggestions, b.suggestions, (x, y) => x.id === y.id && x.outdated === y.outdated && x.label === y.label && sameUser(x.author, y.author));
 }
 
 function newStepID(): string {
@@ -181,6 +197,8 @@ export class LiveSession {
   private decided = new Set<string>();
   // participants are the other tabs on the page; their cursors are kept at the synced revision.
   private participants = new Map<string, Participant>();
+  // moves counts each participant's cursor moves, so their name shows for a moment after each one.
+  private moves = new Map<string, number>();
   private delegations = new Map<string, Delegation>();
   // log holds the latest accepted changes, to move a position that arrives at an older revision.
   private log: { rev: number; changes: ChangeSet }[] = [];
@@ -189,11 +207,12 @@ export class LiveSession {
   private heardSince = false;
   private rejoinTimer: number | undefined;
   private active: string | null = null;
+  // dismissed is the suggestion closed with Escape; the caret on it does not offer it again until the caret leaves it.
+  private dismissed: string | null = null;
   private busy = false;
   private decisionError = '';
   private peopleListeners = new Set<() => void>();
   private people: LivePeople;
-  private peopleKey = '';
 
   constructor(path: string, csrf: () => string, snapshot: Snapshot) {
     this.path = path;
@@ -209,7 +228,6 @@ export class LiveSession {
     this.load(snapshot);
     this.status = this.computeStatus();
     this.people = this.computePeople();
-    this.peopleKey = JSON.stringify(this.people);
   }
 
   // load takes the participants, suggestions and delegations of a snapshot, whose positions are at its revision.
@@ -218,6 +236,7 @@ export class LiveSession {
     this.suggestions.clear();
     this.decided.clear();
     this.participants.clear();
+    this.moves.clear();
     this.delegations.clear();
     for (const suggestion of snapshot.suggestions ?? []) this.placeSuggestion(suggestion, snapshot.rev);
     for (const participant of snapshot.participants ?? []) this.join(participant);
@@ -309,7 +328,7 @@ export class LiveSession {
   // marksKey changes whenever the marks would be drawn differently.
   private marksKey(): string {
     return JSON.stringify([this.held() ? this.waitingRanges() : [], this.active, [...this.suggestions.values()].map((s) => [s.id, s.from, s.to, s.status]),
-      [...this.participants.values()].map((p) => [p.client_id, p.cursor])]);
+      [...this.participants.values()].map((p) => [p.client_id, p.cursor, this.moves.get(p.client_id)])]);
   }
 
   // shownSuggestions places each suggestion in an editor that shows the page from offset on: through the local
@@ -341,7 +360,7 @@ export class LiveSession {
       const anchor = at(participant.cursor.anchor);
       const head = at(participant.cursor.head);
       if (head < 0 || head > length) continue;
-      shown.push({ clientID: participant.client_id, name: participant.user.name, colorClass: whoClass(participant.color, participant.user.id), anchor: Math.min(length, Math.max(0, anchor)), head });
+      shown.push({ name: participant.user.name, colorClass: whoClass(participant.color, participant.user.id), moves: this.moves.get(participant.client_id) ?? 0, anchor: Math.min(length, Math.max(0, anchor)), head });
     }
     return shown;
   }
@@ -349,7 +368,9 @@ export class LiveSession {
   // activateAtCaret offers the suggestion under the caret, or none when the caret left them.
   private activateAtCaret(head: number, offset: number, length: number) {
     const under = this.shownSuggestions(offset, length).find((shown) => shown.from <= head && head <= shown.to);
-    const next = under?.suggestion.id ?? null;
+    let next = under?.suggestion.id ?? null;
+    if (next !== this.dismissed) this.dismissed = null;
+    else next = null;
     if (next === this.active) return;
     this.active = next;
     this.notifyPeople();
@@ -358,6 +379,7 @@ export class LiveSession {
   // activate offers Keep and Drop for one suggestion, as a click on it does; null closes the offer.
   activate(id: string | null) {
     if (id !== null && !this.suggestions.has(id)) return;
+    this.dismissed = null;
     if (id === this.active) return;
     this.active = id;
     this.decisionError = '';
@@ -376,47 +398,50 @@ export class LiveSession {
     this.activate(id);
   }
 
+  // dismiss closes the offer, as Escape does, and gives the text focus back without offering the suggestion again.
+  dismiss() {
+    const id = this.active;
+    this.activate(null);
+    this.dismissed = id;
+    this.focusEditor();
+  }
+
   // focusEditor gives the editor focus back, as after a decision or Escape.
   focusEditor() {
     this.binding?.view.focus();
   }
 
-  // popoverAt is where a suggestion's popover goes, relative to container's box.
-  popoverAt(id: string, container: HTMLElement): { top: number; left: number } | null {
+  // popoverAt is where a suggestion's text is drawn, relative to container's box, for its popover.
+  popoverAt(id: string, container: HTMLElement): SuggestionSpot | null {
     const binding = this.binding;
-    if (!binding) return null;
-    const shown = this.shownSuggestions(binding.offset, binding.view.state.doc.length).find((entry) => entry.suggestion.id === id);
-    return shown ? coordsBelow(binding.view, shown.to, container) : null;
+    return binding ? suggestionSpot(binding.view, id, container) : null;
+  }
+
+  // revealActive scrolls the offered suggestion into view with margin pixels clear below it, for a phone's bottom sheet.
+  revealActive(margin: number) {
+    const binding = this.binding;
+    if (!binding || !this.active) return;
+    const shown = this.shownSuggestions(binding.offset, binding.view.state.doc.length).find((entry) => entry.suggestion.id === this.active);
+    if (shown) binding.view.dispatch({ effects: EditorView.scrollIntoView(shown.to, { y: 'nearest', yMargin: margin }) });
   }
 
   // decide keeps or drops one suggestion, or the listed ones with keep-all and drop-all. The change a keep makes comes
-  // back as an ordinary step from the server, so nothing is applied here. A retry after a network error reuses the
-  // Idempotency-Key, so the server answers it once.
+  // back as an ordinary step from the server, so nothing is applied here. A batch skips outdated suggestions, so after
+  // drop-all the outdated ones it returned are dropped one at a time.
   async decide(decision: Decision, ids: string | string[]): Promise<boolean> {
     if (this.busy || this.closed) return false;
-    const batch = Array.isArray(ids);
-    const path = batch ? `${this.path}/suggestions/${decision}-all` : `${this.path}/suggestions/${encodeURIComponent(ids)}/${decision}`;
-    const body = batch ? { epoch: this.epoch, ids } : { epoch: this.epoch };
-    const key = newStepID();
     this.busy = true;
     this.decisionError = '';
     this.notifyPeople();
-    let ok = false;
-    for (let attempt = 0; !this.closed; attempt++) {
-      try {
-        const answer = await postDecision(path, this.csrf(), body, key);
-        for (const suggestion of answer.suggestions ?? []) this.settle(suggestion, answer.rev);
-        ok = true;
-        break;
-      } catch (caught) {
-        const error = caught instanceof LiveError ? caught : new LiveError(0, 'network', 'Factory could not reach the server.');
-        if (error.code === 'network' && attempt < 2) {
-          await new Promise((resolve) => window.setTimeout(resolve, retryDelay(attempt)));
-          continue;
+    const answer = await this.sendDecision(decision, ids);
+    let ok = answer !== null;
+    if (answer && decision === 'drop' && Array.isArray(ids)) {
+      for (const suggestion of answer.suggestions ?? []) {
+        if (suggestion.status !== 'outdated') continue;
+        if (!(await this.sendDecision('drop', suggestion.id))) {
+          ok = false;
+          break;
         }
-        if (error.code === 'epoch_changed' || error.code === 'not_found' && !batch && !this.suggestions.has(ids as string)) void this.resync();
-        this.decisionError = decisionMessage(error);
-        break;
       }
     }
     this.busy = false;
@@ -424,6 +449,33 @@ export class LiveSession {
     this.notifyPeople();
     this.refreshMarks();
     return ok;
+  }
+
+  // sendDecision posts one decision and settles the suggestions it answers with, or answers null and sets the error. A
+  // retry after a network error reuses the Idempotency-Key, so the server answers it once.
+  private async sendDecision(decision: Decision, ids: string | string[]): Promise<SuggestionDecisionResponse | null> {
+    const batch = Array.isArray(ids);
+    const path = batch ? `${this.path}/suggestions/${decision}-all` : `${this.path}/suggestions/${encodeURIComponent(ids)}/${decision}`;
+    const body = batch ? { epoch: this.epoch, ids } : { epoch: this.epoch };
+    const key = newStepID();
+    for (let attempt = 0; !this.closed; attempt++) {
+      try {
+        const answer = await postDecision(path, this.csrf(), body, key);
+        for (const suggestion of answer.suggestions ?? []) this.settle(suggestion, answer.rev);
+        return answer;
+      } catch (caught) {
+        const error = caught instanceof LiveError ? caught : new LiveError(0, 'network', 'Factory could not reach the server.');
+        if (error.code === 'network' && attempt < 2) {
+          await new Promise((resolve) => window.setTimeout(resolve, retryDelay(attempt)));
+          continue;
+        }
+        // An unknown suggestion or client, or a new epoch, means this tab's view of the page is out of date.
+        if (error.code === 'epoch_changed' || error.code === 'not_found') void this.resync();
+        this.decisionError = decisionMessage(error);
+        return null;
+      }
+    }
+    return null;
   }
 
   // placeSuggestion takes a suggestion whose positions are at rev and moves it to the synced revision, outdating it
@@ -482,8 +534,15 @@ export class LiveSession {
   // join adds or updates another tab on the page; its cursor is moved to the synced revision.
   private join(participant: Participant) {
     if (participant.client_id === this.clientID) return;
-    this.participants.set(participant.client_id, { ...participant, cursor: this.placeCursor(participant.cursor) });
+    const cursor = this.placeCursor(participant.cursor);
+    this.moveSeen(participant.client_id, this.participants.get(participant.client_id)?.cursor ?? null, cursor);
+    this.participants.set(participant.client_id, { ...participant, cursor });
     this.joined?.add(participant.client_id);
+  }
+
+  // moveSeen counts a cursor move from before to after, so the caret shows its name again.
+  private moveSeen(clientID: string, before: Cursor | null, after: Cursor | null) {
+    if (after && (!before || before.anchor !== after.anchor || before.head !== after.head)) this.moves.set(clientID, (this.moves.get(clientID) ?? 0) + 1);
   }
 
   private placeCursor(cursor: Cursor | null): Cursor | null {
@@ -505,7 +564,10 @@ export class LiveSession {
     const joined = this.joined;
     this.joined = null;
     if (!joined) return;
-    for (const id of [...this.participants.keys()]) if (!joined.has(id)) this.participants.delete(id);
+    for (const id of [...this.participants.keys()]) if (!joined.has(id)) {
+      this.participants.delete(id);
+      this.moves.delete(id);
+    }
     this.notifyPeople();
     this.refreshMarks();
   }
@@ -888,11 +950,14 @@ export class LiveSession {
         break;
       case 'participant.leave':
         this.participants.delete(event.data.client_id);
+        this.moves.delete(event.data.client_id);
         break;
       case 'presence': {
         const participant = this.participants.get(event.data.client_id);
         if (!participant) return;
-        participant.cursor = this.placeCursor(event.data.cursor);
+        const cursor = this.placeCursor(event.data.cursor);
+        this.moveSeen(participant.client_id, participant.cursor, cursor);
+        participant.cursor = cursor;
         break;
       }
       case 'suggestion.create':
@@ -964,6 +1029,9 @@ export class LiveSession {
     this.load(snapshot);
     this.resyncing = false;
     this.toEditor(toEditor);
+    // The new client has told no one where its cursor is, so the cursor is announced again once the stream opens.
+    this.sentCursor = 'null';
+    if (this.binding) this.moveCursor(this.binding.view, this.binding.offset);
     this.notify();
     this.notifyPeople();
     this.connect();
@@ -1033,7 +1101,10 @@ export class LiveSession {
       people: [...this.participants.values()].map((p) => ({ clientID: p.client_id, user: p.user, colorClass: whoClass(p.color, p.user.id) })),
       agents: [...this.delegations.values()].filter((d) => d.status === 'queued' || d.status === 'working')
         .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working') })),
-      suggestions: shown.map((s) => ({ id: s.id, author: s.author, outdated: s.status === 'outdated' || (!!local && touchesInside(local, s.from, s.to)), label: suggestionLabel(s) })),
+      suggestions: shown.map((s) => {
+        const outdated = s.status === 'outdated' || (!!local && touchesInside(local, s.from, s.to));
+        return { id: s.id, author: s.author, outdated, label: suggestionLabel(s, outdated) };
+      }),
       active: this.active,
       activeAt: this.active && this.suggestions.has(this.active) ? (local ? local.mapPos(this.suggestions.get(this.active)!.from, 1) : this.suggestions.get(this.active)!.from) : -1,
       busy: this.busy,
@@ -1044,9 +1115,7 @@ export class LiveSession {
   // notifyPeople tells the page's people, agents and suggestions views when what they show changed.
   private notifyPeople() {
     const next = this.computePeople();
-    const key = JSON.stringify(next);
-    if (key === this.peopleKey) return;
-    this.peopleKey = key;
+    if (samePeople(next, this.people)) return;
     this.people = next;
     for (const listener of this.peopleListeners) listener();
   }

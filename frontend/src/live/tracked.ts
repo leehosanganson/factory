@@ -48,13 +48,16 @@ export function describeSuggestion(suggestion: Pick<Suggestion, 'insert' | 'dele
   return `delete ${quoted(suggestion.deleted)}`;
 }
 
-// whoLabel names a suggestion's author, marked as an agent when it is one.
+// whoLabel names a suggestion's author, marked as an agent when it is one and its name does not say so already.
 export function whoLabel(user: User): string {
-  return user.kind === 'agent' ? `${user.name} (agent)` : user.name;
+  return user.kind === 'agent' && !/\bagent\b/i.test(user.name) ? `${user.name} (agent)` : user.name;
 }
 
-export function suggestionLabel(suggestion: Suggestion): string {
-  return `Suggested by ${whoLabel(suggestion.author)}: ${describeSuggestion(suggestion)}`;
+// outdatedWords explain an outdated suggestion, which can only be dropped.
+export const outdatedWords = 'The text changed after this was suggested';
+
+export function suggestionLabel(suggestion: Suggestion, outdated = false): string {
+  return `Suggested by ${whoLabel(suggestion.author)}: ${describeSuggestion(suggestion)}${outdated ? `. Outdated: ${outdatedWords.toLowerCase()}` : ''}`;
 }
 
 // initial is the first letter of a name, for a face.
@@ -66,11 +69,13 @@ export function initial(name: string): string {
 export type ShownSuggestion = { suggestion: Suggestion; from: number; to: number; outdated: boolean; active: boolean };
 
 // ShownCursor is another participant's cursor in the editor's text.
-export type ShownCursor = { clientID: string; name: string; colorClass: string; anchor: number; head: number };
+// moves counts the cursor's moves, so its name shows again for a moment after each one.
+export type ShownCursor = { name: string; colorClass: string; moves: number; anchor: number; head: number };
 
 type Activate = (id: string) => void;
 
-// SuggestionChip marks where a suggestion starts with its author's face; an agent's face is square.
+// SuggestionChip marks where a suggestion starts with its author's initial, named for screen readers and in a tooltip;
+// an agent's face is square. An outdated suggestion's chip adds an Outdated tag.
 class SuggestionChip extends WidgetType {
   constructor(readonly id: string, readonly author: User, readonly outdated: boolean, readonly active: boolean, readonly activate: Activate) {
     super();
@@ -79,18 +84,32 @@ class SuggestionChip extends WidgetType {
     return other.id === this.id && other.author.name === this.author.name && other.outdated === this.outdated && other.active === this.active;
   }
   toDOM() {
+    const wrap = document.createElement('span');
+    wrap.className = 'live-suggest-mark';
+    wrap.dataset.suggestion = this.id;
     const chip = document.createElement('span');
     chip.className = `live-suggest-chip${this.outdated ? ' is-outdated' : ''}${this.active ? ' is-active' : ''}`;
     chip.dataset.kind = this.author.kind;
-    chip.dataset.suggestion = this.id;
-    chip.title = whoLabel(this.author);
-    chip.setAttribute('aria-hidden', 'true');
+    chip.setAttribute('role', 'img');
+    chip.setAttribute('aria-label', `Suggested by ${whoLabel(this.author)}`);
+    chip.title = `Suggested by ${whoLabel(this.author)}`;
     chip.textContent = initial(this.author.name);
-    chip.addEventListener('mousedown', (event) => {
+    wrap.append(chip);
+    if (this.outdated) {
+      const tag = document.createElement('span');
+      tag.className = 'live-suggest-tag';
+      tag.title = outdatedWords;
+      const why = document.createElement('span');
+      why.className = 'sr-only';
+      why.textContent = `: ${outdatedWords.toLowerCase()}`;
+      tag.append('Outdated', why);
+      wrap.append(tag);
+    }
+    wrap.addEventListener('mousedown', (event) => {
       event.preventDefault();
       this.activate(this.id);
     });
-    return chip;
+    return wrap;
   }
   ignoreEvent() {
     return true;
@@ -98,7 +117,7 @@ class SuggestionChip extends WidgetType {
 }
 
 // SuggestionInsert shows a suggestion's new text after the text it replaces, underlined. The page itself never holds
-// it; screen readers hear who suggested it first.
+// it; the chip before it names who suggested it.
 class SuggestionInsert extends WidgetType {
   constructor(readonly suggestion: Suggestion, readonly outdated: boolean, readonly active: boolean, readonly activate: Activate) {
     super();
@@ -110,10 +129,7 @@ class SuggestionInsert extends WidgetType {
     const inserted = document.createElement('ins');
     inserted.className = `live-suggest-insert${this.outdated ? ' is-outdated' : ''}${this.active ? ' is-active' : ''}`;
     inserted.dataset.suggestion = this.suggestion.id;
-    const said = document.createElement('span');
-    said.className = 'sr-only';
-    said.textContent = `Suggested by ${whoLabel(this.suggestion.author)}: `;
-    inserted.append(said, this.suggestion.insert);
+    inserted.textContent = this.suggestion.insert;
     inserted.addEventListener('mousedown', (event) => {
       event.preventDefault();
       this.activate(this.suggestion.id);
@@ -125,22 +141,25 @@ class SuggestionInsert extends WidgetType {
   }
 }
 
-// RemoteCaret is another participant's cursor: a thin caret with their name above it.
+// RemoteCaret is another participant's cursor: a thin caret with a small flag. Their name shows above it for a moment
+// after each move (a new widget restarts its fade), and while the pointer is on the flag.
 class RemoteCaret extends WidgetType {
-  constructor(readonly name: string, readonly colorClass: string) {
+  constructor(readonly name: string, readonly colorClass: string, readonly moves: number) {
     super();
   }
   eq(other: RemoteCaret) {
-    return other.name === this.name && other.colorClass === this.colorClass;
+    return other.name === this.name && other.colorClass === this.colorClass && other.moves === this.moves;
   }
   toDOM() {
     const caret = document.createElement('span');
     caret.className = `live-caret ${this.colorClass}`;
     caret.setAttribute('aria-hidden', 'true');
+    const flag = document.createElement('span');
+    flag.className = 'live-caret-flag';
     const name = document.createElement('span');
     name.className = 'live-caret-name';
     name.textContent = this.name;
-    caret.append(name);
+    caret.append(flag, name);
     return caret;
   }
   ignoreEvent() {
@@ -161,7 +180,7 @@ export function trackedDecorations(suggestions: ShownSuggestion[], cursors: Show
     const from = Math.min(cursor.anchor, cursor.head);
     const to = Math.max(cursor.anchor, cursor.head);
     if (to > from) ranges.push(Decoration.mark({ class: `live-remote-selection ${cursor.colorClass}` }).range(from, to));
-    ranges.push(Decoration.widget({ widget: new RemoteCaret(cursor.name, cursor.colorClass), side: 2 }).range(cursor.head));
+    ranges.push(Decoration.widget({ widget: new RemoteCaret(cursor.name, cursor.colorClass, cursor.moves), side: 2 }).range(cursor.head));
   }
   return ranges;
 }
@@ -183,10 +202,14 @@ export function fitCaretNames(view: EditorView) {
   });
 }
 
-// coordsBelow is where a popover for the text at pos goes, relative to the box of container.
-export function coordsBelow(view: EditorView, pos: number, container: HTMLElement): { top: number; left: number } | null {
-  const at = view.coordsAtPos(Math.min(pos, view.state.doc.length));
-  if (!at) return null;
+// SuggestionSpot is where a suggestion's text is, relative to a container's box: the top of its first line, the bottom
+// of its last line, and its left edge.
+export type SuggestionSpot = { top: number; bottom: number; left: number };
+
+export function suggestionSpot(view: EditorView, id: string, container: HTMLElement): SuggestionSpot | null {
+  const rects = Array.from(view.contentDOM.querySelectorAll(`[data-suggestion="${CSS.escape(id)}"]`), (node) => Array.from(node.getClientRects())).flat()
+    .filter((rect) => rect.width > 0 || rect.height > 0);
+  if (!rects.length) return null;
   const box = container.getBoundingClientRect();
-  return { top: at.bottom - box.top + 6, left: at.left - box.left };
+  return { top: Math.min(...rects.map((rect) => rect.top)) - box.top, bottom: Math.max(...rects.map((rect) => rect.bottom)) - box.top, left: rects[0].left - box.left };
 }
