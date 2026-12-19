@@ -68,22 +68,38 @@ func countGoalProgress(snapshots []restjobs.ThreadSnapshot) goalProgress {
 // goalRequestRow is one request in a Goal. A viewer who did not submit it sees
 // the teammate status and the public title, never the submitter.
 type goalRequestRow struct {
-	ID        string                `json:"id"`
-	Title     string                `json:"title"`
-	Status    restjobs.ThreadStatus `json:"status"`
-	Mine      bool                  `json:"mine"`
-	CreatedAt time.Time             `json:"created_at"`
-	UpdatedAt time.Time             `json:"updated_at"`
+	ID     string                `json:"id"`
+	Title  string                `json:"title"`
+	Status restjobs.ThreadStatus `json:"status"`
+	// Outcome, CompletedAt, Stopping and Queued are the board card's status
+	// fields, so a Goal names a request's state in the same words. Stopping and
+	// Queued are the submitter's only, as on the board.
+	Outcome     string     `json:"outcome,omitempty"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	Stopping    bool       `json:"stopping,omitempty"`
+	Queued      bool       `json:"queued,omitempty"`
+	Mine        bool       `json:"mine"`
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
 }
 
 func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Principal) goalRequestRow {
 	mine := snapshot.Thread.Submitter == caller.ID
 	row := goalRequestRow{
 		ID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, mine), Status: teammateStatus(snapshot.Thread.Status), Mine: mine,
-		CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+		CompletedAt: snapshot.Thread.CompletedAt, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+	}
+	if len(snapshot.Jobs) > 0 {
+		switch snapshot.Jobs[len(snapshot.Jobs)-1].Status {
+		case restjobs.StatusFailed:
+			row.Outcome = "failed"
+		case restjobs.StatusCanceled:
+			row.Outcome = "stopped"
+		}
 	}
 	if mine {
 		row.Status = snapshot.Thread.Status
+		row.Stopping, row.Queued = restjobs.ThreadStopping(snapshot.Jobs), restjobs.ThreadQueued(snapshot.Jobs)
 	}
 	return row
 }

@@ -19,7 +19,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   });
   const shown = await page.evaluate((value) => new Date(value).toLocaleString(), occurrence);
   const run = schedule.getByRole('listitem').filter({ hasText: shown });
-  await expect(run.getByText('Finished', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(run.getByText('Done', { exact: true })).toBeVisible({ timeout: 20_000 });
 
   const runsResponse = await page.request.get(`${fixture.url}/ui/api/v1/schedules/${scheduleID}/runs?limit=5`);
   expect(runsResponse.ok()).toBe(true);
@@ -42,7 +42,7 @@ test('operator opens the recorded outcome from a scheduled run', async ({ page }
   });
 
   await expect(detail.getByRole('heading', { level: 2 })).toBeVisible();
-  await expect(detail.getByText('Finished', { exact: true })).toBeVisible();
+  await expect(detail.getByText('Done', { exact: true })).toBeVisible();
   await expect(detail.getByText('Project check 1: passed', { exact: true })).toBeVisible();
 });
 

@@ -104,11 +104,11 @@ test('stopping a queued request asks first, then cancels it at once', async ({ p
   await expect(page.getByRole('region', { name: 'Done', exact: true }).getByText('Stopped')).toBeVisible();
 });
 
-test('a running request shows Stopping while the Worker applies the stop', async ({ page }) => {
+test('a running request reads Stopped while the Worker applies the stop', async ({ page }) => {
   const mock = newMock('running', { stopping: true });
   await openRequest(page, mock);
   await expect(page.getByText('Stopping… this can take a few seconds. The request will show as Stopped.')).toBeVisible();
-  await expect(page.locator('.thread-result p.status.stopping')).toContainText('Stopping');
+  await expect(page.locator('.thread-result p.status')).toHaveText('Stopped');
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   await shot(page, 'stopping-running');
 });

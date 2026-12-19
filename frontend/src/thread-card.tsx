@@ -3,6 +3,7 @@ import { useChangeRequest } from './change-request';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { Icon, IconButton, IconLink } from './icons';
 import { DueLine } from './thread-due-date';
+import { requestStatus, StatusChip } from './status';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 export type Thread = { id: string; title?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; agent?: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
@@ -12,46 +13,24 @@ export function threadLabel(thread: Pick<Thread, 'title' | 'created_at'>) {
   return thread.title || `Request from ${new Date(thread.created_at).toLocaleString()}`;
 }
 
-const statusNames: Record<string, string> = { in_progress: 'Working', need_attention: 'Needs your attention', needs_answer: 'Needs your answer', done: 'Ready to review', queued: 'Waiting to start', running: 'Running', succeeded: 'Done', failed: 'Failed', canceled: 'Canceled' };
-// statusWords turns a server status code into words; unknown codes stay as sent.
-export const statusWords = (status: string) => statusNames[status] ?? status;
 const passedCheck = 'passed';
-const checkLabels: Record<string, string> = { not_checked: 'not checked', check_failed: 'a check failed' };
-export function threadWords(thread: Pick<Thread, 'status' | 'stopping' | 'queued' | 'check' | 'check_count' | 'completed_at'>) {
-  if (thread.stopping) return 'Stopping';
-  if (thread.queued && thread.status === 'in_progress') return 'Waiting to start';
-  if (thread.status !== 'done') return statusWords(thread.status);
-  const state = thread.completed_at ? 'Finished' : statusWords(thread.status);
-  const count = thread.check_count;
-  if (thread.check === passedCheck) {
-    const passed = !count ? 'checks passed' : count === 1 ? '1 check passed' : `all ${count} checks passed`;
-    return `${state}, ${passed}`;
-  }
-  const warning = thread.check && checkLabels[thread.check];
-  return warning ? `${state}, ${warning}` : state;
-}
 const checkWarned = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && !!thread.check && thread.check !== passedCheck;
-const checkPassed = (thread: Pick<Thread, 'status' | 'check'>) => thread.status === 'done' && thread.check === passedCheck;
+// checkMark is a finished request's check result as one small icon with its words as the accessible name. It is not a status.
+function checkMark(thread: Pick<Thread, 'status' | 'check' | 'check_count'>) {
+  if (thread.status !== 'done' || !thread.check) return null;
+  if (thread.check === passedCheck) {
+    const count = thread.check_count;
+    return { icon: 'checkCircle', tone: 'passed', words: !count ? 'Checks passed' : count === 1 ? '1 check passed' : `All ${count} checks passed` } as const;
+  }
+  if (thread.check === 'check_failed') return { icon: 'failed', tone: 'failed', words: 'A check failed' } as const;
+  if (thread.check === 'not_checked') return { icon: 'clock', tone: 'unchecked', words: 'Not checked' } as const;
+  return null;
+}
 // canAskCheck matches the request page's check button: the owner's own open request whose finished work was not checked or did not pass.
 const canAskCheck = (thread: Thread) => checkWarned(thread) && thread.mine !== false && !thread.completed_at;
 
 export type CardAction = 'answer' | 'followup' | 'stop' | 'owner' | 'due';
 export type SelectCard = (id: string, action?: CardAction) => void;
-
-function cardStatus(thread: Thread) {
-  if (thread.outcome === 'failed') return ['failed', 'Failed'] as const;
-  if (thread.outcome === 'stopped') return ['stop', 'Stopped'] as const;
-  if (thread.stopping) return ['stop', 'Stopping'] as const;
-  if (thread.queued) return ['clock', 'Queued'] as const;
-  if (thread.status === 'needs_answer') return ['question', 'Answer'] as const;
-  if (thread.status === 'need_attention') return ['question', 'Needs you'] as const;
-  if (thread.status === 'in_progress') return ['progress', 'Working'] as const;
-  if (checkPassed(thread)) return ['checkCircle', thread.check_count ? thread.check_count + ' passed' : 'Passed'] as const;
-  if (thread.check === 'check_failed') return ['failed', 'Check failed'] as const;
-  if (thread.check === 'not_checked') return ['clock', 'Unchecked'] as const;
-  if (thread.completed_at) return ['checkCircle', 'Done'] as const;
-  return ['eye', thread.status === 'done' ? 'Review' : statusWords(thread.status)] as const;
-}
 
 // A failed request needs its owner until they close it; a teammate cannot act on it, so it sits in Done for them.
 export function threadLane(thread: Pick<Thread, 'status' | 'outcome' | 'completed_at' | 'mine'>) {
@@ -98,8 +77,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const updated = new Date(thread.updated_at);
   const lane = threadLane(thread);
   const live = lane === 'work' && !thread.queued && !thread.stopping;
-  const [icon, status] = cardStatus(thread);
-  const badge = icon === 'failed' ? 'is-failed' : checkWarned(thread) ? 'ticket-badge-check' : checkPassed(thread) ? 'ticket-badge-passed' : '';
+  const check = checkMark(thread);
   const open = !teammate && !thread.completed_at && !thread.stopping;
   const answer = thread.status === 'needs_answer';
   const pr = !teammate && thread.pull_request;
@@ -161,7 +139,8 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     </div>}
     <div className="ticket-label">
       <span className="ticket-progress" data-live={live}>
-        <span className={'ticket-state ' + badge} title={!teammate && thread.failure_reason || threadWords(thread)}><Icon name={icon}/>{status}</span>
+        <StatusChip status={requestStatus(thread)} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>
+        {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
         {agentLabel && (lane === 'work' || lane === 'finished' || answer) && <AgentChip name={agentLabel}/>}
         {owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}

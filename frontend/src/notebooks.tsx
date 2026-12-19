@@ -2,6 +2,7 @@ import { Icon, IconButton, IconLink } from './icons';
 import { Component, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { AgentChip } from './thread-card';
+import { jobStatus, statusEntry, StatusChip } from './status';
 import { Markdown } from './markdown';
 import { AgentField, type AgentChoice } from './agent-field';
 import { DraftSetup, setupBlockedReason } from './draft-setup';
@@ -53,13 +54,8 @@ function handHelp(highlight: boolean, files: boolean, service = 'the AI service'
   const request = highlight ? 'The highlighted words, your request' : 'Your request';
   return `${request}${files ? ', the notebook text and the chosen files' : ' and the notebook text'} are sent to ${service}.`;
 }
-const jobWords: Record<string, string> = {
-  queued: 'Waiting for an agent to pick it up.',
-  running: 'The agent is working on it.',
-  succeeded: 'Finished. Review the changes before you keep them.',
-  failed: 'Stopped with a problem. Open Requests to see why.',
-  canceled: 'Canceled.',
-};
+// notebookJobStatus names a notebook hand-off's state: its finished changes always wait for the person to review them.
+const notebookJobStatus = (job: { status: string }) => (job.status === 'succeeded' ? statusEntry('review') : jobStatus(job));
 
 class NotebookError extends Error {
   code: string;
@@ -570,7 +566,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
             {working.map((item) => {
               const title = notebooks?.find((notebook) => notebook.name === item.notebook)?.title || item.notebook;
               // A queued hand-off has no helper yet; Factory does not record a wait beyond that, so the reason says only that.
-              const label = item.changes_waiting ? 'Ready to review' : item.status === 'queued' ? 'Queued' : 'Working';
+              const status = item.changes_waiting ? statusEntry('review') : jobStatus(item);
               const href = item.changes_waiting ? notebookResultHref(item.notebook, item.job_id) : notebookHref(item.notebook);
               return (
                 <li key={item.job_id}>
@@ -578,7 +574,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
                     <a href={href}>{item.request || title}</a>
                     {item.request && <span className="working-notebook">{title}</span>}
                   </div>
-                  <span className={`status ${item.changes_waiting ? 'ready' : item.status}`}><Icon name={item.changes_waiting ? 'checkCircle' : item.status === 'queued' ? 'history' : 'refresh'} />{label}</span>
+                  <StatusChip status={status} className="status"/>
                 </li>
               );
             })}
@@ -1294,9 +1290,9 @@ function HandStatus({ job, setJob, quote, csrf, name, threadID }: { job: JobStat
   return (
     <section className="hand-status" aria-labelledby="hand-status-title">
       <h2 className="sr-only" id="hand-status-title" ref={heading} tabIndex={-1}>Sent to the agent</h2>
-      <a href="#threads-title" className="hand-status-link" aria-live="polite" title={jobWords[job.status]}>
-        <span className="sr-only">{jobWords[job.status]}{quote !== null && !sentMore && ' “' + quote + '”'}</span>
-        {settled ? (job.status === 'succeeded' ? 'Finished' : job.status === 'failed' ? 'Failed' : 'Canceled') : job.status === 'queued' ? 'Queued' : 'Working'}
+      <a href="#threads-title" className="hand-status-link" aria-live="polite">
+        <StatusChip status={notebookJobStatus(job)}/>
+        {quote !== null && !sentMore && <span className="sr-only">{' “' + quote + '”'}</span>}
       </a>
       {settled && <details>
         <summary><Icon name="reply" />Send more instructions</summary>
@@ -2385,7 +2381,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
       {combining && combineJob && (
         <section className="review-combining" role="status" tabIndex={-1} data-outcome aria-labelledby={`${headingID}-combining`}>
           <p id={`${headingID}-combining`}><strong>{combineStarting}</strong></p>
-          <p>{jobWords[combineJob.status] ?? 'Factory is working on it.'}</p>
+          <StatusChip as="p" status={notebookJobStatus(combineJob)}/>
           <p>{combiningLeaveWords}</p>
           {combineJob.status === 'succeeded'
             ? <p><a href={notebookResultHref(name, combineJob.id)}>Review the combined changes</a></p>

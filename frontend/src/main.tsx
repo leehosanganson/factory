@@ -6,10 +6,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
-import { statusWords, threadLabel, type CardAction, type Thread } from './thread-card';
+import { threadLabel, type CardAction, type Thread } from './thread-card';
+import { jobStatus, requestStatus, StatusChip } from './status';
 import { usePeople, type OwnerFields } from './thread-owner';
 import type { DueFields } from './thread-due-date';
-import { focusCardAction, RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, workStatus, type Session, type Job } from './request-review';
+import { focusCardAction, RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, type Session, type Job } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
 import { HarnessSettings } from './harness-settings';
 import { GitHubSettings, useIntakeStore } from './github-settings';
@@ -1172,7 +1173,7 @@ function App() {
                   <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
                     {notificationLabel(item)}
                   </button>
-                  <span className={`status ${item.status}`}>{statusWords(item.status)}</span>
+                  <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>
                   <span className="job-meta">Completed {date(item.created_at)}</span>
                 </article>
               ))
@@ -1721,7 +1722,7 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
           {runs.map((run) => (
             <li key={run.job_id}>
               <span className="schedule-run-time">{new Date(run.occurrence_at).toLocaleString()}</span>
-              <span className={`status ${run.status}`}>{workStatus(run.status)}</span>
+              <StatusChip status={jobStatus(run)} className="status"/>
               <a
                 className="schedule-run-link"
                 href={`#job-${encodeURIComponent(run.job_id)}`}
@@ -1769,7 +1770,7 @@ function JobDetail({ job, history, csrf, onRefresh, onError }: { job: Job; histo
         </p>
       </details>
       <div className="detail-grid">
-        {field('Status', workStatus(job.status))}
+        {field('Status', jobStatus(job).word)}
         {field('Recovery', recoveryLabel)}
         {field('Submitted by', job.submitted_by)}
         {field('Created', date(job.created_at))}
@@ -1875,7 +1876,7 @@ function RecentRequests({ jobs, onOpen, onNewRequest }: { onNewRequest: () => vo
             >
               {jobLabel(job)}
             </a>
-            <span className={`status ${job.status}`}>{workStatus(job.status)}</span>
+            <StatusChip status={jobStatus(job)} className="status"/>
             <span className="job-meta">
               {date(job.created_at)} · Updated {date(job.updated_at)}
             </span>

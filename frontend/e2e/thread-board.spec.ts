@@ -120,7 +120,7 @@ test('an occupied In progress lane only shows the drop zone while dragging a dra
   await page.goto(url);
   await signIn(page, submitterToken);
   await addDraft(page, 'Another task');
-  const card = lane(page, 'In progress').locator('.ticket');
+  const card = lane(page, 'Working').locator('.ticket');
   const zone = lane(page, 'In progress drop zone');
   await expect(card).toBeVisible();
   await expect(zone).toBeHidden();
@@ -168,7 +168,7 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
     await expect(anotherTab.locator('.drafts-tray')).toHaveCount(0);
     await anotherTab.close();
     await ticket.dragTo(lane(page, 'Ready to review'));
-    await ticket.dragTo(page.getByRole('heading', { name: 'In progress', exact: true }));
+    await ticket.dragTo(page.getByRole('heading', { name: 'Working', exact: true }));
     await expect(ticket).toBeVisible();
     expect(writes).toHaveLength(0);
     // Start on the card's drag grip, not an interactive control or icon in the card.
@@ -380,7 +380,7 @@ test('refresh preserves focus on a ticket that moves lanes without scrolling or 
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  const workTicket = lane(page, 'In progress').locator(`[data-thread-id="moving-ticket"]`);
+  const workTicket = lane(page, 'Working').locator(`[data-thread-id="moving-ticket"]`);
   const finishedTicket = lane(page, 'Ready to review').locator(`[data-thread-id="moving-ticket"]`);
   await workTicket.focus();
   await expect(workTicket).toBeFocused();
@@ -470,7 +470,7 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   const search = page.getByRole('searchbox', { name: 'Search requests' });
   await search.fill('SHARED');
   await expect(page.locator('[data-thread-id]')).toHaveCount(2);
-  await expect(lane(page, 'In progress').locator('[data-thread-id="shared-work"]')).toHaveCount(1);
+  await expect(lane(page, 'Working').locator('[data-thread-id="shared-work"]')).toHaveCount(1);
   await expect(lane(page, 'Ready to review').locator('[data-thread-id="shared-done"]')).toHaveCount(1);
   await search.fill('missing');
   await expect(page.locator('[data-thread-id]')).toHaveCount(0);
@@ -488,8 +488,8 @@ for (const projects of [['alpha', 'beta'], ['alpha', 'alpha']]) {
       { id: `project-${index}`, title: `Task ${index}`, mine: true, project, status: 'in_progress', created_at: now, updated_at: now })) } }));
     await page.goto(url);
     await signIn(page, submitterToken);
-    const labels = lane(page, 'In progress').locator('.ticket-people');
-    await expect(lane(page, 'In progress').locator('[data-thread-id]')).toHaveCount(2);
+    const labels = lane(page, 'Working').locator('.ticket-people');
+    await expect(lane(page, 'Working').locator('[data-thread-id]')).toHaveCount(2);
     if (projects[0] === projects[1]) await expect(labels).toHaveCount(0);
     else await expect(labels).toHaveText(projects);
   });
@@ -505,7 +505,7 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
       { id: 'working', title: 'Working task', mine: true, agent: 'Pi', status: 'in_progress', created_at: now, updated_at: now }] } }));
     await page.goto(url);
     await signIn(page, submitterToken);
-    const face = lane(page, 'In progress').locator('[data-live="true"] .agent-face');
+    const face = lane(page, 'Working').locator('[data-live="true"] .agent-face');
     await expect(face).toBeVisible();
     const running = () => face.evaluate(el => el.getAnimations().filter(animation => animation.playState === 'running').length);
     if (reducedMotion === 'reduce') expect(await running()).toBe(0);
@@ -531,20 +531,21 @@ test('submitted cards follow recorded Thread status without treating Finished as
   } }));
   await page.goto(url);
   await signIn(page, submitterToken);
-  await expect(lane(page, 'In progress').locator(`[data-thread-id="active-ticket"]`)).toBeVisible();
+  await expect(lane(page, 'Working').locator(`[data-thread-id="active-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
-  await expect(lane(page, 'In progress').locator('.ticket-agent .ticket-face')).toHaveText('P');
-  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Answer', 'Needs you', 'Failed']);
+  await expect(lane(page, 'Working').locator('.ticket-agent .ticket-face')).toHaveText('P');
+  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs you', 'Needs you', 'Run failed']);
   await expect(lane(page, 'Done').locator('[data-thread-id="closed"]')).toBeVisible();
   const card = (id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
-  await expect(lane(page, 'Done').locator('article.ticket', { has: page.locator('[data-thread-id="closed-failed"]') })).toContainText('Failed');
+  await expect(lane(page, 'Done').locator('article.ticket', { has: page.locator('[data-thread-id="closed-failed"]') })).toContainText('Run failed');
   await expect(card('question').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
   await expect(card('finished-by-agent')).toBeVisible();
   await expect(card('finished-by-agent').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
   await expect(card('active-ticket').locator('.ticket-progress .ticket-agent')).toContainText('Pi');
   await expect(lane(page, 'Done').getByText('Stopped')).toBeVisible();
-  await expect(lane(page, 'Other')).toContainText('future_state');
+  // A status code this page does not know yet still gets one status from the table rather than the raw code.
+  await expect(lane(page, 'Other').locator('.status-chip')).toHaveText('Queued');
   await expect(lane(page, 'Your requests').locator('[draggable="true"]')).toHaveCount(0);
 });
 
@@ -685,13 +686,13 @@ test('a delayed Thread detail cannot undo a newer recorded status', async ({ pag
     await ticket.click();
     await request;
     await page.clock.runFor(5000);
-    await expect(page.locator('.request-context .status', { hasText: 'In progress' })).toBeVisible();
+    await expect(page.locator('.request-context .status', { hasText: 'Working' })).toBeVisible();
     const stale = page.waitForResponse(detailURL);
     release();
     await stale;
     await expect(page.locator('.request-context .status', { hasText: 'Ready to review' })).not.toBeVisible({ timeout: 1000 });
-    await expect(page.locator('.request-context .status', { hasText: 'In progress' })).toBeVisible();
-    await expect(lane(page, 'In progress').locator(`[data-thread-id="${id}"]`)).toBeVisible();
+    await expect(page.locator('.request-context .status', { hasText: 'Working' })).toBeVisible();
+    await expect(lane(page, 'Working').locator(`[data-thread-id="${id}"]`)).toBeVisible();
   } finally { release(); }
 });
 
@@ -831,7 +832,7 @@ test('opted-in owners get a notification and a tab count when a request finishes
   await page.clock.install();
   await page.goto(url);
   await signIn(page, submitterToken);
-  await expect(lane(page, 'In progress').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
+  await expect(lane(page, 'Working').locator('[data-thread-id="alert-ticket"]')).toBeVisible();
   await visitPage(page, 'Notifications');
   await page.getByRole('button', { name: 'Notify me when work finishes' }).click();
   await expect(page.getByText('You will get a notification when a request finishes or needs you, while Factory is open in a tab.')).toBeVisible();

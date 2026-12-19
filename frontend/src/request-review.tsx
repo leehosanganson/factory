@@ -2,8 +2,8 @@ import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode, type
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
 import { TrustLine, type RunDetails } from './trust-line';
-import { AgentChip, updatedAgo, threadLabel, threadLane, statusWords, type CardAction, type Thread } from './thread-card';
-import { submittedLanes } from './thread-board';
+import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
+import { jobStatus, requestStatus, StatusChip } from './status';
 import { ThreadOwnerControl, ownerLabel, type Person, type OwnerFields } from './thread-owner';
 import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
 import { ProjectChecksChoice, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
@@ -18,12 +18,8 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 
-// workStatus names one request's state in the words the board uses.
-export const workStatus = (status: string) => (status === 'succeeded' ? 'Finished' : statusWords(status));
 // A Job the server marks interrupted is still recorded as running, but a restart cut it off and Factory does not run it again by itself.
 const interruptedWords = 'Factory lost track of this while it was running, for example after a restart, so it did not finish.';
-const jobStatusWords = (job: Job) => (job.interrupted ? 'Did not finish' : job.status === 'canceled' ? 'Stopped' : workStatus(job.status));
-const jobStatusClass = (job: Job) => (job.interrupted ? 'failed' : job.status === 'succeeded' ? 'finished' : job.status);
 export type Session = {
   provider?: PublishingProvider;
   repositories?: string[];
@@ -139,7 +135,7 @@ function checkVerdict(job: Job): { text: string; tone: string } {
     if (job.verification?.checks?.some((check) => check.outcome === 'failed')) return { text: 'This work did not finish, and a check failed.', tone: 'stopped' };
     return { text: 'This work was not checked.', tone: 'stopped' };
   }
-  if (job.status !== 'succeeded') return { text: `Result: ${statusWords(job.status)}.`, tone: '' };
+  if (job.status !== 'succeeded') return { text: `Result: ${jobStatus(job).word}.`, tone: '' };
   // A notebook has no checks to pass or fail, so the code-check wording does not apply to it.
   if (isNotebookJob(job)) return { text: notebookReviewWords, tone: 'notebook' };
   const checks = job.verification?.checks ?? [];
@@ -638,7 +634,7 @@ function TeammateJobs({ jobs }: { jobs: Job[] }) {
       {jobs.map((job, index) => (
         <article className="thread-job teammate-job" data-status={job.status} key={job.id}>
           <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
-          <span className={`status ${jobStatusClass(job)}`}>{jobStatusWords(job)}</span>
+          <StatusChip status={jobStatus(job)} className="status"/>
           {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
           <span className="job-meta">
             Started {date(job.created_at)} · Updated {date(job.updated_at)}
@@ -734,19 +730,10 @@ export function RequestReview(props: ReviewProps) {
   // The submitter, the owner or an operator may change the open request's owner and due date.
   const threadMetaEditable = !threadReadOnly || session.role === 'operator' || thread.owner_mine === true;
   const latest = threadJobs.at(-1);
-  const lane = threadLane(thread);
   const failed = thread.outcome === 'failed' || latest?.status === 'failed';
   const stopped = thread.outcome === 'stopped' || latest?.status === 'canceled';
-  const laneInfo = submittedLanes.find((item) => item.id === lane);
-  const status = failed
-    ? statusWords('failed')
-    : stopped
-      ? 'Stopped'
-      : latest?.interrupted
-        ? 'Did not finish'
-        : latest?.stopping
-          ? 'Stopping'
-          : laneInfo?.title;
+  // The latest run can be newer than the listed request, so its failure or stop wins.
+  const status = requestStatus({ ...thread, outcome: failed ? 'failed' : stopped ? 'stopped' : thread.outcome, stopping: thread.stopping || latest?.stopping });
   const agent = !threadReadOnly && (latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent));
   const working = latest?.status === 'running' && !latest.stopping && !latest.interrupted;
   const answering = !threadReadOnly && !!latest?.awaiting_answer && !thread.completed_at && session.role === 'submitter';
@@ -791,7 +778,7 @@ export function RequestReview(props: ReviewProps) {
         {threadLabel(thread)}
       </h2>
       <div className="request-context">
-        <p className={`status ${failed ? 'failed' : stopped ? 'stopped' : latest?.stopping ? 'stopping' : lane}`}><Icon name={failed ? 'failed' : stopped || latest?.stopping ? 'stop' : laneInfo?.icon ?? 'clock'}/>{status}</p>
+        <StatusChip as="p" status={status} className="status"/>
         {threadRepository && (
           <span>
             {isNotebookRepository(threadRepository) || (!threadReadOnly && latest && isNotebookJob(latest))
@@ -1000,7 +987,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
       {earlier && (
         <>
           <strong>{index === 0 ? 'First request' : 'Follow-up request ' + index}</strong>
-          <span className={'status ' + jobStatusClass(job)}>{jobStatusWords(job)}</span>
+          <StatusChip status={jobStatus(job)} className="status"/>
           {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
           {progressLine(job) && <p className="muted">{progressLine(job)}</p>}
         </>

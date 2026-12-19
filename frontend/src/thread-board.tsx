@@ -10,6 +10,7 @@ import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date'
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton } from './icons';
 import { phoneLayout } from './app-shell';
+import { statuses } from './status';
 
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
@@ -31,12 +32,13 @@ function matchesOwnerFilter(thread: Thread, filter: string) {
 // A teammate never sees the owner's question, so skip those rows in the jump count.
 const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
 const attentionRank = (thread: Thread) => answerPending(thread) ? 0 : thread.outcome === 'failed' ? 2 : 1;
-export const submittedLanes = [
-  { id: 'attention', icon: 'question', title: 'Needs you' },
-  { id: 'work', icon: 'progress', title: 'In progress' },
-  { id: 'finished', icon: 'eye', title: 'Ready to review' },
-  { id: 'done', icon: 'checkCircle', title: 'Done' },
-  { id: 'unknown', icon: 'clock', title: 'Other' },
+// Each lane is titled with the status most of its cards show; Other holds codes this page does not know yet.
+const submittedLanes = [
+  { id: 'attention', ...statuses.needs_you },
+  { id: 'work', ...statuses.working },
+  { id: 'finished', ...statuses.review },
+  { id: 'done', ...statuses.done },
+  { id: 'unknown', icon: 'clock', word: 'Other', tone: 'muted' },
 ] as const;
 
 export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
@@ -246,15 +248,15 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
     observer.observe(button);
     return () => observer.disconnect();
   }, [firstAnswer, threads, query, ownerFilter, dueFilter, sortOrder]);
-  const statusLanes = submittedLanes.map(({ id, title, icon }) => {
+  const statusLanes = submittedLanes.map(({ id, word, icon, tone }) => {
     const rows = visible.filter(thread => threadLane(thread) === id).sort((a, b) => {
       const priority = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
       return priority || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0);
     });
     if (id === 'unknown' && !rows.length) return null;
     return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
-      <div className="lane-heading">
-        <Icon name={icon}/><h2 id={`lane-${id}`}>{title}</h2><span className="lane-count">{rows.length}</span>
+      <div className="lane-heading" data-tone={tone}>
+        <Icon name={icon}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{rows.length}</span>
       </div>
       {id === 'work' && draftsTray && (!rows.length || dragging) && <div role="region" aria-label="In progress drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {

@@ -145,7 +145,7 @@ test('a teammate reads the goal without edit controls and sees their own request
   await expect(page.getByRole('button', { name: 'Edit goal' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Delete goal' })).toHaveCount(0);
   await expect(page.getByText('Teammate request')).toBeVisible();
-  await expect(page.locator('.goal-requests .status').nth(2)).toHaveText('In progress');
+  await expect(page.locator('.goal-requests .status').nth(2)).toHaveText('Working');
   await shot(page, 'goal-teammate-desktop');
 });
 
@@ -281,7 +281,7 @@ test('a teammate goal page at 390px has no edit controls', async ({ page }) => {
   await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Launch the spring menu', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit goal' })).toHaveCount(0);
-  await expect(page.locator('.goal-requests .status').nth(2)).toHaveText('In progress');
+  await expect(page.locator('.goal-requests .status').nth(2)).toHaveText('Working');
   await shot(page, 'goal-teammate-phone', true);
 });
 

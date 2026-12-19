@@ -1,0 +1,51 @@
+import { Icon } from './icons';
+
+// statuses is the one vocabulary for a request's state: every screen that shows a request or job status uses these words, icons and tones.
+export const statuses = {
+  needs_you: { word: 'Needs you', icon: 'bubble', tone: 'warn' },
+  working: { word: 'Working', icon: 'progress', tone: 'accent' },
+  queued: { word: 'Queued', icon: 'clock', tone: 'muted' },
+  review: { word: 'Ready to review', icon: 'eye', tone: 'accent' },
+  done: { word: 'Done', icon: 'checkCircle', tone: 'ok' },
+  stopped: { word: 'Stopped', icon: 'stop', tone: 'neutral' },
+  failed: { word: 'Run failed', icon: 'failed', tone: 'bad' },
+} as const;
+
+export type StatusKey = keyof typeof statuses;
+export type Status = (typeof statuses)[StatusKey] & { key: StatusKey };
+
+// statusEntry is one row of the table with its key.
+export const statusEntry = (key: StatusKey): Status => ({ key, ...statuses[key] });
+
+// RequestFields are the request fields that decide its status. A goal row or a notification carries only some of them.
+export type RequestFields = { status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string };
+
+// requestStatus names a request's one status. A stop that is still being applied already reads as Stopped, and an unknown server code waits as Queued.
+export function requestStatus(request: RequestFields): Status {
+  if (request.outcome === 'failed') return statusEntry('failed');
+  if (request.outcome === 'stopped' || request.stopping) return statusEntry('stopped');
+  if (request.status === 'needs_answer' || request.status === 'need_attention') return statusEntry('needs_you');
+  if (request.completed_at) return statusEntry('done');
+  if (request.status === 'done') return statusEntry('review');
+  if (request.queued || request.status !== 'in_progress') return statusEntry('queued');
+  return statusEntry('working');
+}
+
+// JobFields are the fields of one run (a Job) that decide its status.
+export type JobFields = { status: string; interrupted?: boolean; stopping?: boolean; awaiting_answer?: unknown };
+
+// jobStatus names one run's status in the same words. A run that a restart cut off failed; a finished run is Done.
+export function jobStatus(job: JobFields): Status {
+  if (job.interrupted || job.status === 'failed') return statusEntry('failed');
+  if (job.stopping || job.status === 'canceled') return statusEntry('stopped');
+  if (job.status === 'succeeded') return statusEntry('done');
+  if (job.status === 'running') return statusEntry(job.awaiting_answer ? 'needs_you' : 'working');
+  return statusEntry('queued');
+}
+
+// StatusChip is the one status chip: the status icon, then its word, coloured by its tone.
+export function StatusChip({ status, className, title, as: Tag = 'span' }: { status: Status; className?: string; title?: string; as?: 'span' | 'p' }) {
+  return <Tag className={'status-chip' + (className ? ' ' + className : '')} data-status={status.key} data-tone={status.tone} title={title}>
+    <Icon name={status.icon}/>{status.word}
+  </Tag>;
+}
