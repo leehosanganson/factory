@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { openBoardFilters, visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -40,6 +40,7 @@ test('C opens New request outside text fields and Escape restores focus', async 
   }
   const dialog = page.getByRole('dialog', { name: 'New request' });
   const search = page.getByLabel('Search requests');
+  await openBoardFilters(page);
   await search.press('c');
   await expect(search).toHaveValue('c');
   await expect(dialog).toBeHidden();
@@ -94,7 +95,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(oldest).toBeVisible();
   await expect(load).toBeFocused();
   await expect(load).toBeDisabled();
-  await expect(board.locator('[data-message="note"]')).toHaveText(/No older requests in this view/);
+  await expect(board.locator('.owner-board [data-message="note"]')).toHaveText(/No older requests in this view/);
   await checkPrivacy();
   const poll = page.waitForResponse(firstPage);
   await page.clock.runFor(5000);
@@ -111,7 +112,7 @@ test('owned pagination opens real older Threads, retains them on polling, and re
   await expect(load).toBeEnabled();
 });
 
-test('an occupied In progress lane only shows the drop zone while dragging a draft', async ({ page }) => {
+test('an occupied Working lane only shows the drop zone while dragging a draft', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const now = new Date().toISOString();
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -120,8 +121,8 @@ test('an occupied In progress lane only shows the drop zone while dragging a dra
   await page.goto(url);
   await signIn(page, submitterToken);
   await addDraft(page, 'Another task');
-  const card = lane(page, 'Working').locator('.ticket');
-  const zone = lane(page, 'In progress drop zone');
+  const card = lane(page, 'Working').locator('.request-card');
+  const zone = lane(page, 'Working drop zone');
   await expect(card).toBeVisible();
   await expect(zone).toBeHidden();
   const top = await card.evaluate(el => el.getBoundingClientRect().top);
@@ -133,7 +134,7 @@ test('an occupied In progress lane only shows the drop zone while dragging a dra
   await expect(zone).toBeHidden();
 });
 
-test('drafts admit only from the In progress drop zone or Queue, and retry a lost response without duplicate admission', async ({ page, context }) => {
+test('drafts admit only from the Working drop zone or Queue, and retry a lost response without duplicate admission', async ({ page, context }) => {
   const { url, submitterToken } = await fixture();
   const writes: { path: string; key: string; body: unknown }[] = [];
   page.on('request', (request) => {
@@ -160,7 +161,7 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
     await addDraft(page, task);
     await addDraft(page, otherTask);
     await expect(ticket).toBeVisible();
-    await expect(lane(page, 'Needs you').locator('.ticket-stack + .drafts-tray summary')).toHaveAttribute('title', 'Kept in this tab until you send, discard or sign out.');
+    await expect(lane(page, 'Working').locator('.drafts-tray summary')).toHaveAttribute('title', 'Kept in this tab until you send, discard or sign out.');
     await expect(ticket.getByRole('img', { name: 'Draft, not sent yet' })).toBeVisible();
     const anotherTab = await context.newPage();
     await anotherTab.goto(url);
@@ -172,11 +173,11 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
     await expect(ticket).toBeVisible();
     expect(writes).toHaveLength(0);
     // Start on the card's drag grip, not an interactive control or icon in the card.
-    // The drop zone shows only while dragging when In progress already has cards, so start the drag, wait for it, then drop.
+    // The drop zone shows only while dragging when Working already has cards, so start the drag, wait for it, then drop.
     await ticket.locator('.drag-grip').hover();
     await page.mouse.down();
     await page.mouse.move(10, 10, { steps: 2 });
-    const dropZone = lane(page, 'In progress drop zone');
+    const dropZone = lane(page, 'Working drop zone');
     await dropZone.hover();
     await page.mouse.up();
     await expect(queue).toBeDisabled();
@@ -208,7 +209,7 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
   expect(writes).toHaveLength(2);
 });
 
-test('a draft moves to In progress from its card with the keyboard alone, the same way a drag does', async ({ page }) => {
+test('a draft moves to Working from its card with the keyboard alone, the same way a drag does', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   const writes: { path: string; key: string }[] = [];
   page.on('request', (request) => {
@@ -223,7 +224,7 @@ test('a draft moves to In progress from its card with the keyboard alone, the sa
   await addDraft(page, task);
   const drafts = lane(page, 'Drafts');
   const ticket = drafts.getByRole('article').filter({ hasText: task });
-  await expect(lane(page, 'In progress drop zone')).toContainText('press Send on its card');
+  await expect(lane(page, 'Working drop zone')).toContainText('press Send on its card');
   const queue = ticket.getByRole('button', { name: 'Send', exact: true });
   await queue.focus();
   await expect(queue).toBeFocused();
@@ -477,6 +478,7 @@ test('Thread ID search filters across lanes and clearing restores cards', async 
   await page.goto(url);
   await signIn(page, submitterToken);
   const search = page.getByRole('searchbox', { name: 'Search requests' });
+  await openBoardFilters(page);
   await search.fill('SHARED');
   await expect(page.locator('[data-thread-id]')).toHaveCount(2);
   await expect(lane(page, 'Working').locator('[data-thread-id="shared-work"]')).toHaveCount(1);
@@ -544,7 +546,8 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(lane(page, 'Needs you').locator(`[data-thread-id="attention-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Ready to review').locator(`[data-thread-id="finished-ticket"]`)).toBeVisible();
   await expect(lane(page, 'Working').locator('.ticket-agent .ticket-face')).toHaveText('P');
-  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs you', 'Needs you', 'Run failed']);
+  await expect(lane(page, 'Needs you').locator('.ticket-state')).toHaveText(['Needs you', 'Needs you']);
+  await expect(lane(page, 'Run failed').locator('[data-thread-id="failed"]')).toBeVisible();
   await expect(lane(page, 'Done').locator('[data-thread-id="closed"]')).toBeVisible();
   const card = (id: string) => page.locator('article.ticket', { has: page.locator(`[data-thread-id="${id}"]`) });
   await expect(lane(page, 'Done').locator('article.ticket', { has: page.locator('[data-thread-id="closed-failed"]') })).toContainText('Run failed');
@@ -552,9 +555,10 @@ test('submitted cards follow recorded Thread status without treating Finished as
   await expect(card('finished-by-agent')).toBeVisible();
   await expect(card('finished-by-agent').locator('.ticket-progress .ticket-agent')).toContainText('Codex');
   await expect(card('active-ticket').locator('.ticket-progress .ticket-agent')).toContainText('Pi');
-  await expect(lane(page, 'Done').getByText('Stopped')).toBeVisible();
+  await expect(lane(page, 'Stopped').locator('[data-thread-id="stopped"]')).toBeVisible();
   // A status code this page does not know yet still gets one status from the table rather than the raw code.
-  await expect(lane(page, 'Other').locator('.status-chip')).toHaveText('Queued');
+  await expect(lane(page, 'Working').locator('[data-thread-id="unknown-ticket"]')).toBeVisible();
+  await expect(card('unknown-ticket').locator('.status-chip')).toHaveText('Queued');
   await expect(lane(page, 'Your requests').locator('[draggable="true"]')).toHaveCount(0);
 });
 
@@ -575,7 +579,7 @@ test('owned pagination keeps loaded cards on cursor rejection and resumes after 
   await load.click();
   await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await load.press('Enter');
-  await expect(board.locator('[data-message="note"]')).toHaveText(/expired.*Refresh/);
+  await expect(board.locator('.owner-board [data-message="note"]')).toHaveText(/expired.*Refresh/);
   await expect(board.locator(`[data-thread-id="older"]`)).toBeVisible();
   await expect(load).toBeFocused();
   await expect(load).toBeDisabled();

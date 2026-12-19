@@ -1,4 +1,4 @@
-import { visitPage } from './navigation.js';
+import { openBoardFilters, visitPage } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -77,7 +77,6 @@ const card = (page: Page, id: string) => page.locator(`[data-thread-id="${id}"]`
 // The owner shows on one line with the due date, and its editor folds away under that line.
 const ownerRow = (page: Page) => page.getByRole('dialog', { name: 'Request review', exact: true }).locator('.thread-meta-line, .thread-owner').first();
 const showOwnerEditor = async (page: Page) => { await page.getByText('Change owner or due date', { exact: true }).click(); };
-const showFilters = async (page: Page, phone: boolean) => { if (phone) await page.getByRole('button', { name: 'Filter and sort' }).click(); };
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`owner labels on ${name}`, () => {
@@ -101,14 +100,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('the owner filter narrows the loaded cards and the note shows only when older requests exist', async ({ page }) => {
       await mockOwners(page, { more: true });
       await signIn(page);
-      await showFilters(page, name === 'phone');
-      const toolbarHeight = async () => (await page.locator('.board-toolbar').boundingBox())?.height ?? 0;
-      const unfiltered = await toolbarHeight();
+      await openBoardFilters(page);
+      const headerHeight = async () => (await page.locator('.page-head').boundingBox())?.height ?? 0;
+      const unfiltered = await headerHeight();
       const filter = page.getByLabel('Owner', { exact: true });
       await filter.selectOption('me');
-      // The note sits below the toolbar, so the toolbar keeps its height with the filter active.
-      await expect(page.locator('.board-toolbar').getByText('Filters only the requests loaded so far.')).toHaveCount(0);
-      expect(Math.abs((await toolbarHeight()) - unfiltered)).toBeLessThanOrEqual(1);
+      // The note sits in the message slot, so the header keeps its height with the filter active.
+      await expect(page.locator('.page-head').getByText('Filters only the requests loaded so far.')).toHaveCount(0);
+      expect(Math.abs((await headerHeight()) - unfiltered)).toBeLessThanOrEqual(1);
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
       await expect(card(page, selfRow.id)).toBeVisible();
       await expect(page.getByText('Filters only the requests loaded so far.')).toBeVisible();
@@ -130,7 +129,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('the filter note is left out when every request is loaded', async ({ page }) => {
       await mockOwners(page, { more: false });
       await signIn(page);
-      await showFilters(page, name === 'phone');
+      await openBoardFilters(page);
       await page.getByLabel('Owner', { exact: true }).selectOption('me');
       await expect(page.locator('[data-thread-id]')).toHaveCount(1);
       await expect(page.getByText('Filters only the requests loaded so far.')).toHaveCount(0);
@@ -212,7 +211,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('the owner picker and filter tap targets are at least 44px tall', async ({ page }) => {
       await mockOwners(page);
       await signIn(page);
-      await showFilters(page, name === 'phone');
+      await openBoardFilters(page);
       const filterHeight = (await page.getByLabel('Owner', { exact: true }).boundingBox())?.height ?? 0;
       expect(filterHeight).toBeGreaterThanOrEqual(44);
       await card(page, noneRow.id).locator('.thread-select').click();
@@ -270,11 +269,16 @@ test.describe('owner digest', () => {
   test('grouped digest fits a phone without horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openDigest(page);
-    await page.getByLabel('Group by owner').click();
+    // On a phone, grouping sits behind the More menu, which closes once a choice is made.
+    const more = page.getByRole('button', { name: 'More week actions', exact: true });
+    await more.click();
+    await page.getByRole('button', { name: 'Group by owner', exact: true }).click();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
-    await expect(page.getByLabel('Group by owner')).toBeVisible();
-    expect((await page.getByRole('button', { name: 'Group by owner' }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await more.click();
+    await expect(page.getByRole('button', { name: 'Group by owner', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    expect((await page.getByRole('button', { name: 'Group by owner', exact: true }).boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press('Escape');
     await shoot(page, 'digest-grouped-owner-phone.png');
   });
 });

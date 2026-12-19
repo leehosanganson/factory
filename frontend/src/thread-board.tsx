@@ -1,18 +1,19 @@
-import { ThreadCard, threadLabel, threadLane, type SelectCard, type Thread } from './thread-card';
+import { ThreadCard, threadLabel, threadLane, type BoardLane, type SelectCard, type Thread } from './thread-card';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
 import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
-import { loadDrafts, loadTrayOpen, saveDrafts, saveTrayOpen, type StoredDraft } from './draft-storage';
+import { loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft } from './draft-storage';
 import { assignmentBlock, RequestComposer } from './request-composer';
 import type { Person } from './thread-owner';
 import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
 import { useNarrowScreen } from './phone-fold';
-import { Icon, IconButton } from './icons';
+import { Icon, IconButton, type IconName } from './icons';
 import { MenuButton } from './layer';
 import { phoneLayout } from './app-shell';
 import { requestStatus, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
+import { Page } from './page';
 
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
@@ -33,15 +34,21 @@ function matchesOwnerFilter(thread: Thread, filter: string) {
 
 // A teammate never sees the owner's question, so skip those rows in the jump count.
 const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
-const attentionRank = (thread: Thread) => answerPending(thread) ? 0 : thread.outcome === 'failed' ? 2 : 1;
-// Each lane is titled with the status most of its cards show; Other holds codes this page does not know yet.
-const submittedLanes = [
+const attentionRank = (thread: Thread) => answerPending(thread) ? 0 : 1;
+type Group = { id: BoardLane; word: string; icon: IconName; tone: string };
+// At most three lanes sit side by side: Needs you, Ready to review and Working (with drafts and queued requests).
+// Failed requests sit above them as one full-width group; Done and Stopped are folding rows below them.
+const boardLanes: Group[] = [
   { id: 'attention', ...statuses.needs_you },
-  { id: 'work', ...statuses.working },
   { id: 'finished', ...statuses.review },
+  { id: 'work', ...statuses.working },
+];
+const failedGroup: Group = { id: 'failed', ...statuses.failed };
+const rowGroups: Group[] = [
   { id: 'done', ...statuses.done },
-  { id: 'unknown', icon: 'clock', word: 'Other', tone: 'muted' },
-] as const;
+  { id: 'stopped', ...statuses.stopped },
+];
+const dueWords: Record<Exclude<DueFilter, 'any'>, string> = { overdue: 'Overdue', week: 'Due in the next 7 days', none: 'No due date' };
 
 // news names the statuses worth a word when a request reaches them without the person doing anything.
 const news: Partial<Record<StatusKey, string>> = { needs_you: 'needs you', failed: 'failed', review: 'is ready to review' };
@@ -67,7 +74,17 @@ function useBoardNews(threads: Thread[]) {
   }, [threads]);
 }
 
-export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
+export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads, emptyState, onRefresh, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
+  // count and subtitle sit beside and under the page title; messages are the page's own notices.
+  count?: ReactNode;
+  subtitle?: ReactNode;
+  messages?: ReactNode;
+  // intro opens the page body above the board; label names the page region; footer closes the board (paging and the
+  // request peek); children follow the board.
+  intro?: ReactNode;
+  label: string;
+  footer?: ReactNode;
+  children?: ReactNode;
   threads: Thread[];
   emptyState?: ReactNode;
   onRefresh: () => void;
@@ -94,6 +111,12 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
   useEffect(() => saveDrafts(drafts), [drafts]);
   const phone = useNarrowScreen(phoneLayout);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [folded, setFolded] = useState(loadFolded);
+  function fold(id: BoardLane, close: boolean) {
+    const next = close ? [...folded, id] : folded.filter((item) => item !== id);
+    saveFolded(next);
+    setFolded(next);
+  }
   const [query, setQuery] = useState('');
   const [ownerFilter, setOwnerFilter] = useState('any');
   // sortOrder 'newest' keeps the server's order, newest first; 'due' puts the soonest due date first.
@@ -266,17 +289,23 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
     observer.observe(button);
     return () => observer.disconnect();
   }, [firstAnswer, threads, query, ownerFilter, dueFilter, sortOrder]);
-  const statusLanes = submittedLanes.map(({ id, word, icon, tone }) => {
-    const rows = visible.filter(thread => threadLane(thread) === id).sort((a, b) => {
-      const priority = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
-      return priority || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0);
-    });
-    if (id === 'unknown' && !rows.length) return null;
-    return <section className="ticket-lane" data-lane={id} key={id} aria-labelledby={`lane-${id}`}>
-      <div className="lane-heading" data-tone={tone}>
-        <Icon name={icon}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{rows.length}</span>
-      </div>
-      {id === 'work' && draftsTray && (!rows.length || dragging) && <div role="region" aria-label="In progress drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
+  const laneRows = (id: BoardLane) => visible.filter(thread => threadLane(thread) === id).sort((a, b) => {
+    const priority = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
+    return priority || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0);
+  });
+  const cards = (rows: Thread[]) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
+    registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && askCheck} asking={asking} error={askErrors[thread.id]}
+    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)}/>);
+  const heading = ({ id, word, icon, tone }: Group, count: number) => <div className="lane-heading" data-tone={tone}>
+    <Icon name={icon}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
+  </div>;
+  const lane = (group: Group) => {
+    const rows = laneRows(group.id);
+    const work = group.id === 'work';
+    return <section className="ticket-lane" data-lane={group.id} key={group.id} aria-labelledby={`lane-${group.id}`}>
+      {heading(group, rows.length)}
+      {work && draftsTray}
+      {work && draftsTray && (!rows.length || dragging) && <div role="region" aria-label="Working drop zone" className={`work-drop${dragging ? ' is-ready' : ''}${overWork ? ' is-over' : ''}`}
         onDragOver={(event) => {
           if (!draggedKey.current || inFlight.current) return;
           event.preventDefault();
@@ -290,46 +319,91 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
         <span aria-hidden="true">+</span> Drag a draft here, or press Send on its card, to send it
       </div>}
       <div className="ticket-stack">
-        {rows.length ? rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
-          registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && askCheck} asking={asking} error={askErrors[thread.id]}
-          showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)}/>) : <p className="lane-empty">No requests here.</p>}
+        {rows.length ? cards(rows) : <p className="lane-empty">No requests here.</p>}
       </div>
-      {id === 'attention' && draftsTray}
     </section>;
-  });
-  // activeFilters counts the filter and sort choices that differ from their defaults, for the folded summary on a phone.
-  const activeFilters = [ownerFilter !== 'any', dueFilter !== 'any', sortOrder !== 'newest', query.trim() !== ''].filter(Boolean).length;
-
-  return <>
-    <div className="board-toolbar">
-      {onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
-        <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
-        <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone<span className={phone ? 'visually-hidden' : undefined}> on this project</span></button>
-      </div>}
-      {firstAnswer && firstAnswer !== visibleAnswer && <IconButton className="answer-jump" icon="question"
-        label={awaitingAnswer.length + (awaitingAnswer.length === 1 ? ' request needs' : ' requests need') + ' your answer'}
-        onClick={() => onSelect(firstAnswer, 'answer')}>{awaitingAnswer.length}</IconButton>}
-      <RequestComposer repositories={repositories} agents={agents} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create}/>
-      {phone && <>
-        <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
-        <IconButton icon="filter" label="Filter and sort" aria-expanded={filtersOpen} aria-controls="board-filters"
-          aria-describedby={activeFilters ? 'filter-count' : undefined} onClick={() => setFiltersOpen(!filtersOpen)}>
-          {activeFilters > 0 && <span id="filter-count" className="board-filters-count"><span>{activeFilters}</span><span className="visually-hidden"> active</span></span>}
-        </IconButton>
-      </>}
-      <section id="board-filters" className="board-filters" hidden={phone && !filtersOpen}>
-        <div className="board-filter-fields">
-          <span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</select></span>
-          <span className="board-owner"><label htmlFor="board-due-filter">Due</label><select id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">Overdue</option><option value="week">Due in the next 7 days</option><option value="none">No due date</option></select></span>
-          <span className="board-owner"><label htmlFor="board-sort">Sort</label><select id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></select></span>
-          <label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label>
-        </div>
-      </section>
-    </div>
-      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{noMatches &&<p data-message="note">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
-    {draftsTray && queueBlocked && queueSetup}
-    <div className="ticket-board">
-      {emptyState && !draftsTray ? emptyState : statusLanes}
-    </div>
+  };
+  // Done and Stopped are rows below the lanes; each folds away, and the choice lasts for this tab.
+  const rowGroup = (group: Group) => {
+    const rows = laneRows(group.id);
+    if (!rows.length) return null;
+    const open = !folded.includes(group.id);
+    return <section className="ticket-rows" data-lane={group.id} key={group.id} aria-labelledby={`lane-${group.id}`}>
+      <h2 className="lane-heading" data-tone={group.tone}>
+        <button type="button" className="rows-toggle" aria-expanded={open} aria-controls={`rows-${group.id}`} onClick={() => fold(group.id, open)}>
+          <Icon name={group.icon}/><span id={`lane-${group.id}`}>{group.word}</span><span className="lane-count">{rows.length}</span><Icon name="next"/>
+        </button>
+      </h2>
+      {open && <div className="ticket-stack" id={`rows-${group.id}`}>{cards(rows)}</div>}
+    </section>;
+  };
+  const failedRows = laneRows('failed');
+  // All clear is about every loaded request, not just the ones the filter shows: a filter never hides that
+  // something needs the person. When it does hide such requests, the Needs you slot says so and offers to show them.
+  const needsYou = laneRows('attention').length;
+  const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
+  const clear = !needsYou;
+  const clearFilters = () => { setOwnerFilter('any'); setDueFilter('any'); setQuery(''); };
+  const board = <>
+    {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
+      {heading(failedGroup, failedRows.length)}
+      <div className="ticket-stack">{cards(failedRows)}</div>
+    </section>}
+    {clear && !hiddenNeedsYou && <p className="all-clear"><Icon name="checkCircle"/>All clear<span className="visually-hidden">: nothing needs you</span></p>}
+    {clear && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
+      <Icon name={statuses.needs_you.icon}/>{hiddenNeedsYou} {hiddenNeedsYou === 1 ? 'needs' : 'need'} you · hidden by filter
+      <button type="button" className="secondary" onClick={clearFilters}>Show</button>
+    </p>}
+    <div className="ticket-lanes" data-count={clear ? 2 : 3}>{boardLanes.filter(group => !clear || group.id !== 'attention').map(lane)}</div>
+    {rowGroups.map(rowGroup)}
   </>;
+  const filterWords = [
+    ownerFilter === 'me' ? 'Owner: Me' : ownerFilter === 'none' ? 'No owner' : ownerFilter !== 'any' && `Owner: ${people.find(person => `id:${person.id}` === ownerFilter)?.name || ownerFilter.slice('id:'.length)}`,
+    dueFilter !== 'any' && dueWords[dueFilter],
+    query.trim() && `“${query.trim()}”`,
+  ].filter(Boolean).join(' · ');
+  const filterToggle = { 'aria-expanded': filtersOpen, 'aria-controls': 'board-filters', onClick: () => setFiltersOpen(!filtersOpen) };
+  // On a phone the Mine and Everyone switch opens the page body, so the title row keeps room for the title.
+  const scopeSwitch = onScope && <div className="board-scope" role="group" aria-label="Which requests to show">
+    <button type="button" aria-pressed={scope === 'mine'} onClick={() => onScope('mine')}>Mine</button>
+    <button type="button" aria-pressed={scope === 'project'} onClick={() => onScope('project')}>Everyone on this project</button>
+  </div>;
+  const tools = <>
+    {!phone && scopeSwitch}
+    {/* On a phone only the count shows; the words stay in the button's name. */}
+    {firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
+      <Icon name="question"/>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
+    </button>}
+    <RequestComposer repositories={repositories} agents={agents} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create}/>
+    <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
+    {filterWords ? <span className="filter-on">
+      <button type="button" className="secondary filter-button" {...filterToggle}><Icon name="filter"/><span className="visually-hidden">Filter: </span><span className="filter-label">{filterWords}</span></button>
+      <IconButton icon="close" label="Clear filters" onClick={clearFilters}/>
+    </span> : <button type="button" className="secondary filter-button" {...filterToggle}><Icon name="filter"/><span className="filter-label">Filter</span></button>}
+  </>;
+
+  return <Page id="requests" title="Requests" label={label} count={count} subtitle={subtitle} tools={tools} messages={<>
+    {messages}
+    {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <p className="muted board-owner-note" data-message="note">Filters only the requests loaded so far.</p>}
+    {noMatches && <p data-message="note">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
+  </>}>
+    {phone && scopeSwitch}
+    {intro}
+    <section id="board-filters" className="board-filters" aria-label="Filter and sort" hidden={!filtersOpen}>
+      <div className="board-filter-fields">
+        <span className="board-owner"><label htmlFor="board-owner-filter">Owner</label><select id="board-owner-filter" value={ownerFilter} onChange={(event) => setOwnerFilter(event.currentTarget.value)}><option value="any">Anyone</option><option value="me">Me</option><option value="none">No owner</option>{people.map((person) => <option key={person.id} value={`id:${person.id}`}>{person.name || person.id}</option>)}</select></span>
+        <span className="board-owner"><label htmlFor="board-due-filter">Due</label><select id="board-due-filter" value={dueFilter} onChange={(event) => setDueFilter(event.currentTarget.value as DueFilter)}><option value="any">Any due date</option><option value="overdue">{dueWords.overdue}</option><option value="week">{dueWords.week}</option><option value="none">{dueWords.none}</option></select></span>
+        <span className="board-owner"><label htmlFor="board-sort">Sort</label><select id="board-sort" value={sortOrder} onChange={(event) => setSortOrder(event.currentTarget.value as 'newest' | 'due')}><option value="newest">Newest first</option><option value="due">Due date, soonest first</option></select></span>
+        <label className="board-search">Search requests<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title"/></label>
+      </div>
+    </section>
+    {draftsTray && queueBlocked && queueSetup}
+    <div id="threads-title" className="owner-board">
+      <div className="ticket-board">
+        {emptyState && !draftsTray ? emptyState : board}
+      </div>
+      {footer}
+    </div>
+    {children}
+  </Page>;
 }

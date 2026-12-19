@@ -106,10 +106,10 @@ test('screenshots of the form line for a GitHub and a projects-folder project', 
   await page.getByRole('button', { name: 'New request' }).click();
   const form = draftForm(page);
   await form.getByLabel('Project', { exact: true }).selectOption('shop');
-  await checkScreen(page, 'form-github', { dir: shotDir, dark: true, tap: false, scope: '.requests-welcome' });
+  await checkScreen(page, 'form-github', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
   await cropScreen(page, form, 'form-github', { dir: shotDir, dark: true });
   await form.getByLabel('Project', { exact: true }).selectOption('site');
-  await checkScreen(page, 'form-folder', { dir: shotDir, dark: true, tap: false, scope: '.requests-welcome' });
+  await checkScreen(page, 'form-folder', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
   await cropScreen(page, form, 'form-folder', { dir: shotDir, dark: true });
 });
 
@@ -142,7 +142,7 @@ test('a website change offers the download first and keeps Preview by each file'
   await expect(download).not.toHaveClass(/secondary/);
   if (shotDir) {
     await section.scrollIntoViewIfNeeded();
-    await checkScreen(page, 'result-preview-first', { dir: shotDir, dark: true, tap: false, scope: '.requests-welcome' });
+    await checkScreen(page, 'result-preview-first', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
     await cropScreen(page, section, 'result-preview-first', { dir: shotDir, dark: true });
   }
 });
@@ -151,7 +151,7 @@ test('a change with no web page keeps the download as the primary action', async
   const section = await openResult(page, [{ path: 'notes.txt', added: 1, deleted: 0 }]);
   expect(await actionNames(section)).toEqual(['Download the changed files (.zip) (primary)']);
   if (shotDir) {
-    await checkScreen(page, 'result-download-only', { dir: shotDir, dark: true, tap: false, scope: '.requests-welcome' });
+    await checkScreen(page, 'result-download-only', { dir: shotDir, dark: true, tap: false, scope: '.page-frame' });
     await cropScreen(page, section, 'result-download-only', { dir: shotDir, dark: true });
   }
 });

@@ -164,6 +164,31 @@ test('the goal page fits a 390px phone without horizontal scrolling', async ({ p
   await shot(page, 'goal-creator-phone', true);
 });
 
+test('on a phone the goal title wraps instead of cutting off, and Delete goal in the ··· menu asks first', async ({ page }) => {
+  const writes = await mockGoals(page, [launch]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  await page.getByRole('link', { name: 'Launch the spring menu', exact: true }).click();
+  const title = page.getByRole('heading', { name: 'Launch the spring menu', exact: true });
+  await expect(title).toBeVisible();
+  expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  const more = page.getByRole('button', { name: 'More goal actions' });
+  await more.click();
+  await page.getByRole('button', { name: 'Delete goal', exact: true }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Delete this goal?' }).or(page.getByRole('dialog', { name: 'Delete this goal?' }));
+  await expect(confirm).toBeVisible();
+  await expect.poll(() => confirm.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(title).toBeVisible();
+  expect(writes.filter((write) => write.method === 'DELETE')).toHaveLength(0);
+  await more.click();
+  await page.getByRole('button', { name: 'Delete goal', exact: true }).click();
+  await confirm.getByRole('button', { name: 'Delete goal', exact: true }).click();
+  await expect.poll(() => writes.filter((write) => write.method === 'DELETE').length).toBe(1);
+});
+
 test('an empty goals list invites a first goal, and creating one opens it', async ({ page }) => {
   const writes = await mockGoals(page, []);
   await page.setViewportSize({ width: 1280, height: 900 });

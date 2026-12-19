@@ -12,6 +12,7 @@ import type { FormatAction } from './page-format';
 import { TrustLine, type RunDetails } from './trust-line';
 import { tableCsv } from './table-csv';
 import { announce, useAnnounce, useAnnounceChange } from './announcer';
+import { Page } from './page';
 
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
 // They use the dashboard's notebook routes under /ui/api/v1/folder/notebooks.
@@ -544,15 +545,16 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
   useAnnounceChange(workingSummary);
   useAnnounce(workingFailed && 'Could not load what is being worked on.', 'assertive');
   return (
-    <section className="notebook-page" aria-labelledby="notebooks-title">
-      <div className="notebook-heading">
-        <h1 id="notebooks-title">Notebooks</h1>
+    <Page id="notebooks" className="notebook-page" title="Notebooks"
+      tools={<>
         <IconLink icon="workbench" label="See all requests" href="#workbench" />
         {!creating && <button type="button" onClick={() => setCreating(true)}>New notebook</button>}
-      </div>
+      </>}
+      messages={<>
+        {failed && <p data-message="error" className="notebook-error">{failed} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+        {!failed && !notebooks && <p className="muted" data-message="note">Loading notebooks…</p>}
+      </>}>
       {creating && <NewNotebook csrf={csrf} cancel={() => setCreating(false)} />}
-      {failed && <p data-message="error" className="notebook-error">{failed} <button type="button" className="secondary" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
-      {!failed && !notebooks && <p className="muted" data-message="note">Loading notebooks…</p>}
       {notebooks && notebooks.length === 0 && <p className="empty">No notebooks yet. Create one to start writing.</p>}
       {notebooks && notebooks.length > 0 && (
         <ul className="notebook-list" aria-label="Your notebooks">
@@ -596,7 +598,7 @@ export function NotebooksPage({ csrf }: { csrf: string }) {
           </ul>
         )}
       </section>}
-    </section>
+    </Page>
   );
 }
 
@@ -761,12 +763,12 @@ function PageHistory({ name, file }: { name: string; file: string }) {
   useAnnounce(failed, 'assertive');
   useAnnounce(!failed && !history && 'Loading history', 'polite', 1000);
   return (
-    <section className="notebook-page history-page" aria-labelledby="history-title">
-      <p><IconLink icon="back" label="Back to page" href={pageHref(name, file)} /></p>
-      <h1 id="history-title">History</h1>
-      <p className="muted">{page?.page.title || file}</p>
-      {failed && <p data-message="error" className="notebook-error">{failed}</p>}
-      {!failed && !history && <p className="muted" data-message="note">Loading history…</p>}
+    <Page id="history" className="notebook-page history-page" title="History" subtitle={page?.page.title || file}
+      back={<IconLink icon="back" label="Back to page" href={pageHref(name, file)} />}
+      messages={<>
+        {failed && <p data-message="error" className="notebook-error">{failed}</p>}
+        {!failed && !history && <p className="muted" data-message="note">Loading history…</p>}
+      </>}>
       {history && history.versions.length === 0 && <p className="empty">No earlier versions yet.</p>}
       {history && history.versions.length > 0 && (
         <ol className="history-list" aria-label="Versions">
@@ -780,7 +782,7 @@ function PageHistory({ name, file }: { name: string; file: string }) {
         </ol>
       )}
       {history?.truncated && <p className="muted">Only the newest 50 versions are listed. Older versions are not shown here.</p>}
-    </section>
+    </Page>
   );
 }
 

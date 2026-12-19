@@ -1,10 +1,11 @@
+import { openBoardFilters } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // On a phone the work comes first: a chosen request's review and answer box sit above the board,
-// the owner and due date editors fold under one line, and the board's filters fold away so the lanes show early.
+// the owner and due date editors fold under one line, and the board's filters fold behind Filter so the lanes show early.
 // Requests are mocked so the board is full enough to push things down. Sign-in uses the real fixture server.
 const created = '2026-12-10T09:00:00Z';
 const question = 'Keep the old grammar for old posts, or convert them all?';
@@ -138,9 +139,8 @@ test.describe('on a phone', () => {
     await expect(page.locator('.phone-bar strong')).toHaveText('Requests');
     const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
     await expect(heading).toHaveCount(1);
-    expect((await heading.boundingBox())!.height).toBeLessThanOrEqual(1);
-    await expect(page.getByText('Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.')).toBeHidden();
-    const filters = page.getByRole('button', { name: 'Filter and sort' });
+    await expect(heading).toBeInViewport();
+    const filters = page.getByRole('button', { name: 'Filter', exact: true });
     const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
     for (const button of [refresh, filters]) {
       expect(await button.boundingBox()).toMatchObject({ width: 44, height: 44 });
@@ -171,9 +171,10 @@ test.describe('on a phone', () => {
     expect([sort.x, search.x]).toEqual([owner.x, due.x]);
     await page.getByLabel('Sort', { exact: true }).selectOption('due');
     await page.getByLabel('Search requests').fill('pricing');
-    await filters.click();
-    await expect(filters.getByText('2', { exact: true })).toBeVisible();
-    await expect(filters).toHaveAccessibleDescription('2 active');
+    const active = page.getByRole('button', { name: 'Filter: “pricing”', exact: true });
+    await active.click();
+    await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
+    await expect(active).toContainText('pricing');
     await expect(card(page, 'queued-thread')).toBeHidden();
     await expect(card(page, 'run-thread')).toBeVisible();
 
@@ -182,12 +183,18 @@ test.describe('on a phone', () => {
     await expect(page.getByLabel('Task', { exact: true })).toBeInViewport();
   });
 
-  test('the toolbar fits in one row at 320px even with filters open', async ({ page }) => {
+  test('the page tools fit in one row at 320px even with filters open', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 844 });
     await signIn(page);
+    // The title and the tools share one row; the Mine and Everyone switch opens the page body below them.
     const scope = page.getByRole('group', { name: 'Which requests to show' });
-    const filters = page.getByRole('button', { name: 'Filter and sort' });
-    expect(await scope.boundingBox()).toMatchObject({ height: 44, y: (await filters.boundingBox())!.y });
+    const filters = page.getByRole('button', { name: 'Filter', exact: true });
+    const title = (await page.getByRole('heading', { level: 1, name: 'Requests' }).boundingBox())!;
+    const filter = (await filters.boundingBox())!;
+    expect(filter.y).toBeLessThan(title.y + title.height);
+    expect(filter.y + filter.height).toBeGreaterThan(title.y);
+    expect(await page.getByRole('button', { name: 'Refresh', exact: true }).boundingBox()).toMatchObject({ y: filter.y });
+    expect((await scope.boundingBox())!.y).toBeGreaterThan(filter.y + filter.height);
     await expectNoSidewaysScroll(page);
     await filters.click();
     await expect(page.getByLabel('Search requests')).toBeVisible();
@@ -219,7 +226,7 @@ test.describe('on a phone', () => {
   });
 });
 
-const laneOrder = (page: Page) => page.locator('.ticket-board > .ticket-lane').evaluateAll((lanes) => lanes.map((lane) => (lane as HTMLElement).dataset.lane));
+const laneOrder = (page: Page) => page.locator('.ticket-board > [data-lane], .ticket-lanes > [data-lane]').evaluateAll((lanes) => lanes.map((lane) => (lane as HTMLElement).dataset.lane));
 const laneOf = (page: Page) => page.evaluate(() => (document.activeElement?.closest('.ticket-lane') as HTMLElement | null)?.dataset.lane);
 
 test.describe('on a 360px phone', () => {
@@ -228,9 +235,9 @@ test.describe('on a 360px phone', () => {
   test('Needs you comes first, on screen and in keyboard order', async ({ page }) => {
     await signIn(page);
     await expect(page.locator('[data-lane="attention"]')).toBeVisible();
-    expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'done']);
+    expect(await laneOrder(page)).toEqual(['attention', 'finished', 'work']);
     const tops: number[] = [];
-    for (const lane of ['attention', 'work', 'finished', 'done']) tops.push(await top(page.locator(`[data-lane="${lane}"]`)));
+    for (const lane of ['attention', 'finished', 'work']) tops.push(await top(page.locator(`[data-lane="${lane}"]`)));
     expect(tops).toEqual([...tops].sort((a, b) => a - b));
     await expect(card(page, 'ask-thread')).toBeInViewport();
 
@@ -241,7 +248,7 @@ test.describe('on a 360px phone', () => {
       await expect(card(page, 'ask-thread').getByRole('button', { name })).toBeFocused();
     }
     await page.keyboard.press('Tab');
-    expect(await laneOf(page)).toBe('work');
+    expect(await laneOf(page)).toBe('finished');
     await expectNoSidewaysScroll(page);
   });
 });
@@ -249,6 +256,7 @@ test.describe('on a 360px phone', () => {
 test('Close, Escape and Back each restore the selected card and keep filters', async ({ page }) => {
   await signIn(page);
   const search = page.getByLabel('Search requests');
+  await openBoardFilters(page);
   await search.fill('pricing');
   const pick = page.locator('[data-thread-id="run-thread"]');
   const peek = page.getByRole('dialog', { name: 'Request review' });
@@ -361,10 +369,11 @@ test.describe('on a desktop', () => {
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(before);
   });
 
-  test('filters stay visible and owner and due date share a disclosure', async ({ page }) => {
+  test('filters fold behind Filter and owner and due date share a disclosure', async ({ page }) => {
     await signIn(page);
     await expect(review(page)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Filter and sort' })).toBeHidden();
+    await expect(page.getByLabel('Owner', { exact: true })).toBeHidden();
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
     const heading = page.getByRole('heading', { level: 1, name: 'Requests' });
     await expect(heading).toBeInViewport({ ratio: 1 });
     await expect(page.getByText('Assign work to an agent. It runs on your own servers. Nothing changes until you approve it.')).toBeInViewport({ ratio: 1 });
@@ -376,7 +385,7 @@ test.describe('on a desktop', () => {
     await expect(refresh).toHaveAccessibleName('Refresh');
     await expect(page.getByLabel('Owner', { exact: true })).toBeVisible();
     await expect(page.locator('#new-request')).toBeVisible();
-    expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished', 'done']);
+    expect(await laneOrder(page)).toEqual(['attention', 'finished', 'work']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
     await review(page).getByText('Request details', { exact: true }).click();
