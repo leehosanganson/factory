@@ -25,6 +25,8 @@ const (
 	CodeTargetChanged       = "target_changed"
 	CodeDelegationFinished  = "delegation_finished"
 	CodeNotSupported        = "not_supported"
+	// CodeNotebookUnavailable also refuses a step the API store cannot keep.
+	CodeNotebookUnavailable = "notebook_unavailable"
 )
 
 // Error is a refusal with one of the contract's error codes. StaleRev errors carry Epoch, Rev and
