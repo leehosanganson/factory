@@ -10,6 +10,7 @@
   --brand: var(--accent); --focus: var(--accent); --focus-soft: light-dark(#1761cb29, #72acff55);
   --ok: light-dark(#097452, #59d3a0); --ok-tint: light-dark(#e6f7ef, #14332b); --ok-line: light-dark(#398666, #51a689);
   --warn: light-dark(#905608, #edb253); --warn-tint: light-dark(#fff5dd, #372a16);
+  --waiting-tint: light-dark(#fce6ad, #4a3610); --waiting-line: light-dark(#a8650a, #edb253);
   --bad: light-dark(#b33840, #fa8484); --bad-strong: light-dark(#902830, #ffbaba);
   --bad-tint: light-dark(#fef0f0, #3c2026); --bad-line: light-dark(#c15c62, #cb7378);
   --finished: var(--hover); --nav-text: var(--ink-soft);
@@ -1347,21 +1348,26 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .hand-status summary { cursor: pointer; display: flex; align-items: center; min-height: 44px; }
 .hand-status .hand-more .page-textarea { min-height: 100px; }
 .writing-page .notebook-status { margin: 0; font-size: .875rem; font-weight: 500; }
-.live-status { display: inline-flex; flex: 0 1 auto; align-items: center; gap: var(--space-1); min-width: 0; margin: 0; color: var(--muted); font-size: .875rem; white-space: nowrap; }
-.live-status span { overflow: hidden; text-overflow: ellipsis; }
+.live-status { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin: 0 0 0 var(--space-1); color: var(--muted); font-size: .875rem; white-space: nowrap; }
 .live-status-short { display: none; }
 @media (max-width: 640px) {
   .live-status-words { display: none; }
   .live-status-short { display: inline; }
+  .writing-page .page-tools h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 .live-status svg { flex: none; }
 .live-status[data-tone="ok"] { color: var(--ok); }
 .live-status[data-tone="warn"] { color: var(--warn); }
 .live-status[data-tone="error"] { color: var(--bad); }
 .live-gate .actions button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; }
-.live-waiting { display: grid; gap: var(--space-1); margin: 0; padding-left: var(--space-4); overflow-wrap: anywhere; white-space: pre-wrap; }
-.live-waiting del { color: var(--muted); }
-.live-waiting ins { padding: 0 2px; border-radius: 3px; background: var(--ok-tint); color: var(--ink); text-decoration: none; }
+.live-gate .actions .live-discard { color: var(--bad); border-color: var(--bad-line); }
+.live-gate .actions .live-discard:hover { background: var(--bad-tint); color: var(--bad-strong); }
+.live-waiting-review { display: grid; gap: var(--space-2); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.live-waiting-label { color: var(--muted); font-size: .875rem; font-weight: 650; }
+.live-waiting { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; color: var(--ink-soft); overflow-wrap: anywhere; white-space: pre-wrap; }
+.live-waiting del { color: var(--muted); text-decoration: line-through; }
+/* Text not sent yet: an amber tint with a dotted underline, unlike a link, a selection, or saved (green) text. */
+.live-waiting ins, .markdown-editor .live-waiting-text { border-radius: 2px; background: var(--waiting-tint); color: var(--ink); text-decoration: underline dotted var(--waiting-line); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .writing-page .review { position: relative; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 0; }
 .writing-page .review-page:first-child { padding-top: 0; border: 0; }
 .writing-page .review-page h3 { padding-right: var(--space-12); }

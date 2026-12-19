@@ -63,7 +63,7 @@ const gate = (page: Page) => page.getByRole('region', { name: 'Changes waiting' 
 async function typeOffline(page: Page, mock: LiveMock, text: string) {
   mock.offline = true;
   await page.keyboard.type(text);
-  await expect(status(page)).toHaveText(/^Offline · \d+ changes? waiting$/);
+  await expect(status(page)).toHaveText('Offline · 1 change waiting');
 }
 
 test('a live page sends each change as a step with its idempotency key and shows Saved', async ({ page }) => {
@@ -144,6 +144,57 @@ test('a new epoch opens the page again and keeps unsent text waiting until Send'
   await expect(status(page)).toHaveText('Saved');
 });
 
+test('a server that forgot this tab opens the page again and keeps unsent text waiting', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  await routeNotebook(page, mock);
+  const editor = await openNotebookPage(page);
+  await placePageCursor(editor);
+  await page.keyboard.type(' and');
+  await expect.poll(() => mock.text).toBe(pageText + ' and');
+  // The server drops the page: the stream and the steps from this tab now answer 404.
+  mock.drop();
+  await page.keyboard.type(' grout');
+  await expect(gate(page)).toBeVisible();
+  await expect(status(page)).toHaveText('1 change waiting');
+  await expect(page.locator('.live-waiting-text')).toHaveText(' grout');
+  expect(mock.text).toBe(pageText + ' and');
+  expect(mock.refused).toContain('not_found');
+  await gate(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout');
+  // The page was opened again as a new client, which sent the waiting text.
+  expect(mock.posts.at(-1)!.body.client_id).not.toBe('client-1');
+  await expect(status(page)).toHaveText('Saved');
+  // A drop while nobody types is noticed through the stream, and the page carries on as a new client.
+  const opened = mock.openCount;
+  const streams = mock.streamsRefused;
+  mock.drop();
+  const posts = mock.posts.length;
+  await expect.poll(() => mock.openCount).toBeGreaterThan(opened);
+  expect(mock.streamsRefused).toBeGreaterThan(streams);
+  await expect(status(page)).toHaveText('Saved');
+  await placePageCursor(editor);
+  await page.keyboard.type('!');
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout!');
+  expect(mock.posts.length).toBeGreaterThan(posts);
+  await expect(gate(page)).toHaveCount(0);
+});
+
+test('a change refused without a reason stops and says Not sent', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  await routeNotebook(page, mock);
+  const editor = await openNotebookPage(page);
+  mock.forbidden = true;
+  await placePageCursor(editor);
+  await page.keyboard.type('!');
+  const refused = page.getByRole('region', { name: 'Change not sent' });
+  await expect(refused).toContainText('Not sent.');
+  await expect(status(page)).toHaveText('Not sent');
+  const posts = mock.posts.length;
+  await page.waitForTimeout(1500);
+  expect(mock.posts.length).toBe(posts);
+  for (const name of ['Copy', 'Discard']) await expect(refused.getByRole('button', { name, exact: true })).toBeVisible();
+});
+
 test('changes made offline wait for Send, Review or Discard and are never sent by themselves', async ({ page }) => {
   const mock = new LiveMock(pageText);
   await routeNotebook(page, mock);
@@ -153,7 +204,9 @@ test('changes made offline wait for Send, Review or Discard and are never sent b
   const sent = mock.posts.length;
   mock.offline = false;
   await expect(gate(page)).toBeVisible();
-  await expect(gate(page)).toContainText(/\d+ changes waiting/);
+  await expect(gate(page)).toContainText('1 change waiting');
+  // The waiting text is marked in the page, so the person can see what was not sent.
+  await expect(page.locator('.live-waiting-text')).toHaveText(' and grout');
   for (const name of ['Send', 'Review', 'Discard']) await expect(gate(page).getByRole('button', { name, exact: true })).toBeVisible();
   // A change from someone else still arrives while the person decides.
   mock.remote([title.length, [0, 'Grey '], body.length]);
@@ -161,11 +214,16 @@ test('changes made offline wait for Send, Review or Discard and are never sent b
   await page.waitForTimeout(1500);
   expect(mock.posts.length).toBe(sent);
   await gate(page).getByRole('button', { name: 'Review', exact: true }).click();
-  await expect(gate(page).getByRole('list', { name: 'Waiting changes' })).toContainText('and grout');
+  // Review shows each change with a few words of the page around it, with only the new text marked.
+  const review = gate(page).getByRole('list', { name: 'Not sent yet' });
+  await expect(review.getByRole('listitem')).toHaveCount(1);
+  await expect(review.getByRole('listitem')).toHaveText('Grey Buy tilesAdded:  and grout');
+  await expect(review.locator('ins')).toHaveText('Added:  and grout');
   await gate(page).getByRole('button', { name: 'Discard', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click();
   await expectPageValue(editor, 'Grey ' + body);
   await expect(gate(page)).toHaveCount(0);
+  await expect(page.locator('.live-waiting-text')).toHaveCount(0);
   await expect(status(page)).toHaveText('Saved');
   expect(mock.posts.length).toBe(sent);
   expect(mock.text).toBe(title + 'Grey ' + body);

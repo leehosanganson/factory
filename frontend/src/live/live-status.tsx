@@ -68,7 +68,7 @@ export function LiveGate({ session, status }: { session: LiveSession; status: Li
   const waiting = reviewing ? session.waitingChanges() : [];
   return (
     <section className="draft-offer live-gate" aria-label={failed ? 'Change not sent' : 'Changes waiting'}>
-      <p>{failed ? `Not sent. ${status.failure}` : `${changes(status.waiting)}. They were made while you were offline and are not sent yet.`}</p>
+      <p>{failed ? `Not sent. ${status.failure}` : `${changes(status.waiting)}. ${status.waiting === 1 ? 'Send it now, review it first, or discard it.' : 'Send them now, review them first, or discard them.'}`}</p>
       <div className="actions">
         {failed
           ? <button type="button" onClick={() => void copy()}><Icon name="copy" />Copy</button>
@@ -76,19 +76,23 @@ export function LiveGate({ session, status }: { session: LiveSession; status: Li
             <button type="button" onClick={() => session.sendWaiting()}><Icon name="check" />Send</button>
             <button type="button" className="secondary" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}><Icon name="eye" />Review</button>
           </>}
-        <button type="button" className="secondary" onClick={() => void discard()}><Icon name="trash" />Discard</button>
+        <button type="button" className="secondary live-discard" onClick={() => void discard()}><Icon name="trash" />Discard</button>
       </div>
       {copied && <p data-message="note" className="notebook-status">{copied}</p>}
       {reviewing && (
-        <ul className="live-waiting" aria-label="Waiting changes">
-          {waiting.map((change, index) => (
-            <li key={index}>
-              {change.deleted && <del><span className="sr-only">Removed: </span>{change.deleted}</del>}
-              {change.deleted && change.inserted && ' '}
-              {change.inserted && <ins><span className="sr-only">Added: </span>{change.inserted}</ins>}
-            </li>
-          ))}
-        </ul>
+        <div className="live-waiting-review">
+          <p id="live-waiting-label" className="live-waiting-label">Not sent yet</p>
+          <ul className="live-waiting" aria-labelledby="live-waiting-label">
+            {waiting.map((change, index) => (
+              <li key={index}>
+                {change.before}
+                {change.deleted && <del><span className="sr-only">Removed: </span>{change.deleted}</del>}
+                {change.inserted && <ins><span className="sr-only">Added: </span>{change.inserted}</ins>}
+                {change.after}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
     </section>
   );

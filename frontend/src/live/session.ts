@@ -3,13 +3,18 @@
 // does. The visible editor mirrors it through editorBinding: its own changes come in, remote changes go out to it.
 
 import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from '@codemirror/collab';
-import { Annotation, ChangeSet, EditorState, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
-import { ViewPlugin, type EditorView } from '@codemirror/view';
+import { Annotation, ChangeSet, EditorState, StateEffect, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
+import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
 import type { ChangeSetJSON, Cursor, LiveEvent, Snapshot, Step, WriteState } from './contract';
 import { LiveError, openLive, openStream, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
 
 // liveRemote marks an editor change that came from the session, so the editor never sends it back.
 const liveRemote = Annotation.define<boolean>();
+// refreshMarks asks the editor to draw the waiting-text marks again after the session's state changed.
+const refreshMarks = StateEffect.define<null>();
+const waitingMark = Decoration.mark({ class: 'live-waiting-text' });
+// A waiting change in Review shows about this many characters of the text around it.
+const contextChars = 32;
 
 // After this long without a stream, unsent changes are held for the person to decide on.
 const offlineAfterMs = 10_000;
@@ -35,8 +40,9 @@ export type LiveStatus = {
   canEdit: boolean;
 };
 
-// WaitingChange is one held change, as the text it removes and the text it adds.
-export type WaitingChange = { deleted: string; inserted: string };
+// WaitingChange is one held change: the text it removes and the text it adds, with a few words of the page on each
+// side so the person can tell where it is.
+export type WaitingChange = { before: string; deleted: string; inserted: string; after: string };
 
 type InFlight = { token: number; request: { epoch: string; base_rev: number; client_id: string; step_id: string; changes: ChangeSetJSON }; answered: boolean };
 
@@ -66,6 +72,27 @@ function shift(changes: ChangeSet, offset: number): ChangeSet {
   const specs: ChangeSpec[] = [];
   changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => specs.push({ from: fromA + offset, to: toA + offset, insert: inserted }));
   return ChangeSet.of(specs, changes.length + offset);
+}
+
+// around trims the text beside a waiting change to whole words, with an ellipsis where it was cut, and stops at a line
+// break so the context stays on the change's own line.
+function around(text: string, side: 'before' | 'after', cut: boolean): string {
+  if (side === 'before') {
+    let kept = text.slice(text.lastIndexOf('\n') + 1);
+    const trimmed = cut && kept.length === text.length;
+    if (trimmed) kept = kept.replace(/^\S*\s/, '');
+    return (trimmed ? '…' : '') + kept;
+  }
+  const line = text.indexOf('\n');
+  let kept = line >= 0 ? text.slice(0, line) : text;
+  const trimmed = cut && line < 0;
+  if (trimmed) kept = kept.replace(/\s\S*$/, '');
+  return kept + (trimmed ? '…' : '');
+}
+
+// refusedWithoutCode is a refusal with no error code that retrying cannot fix, such as a CSRF check's plain 403.
+function refusedWithoutCode(error: LiveError): boolean {
+  return error.code === '' && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
 }
 
 function newStepID(): string {
@@ -114,6 +141,8 @@ export class LiveSession {
   private lastPresence = 0;
   private listeners = new Set<() => void>();
   private status: LiveStatus;
+  // marksShown is the key of the waiting-text marks the editor last drew.
+  private marksShown = '';
 
   constructor(path: string, csrf: () => string, snapshot: Snapshot) {
     this.path = path;
@@ -161,26 +190,61 @@ export class LiveSession {
     return ViewPlugin.define((view) => {
       const binding: Binding = { view, offset, onTitleChange };
       this.binding = binding;
-      return {
-        update: (update) => {
+      const plugin = {
+        decorations: this.marks(offset, view.state.doc.length),
+        update: (update: ViewUpdate) => {
           if (this.binding !== binding) return;
           for (const transaction of update.transactions) {
-            if (transaction.docChanged && !transaction.annotation(liveRemote)) this.local(shift(transaction.changes, offset));
+            if (!transaction.docChanged || transaction.annotation(liveRemote)) continue;
+            if (!this.local(shift(transaction.changes, offset), offset, update.state.doc.toString())) return;
           }
           if (update.selectionSet || update.focusChanged || update.docChanged) this.moveCursor(view, offset);
+          plugin.decorations = this.marks(offset, update.state.doc.length);
         },
         destroy: () => {
           if (this.binding === binding) this.binding = null;
         },
       };
+      return plugin;
+    }, { decorations: (plugin) => plugin.decorations });
+  }
+
+  // held is true while changes wait for the person or for the connection, when the page marks the waiting text.
+  private held(): boolean {
+    return this.queued || !!this.failure || !this.shownOnline;
+  }
+
+  // marks are the waiting-text marks for an editor that shows the page from offset on and is length long.
+  private marks(offset: number, length: number): DecorationSet {
+    const ranges = this.held() ? this.waitingRanges() : [];
+    this.marksShown = JSON.stringify(ranges);
+    const marks = ranges
+      .map(([from, to]) => [Math.max(0, from - offset), Math.min(length, to - offset)])
+      .filter(([from, to]) => from < to)
+      .map(([from, to]) => waitingMark.range(from, to));
+    return Decoration.set(marks, true);
+  }
+
+  // waitingRanges are the ranges of the page's text added by changes that are not accepted yet.
+  private waitingRanges(): [number, number][] {
+    const ranges: [number, number][] = [];
+    this.composedLocal()?.iterChanges((_fromA, _toA, fromB, toB) => {
+      if (fromB < toB) ranges.push([fromB, toB]);
     });
+    return ranges;
   }
 
   // waitingChanges lists the held changes against the server's text, for Review.
   waitingChanges(): WaitingChange[] {
     const changes: WaitingChange[] = [];
-    this.composedLocal()?.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
-      changes.push({ deleted: this.base.sliceString(fromA, toA), inserted: inserted.toString() });
+    const doc = this.state.doc;
+    this.composedLocal()?.iterChanges((fromA, toA, fromB, toB, inserted) => {
+      changes.push({
+        before: around(doc.sliceString(Math.max(0, fromB - contextChars), fromB), 'before', fromB > contextChars),
+        deleted: this.base.sliceString(fromA, toA),
+        inserted: inserted.toString(),
+        after: around(doc.sliceString(toB, Math.min(doc.length, toB + contextChars)), 'after', doc.length - toB > contextChars),
+      });
     });
     return changes;
   }
@@ -214,18 +278,29 @@ export class LiveSession {
     return updates.reduce((all, update) => all.compose(update.changes), ChangeSet.empty(updates[0].changes.length));
   }
 
-  private local(changes: ChangeSet) {
+  // local takes one change typed in the editor, which shows the page from offset on and now holds editorText. It
+  // answers false when the editor no longer matched the page: its text is then kept as a held change, so nothing typed
+  // is lost, and the editor is made again from the page.
+  private local(changes: ChangeSet, offset: number, editorText: string): boolean {
     if (changes.length !== this.state.doc.length) {
-      // The editor no longer matches the page; it is made again from the page's text.
+      const wanted = this.state.doc.sliceString(0, offset) + editorText;
+      const kept = diff(this.text(), wanted);
+      if (!kept.empty) {
+        this.state = this.state.update({ changes: kept }).state;
+        this.cancelInFlight();
+        this.queued = true;
+      }
       const binding = this.binding;
       this.binding = null;
       binding?.onTitleChange(this.text());
-      return;
+      this.notify();
+      return false;
     }
     this.state = this.state.update({ changes }).state;
     if (this.offline && !this.queued) this.queued = true;
     this.notify();
     this.trySend();
+    return true;
   }
 
   // trySend sends the unsent changes as one step when nothing is in flight and the person has not been asked to decide.
@@ -293,13 +368,14 @@ export class LiveSession {
       }
       return;
     }
-    if (error.code === 'epoch_changed' || error.code === 'resync_required') {
+    // not_found means the server no longer knows this client, as after a restart or a dropped page: it is opened again.
+    if (error.code === 'epoch_changed' || error.code === 'resync_required' || error.code === 'not_found') {
       void this.resync();
       return;
     }
-    if (refusedForGood.has(error.code)) {
+    if (refusedForGood.has(error.code) || refusedWithoutCode(error)) {
       this.cancelInFlight();
-      this.failure = error.message;
+      this.failure = error.code ? error.message : 'The server refused this change. Copy it, then reload the page.';
       this.notify();
       return;
     }
@@ -400,8 +476,12 @@ export class LiveSession {
   private connect() {
     if (this.closed) return;
     this.stream?.close();
+    // opened is true while the current connection is up. The browser closes the stream for good when the server refuses
+    // it (any answer but a 200 event stream), which for a client it once knew means the server forgot it.
+    let opened = false;
     this.stream = openStream(this.path, { client_id: this.clientID, epoch: this.epoch, from_seq: this.seq }, {
       onOpen: () => {
+        opened = true;
         this.online = true;
         this.offline = false;
         this.shownOnline = true;
@@ -420,8 +500,11 @@ export class LiveSession {
         this.receive(event);
       },
       onLost: (closed) => {
+        const refused = closed && !opened;
+        opened = false;
         this.lost();
-        if (closed) this.reconnectLater();
+        if (refused) this.resyncLater();
+        else if (closed) this.reconnectLater();
       },
     });
   }
@@ -431,6 +514,14 @@ export class LiveSession {
     this.stream = null;
     window.clearTimeout(this.reconnectTimer);
     this.reconnectTimer = window.setTimeout(() => this.connect(), retryDelay(this.reconnectAttempt++));
+  }
+
+  // resyncLater opens the page again after a back-off, so a server that keeps refusing the stream is not asked in a loop.
+  private resyncLater() {
+    this.stream?.close();
+    this.stream = null;
+    window.clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = window.setTimeout(() => void this.resync(), retryDelay(this.reconnectAttempt++));
   }
 
   private lost() {
@@ -503,6 +594,7 @@ export class LiveSession {
   private async resync() {
     if (this.resyncing || this.closed) return;
     this.resyncing = true;
+    window.clearTimeout(this.reconnectTimer);
     this.stream?.close();
     this.stream = null;
     this.online = false;
@@ -568,13 +660,17 @@ export class LiveSession {
       this.sentCursor = cursor;
       this.lastPresence = Date.now();
       postPresence(this.path, this.csrf(), { epoch: this.epoch, client_id: this.clientID, cursor: this.cursor }).catch((caught) => {
-        if (caught instanceof LiveError && caught.code === 'epoch_changed') void this.resync();
+        if (caught instanceof LiveError && (caught.code === 'epoch_changed' || caught.code === 'not_found')) void this.resync();
       });
     }, wait);
   }
 
   private computeStatus(): LiveStatus {
-    const waiting = sendableUpdates(this.state).length;
+    // waiting counts the changes as Review lists them, so typing a word is one change, not one per key.
+    let waiting = 0;
+    this.composedLocal()?.iterChanges(() => waiting++);
+    // Changes that cancel out still wait to be sent, and count as one.
+    if (!waiting && sendableUpdates(this.state).length) waiting = 1;
     let write: WriteState = 'confirmed';
     if (this.failure) write = 'failed';
     else if (this.queued) write = 'queued';
@@ -594,8 +690,20 @@ export class LiveSession {
   private notify() {
     const next = this.computeStatus();
     const previous = this.status;
+    this.refreshMarks();
     if ((Object.keys(next) as (keyof LiveStatus)[]).every((key) => next[key] === previous[key])) return;
     this.status = next;
     for (const listener of this.listeners) listener();
+  }
+
+  // refreshMarks has the editor draw the waiting-text marks again when they changed without an editor update, such as
+  // when the connection drops. It runs after the current editor update, which cannot be dispatched into.
+  private refreshMarks() {
+    const binding = this.binding;
+    const changed = () => JSON.stringify(this.held() ? this.waitingRanges() : []) !== this.marksShown;
+    if (!binding || !changed()) return;
+    queueMicrotask(() => {
+      if (this.binding === binding && !this.closed && changed()) binding.view.dispatch({ effects: refreshMarks.of(null) });
+    });
   }
 }

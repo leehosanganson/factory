@@ -517,7 +517,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     <section className={`notebook-page page-view writing-page${preview ? ' with-preview' : ''}`} aria-labelledby="notebook-page-title">
       <div className="page-tools">
         <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
-        <h1 id="notebook-page-title">{title}</h1>
+        <h1 id="notebook-page-title" title={title}>{title}</h1>
         {liveStatus && <LiveStatusWord status={liveStatus} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         <PageMenu>

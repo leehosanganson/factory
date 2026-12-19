@@ -27,14 +27,20 @@ export class LiveMock {
   epoch = 'epoch-1';
   // posts records every steps POST as it arrived, accepted or not.
   readonly posts: Posted[] = [];
-  // refused lists the error codes the steps route answered, in order.
+  // refused lists the error codes the live routes answered, in order.
   readonly refused: string[] = [];
   presence = 0;
+  // streamsRefused counts event streams refused with HTTP 404 because the mock forgot their client.
+  streamsRefused = 0;
   // offline makes every live route fail as a lost network would.
   offline = false;
+  // forbidden makes the steps route refuse with a plain 403 and no JSON, as a failed CSRF check does.
+  forbidden = false;
   private log: Step[] = [];
   private frames: Frame[] = [];
   private clients = 0;
+  // known lists the clients the mock still remembers; drop forgets them all.
+  private known = new Set<string>();
   private wake: (() => void)[] = [];
   private answers = new Map<string, { status: number; json: unknown }>();
   private held: { client: string; release: () => void }[] = [];
@@ -53,6 +59,7 @@ export class LiveMock {
     await page.route(at('/steps'), (route) => this.steps(route, user));
     await page.route(at('/presence'), (route) => {
       if (this.offline) return route.abort('internetdisconnected');
+      if (!this.known.has((route.request().postDataJSON() as { client_id: string }).client_id)) return this.error(route, 404, 'not_found');
       this.presence++;
       return route.fulfill({ status: 204 });
     });
@@ -80,6 +87,18 @@ export class LiveMock {
     this.notify();
   }
 
+  // openCount is how many times the page was opened, one client each.
+  get openCount() {
+    return this.clients;
+  }
+
+  // drop forgets every client, as a server does after it restarts or drops an idle page: steps and presence from them
+  // answer not_found and their event streams answer HTTP 404. The page's text and log are kept.
+  drop() {
+    this.known.clear();
+    this.notify();
+  }
+
   // remote applies a change from another person, as if their tab sent it.
   remote(changes: ChangeSetJSON) {
     this.apply({ epoch: this.epoch, base_rev: this.rev, client_id: 'c-ben-1', step_id: `remote-${this.rev}`, changes }, { id: 'u-ben', name: 'Ben', kind: 'person' });
@@ -92,6 +111,7 @@ export class LiveMock {
   private snapshot(user: User): Snapshot {
     const template = fixture<Snapshot>('response-open.json');
     this.clients++;
+    this.known.add(`client-${this.clients}`);
     return {
       ...template,
       epoch: this.epoch,
@@ -123,6 +143,11 @@ export class LiveMock {
       epoch = last.slice(0, at);
       from = Number(last.slice(at + 1));
     }
+    const client = url.searchParams.get('client_id') ?? '';
+    if (!this.known.has(client)) {
+      this.streamsRefused++;
+      return this.error(route, 404, 'not_found');
+    }
     if (epoch === this.epoch && !this.frames.some((frame) => frame.seq > from)) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, 1000);
@@ -133,6 +158,8 @@ export class LiveMock {
       });
     }
     if (this.offline) return route.abort('internetdisconnected').catch(() => {});
+    // A client dropped while its stream was held gets the stream closed, and its next request is refused.
+    if (!this.known.has(client)) return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream' }, body: 'retry: 20\n\n' }).catch(() => {});
     let body = 'retry: 20\n\n';
     if (epoch !== this.epoch) {
       const resync = fixture<{ data: object }>('event-resync.json');
@@ -158,8 +185,9 @@ export class LiveMock {
     this.posts.push({ key: headers['idempotency-key'], csrf: headers['x-csrf-token'], body });
     if (this.holding.has(body.client_id)) await new Promise<void>((release) => this.held.push({ client: body.client_id, release }));
     if (this.offline) return route.abort('internetdisconnected');
-    if (!headers['x-csrf-token']) return route.fulfill({ status: 403, body: 'Forbidden' });
+    if (!headers['x-csrf-token'] || this.forbidden) return route.fulfill({ status: 403, body: 'Forbidden' });
     if (headers['idempotency-key'] !== body.step_id) return this.error(route, 400, 'invalid_request');
+    if (!this.known.has(body.client_id)) return this.error(route, 404, 'not_found');
     const earlier = this.answers.get(body.step_id);
     if (earlier) return route.fulfill(earlier);
     if (body.epoch !== this.epoch) return this.error(route, 409, 'epoch_changed', { epoch: this.epoch, rev: this.rev });
