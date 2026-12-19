@@ -4,9 +4,10 @@
 
 import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from '@codemirror/collab';
 import { Annotation, ChangeSet, EditorState, StateEffect, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
-import { Decoration, ViewPlugin, type DecorationSet, type EditorView, type ViewUpdate } from '@codemirror/view';
-import type { ChangeSetJSON, Cursor, LiveEvent, Snapshot, Step, WriteState } from './contract';
-import { LiveError, openLive, openStream, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
+import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import type { ChangeSetJSON, Cursor, Delegation, LiveEvent, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, User, WriteState } from './contract';
+import { LiveError, openLive, openStream, postDecision, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
+import { fitCaretNames, mapRange, suggestionLabel, suggestionSpot, touchesInside, trackedDecorations, whoClass, type ShownCursor, type ShownSuggestion, type SuggestionSpot } from './tracked';
 
 // liveRemote marks an editor change that came from the session, so the editor never sends it back.
 const liveRemote = Annotation.define<boolean>();
@@ -22,6 +23,10 @@ const offlineAfterMs = 10_000;
 const slowAfterMs = 2_000;
 // A stream that hears nothing for this long is treated as lost.
 const silentAfterMs = 45_000;
+// After a stream opens, the server names everyone on the page; anyone not named within this long has left.
+const rejoinMs = 1_000;
+// How many accepted steps are kept to move positions that arrive at an older revision.
+const logSteps = 300;
 
 const refusedForGood = new Set(['invalid_changes', 'read_only', 'step_too_large', 'page_too_large', 'idempotency_conflict', 'unauthorized', 'invalid_request']);
 
@@ -43,6 +48,22 @@ export type LiveStatus = {
 // WaitingChange is one held change: the text it removes and the text it adds, with a few words of the page on each
 // side so the person can tell where it is.
 export type WaitingChange = { before: string; deleted: string; inserted: string; after: string };
+
+// LivePeople is who and what is on the page besides the text: the other participants, the agents working on it, and
+// the suggestions waiting for a decision, in page order.
+export type LivePeople = {
+  canEdit: boolean;
+  people: { clientID: string; user: User; colorClass: string }[];
+  agents: { id: string; agent: User; activity: string }[];
+  suggestions: { id: string; author: User; outdated: boolean; label: string }[];
+  // active is the suggestion whose Keep and Drop are offered now, and activeAt where it starts in the page's text.
+  active: string | null;
+  activeAt: number;
+  busy: boolean;
+  error: string;
+};
+
+export type Decision = 'keep' | 'drop';
 
 type InFlight = { token: number; request: { epoch: string; base_rev: number; client_id: string; step_id: string; changes: ChangeSetJSON }; answered: boolean };
 
@@ -95,6 +116,33 @@ function refusedWithoutCode(error: LiveError): boolean {
   return error.code === '' && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
 }
 
+// decisionMessage says in a few words why a keep or drop did not go through.
+function decisionMessage(error: LiveError): string {
+  switch (error.code) {
+    case 'suggestion_outdated': return 'The text under this suggestion changed. Drop it instead.';
+    case 'suggestion_resolved': return 'Someone already decided this suggestion.';
+    case 'read_only': return 'You can read this page but not change it.';
+    case 'not_found': return 'This suggestion is no longer on the page. The page was opened again.';
+    case 'network': return 'Factory could not reach the server. Try again.';
+    default: return error.code ? error.message : "Factory couldn't finish this. Reload the page, then try again.";
+  }
+}
+
+const sameUser = (a: User, b: User) => a.id === b.id && a.name === b.name && a.kind === b.kind;
+
+function sameList<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): boolean {
+  return a.length === b.length && a.every((x, i) => same(x, b[i]));
+}
+
+// samePeople is true when two LivePeople would show the same, compared field by field, which is cheap enough to run on
+// every keystroke.
+function samePeople(a: LivePeople, b: LivePeople): boolean {
+  return a.canEdit === b.canEdit && a.active === b.active && a.activeAt === b.activeAt && a.busy === b.busy && a.error === b.error
+    && sameList(a.people, b.people, (x, y) => x.clientID === y.clientID && x.colorClass === y.colorClass && sameUser(x.user, y.user))
+    && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && sameUser(x.agent, y.agent))
+    && sameList(a.suggestions, b.suggestions, (x, y) => x.id === y.id && x.outdated === y.outdated && x.label === y.label && sameUser(x.author, y.author));
+}
+
 function newStepID(): string {
   return typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
@@ -141,8 +189,30 @@ export class LiveSession {
   private lastPresence = 0;
   private listeners = new Set<() => void>();
   private status: LiveStatus;
-  // marksShown is the key of the waiting-text marks the editor last drew.
+  // marksShown is the key of the marks the editor last drew.
   private marksShown = '';
+  // suggestions are the open and outdated suggestions, and kept ones whose step has not arrived, with positions in the
+  // server's text at the synced revision. decided lists the ones settled here, so a late event cannot bring one back.
+  private suggestions = new Map<string, Suggestion>();
+  private decided = new Set<string>();
+  // participants are the other tabs on the page; their cursors are kept at the synced revision.
+  private participants = new Map<string, Participant>();
+  // moves counts each participant's cursor moves, so their name shows for a moment after each one.
+  private moves = new Map<string, number>();
+  private delegations = new Map<string, Delegation>();
+  // log holds the latest accepted changes, to move a position that arrives at an older revision.
+  private log: { rev: number; changes: ChangeSet }[] = [];
+  // joined collects who the server names after the stream opened; heardSince is set once anything arrived.
+  private joined: Set<string> | null = null;
+  private heardSince = false;
+  private rejoinTimer: number | undefined;
+  private active: string | null = null;
+  // dismissed is the suggestion closed with Escape; the caret on it does not offer it again until the caret leaves it.
+  private dismissed: string | null = null;
+  private busy = false;
+  private decisionError = '';
+  private peopleListeners = new Set<() => void>();
+  private people: LivePeople;
 
   constructor(path: string, csrf: () => string, snapshot: Snapshot) {
     this.path = path;
@@ -155,8 +225,31 @@ export class LiveSession {
     this.savedRev = snapshot.saved_rev;
     this.canEdit = snapshot.you.can_edit;
     this.presenceInterval = Math.max(100, snapshot.limits.presence_interval_ms || 100);
+    this.load(snapshot);
     this.status = this.computeStatus();
+    this.people = this.computePeople();
   }
+
+  // load takes the participants, suggestions and delegations of a snapshot, whose positions are at its revision.
+  private load(snapshot: Snapshot) {
+    this.log = [];
+    this.suggestions.clear();
+    this.decided.clear();
+    this.participants.clear();
+    this.moves.clear();
+    this.delegations.clear();
+    for (const suggestion of snapshot.suggestions ?? []) this.placeSuggestion(suggestion, snapshot.rev);
+    for (const participant of snapshot.participants ?? []) this.join(participant);
+    for (const delegation of snapshot.delegations ?? []) this.delegations.set(delegation.id, delegation);
+    if (this.active && !this.suggestions.has(this.active)) this.active = null;
+  }
+
+  subscribePeople = (listener: () => void) => {
+    this.peopleListeners.add(listener);
+    return () => this.peopleListeners.delete(listener);
+  };
+
+  getPeople = () => this.people;
 
   // subscribe and getStatus follow useSyncExternalStore: getStatus returns the same object until something changes.
   subscribe = (listener: () => void) => {
@@ -180,7 +273,7 @@ export class LiveSession {
     this.closed = true;
     this.stream?.close();
     this.stream = null;
-    for (const timer of [this.slowTimer, this.retryTimer, this.offlineTimer, this.silentTimer, this.reconnectTimer, this.presenceTimer, this.shownTimer]) window.clearTimeout(timer);
+    for (const timer of [this.slowTimer, this.retryTimer, this.offlineTimer, this.silentTimer, this.reconnectTimer, this.presenceTimer, this.shownTimer, this.rejoinTimer]) window.clearTimeout(timer);
   }
 
   // editorBinding connects an editor that shows the page from offset on (after a hidden title). Its own changes are
@@ -190,6 +283,7 @@ export class LiveSession {
     return ViewPlugin.define((view) => {
       const binding: Binding = { view, offset, onTitleChange };
       this.binding = binding;
+      fitCaretNames(view);
       const plugin = {
         decorations: this.marks(offset, view.state.doc.length),
         update: (update: ViewUpdate) => {
@@ -198,8 +292,12 @@ export class LiveSession {
             if (!transaction.docChanged || transaction.annotation(liveRemote)) continue;
             if (!this.local(shift(transaction.changes, offset), offset, update.state.doc.toString())) return;
           }
-          if (update.selectionSet || update.focusChanged || update.docChanged) this.moveCursor(view, offset);
+          if (update.selectionSet || update.focusChanged || update.docChanged) {
+            this.moveCursor(view, offset);
+            if (view.hasFocus) this.activateAtCaret(view.state.selection.main.head, offset, update.state.doc.length);
+          }
           plugin.decorations = this.marks(offset, update.state.doc.length);
+          fitCaretNames(view);
         },
         destroy: () => {
           if (this.binding === binding) this.binding = null;
@@ -214,15 +312,264 @@ export class LiveSession {
     return this.queued || !!this.failure || !this.shownOnline;
   }
 
-  // marks are the waiting-text marks for an editor that shows the page from offset on and is length long.
+  // marks are the waiting-text marks, the suggestions and the other participants' cursors for an editor that shows
+  // the page from offset on and is length long.
   private marks(offset: number, length: number): DecorationSet {
     const ranges = this.held() ? this.waitingRanges() : [];
-    this.marksShown = JSON.stringify(ranges);
+    this.marksShown = this.marksKey();
     const marks = ranges
       .map(([from, to]) => [Math.max(0, from - offset), Math.min(length, to - offset)])
       .filter(([from, to]) => from < to)
       .map(([from, to]) => waitingMark.range(from, to));
-    return Decoration.set(marks, true);
+    const tracked = trackedDecorations(this.shownSuggestions(offset, length), this.shownCursors(offset, length), (id) => this.activate(id));
+    return Decoration.set([...marks, ...tracked], true);
+  }
+
+  // marksKey changes whenever the marks would be drawn differently.
+  private marksKey(): string {
+    return JSON.stringify([this.held() ? this.waitingRanges() : [], this.active, [...this.suggestions.values()].map((s) => [s.id, s.from, s.to, s.status]),
+      [...this.participants.values()].map((p) => [p.client_id, p.cursor, this.moves.get(p.client_id)])]);
+  }
+
+  // shownSuggestions places each suggestion in an editor that shows the page from offset on: through the local
+  // changes not accepted yet, which outdate it when they edit inside it, as they will once the server has them.
+  private shownSuggestions(offset: number, length: number): ShownSuggestion[] {
+    const local = this.composedLocal();
+    const shown: ShownSuggestion[] = [];
+    for (const suggestion of this.suggestions.values()) {
+      let { from, to } = suggestion;
+      let outdated = suggestion.status === 'outdated';
+      if (local) {
+        outdated ||= touchesInside(local, from, to);
+        [from, to] = mapRange(local, from, to);
+      }
+      from -= offset;
+      to -= offset;
+      if (from < 0 || to > length) continue;
+      shown.push({ suggestion, from, to, outdated, active: suggestion.id === this.active });
+    }
+    return shown.sort((a, b) => a.from - b.from);
+  }
+
+  private shownCursors(offset: number, length: number): ShownCursor[] {
+    const local = this.composedLocal();
+    const shown: ShownCursor[] = [];
+    for (const participant of this.participants.values()) {
+      if (!participant.cursor) continue;
+      const at = (position: number) => (local ? local.mapPos(position) : position) - offset;
+      const anchor = at(participant.cursor.anchor);
+      const head = at(participant.cursor.head);
+      if (head < 0 || head > length) continue;
+      shown.push({ name: participant.user.name, colorClass: whoClass(participant.color, participant.user.id), moves: this.moves.get(participant.client_id) ?? 0, anchor: Math.min(length, Math.max(0, anchor)), head });
+    }
+    return shown;
+  }
+
+  // activateAtCaret offers the suggestion under the caret, or none when the caret left them.
+  private activateAtCaret(head: number, offset: number, length: number) {
+    const under = this.shownSuggestions(offset, length).find((shown) => shown.from <= head && head <= shown.to);
+    let next = under?.suggestion.id ?? null;
+    if (next !== this.dismissed) this.dismissed = null;
+    else next = null;
+    if (next === this.active) return;
+    this.active = next;
+    this.notifyPeople();
+  }
+
+  // activate offers Keep and Drop for one suggestion, as a click on it does; null closes the offer.
+  activate(id: string | null) {
+    if (id !== null && !this.suggestions.has(id)) return;
+    this.dismissed = null;
+    if (id === this.active) return;
+    this.active = id;
+    this.decisionError = '';
+    this.notifyPeople();
+    this.refreshMarks();
+  }
+
+  // showSuggestion moves the caret to a suggestion in the editor, which offers it.
+  showSuggestion(id: string) {
+    const binding = this.binding;
+    if (!binding) return;
+    const shown = this.shownSuggestions(binding.offset, binding.view.state.doc.length).find((entry) => entry.suggestion.id === id);
+    if (!shown) return;
+    binding.view.focus();
+    binding.view.dispatch({ selection: { anchor: shown.from }, scrollIntoView: true });
+    this.activate(id);
+  }
+
+  // dismiss closes the offer, as Escape does, and gives the text focus back without offering the suggestion again.
+  dismiss() {
+    const id = this.active;
+    this.activate(null);
+    this.dismissed = id;
+    this.focusEditor();
+  }
+
+  // focusEditor gives the editor focus back, as after a decision or Escape.
+  focusEditor() {
+    this.binding?.view.focus();
+  }
+
+  // popoverAt is where a suggestion's text is drawn, relative to container's box, for its popover.
+  popoverAt(id: string, container: HTMLElement): SuggestionSpot | null {
+    const binding = this.binding;
+    return binding ? suggestionSpot(binding.view, id, container) : null;
+  }
+
+  // revealActive scrolls the offered suggestion into view with margin pixels clear below it, for a phone's bottom sheet.
+  revealActive(margin: number) {
+    const binding = this.binding;
+    if (!binding || !this.active) return;
+    const shown = this.shownSuggestions(binding.offset, binding.view.state.doc.length).find((entry) => entry.suggestion.id === this.active);
+    if (shown) binding.view.dispatch({ effects: EditorView.scrollIntoView(shown.to, { y: 'nearest', yMargin: margin }) });
+  }
+
+  // decide keeps or drops one suggestion, or the listed ones with keep-all and drop-all. The change a keep makes comes
+  // back as an ordinary step from the server, so nothing is applied here. A batch skips outdated suggestions, so after
+  // drop-all the outdated ones it returned are dropped one at a time.
+  async decide(decision: Decision, ids: string | string[]): Promise<boolean> {
+    if (this.busy || this.closed) return false;
+    this.busy = true;
+    this.decisionError = '';
+    this.notifyPeople();
+    const answer = await this.sendDecision(decision, ids);
+    let ok = answer !== null;
+    if (answer && decision === 'drop' && Array.isArray(ids)) {
+      for (const suggestion of answer.suggestions ?? []) {
+        if (suggestion.status !== 'outdated') continue;
+        if (!(await this.sendDecision('drop', suggestion.id))) {
+          ok = false;
+          break;
+        }
+      }
+    }
+    this.busy = false;
+    if (this.active && !this.suggestions.has(this.active)) this.active = null;
+    this.notifyPeople();
+    this.refreshMarks();
+    return ok;
+  }
+
+  // sendDecision posts one decision and settles the suggestions it answers with, or answers null and sets the error. A
+  // retry after a network error reuses the Idempotency-Key, so the server answers it once.
+  private async sendDecision(decision: Decision, ids: string | string[]): Promise<SuggestionDecisionResponse | null> {
+    const batch = Array.isArray(ids);
+    const path = batch ? `${this.path}/suggestions/${decision}-all` : `${this.path}/suggestions/${encodeURIComponent(ids)}/${decision}`;
+    const body = batch ? { epoch: this.epoch, ids } : { epoch: this.epoch };
+    const key = newStepID();
+    for (let attempt = 0; !this.closed; attempt++) {
+      try {
+        const answer = await postDecision(path, this.csrf(), body, key);
+        for (const suggestion of answer.suggestions ?? []) this.settle(suggestion, answer.rev);
+        return answer;
+      } catch (caught) {
+        const error = caught instanceof LiveError ? caught : new LiveError(0, 'network', 'Factory could not reach the server.');
+        if (error.code === 'network' && attempt < 2) {
+          await new Promise((resolve) => window.setTimeout(resolve, retryDelay(attempt)));
+          continue;
+        }
+        // An unknown suggestion or client, or a new epoch, means this tab's view of the page is out of date.
+        if (error.code === 'epoch_changed' || error.code === 'not_found') void this.resync();
+        this.decisionError = decisionMessage(error);
+        return null;
+      }
+    }
+    return null;
+  }
+
+  // placeSuggestion takes a suggestion whose positions are at rev and moves it to the synced revision, outdating it
+  // when a step since then edited inside it.
+  private placeSuggestion(suggestion: Suggestion, rev: number) {
+    if (this.decided.has(suggestion.id)) return;
+    let { from, to, status } = suggestion;
+    for (const changes of this.since(rev)) {
+      if (status === 'open' && touchesInside(changes, from, to)) status = 'outdated';
+      [from, to] = mapRange(changes, from, to);
+    }
+    const length = this.base.length;
+    this.suggestions.set(suggestion.id, { ...suggestion, from: Math.min(from, length), to: Math.min(Math.max(from, to), length), status });
+  }
+
+  // settle records a decision made at rev. A kept suggestion stays drawn until its step arrives.
+  private settle(suggestion: Suggestion, rev: number) {
+    if (suggestion.status === 'open' || suggestion.status === 'outdated') {
+      const known = this.suggestions.get(suggestion.id);
+      if (known) this.suggestions.set(suggestion.id, { ...known, status: known.status === 'outdated' ? 'outdated' : suggestion.status });
+      return;
+    }
+    const known = this.suggestions.get(suggestion.id);
+    if (suggestion.status === 'dropped' || getSyncedVersion(this.state) >= rev) {
+      this.suggestions.delete(suggestion.id);
+      this.decided.add(suggestion.id);
+    } else if (known) this.suggestions.set(suggestion.id, { ...known, status: 'kept' });
+  }
+
+  // since lists the accepted changes after rev, or none when the log no longer reaches back that far.
+  private since(rev: number): ChangeSet[] {
+    const start = this.log.findIndex((entry) => entry.rev === rev + 1);
+    return start < 0 ? [] : this.log.slice(start).map((entry) => entry.changes);
+  }
+
+  // advance moves the suggestions and cursors through one accepted step. The step that keeps a suggestion settles it.
+  private advance(changes: ChangeSet, rev: number, keptID?: string) {
+    this.log.push({ rev, changes });
+    if (this.log.length > logSteps) this.log.shift();
+    for (const [id, suggestion] of this.suggestions) {
+      if (id === keptID) {
+        this.suggestions.delete(id);
+        this.decided.add(id);
+        continue;
+      }
+      const status = suggestion.status === 'open' && touchesInside(changes, suggestion.from, suggestion.to) ? 'outdated' : suggestion.status;
+      const [from, to] = mapRange(changes, suggestion.from, suggestion.to);
+      this.suggestions.set(id, { ...suggestion, from, to, status });
+    }
+    for (const participant of this.participants.values()) {
+      if (participant.cursor) participant.cursor = { anchor: changes.mapPos(participant.cursor.anchor), head: changes.mapPos(participant.cursor.head), rev };
+    }
+    if (this.active && !this.suggestions.has(this.active)) this.active = null;
+  }
+
+  // join adds or updates another tab on the page; its cursor is moved to the synced revision.
+  private join(participant: Participant) {
+    if (participant.client_id === this.clientID) return;
+    const cursor = this.placeCursor(participant.cursor);
+    this.moveSeen(participant.client_id, this.participants.get(participant.client_id)?.cursor ?? null, cursor);
+    this.participants.set(participant.client_id, { ...participant, cursor });
+    this.joined?.add(participant.client_id);
+  }
+
+  // moveSeen counts a cursor move from before to after, so the caret shows its name again.
+  private moveSeen(clientID: string, before: Cursor | null, after: Cursor | null) {
+    if (after && (!before || before.anchor !== after.anchor || before.head !== after.head)) this.moves.set(clientID, (this.moves.get(clientID) ?? 0) + 1);
+  }
+
+  private placeCursor(cursor: Cursor | null): Cursor | null {
+    if (!cursor) return null;
+    const synced = getSyncedVersion(this.state);
+    if (cursor.rev > synced) return null;
+    let { anchor, head } = cursor;
+    for (const changes of this.since(cursor.rev)) {
+      anchor = changes.mapPos(anchor);
+      head = changes.mapPos(head);
+    }
+    const length = this.base.length;
+    return { anchor: Math.min(anchor, length), head: Math.min(head, length), rev: synced };
+  }
+
+  // rejoined drops the participants the server did not name again after the stream opened: they left meanwhile.
+  private rejoined() {
+    window.clearTimeout(this.rejoinTimer);
+    const joined = this.joined;
+    this.joined = null;
+    if (!joined) return;
+    for (const id of [...this.participants.keys()]) if (!joined.has(id)) {
+      this.participants.delete(id);
+      this.moves.delete(id);
+    }
+    this.notifyPeople();
+    this.refreshMarks();
   }
 
   // waitingRanges are the ranges of the page's text added by changes that are not accepted yet.
@@ -338,9 +685,11 @@ export class LiveSession {
       if (answer.rev === getSyncedVersion(this.state) + 1) {
         // Nothing else landed in between, so the step is confirmed now; its echo on the stream is skipped by rev.
         const changes = ChangeSet.fromJSON(flight.request.changes);
+        this.advance(changes, answer.rev);
         this.state = receiveUpdates(this.state, [{ changes, clientID: this.clientID }]).state;
         this.base = changes.apply(this.base);
         this.finishInFlight();
+        this.notifyPeople();
       } else {
         // Other steps landed first; the stream delivers them and then this one.
         flight.answered = true;
@@ -441,8 +790,12 @@ export class LiveSession {
       }
       base = changes.apply(base);
       version = step.rev;
-      if (step.client_id === this.clientID) own = true;
-      updates.push({ changes, clientID: step.client_id });
+      this.advance(changes, step.rev, step.suggestion_id);
+      // A step that keeps a suggestion carries the client of the person who kept it, but the server made it: it is
+      // never this tab's own typing, so it is applied as a remote change.
+      const mine = step.client_id === this.clientID && !step.suggestion_id;
+      if (mine) own = true;
+      updates.push({ changes, clientID: mine ? step.client_id : `server:${step.step_id}` });
     }
     const transaction = receiveUpdates(this.state, updates);
     this.state = transaction.state;
@@ -452,6 +805,7 @@ export class LiveSession {
     if (!sendableUpdates(this.state).length) this.queued = false;
     if (own && this.inFlight) this.finishInFlight();
     else this.notify();
+    this.notifyPeople();
   }
 
   // toEditor applies a change of the whole page to the bound editor, which shows the page from its offset on.
@@ -494,14 +848,22 @@ export class LiveSession {
         this.notify();
         this.trySend();
         this.schedulePresence();
+        // The server names everyone on the page after it opens the stream; whoever it does not name has left.
+        this.joined = new Set();
+        this.heardSince = false;
+        window.clearTimeout(this.rejoinTimer);
+        this.rejoinTimer = window.setTimeout(() => this.rejoined(), rejoinMs);
       },
       onEvent: (event) => {
         this.heard();
+        this.heardSince = true;
         this.receive(event);
       },
       onLost: (closed) => {
         const refused = closed && !opened;
         opened = false;
+        // A stream that closes after it was heard has named everyone already.
+        if (this.joined && this.heardSince) this.rejoined();
         this.lost();
         if (refused) this.resyncLater();
         else if (closed) this.reconnectLater();
@@ -583,10 +945,39 @@ export class LiveSession {
         this.lost();
         this.reconnectLater();
         return;
+      case 'participant.join':
+        this.join(event.data.participant);
+        break;
+      case 'participant.leave':
+        this.participants.delete(event.data.client_id);
+        this.moves.delete(event.data.client_id);
+        break;
+      case 'presence': {
+        const participant = this.participants.get(event.data.client_id);
+        if (!participant) return;
+        const cursor = this.placeCursor(event.data.cursor);
+        this.moveSeen(participant.client_id, participant.cursor, cursor);
+        participant.cursor = cursor;
+        break;
+      }
+      case 'suggestion.create':
+      case 'suggestion.update':
+        if (event.data.suggestion.status === 'open' || event.data.suggestion.status === 'outdated') this.placeSuggestion(event.data.suggestion, event.data.rev);
+        else this.settle(event.data.suggestion, event.data.rev);
+        break;
+      case 'suggestion.resolve':
+        this.settle(event.data.suggestion, event.data.rev);
+        break;
+      case 'delegation.status':
+      case 'delegation.done':
+        this.delegations.set(event.data.delegation.id, event.data.delegation);
+        break;
       default:
-        // Presence, participants, suggestions and delegations are drawn by later screens.
         return;
     }
+    if (this.active && !this.suggestions.has(this.active)) this.active = null;
+    this.notifyPeople();
+    this.refreshMarks();
   }
 
   // resync opens the page again after the server could not continue the old step log. Unsent changes are kept and held
@@ -635,9 +1026,14 @@ export class LiveSession {
     this.seq = snapshot.seq;
     this.savedRev = snapshot.saved_rev;
     this.canEdit = snapshot.you.can_edit;
+    this.load(snapshot);
     this.resyncing = false;
     this.toEditor(toEditor);
+    // The new client has told no one where its cursor is, so the cursor is announced again once the stream opens.
+    this.sentCursor = 'null';
+    if (this.binding) this.moveCursor(this.binding.view, this.binding.offset);
     this.notify();
+    this.notifyPeople();
     this.connect();
   }
 
@@ -654,16 +1050,25 @@ export class LiveSession {
   private schedulePresence() {
     if (this.presenceTimer !== undefined || !this.online || this.closed) return;
     const wait = Math.max(0, this.lastPresence + this.presenceInterval - Date.now());
+    // A cursor due now is sent at once, while the stream is known to be up.
+    if (wait === 0) {
+      this.sendPresence();
+      return;
+    }
     this.presenceTimer = window.setTimeout(() => {
       this.presenceTimer = undefined;
-      const cursor = JSON.stringify(this.cursor);
-      if (!this.online || cursor === this.sentCursor) return;
-      this.sentCursor = cursor;
-      this.lastPresence = Date.now();
-      postPresence(this.path, this.csrf(), { epoch: this.epoch, client_id: this.clientID, cursor: this.cursor }).catch((caught) => {
-        if (caught instanceof LiveError && (caught.code === 'epoch_changed' || caught.code === 'not_found')) void this.resync();
-      });
+      this.sendPresence();
     }, wait);
+  }
+
+  private sendPresence() {
+    const cursor = JSON.stringify(this.cursor);
+    if (!this.online || this.closed || cursor === this.sentCursor) return;
+    this.sentCursor = cursor;
+    this.lastPresence = Date.now();
+    postPresence(this.path, this.csrf(), { epoch: this.epoch, client_id: this.clientID, cursor: this.cursor }).catch((caught) => {
+      if (caught instanceof LiveError && (caught.code === 'epoch_changed' || caught.code === 'not_found')) void this.resync();
+    });
   }
 
   private computeStatus(): LiveStatus {
@@ -688,10 +1093,38 @@ export class LiveSession {
     };
   }
 
+  private computePeople(): LivePeople {
+    const shown = [...this.suggestions.values()].sort((a, b) => a.from - b.from);
+    const local = this.composedLocal();
+    return {
+      canEdit: this.canEdit,
+      people: [...this.participants.values()].map((p) => ({ clientID: p.client_id, user: p.user, colorClass: whoClass(p.color, p.user.id) })),
+      agents: [...this.delegations.values()].filter((d) => d.status === 'queued' || d.status === 'working')
+        .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working') })),
+      suggestions: shown.map((s) => {
+        const outdated = s.status === 'outdated' || (!!local && touchesInside(local, s.from, s.to));
+        return { id: s.id, author: s.author, outdated, label: suggestionLabel(s, outdated) };
+      }),
+      active: this.active,
+      activeAt: this.active && this.suggestions.has(this.active) ? (local ? local.mapPos(this.suggestions.get(this.active)!.from, 1) : this.suggestions.get(this.active)!.from) : -1,
+      busy: this.busy,
+      error: this.decisionError,
+    };
+  }
+
+  // notifyPeople tells the page's people, agents and suggestions views when what they show changed.
+  private notifyPeople() {
+    const next = this.computePeople();
+    if (samePeople(next, this.people)) return;
+    this.people = next;
+    for (const listener of this.peopleListeners) listener();
+  }
+
   private notify() {
     const next = this.computeStatus();
     const previous = this.status;
     this.refreshMarks();
+    this.notifyPeople();
     if ((Object.keys(next) as (keyof LiveStatus)[]).every((key) => next[key] === previous[key])) return;
     this.status = next;
     for (const listener of this.listeners) listener();
@@ -701,7 +1134,7 @@ export class LiveSession {
   // when the connection drops. It runs after the current editor update, which cannot be dispatched into.
   private refreshMarks() {
     const binding = this.binding;
-    const changed = () => JSON.stringify(this.held() ? this.waitingRanges() : []) !== this.marksShown;
+    const changed = () => this.marksKey() !== this.marksShown;
     if (!binding || !changed()) return;
     queueMicrotask(() => {
       if (this.binding === binding && !this.closed && changed()) binding.view.dispatch({ effects: refreshMarks.of(null) });

@@ -3,11 +3,13 @@ import { ChangeSet, Text } from '@codemirror/state';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { ChangeSetJSON, Snapshot, Step, StepsRequest, User } from '../src/live/contract.js';
+import type { ChangeSetJSON, Cursor, Delegation, DelegationStatus, Participant, Snapshot, Step, StepsRequest, Suggestion, SuggestionDecisionResponse, User } from '../src/live/contract.js';
 
 // A live page server for browser specs, built on Playwright routes. It follows docs/roadmap/live-editing-contract.md
 // for one page: GET P opens a client, P/events serves the event stream, P/steps applies changes in order or answers
-// stale_rev, and P/presence answers 204. Several pages can share one mock. Shapes start from the contract fixtures.
+// stale_rev, P/presence answers 204, and P/suggestions/... keeps and drops suggestions. Several pages can share one
+// mock. Shapes start from the contract fixtures. A spec adds other people (join, move), agent suggestions (suggest)
+// and delegations (delegate) as the server would announce them.
 //
 // A fulfilled route cannot stay open, so each stream request is held until there is something to send (or a second
 // passes), answered, and closed; the stream asks the browser to reconnect at once, which it does with Last-Event-ID.
@@ -17,6 +19,11 @@ const fixture = <T>(name: string): T => JSON.parse(readFileSync(fixtures + name,
 
 type Frame = { seq: number; type: string; data: unknown };
 type Posted = { key: string | undefined; csrf: string | undefined; body: StepsRequest };
+type Decided = { path: string; key: string | undefined; csrf: string | undefined; body: { epoch: string; ids?: string[] } };
+
+export const agentUser: User = { id: 'agent-research', name: 'Research agent', kind: 'agent' };
+// The server's participant palette (internal/livepage), in order of joining.
+const palette = ['#5e6ad2', '#d9730d', '#0f7b6c', '#e03e3e', '#9065b0', '#2f80ed', '#c4554d', '#448361'];
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
@@ -27,9 +34,24 @@ export class LiveMock {
   epoch = 'epoch-1';
   // posts records every steps POST as it arrived, accepted or not.
   readonly posts: Posted[] = [];
+  // decisions records every keep and drop POST as it arrived.
+  readonly decisions: Decided[] = [];
+  // suggestions holds every suggestion with its positions at the current revision; decided ones stay for the record.
+  readonly suggestions: Suggestion[] = [];
+  private participants = new Map<string, Participant>();
+  private delegations = new Map<string, Delegation>();
+  private ids = 0;
+  // lastClient is the client each page opened last, which the server knows a page's decisions came from.
+  private lastClient = new Map<Page, string>();
   // refused lists the error codes the live routes answered, in order.
   readonly refused: string[] = [];
   presence = 0;
+  // presenceFrom lists the client of each presence POST the mock accepted, in order.
+  readonly presenceFrom: string[] = [];
+  // canEdit is what each new client may do; false opens the page read-only, and decisions are refused with read_only.
+  canEdit = true;
+  // failDecisions makes the next N keep and drop POSTs fail as a lost network would, after they are recorded.
+  failDecisions = 0;
   // streamsRefused counts event streams refused with HTTP 404 because the mock forgot their client.
   streamsRefused = 0;
   // offline makes every live route fail as a lost network would.
@@ -54,13 +76,16 @@ export class LiveMock {
   async attach(page: Page, notebook: string, file: string, user: User = { id: 'u-ana', name: 'Ana', kind: 'person' }) {
     const path = `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/pages/${encodeURIComponent(file)}/live`;
     const at = (suffix: string) => (url: URL) => url.pathname === path + suffix;
-    await page.route(at(''), (route) => this.open(route, user));
+    await page.route(at(''), (route) => this.open(route, user, page));
     await page.route(at('/events'), (route) => this.events(route));
     await page.route(at('/steps'), (route) => this.steps(route, user));
+    await page.route((url) => url.pathname.startsWith(path + '/suggestions/'), (route) => this.decide(route, page, path, user));
     await page.route(at('/presence'), (route) => {
       if (this.offline) return route.abort('internetdisconnected');
-      if (!this.known.has((route.request().postDataJSON() as { client_id: string }).client_id)) return this.error(route, 404, 'not_found');
+      const client = (route.request().postDataJSON() as { client_id: string }).client_id;
+      if (!this.known.has(client)) return this.error(route, 404, 'not_found');
       this.presence++;
+      this.presenceFrom.push(client);
       return route.fulfill({ status: 204 });
     });
   }
@@ -120,16 +145,110 @@ export class LiveMock {
       text: this.text,
       hash: sha(this.text),
       saved_rev: this.rev,
-      participants: [],
-      suggestions: [],
-      delegations: [],
-      you: { client_id: `client-${this.clients}`, user, can_edit: true },
+      participants: [...this.participants.values()].map((participant) => ({ ...participant })),
+      suggestions: this.suggestions.filter((suggestion) => suggestion.status === 'open' || suggestion.status === 'outdated').map((suggestion) => ({ ...suggestion })),
+      delegations: [...this.delegations.values()],
+      you: { client_id: `client-${this.clients}`, user, can_edit: this.canEdit },
     };
   }
 
-  private open(route: Route, user: User) {
+  private open(route: Route, user: User, page: Page) {
     if (this.offline) return route.abort('internetdisconnected');
-    return route.fulfill({ json: this.snapshot(user) });
+    const snapshot = this.snapshot(user);
+    this.lastClient.set(page, snapshot.you.client_id);
+    return route.fulfill({ json: snapshot });
+  }
+
+  // join adds another tab to the page, as when Ben opens it, with an optional cursor at the current revision.
+  join(clientID: string, user: User, cursor?: { anchor: number; head: number }) {
+    const color = palette[this.participants.size % palette.length];
+    this.participants.set(clientID, { client_id: clientID, user, color, can_edit: true, cursor: cursor ? { ...cursor, rev: this.rev } : null });
+    this.notify();
+  }
+
+  // move sends another tab's cursor, at the current revision.
+  move(clientID: string, cursor: { anchor: number; head: number } | null) {
+    const participant = this.participants.get(clientID)!;
+    participant.cursor = cursor ? { ...cursor, rev: this.rev } : null;
+    this.notify();
+  }
+
+  leave(clientID: string) {
+    this.participants.delete(clientID);
+    this.notify();
+  }
+
+  // suggest adds an agent's suggestion to replace from..to with insert, at the current revision.
+  suggest(from: number, to: number, insert: string, author: User = agentUser): string {
+    const id = `s-${++this.ids}`;
+    const suggestion: Suggestion = { id, author, delegation_id: 'd-1', from, to, insert, deleted: this.text.slice(from, to), status: 'open', created_rev: this.rev, created_at: new Date().toISOString() };
+    this.suggestions.push(suggestion);
+    this.emitSuggestion('suggestion.create', suggestion);
+    return id;
+  }
+
+  // delegate sets a delegation's status and activity, as the agent's run moves on.
+  delegate(status: DelegationStatus, activity?: string, id = 'd-1') {
+    const template = fixture<{ data: { delegation: Delegation } }>('event-delegation-status.json').data.delegation;
+    const { activity: _activity, ...rest } = this.delegations.get(id) ?? { ...template, id, agent: agentUser };
+    const delegation: Delegation = { ...rest, status, ...(activity ? { activity } : {}), updated_at: new Date().toISOString() };
+    this.delegations.set(id, delegation);
+    this.seq++;
+    this.frames.push({ seq: this.seq, type: status === 'queued' || status === 'working' ? 'delegation.status' : 'delegation.done', data: { seq: this.seq, delegation } });
+    this.notify();
+  }
+
+  private emitSuggestion(type: string, suggestion: Suggestion) {
+    this.seq++;
+    this.frames.push({ seq: this.seq, type, data: { seq: this.seq, rev: this.rev, suggestion: { ...suggestion } } });
+    this.notify();
+  }
+
+  // decide answers P/suggestions/{id}/keep, .../drop, P/suggestions/keep-all and .../drop-all as the contract says.
+  // A keep applies the replacement as a step authored by the person, from the client their page last opened.
+  private decide(route: Route, page: Page, path: string, user: User) {
+    const request = route.request();
+    const headers = request.headers();
+    const body = request.postDataJSON() as { epoch: string; ids?: string[] };
+    const tail = new URL(request.url()).pathname.slice(path.length + '/suggestions/'.length);
+    this.decisions.push({ path: tail, key: headers['idempotency-key'], csrf: headers['x-csrf-token'], body });
+    if (this.offline) return route.abort('internetdisconnected');
+    if (this.failDecisions > 0) {
+      this.failDecisions--;
+      return route.abort('internetdisconnected');
+    }
+    if (!headers['x-csrf-token']) return route.fulfill({ status: 403, body: 'Forbidden' });
+    if (!headers['idempotency-key']) return this.error(route, 400, 'invalid_request');
+    const earlier = this.answers.get(headers['idempotency-key']);
+    if (earlier) return route.fulfill(earlier);
+    if (body.epoch !== this.epoch) return this.error(route, 409, 'epoch_changed', { epoch: this.epoch, rev: this.rev });
+    if (!this.canEdit) return this.error(route, 403, 'read_only');
+    const batch = tail === 'keep-all' || tail === 'drop-all';
+    const keep = batch ? tail === 'keep-all' : tail.endsWith('/keep');
+    const ids = batch ? body.ids ?? [] : [decodeURIComponent(tail.slice(0, tail.lastIndexOf('/')))];
+    const targets = ids.map((id) => this.suggestions.find((suggestion) => suggestion.id === id));
+    if (targets.some((target) => !target)) return this.error(route, 404, 'not_found');
+    const want = keep ? 'kept' : 'dropped';
+    if (!batch) {
+      const status = targets[0]!.status;
+      if (keep && status === 'outdated') return this.error(route, 409, 'suggestion_outdated');
+      if ((status === 'kept' || status === 'dropped') && status !== want) return this.error(route, 409, 'suggestion_resolved');
+    }
+    for (const suggestion of targets as Suggestion[]) {
+      if (suggestion.status !== 'open' && !(suggestion.status === 'outdated' && !keep && !batch)) continue;
+      if (keep) {
+        const changes = ChangeSet.of([{ from: suggestion.from, to: suggestion.to, insert: suggestion.insert }], this.text.length).toJSON() as ChangeSetJSON;
+        this.apply({ epoch: this.epoch, base_rev: this.rev, client_id: this.lastClient.get(page) ?? 'client-1', step_id: `keep-${suggestion.id}`, changes }, user, suggestion.id);
+        suggestion.to = suggestion.from + suggestion.insert.length;
+      }
+      suggestion.status = want;
+      suggestion.decided_by = user;
+      suggestion.decided_at = new Date().toISOString();
+      this.emitSuggestion('suggestion.resolve', suggestion);
+    }
+    const answer = { status: 200, json: { rev: this.rev, seq: this.seq, suggestions: targets.map((target) => ({ ...target! })) } satisfies SuggestionDecisionResponse };
+    this.answers.set(headers['idempotency-key'], answer);
+    return route.fulfill(answer);
   }
 
   private async events(route: Route) {
@@ -168,6 +287,8 @@ export class LiveMock {
       for (const frame of this.frames.filter((entry) => entry.seq > from)) {
         body += `event: ${frame.type}\nid: ${this.epoch}:${frame.seq}\ndata: ${JSON.stringify(frame.data)}\n\n`;
       }
+      // After the replay the server names everyone on the page, with their cursors; these events carry no id.
+      for (const participant of this.participants.values()) body += `event: participant.join\ndata: ${JSON.stringify({ participant })}\n\n`;
     }
     // A page that closed while its stream was held has nothing left to answer.
     await route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' }, body }).catch(() => {});
@@ -202,13 +323,35 @@ export class LiveMock {
     return route.fulfill(answer);
   }
 
-  private apply(body: StepsRequest, author: User) {
-    this.text = ChangeSet.fromJSON(body.changes).apply(Text.of(this.text.split('\n'))).toString();
+  private apply(body: StepsRequest, author: User, keptID?: string) {
+    const changes = ChangeSet.fromJSON(body.changes);
+    this.text = changes.apply(Text.of(this.text.split('\n'))).toString();
     this.rev++;
     this.seq++;
-    const step: Step = { rev: this.rev, client_id: body.client_id, step_id: body.step_id, author, changes: body.changes, at: new Date().toISOString() };
+    const step: Step = { rev: this.rev, client_id: body.client_id, step_id: body.step_id, author, changes: body.changes, ...(keptID ? { suggestion_id: keptID } : {}), at: new Date().toISOString() };
     this.log.push(step);
     this.frames.push({ seq: this.seq, type: 'steps', data: { epoch: this.epoch, seq: this.seq, steps: [step] } });
+    // Suggestions move with the text: one whose inside was edited is outdated. Cursors move too.
+    for (const suggestion of this.suggestions) {
+      if (suggestion.id === keptID || (suggestion.status !== 'open' && suggestion.status !== 'outdated')) continue;
+      let touched = false;
+      changes.iterChanges((fromA, toA, fromB, toB) => {
+        if (fromA === toA ? fromB < toB && fromA > suggestion.from && fromA < suggestion.to : fromA < suggestion.to && toA > suggestion.from) touched = true;
+      });
+      if (suggestion.from === suggestion.to) suggestion.from = suggestion.to = changes.mapPos(suggestion.from, 1);
+      else {
+        suggestion.from = changes.mapPos(suggestion.from, 1);
+        suggestion.to = Math.max(suggestion.from, changes.mapPos(suggestion.to, -1));
+      }
+      if (touched && suggestion.status === 'open') {
+        suggestion.status = 'outdated';
+        this.emitSuggestion('suggestion.update', suggestion);
+      }
+    }
+    for (const participant of this.participants.values()) {
+      const cursor: Cursor | null = participant.cursor;
+      if (cursor) participant.cursor = { anchor: changes.mapPos(cursor.anchor), head: changes.mapPos(cursor.head), rev: this.rev };
+    }
     const answer = { rev: this.rev, seq: this.seq };
     this.notify();
     // The text is written to disk a moment later, as the session's flush does.
