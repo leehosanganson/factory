@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -55,7 +55,7 @@ test('with nothing set up, Requests names what is still needed and Settings show
   await mockSetup(page, { ready: false, repositories: ['local'], github: 'not_connected', teammates: 0, phone: false });
   await signIn(page, token);
 
-  await expect(summaryLine(page).getByRole('status')).toHaveText('Still needed: an AI model and your own project.');
+  await expect(summaryLine(page).locator('[data-message="note"]')).toHaveText('Still needed: an AI model and your own project.');
   await expect(summaryLine(page).getByRole('link', { name: 'Choose an AI model' })).toHaveAttribute('href', '#settings/ai-model');
   await expect(summaryLine(page).locator('.next')).toHaveText('AI model');
   await summaryLine(page).getByRole('link', { name: 'See all setup steps' }).click();

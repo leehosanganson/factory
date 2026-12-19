@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -129,7 +129,7 @@ test.describe('New request composer', () => {
     await composer(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(composer(page)).toBeHidden();
     await expect(opener).toBeFocused();
-    await expect(page.locator('.layer-announcer')).toHaveText('Draft kept');
+    await expect(page.locator('[data-announcer="polite"]')).toContainText('Draft kept');
     await opener.click();
     await expect(composer(page).getByLabel('Task', { exact: true })).toHaveValue('Check every footer link');
     await expect(composer(page).getByText('Draft kept')).toBeVisible();
@@ -158,7 +158,7 @@ test.describe('review sheet on a phone', () => {
     await expect(review(page)).toHaveCount(0);
     await expect(card).toBeFocused();
     await notOnBody(page);
-    await expect(page.locator('.layer-announcer')).toHaveText('Draft kept');
+    await expect(page.locator('[data-announcer="polite"]')).toContainText('Draft kept');
 
     await card.click();
     await expect(review(page).getByLabel('Your answer')).toHaveValue('Convert them all');

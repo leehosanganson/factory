@@ -28,7 +28,7 @@ async function pickWorkerModel(page: Page) {
 // A sandboxed agent reaches the model only through the gateway, with a key saved in the browser.
 const sandboxed = process.env.E2E_SANDBOX === "1";
 
-const readiness = (page: Page) => page.getByRole("region", { name: "AI model settings", exact: true }).getByRole("status");
+const readiness = (page: Page) => page.getByRole("region", { name: "AI model settings", exact: true }).locator(".model-state");
 
 test("before a model is set up, new work is blocked with a pointer to AI model settings", async ({ page }) => {
   await signIn(page);
@@ -50,8 +50,8 @@ test("a model the Worker cannot use fails with a specific reason and is not used
   const typo = `${service.slice(0, -2)}${service.slice(-1)}${service.slice(-2, -1)}`;
   await services.selectOption("other");
   await page.getByLabel("Other AI service name", { exact: true }).fill(typo);
-  await expect(page.getByText(`does not list an AI service named "${typo}"`, { exact: false })).toBeVisible();
-  await expect(page.getByText(/^Did you mean /)).toBeVisible();
+  await expect(page.locator("#root").getByText(`does not list an AI service named "${typo}"`, { exact: false })).toBeVisible();
+  await expect(page.locator("#root").getByText(/^Did you mean /)).toBeVisible();
   await expect(page.locator(".service-suggestion").getByRole("button", { name: /^Use / })).toBeVisible();
   await shot(page, "05-model-typo-hint");
 
@@ -59,7 +59,7 @@ test("a model the Worker cannot use fails with a specific reason and is not used
   await page.getByLabel("Model name", { exact: true }).fill("gpt-4o");
   await page.getByRole("button", { name: "Use this model", exact: true }).click();
   await expect(readiness(page)).toHaveText(/(^|: )Failed$/, { timeout: 30_000 });
-  await expect(page.getByText(`does not know an AI service named ${typo}.`, { exact: false })).toBeVisible();
+  await expect(page.locator("#root").getByText(`does not know an AI service named ${typo}.`, { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Use this model for new work" })).toHaveCount(0);
   await shot(page, "05b-model-check-failed");
 });
@@ -73,13 +73,13 @@ test("an API key saved in the browser reaches the Worker and can be removed", as
   await page.getByLabel(`API key for ${keyProvider}`).fill("sk-e2e-not-the-fake-key");
   await page.getByRole("button", { name: "Use this model", exact: true }).click();
   await expect(readiness(page)).toHaveText(/(^|: )Failed$/, { timeout: 30_000 });
-  await expect(page.getByText(/did not accept the login or key that Factory's helper uses/)).toBeVisible();
-  await expect(page.getByText(/^A key is saved \(since/)).toBeVisible();
+  await expect(page.locator("#root").getByText(/did not accept the login or key that Factory's helper uses/)).toBeVisible();
+  await expect(page.locator("#root").getByText(/^A key is saved \(since/)).toBeVisible();
   await expect(page.getByLabel(`API key for ${keyProvider}`)).toHaveValue("");
   await shot(page, "14-api-key-saved");
 
   await page.getByRole("button", { name: "Remove saved key" }).click();
-  await expect(page.getByText(noKeySaved)).toBeVisible();
+  await expect(page.locator("#root").getByText(noKeySaved)).toBeVisible();
 });
 
 test("the operator picks an installed model and one press saves, tests and uses it for new work", async ({ page }) => {

@@ -2,6 +2,7 @@ import { Hint } from './hint';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { repositoryLabel } from './repository-field';
+import { announce, useAnnounce } from './announcer';
 
 // The project check presets a person can choose. The names are fixed on the server too.
 export type ProjectCheckPreset = 'automatic' | 'website' | 'none';
@@ -77,13 +78,17 @@ export function ProjectChecksForm({ project, csrf, onCancel, cancelLabel = 'Canc
       const saved = await projectChecksCall(csrf, 'PUT', project, { preset: choice });
       setLoaded(saved);
       setMessage(savedMessage);
+      announce(savedMessage);
     } catch (cause) {
+      const problem = cause instanceof ProjectChecksFailure ? cause.message : 'Factory could not save that choice. Try again.';
       setFailed(true);
-      setMessage(cause instanceof ProjectChecksFailure ? cause.message : 'Factory could not save that choice. Try again.');
+      setMessage(problem);
+      announce(problem, 'assertive');
     } finally {
       setBusy(false);
     }
   }
+  useAnnounce(failed && loaded === null && 'Factory could not read the current choice.', 'assertive');
   return (
     <form className="project-checks-form" onSubmit={(event) => void save(event)}>
       <fieldset className="project-checks-choices" disabled={busy}>
@@ -98,12 +103,12 @@ export function ProjectChecksForm({ project, csrf, onCancel, cancelLabel = 'Canc
           </div>
         ))}
       </fieldset>
-      {failed && loaded === null && <p className="notice" role="status">Factory could not read the current choice. <button type="button" className="secondary" onClick={retryLoad} disabled={reading}>Try again</button></p>}
+      {failed && loaded === null && <p className="notice" data-message="note">Factory could not read the current choice. <button type="button" className="secondary" onClick={retryLoad} disabled={reading}>Try again</button></p>}
       <div className="project-checks-actions">
         <button type="submit" className="project-checks-save" disabled={busy || loaded === null}>{busy ? 'Saving…' : 'Save'}</button>
         {onCancel && <button type="button" className="secondary project-checks-cancel" disabled={busy} onClick={onCancel}>{cancelLabel}</button>}
       </div>
-      <p className={failed ? 'notice error' : 'project-checks-status'} role="status" aria-live="polite">{message}</p>
+      <p className={failed ? 'notice error' : 'project-checks-status'} data-message={failed ? 'error' : 'note'}>{message}</p>
     </form>
   );
 }
@@ -185,7 +190,8 @@ function CurrentChoice({ project, csrf }: { project: string; csrf: string }) {
       active = false;
     };
   }, [csrf, project, attempt]);
-  if (failed) return <span className="muted project-checks-current" role="status">Factory could not read the current choice. <button type="button" className="secondary" onClick={() => setAttempt((value) => value + 1)} disabled={reading}>Try again</button></span>;
+  useAnnounce(failed && 'Factory could not read the current choice.', 'assertive');
+  if (failed) return <span className="muted project-checks-current" data-message="note">Factory could not read the current choice. <button type="button" className="secondary" onClick={() => setAttempt((value) => value + 1)} disabled={reading}>Try again</button></span>;
   if (preset === null) return <span className="muted project-checks-current">Reading the current choice…</span>;
   const title = presetChoices.find((option) => option.value === preset)?.title ?? preset;
   return <span className="muted project-checks-current">Currently: {title}</span>;

@@ -1,5 +1,5 @@
 import { visitPage, visitSettings } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';

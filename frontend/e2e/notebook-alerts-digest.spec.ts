@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -96,7 +96,7 @@ test.describe('notebook hand-offs in This week', () => {
     await visitPage(page, 'This week');
     await page.locator('li[data-digest-id="nb-review"]').getByRole('link', { name: 'Review changes' }).click();
     await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: /^Loading/ })).toHaveCount(0);
+    await expect(page.locator('[data-message="note"]').filter({ hasText: /^Loading/ })).toHaveCount(0);
     await expect(page.locator('.review-screen')).toContainText('Questions for the builder');
     await cropScreen(page, page.locator('.review-screen'), 'review-from-digest', { dir: shots, dark: true });
   });

@@ -6,14 +6,14 @@ test("the first visitor on this computer creates the operator account without a 
   await expect(page.getByRole("heading", { name: "Set up Factory" })).toBeVisible();
   await shot(page, "01-setup");
 
-  await expect(page.getByText(/You are the first person to open Factory on this computer/)).toBeVisible();
+  await expect(page.locator("#root").getByText(/You are the first person to open Factory on this computer/)).toBeVisible();
   await expect(page.getByLabel("Setup token")).toHaveCount(0);
   await page.getByLabel("Username").fill(operator.username);
   await page.getByLabel(/^Password/).fill(operator.password);
   await page.getByRole("button", { name: "Create account" }).click();
 
   // Setup signs the new operator straight in and says so.
-  await expect(page.getByRole("status").filter({ hasText: `Account created. You are signed in as ${operator.username}.` })).toBeVisible();
+  await expect(page.locator("[data-message]").filter({ hasText: `Account created. You are signed in as ${operator.username}.` })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await shot(page, "02-account-created");
 });

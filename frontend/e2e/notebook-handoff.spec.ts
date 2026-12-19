@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -79,7 +79,7 @@ test('a teammate can open Notebooks, edit and save a page, then hand it to an ag
 
   await page.getByLabel('Page text').fill(content.replace(/^# Renovation plan\n+/, ''));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved.' })).toBeVisible();
   expect(saved).toEqual({ content, base_hash: sha(pageText) });
   await page.getByRole('button', { name: 'Assign', exact: true }).click();
   await page.getByLabel('What should the agent do?').fill(task);
@@ -313,7 +313,7 @@ test('a failed hand-off says so in plain words and keeps the text', async ({ pag
   await openHandOff(page);
   await page.getByLabel('What should the agent do?').fill(task);
   await page.getByRole('button', { name: 'Send to the agent', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText('Factory is not ready to start work yet.');
+  await expect(page.locator('[data-message="error"]')).toHaveText('Factory is not ready to start work yet.');
   await expect(page.getByLabel('What should the agent do?')).toHaveValue(task);
 });
 
@@ -415,7 +415,7 @@ test('a retried hand-off sends the same idempotency key, so a lost reply cannot 
   await page.getByLabel('What should the agent do?').fill(task);
   const send = page.getByRole('button', { name: 'Send to the agent', exact: true });
   await send.click();
-  await expect(page.getByRole('alert')).toHaveText('Factory is not ready to start work yet.');
+  await expect(page.locator('[data-message="error"]')).toHaveText('Factory is not ready to start work yet.');
   await send.click();
   await expect(page.getByRole('region', { name: 'Sent to the agent', exact: true })).toBeVisible();
   expect(posted).toHaveLength(2);

@@ -1,5 +1,5 @@
 import { visitPage, visitSettings } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -219,11 +219,11 @@ test('the request page applies and undoes a folder result for an operator', asyn
     await shot(page, `request-page-${size.name}`);
   }
   await page.getByRole('button', { name: 'Apply to project', exact: true }).click();
-  await expect(page.getByText('Applied to your project.')).toBeVisible();
+  await expect(page.locator('[data-message="note"]', { hasText: 'Applied to your project.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Apply to project', exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(page.getByText('Undone.')).toBeVisible();
+  await expect(page.locator('[data-message="note"]', { hasText: 'Undone.' })).toBeVisible();
   expect(mock.actions).toEqual(['apply:site', 'undo:site']);
 });
 
@@ -233,6 +233,6 @@ test('a refused apply says why in plain words', async ({ page }) => {
   await open(page, { repositories: ['local', 'site'], folderProjects: ['site'], mock, withThread: true });
   await page.locator('[data-thread-id="thread-1"]').click();
   await page.getByRole('button', { name: 'Apply to project', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveText(mock.refusal);
+  await expect(page.locator('[data-message="error"]')).toHaveText(mock.refusal);
   await expect(page.getByRole('button', { name: 'Apply to project', exact: true })).toBeEnabled();
 });

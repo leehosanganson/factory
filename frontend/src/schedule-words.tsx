@@ -115,6 +115,6 @@ export function SchedulePicker({ id, initialCron }: { id: string; initialCron?: 
     {plan.repeat === 'custom'
       ? <><label htmlFor={`${id}-cron`}>Cron (UTC)</label><input id={`${id}-cron`} name="cron" maxLength={128} required autoComplete="off" placeholder="0 9 * * 1-5" value={plan.cron} onChange={(event) => update({ cron: event.target.value })}/><span className="muted">Five fields in UTC (world time). Runs at most once a minute.</span></>
       : <input type="hidden" name="cron" value={cron}/>}
-    {cron && <p className="muted schedule-preview" aria-live="polite">Runs: {describeCron(cron)}.{['weekdays', 'daily', 'weekly'].includes(plan.repeat) && observesDaylightSaving(new Date()) ? ' Factory keeps schedule times in UTC (world time), so after a daylight-saving change this runs an hour earlier or later in your time.' : ''}</p>}
+    {cron && <p className="muted schedule-preview">Runs: {describeCron(cron)}.{['weekdays', 'daily', 'weekly'].includes(plan.repeat) && observesDaylightSaving(new Date()) ? ' Factory keeps schedule times in UTC (world time), so after a daylight-saving change this runs an hour earlier or later in your time.' : ''}</p>}
   </div>;
 }

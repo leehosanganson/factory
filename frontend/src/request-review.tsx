@@ -18,6 +18,7 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import { confirmLayer, MenuButton } from './layer';
+import { useAnnounce } from './announcer';
 
 // A Job the server marks interrupted is still recorded as running, but a restart cut it off and Factory does not run it again by itself.
 const interruptedWords = 'Factory lost track of this while it was running, for example after a restart, so it did not finish.';
@@ -172,13 +173,14 @@ function StartAgain({ busy, start }: { busy: boolean; start: () => Promise<boole
     setError('');
     if (!(await start())) setError('Factory could not send the request again. Try again, or use Send back.');
   }
+  useAnnounce(error, 'assertive');
   return (
     <div className="start-again">
       <button type="button" disabled={busy} onClick={() => void click()}>
         Start again
       </button>
       {error && (
-        <p className="error" role="alert">
+        <p className="error" data-message="error">
           {error}
         </p>
       )}
@@ -441,6 +443,8 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
     setState({ status: 'closed' });
     previewButton.current?.focus();
   }
+  useAnnounce(state.status === 'loading' && 'Loading the preview', 'polite', 1000);
+  useAnnounce(state.status === 'failed' && 'The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.', 'assertive');
   return (
     <div className="html-preview-row">
       <button
@@ -459,9 +463,9 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
             <strong>Preview: {file.path}</strong>
           </p>
           <p className="muted">{htmlPreviewNote}</p>
-          {state.status === 'loading' && <p role="status">Loading the preview…</p>}
+          {state.status === 'loading' && <p data-message="note">Loading the preview…</p>}
           {state.status === 'failed' && (
-            <p role="alert">The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.</p>
+            <p data-message="error">The preview could not be loaded. Download the changed files (.zip) to open this page on your computer.</p>
           )}
           {state.status === 'ready' && (
             <iframe className="html-preview-frame" sandbox="" srcDoc={htmlPreviewPolicy + state.html} title={`Preview of ${file.path}`} />
@@ -784,7 +788,7 @@ export function RequestReview(props: ReviewProps) {
       </details>
   </>;
   return (
-    <div className="thread-result" aria-live="polite">
+    <div className="thread-result">
       <h2 ref={threadHeading} tabIndex={-1} data-current-thread={thread.id}>
         {threadLabel(thread)}
       </h2>
@@ -845,13 +849,14 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
   const stoppedHere = job && (isUnfinishedJob(job) || job.interrupted);
   const canStartAgain = !!stoppedHere && !thread.completed_at && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const step = job?.status === 'running' && !job.stopping && !job.interrupted && job.recorded_progress;
+  useAnnounce(thread.id === firstRequestID && thread.status === 'in_progress' && 'Sent. Factory will start shortly.');
   return (
     <section className="decision-block" aria-label="Outcome and next action">
-      {!review.answering && <p className="outcome-sentence" role="status">
+      {!review.answering && <p className="outcome-sentence" data-message="note">
         {outcomeSentence(thread, job, session.provider)}
       </p>}
       {thread.id === firstRequestID && thread.status === 'in_progress' && (
-        <p className="notice success" role="status">
+        <p className="notice success" data-message="note">
           Sent. Factory will start shortly; progress shows here.
         </p>
       )}

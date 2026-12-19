@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -83,11 +83,11 @@ test('a failed refresh keeps the last list and says so until Try again works', a
   const list = page.getByRole('list', { name: 'Working on', exact: true });
   await expect(page.getByRole('heading', { name: 'Working on (3)', exact: true, level: 2 })).toBeVisible();
   failing = true;
-  await expect(page.getByRole('alert')).toContainText('Could not load what is being worked on.', { timeout: 15000 });
+  await expect(page.locator('[data-message="error"]')).toContainText('Could not load what is being worked on.', { timeout: 15000 });
   await expect(list.locator('li')).toHaveCount(3);
   failing = false;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]')).toHaveCount(0);
   await expect(list.locator('li')).toHaveCount(3);
 });
 
@@ -98,12 +98,13 @@ test('the Working on list does not read while the tab is hidden', async ({ page 
     window.__setHidden = (value) => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
   `);
   await openNotebooks(page, handOffs);
+  // Hide the tab before counting, so a refresh tick that lands while the route is being set up is not counted.
+  await page.evaluate('window.__setHidden(true)');
   let reads = 0;
   await page.route('**/ui/api/v1/folder/notebooks/working**', (route) => {
     reads += 1;
     return route.fulfill({ json: { hand_offs: handOffs, more: false } });
   });
-  await page.evaluate('window.__setHidden(true)');
   // Two refresh ticks pass while the tab is hidden.
   await page.waitForTimeout(11000);
   expect(reads).toBe(0);

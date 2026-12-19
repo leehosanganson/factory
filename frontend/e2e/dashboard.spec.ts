@@ -1,5 +1,5 @@
 import { visitPage, visitSettings } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -301,7 +301,7 @@ test('a newer test started elsewhere stops this check without confirming', { tag
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
-  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('alert');
+  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).locator('[data-message="error"]');
   await expect(alert).toHaveText('A newer test started, perhaps from another window. Its result appears below.', { timeout: 15_000 });
   expect(actions).toEqual(['validate']);
 });
@@ -326,7 +326,7 @@ test('a status check that keeps failing mid-test says the result appears after a
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await page.getByRole('button', { name: 'Use this model', exact: true }).click();
-  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('alert');
+  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).locator('[data-message="error"]');
   await expect(alert).toHaveText('Could not check the test result. The test may still be running; its result will appear after you refresh the page.', { timeout: 20_000 });
   expect(actions).toEqual(['validate']);
 });
@@ -418,7 +418,7 @@ test('AI model settings turns each failed save into a next step', { tag: '@core'
   await page.getByRole('button', { name: 'Sign in' }).click();
   await openAiModelSettings(page);
   await page.getByLabel('Model name', { exact: true }).fill('other-model');
-  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).getByRole('alert');
+  const alert = page.getByRole('region', { name: 'AI model settings', exact: true }).locator('[data-message="error"]');
   for (const expected of [
     'Names must start with a letter or digit and use only letters, digits, dots, underscores, slashes, and dashes. Pick a name from the list if you are unsure.',
     'These settings changed in another window. Reload this page, then try again.',
@@ -568,7 +568,7 @@ test('operator can manage schedules without exposing definitions in summaries', 
   await remove.click();
   await confirm.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(row.locator('.status')).toHaveText('Removed');
-  await expect(page.getByRole('status').filter({ hasText: 'Schedule removed.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Schedule removed.' })).toBeVisible();
   expect(requests.filter((request) => request.method === 'GET' && request.path === `/ui/api/v1/schedules/${scheduleID}`).length).toBe(1);
   expect(requests.filter((request) => ['PATCH', 'DELETE'].includes(request.method)).map((request) => request.ifMatch)).toEqual(['"1"', '"2"', '"3"', '"4"']);
 });
@@ -581,7 +581,7 @@ test('operator sees the recovery count and can refresh it without inferring Work
 
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
-  const count = panel.getByRole('status');
+  const count = panel.locator('[data-message="note"]');
   await expect(count).toHaveText('0');
   await expect(panel.locator('.helper-status')).toBeVisible();
 
@@ -613,7 +613,7 @@ test('a recovery count that cannot be read says so, and Try again reads it', asy
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
-  const count = panel.getByRole('status');
+  const count = panel.locator('[data-message="note"]');
   await expect(count).toHaveText('0');
 
   const operationsURL = '**/ui/api/v1/operations';
@@ -652,7 +652,7 @@ test('signing out cancels a pending recovery count before entering the submitter
   await page.getByRole('link', { name: 'Tasks and schedules', exact: true }).click();
   const route = await pending;
   const panel = page.getByRole('region', { name: 'Requests needing recovery' });
-  await expect(panel.getByRole('status')).toHaveText('Loading…');
+  await expect(panel.locator('[data-message="note"]')).toHaveText('Loading…');
   const canceled = page.waitForEvent('requestfailed', (request) => request === route.request());
   await page.getByRole('button', { name: 'Sign out' }).click();
   await canceled;
@@ -818,7 +818,7 @@ test('unavailable browser storage does not stop drafting or show an error', asyn
   await threads.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await expect(threads.getByRole('region', { name: 'Drafts', exact: true }).getByText('Draft while storage is blocked')).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('[data-message="error"]')).toHaveCount(0);
 });
 
 test('Thread owner sees a verified source edit and inbox notice after reload without operator controls', { tag: '@core' }, async ({ page }) => {
@@ -986,7 +986,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
 
     if (failure === 'refresh') {
       await refreshRoute.fulfill({ status: 503, json: { message: 'Completion refresh unavailable' } });
-      await expect(page.getByRole('status').filter({ hasText: 'Completion refresh unavailable' })).toBeVisible();
+      await expect(page.locator('[data-message="error"]').filter({ hasText: 'Completion refresh unavailable' })).toBeVisible();
       await expect(selection).toBeFocused();
     } else {
       await refreshRoute.continue();
@@ -1005,7 +1005,7 @@ for (const failure of ['none', 'refresh', 'selection'] as const) {
 
     await page.route(detailURL, (route) => route.fulfill({ status: 503, json: { message: 'Detail unavailable' } }), { times: 1 });
     await selection.press('Enter');
-    await expect(page.getByRole('status').filter({ hasText: 'Detail unavailable' })).toBeVisible();
+    await expect(page.locator('[data-message="error"]').filter({ hasText: 'Detail unavailable' })).toBeVisible();
     await expect(controls).toHaveCount(0);
     await page.route(detailURL, async (route) => {
       const response = await route.fetch();
@@ -1030,7 +1030,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
 
   await page.getByLabel('Access token').fill('not-the-operator-token');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('alert')).toContainText('enabled account token was not accepted');
+  await expect(page.locator('[data-message="error"]')).toContainText('enabled account token was not accepted');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 
   await page.getByLabel('Access token').fill(fixture.token);

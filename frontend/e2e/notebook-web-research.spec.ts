@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -97,7 +97,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
     await expect(box).toBeHidden();
     await expect(form.locator('#hand-off-help')).toHaveText('Your request and the notebook text are sent to the AI service. Your request text is sent to the search service.');
     await send.click();
-    await expect(form.getByRole('alert')).toHaveText(refusal);
+    await expect(form.locator('[data-message="error"]')).toHaveText(refusal);
     expect(posted).toEqual([{ repository: 'house', task, web_research: true }]);
     await summary.click();
     await shot('refusal');

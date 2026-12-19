@@ -10,7 +10,7 @@ export const setupBlockedReason = 'AI model setup is not finished, so this reque
 // so reads a sentence instead. kept says where the unsent text stays; the board's drafts are the default.
 export function DraftSetup({ role, csrf, onReady, kept }: { role?: 'operator' | 'submitter'; csrf: string; onReady: () => void; kept?: string }) {
   const [open, setOpen] = useState(false);
-  if (role !== 'operator') return <p className="muted draft-setup-note" role="status">Your operator needs to finish AI model setup before requests can be sent. {kept ?? 'Your drafts stay as they are until then.'}</p>;
+  if (role !== 'operator') return <p className="muted draft-setup-note" data-message="note">Your operator needs to finish AI model setup before requests can be sent. {kept ?? 'Your drafts stay as they are until then.'}</p>;
   return <div className="draft-setup">
     <div className="draft-setup-bar">
       <button type="button" className="secondary" aria-expanded={open} aria-controls="draft-setup-panel" onClick={() => setOpen((value) => !value)}>{open ? 'Hide AI model setup' : 'Finish AI model setup here'}</button>

@@ -1,4 +1,4 @@
-import { ThreadCard, threadLane, type SelectCard, type Thread } from './thread-card';
+import { ThreadCard, threadLabel, threadLane, type SelectCard, type Thread } from './thread-card';
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
@@ -11,7 +11,8 @@ import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton } from './icons';
 import { MenuButton } from './layer';
 import { phoneLayout } from './app-shell';
-import { statuses } from './status';
+import { requestStatus, statuses, type StatusKey } from './status';
+import { announce, useAnnounce } from './announcer';
 
 export type ThreadRequest = { repository: string; task: string; agent?: string };
 // goalID is attached after the request is queued; it is never part of the create body.
@@ -41,6 +42,30 @@ const submittedLanes = [
   { id: 'done', ...statuses.done },
   { id: 'unknown', icon: 'clock', word: 'Other', tone: 'muted' },
 ] as const;
+
+// news names the statuses worth a word when a request reaches them without the person doing anything.
+const news: Partial<Record<StatusKey, string>> = { needs_you: 'needs you', failed: 'failed', review: 'is ready to review' };
+
+// useBoardNews announces, once, each request that has newly come to need the person, failed or become ready to
+// review since the last refresh. The first rows only set the baseline, and a request seen for the first time
+// (a new page of history or a switched scope) is never news.
+function useBoardNews(threads: Thread[]) {
+  const seen = useRef<Map<string, StatusKey> | null>(null);
+  useEffect(() => {
+    const now = new Map(threads.map((thread) => [thread.id, requestStatus(thread).key]));
+    const before = seen.current;
+    if (!threads.length && !before) return;
+    seen.current = new Map([...(before ?? []), ...now]);
+    if (!before) return;
+    for (const thread of threads) {
+      const status = now.get(thread.id)!;
+      const was = before.get(thread.id);
+      // Only the owner hears that a request needs them; a teammate cannot answer it.
+      if (!was || was === status || !news[status] || (status === 'needs_you' && thread.mine === false)) continue;
+      announce(`${threadLabel(thread)} ${news[status]}`);
+    }
+  }, [threads]);
+}
 
 export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
   threads: Thread[];
@@ -146,6 +171,7 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
     } catch (error) {
       setTrayOpen(true);
       setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: (error as Error).message } : row));
+      announce(`${(error as Error).message} You can retry with Send.`, 'assertive');
     } finally {
       inFlight.current = false;
       setPending(null);
@@ -162,6 +188,7 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
       ticketButtons.current.get(id)?.focus({ preventScroll: true });
     } catch (error) {
       setAskErrors((rows) => ({ ...rows, [id]: (error as Error).message }));
+      announce((error as Error).message, 'assertive');
     } finally {
       setAsking(null);
     }
@@ -169,6 +196,8 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
 
   const awaitingAnswer = threads.filter(answerPending);
   const noMatches = query.trim() !== '' && !threads.some((thread) => matchesThreadQuery(thread, query));
+  useAnnounce(noMatches && 'No matching requests');
+  useBoardNews(threads);
 
   const draftsTray = scope === 'mine' && drafts.length > 0 && <details className="drafts-tray" open={trayOpen}>
     <summary title="Kept in this tab until you send, discard or sign out." onClick={event => {
@@ -207,7 +236,7 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
         </form> : <p className="draft-task">{draft.request.task}</p>}
         <span className="ticket-meta">Project: {repositoryLabel(draft.request.repository, folders)}</span>
         {draft.request.agent && <span className="ticket-meta">Assign to: {agents?.find((agent) => agent.name === draft.request.agent)?.label ?? draft.request.agent}</span>}
-        {draft.error && <p className="draft-error" role="alert">{draft.error} You can retry with Send.</p>}
+        {draft.error && <p className="draft-error" data-message="error">{draft.error} You can retry with Send.</p>}
         {editing !== draft.key && <div className="ticket-actions">
           <button type="button" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
           {reason && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>{reason}</p>}
@@ -297,7 +326,7 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
         </div>
       </section>
     </div>
-      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{noMatches &&<p role="status">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
+      {(ownerFilter !== 'any' || dueFilter !== 'any') && morePages && <span className="muted board-owner-note">Filters only the requests loaded so far.</span>}{noMatches &&<p data-message="note">No matching requests in the loaded history. <IconButton icon="close" label="Clear search" onClick={() => setQuery('')} /></p>}
     {draftsTray && queueBlocked && queueSetup}
     <div className="ticket-board">
       {emptyState && !draftsTray ? emptyState : statusLanes}

@@ -1,7 +1,7 @@
 import { visitPage, visitSettings } from './navigation.js';
 import { mockDue, overdueRow } from './due-date-fixtures.js';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -275,7 +275,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await expect(page.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
       await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
       await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-      await expect(page.getByRole('alert').filter({ hasText: 'Your pages changed while Factory was working' })).toBeVisible();
+      await expect(page.locator('[data-message="error"]').filter({ hasText: 'Your pages changed while Factory was working' })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Combine the changes', exact: true })).toBeVisible();
     },
   },
@@ -292,7 +292,7 @@ const pages: { name: string; open: (page: Page, fixture: Runtime) => Promise<voi
       await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
       await page.getByRole('button', { name: 'Combine the changes', exact: true }).click();
       await page.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
-      await expect(page.getByRole('status').filter({ hasText: "Combining your changes with Factory's" })).toBeVisible();
+      await expect(page.locator('[data-message="note"]').filter({ hasText: "Combining your changes with Factory's" })).toBeVisible();
     },
   },
   {

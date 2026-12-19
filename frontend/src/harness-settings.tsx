@@ -1,6 +1,7 @@
 import { Icon } from './icons';
 import { Hint } from './hint';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { announce, useAnnounce } from './announcer';
 
 type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; checked_at?: string; failure_reason?: string };
 type WorkerModel = { provider: string; model: string };
@@ -80,9 +81,11 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
   }, [csrf]);
   const agents = snapshot?.agents ?? [];
   const agentName = agents.length > 0 ? (agents.find((item) => item.name === chosen) ?? agents[0]).name : undefined;
+  useAnnounce(!snapshot && !pollError && 'Loading settings', 'polite', 1000);
+  useAnnounce(pollError && !snapshot && pollError, 'assertive');
   return <section className={embedded ? 'harness-embedded' : 'panel narrow'} aria-labelledby="harness-title">
     {embedded ? <h3 id="harness-title">AI model settings</h3> : <h2 id="harness-title">AI model settings</h2>}
-    {!snapshot && !pollError && <p role="status">Loading settings...</p>}
+    {!snapshot && !pollError && <p data-message="note">Loading settings...</p>}
     {agents.length > 1 && <div className="harness-form">
       <div className="label-hint"><label htmlFor="harness-agent">Agent</label><Hint id="agent-hint" label="About agents">Each agent has its own settings.</Hint></div>
       <select id="harness-agent" aria-describedby="agent-hint" value={agentName} onChange={(event) => setChosen(event.target.value)}>
@@ -91,8 +94,8 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     </div>}
 
     {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} agents={agents} setSnapshot={setSnapshot} />}
-    {pollError && !snapshot && <p className="error" role="alert">{pollError}</p>}
-    {pollError && snapshot && <p className="muted" aria-live="polite">Can't reach Factory right now; showing the last known status.</p>}
+    {pollError && !snapshot && <p className="error" data-message="error">{pollError}</p>}
+    {pollError && snapshot && <p className="muted">Can't reach Factory right now; showing the last known status.</p>}
   </section>;
 }
 
@@ -277,6 +280,16 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
     : settings?.status === 'failed' ? 'Failed' : 'Not tested';
   const icon = status === 'Testing' ? 'progress' : status === 'Failed' ? 'close'
     : status === 'Blocked' ? 'warning' : status === 'In use' || status === 'Passed' ? 'checkCircle' : 'clock';
+  // A test's result is read once when it arrives; the first status shown when the page opens is not.
+  const spoken = useRef(status);
+  useEffect(() => {
+    if (spoken.current === status) return;
+    spoken.current = status;
+    const who = agentLabel ? agentLabel + ': ' : '';
+    if (status === 'Failed') announce(`${who}Model test failed. ${failure}`, 'assertive');
+    else if (status === 'Passed' || status === 'In use') announce(who + status);
+  }, [status, failure, agentLabel]);
+  useAnnounce(error, 'assertive');
   return <>
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       <label htmlFor="harness-provider-choice">AI service name</label>
@@ -317,7 +330,7 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       {!canCheck && !pending && <p className="muted">{checkReason}</p>}
       <div className="actions"><button type="submit" disabled={!canCheck} aria-describedby="model-test">Use this model{agentLabel ? ` for ${agentLabel}` : ''}</button></div>
     </form>
-    <p role="status" className="model-state" data-state={status}><Icon name={icon}/>{agentLabel && agentLabel + ': '}{status}</p>
+    <p data-message="note" className="model-state" data-state={status}><Icon name={icon}/>{agentLabel && agentLabel + ': '}{status}</p>
     {status === 'Blocked' && <p className="error">Check that Factory's helper is running and signed in.</p>}
     {noneReady && <p className="error">Set up at least one agent to start tasks.</p>}
     {failure && <p className="error">{withLinks(failure)}</p>}
@@ -328,6 +341,6 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       <div className="actions"><button type="button" disabled={Boolean(confirmReason)} onClick={confirm}>Use this model for new work</button></div>
       {confirmReason && <p className="muted">{confirmReason}</p>}
     </>}
-    {error && <p className="error" role="alert">{error}</p>}
+    {error && <p className="error" data-message="error">{error}</p>}
   </>;
 }

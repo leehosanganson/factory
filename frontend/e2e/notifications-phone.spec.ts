@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page, TestInfo } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -124,7 +124,7 @@ test.describe('notifications on this computer (localhost)', () => {
     // At a phone width the buttons and the saved status line are at least 8px apart.
     await page.setViewportSize({ width: 390, height: 844 });
     const links = await phoneCard.locator('.phone-alerts-links').boundingBox();
-    const status = await phoneCard.getByRole('status').boundingBox();
+    const status = await phoneCard.locator('[data-message="note"]').boundingBox();
     expect(status!.y - (links!.y + links!.height)).toBeGreaterThanOrEqual(8);
 
     await phoneCard.getByRole('button', { name: 'Turn off' }).click();
@@ -163,7 +163,7 @@ test.describe('notifications on this computer (localhost)', () => {
     }
 
     await form.getByRole('button', { name: 'Save and send a test' }).click();
-    await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+    await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
     expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin, time_zone: await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) });
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 844 });

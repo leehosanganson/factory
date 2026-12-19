@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -244,7 +244,7 @@ test('Start again says plainly when the request could not be sent, and can be tr
   await page.route(`**/ui/api/v1/threads/${threadID}/jobs`, (route) => route.fulfill({ status: 503, json: { error: { code: 'queue_full', message: 'Factory is busy right now.' } } }));
   const button = page.getByRole('button', { name: 'Start again', exact: true });
   await button.click();
-  await expect(page.locator('.start-again [role="alert"]')).toHaveText('Factory could not send the request again. Try again, or use Send back.');
+  await expect(page.locator('.start-again [data-message="error"]')).toHaveText('Factory could not send the request again. Try again, or use Send back.');
   await expect(button).toBeEnabled();
 });
 

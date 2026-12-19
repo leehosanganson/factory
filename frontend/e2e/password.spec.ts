@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile } from './runtime.js';
 
@@ -11,7 +11,7 @@ test('configured password login preserves roles and sign-out login mode', async 
   await page.getByLabel('Username', { exact: true }).fill('owner');
   await page.getByLabel('Password', { exact: true }).fill('wrong password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('Username or password was not accepted.');
+  await expect(page.locator('[data-message="error"]')).toContainText('Username or password was not accepted.');
   await page.getByLabel('Password', { exact: true }).fill(runtime.submitterToken);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();

@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Locator, Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -61,7 +61,7 @@ test('own server saves a random link on that host and says messages go through i
   await form.getByLabel('Server address').fill('https://ntfy.example.com');
   await form.getByRole('button', { name: 'Save and send a test' }).click();
 
-  await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toBeVisible();
   expect(posted[0]?.action).toBe('save');
   expect(posted[0]?.url).toMatch(ownServerLink);
@@ -88,7 +88,7 @@ test('an address that is not a plain server address gets a plain error and nothi
   for (const [address, message] of cases) {
     await form.getByLabel('Server address').fill(address);
     await form.getByRole('button', { name: 'Save and send a test' }).click();
-    await expect(form.getByRole('alert')).toHaveText(message);
+    await expect(form.locator('[data-message="error"]')).toHaveText(message);
   }
   expect(posted).toEqual([]);
   await expect(card.getByRole('img', { name: 'QR code for the ntfy app' })).toHaveCount(0);
@@ -161,11 +161,11 @@ test('the own-server form open state, empty and with each error, at both widths 
       await page.setViewportSize({ width, height: 844 });
       await form.getByLabel('Server address').fill('ftp://ntfy.example.com');
       await form.getByRole('button', { name: 'Save and send a test' }).click();
-      await expect(form.getByRole('alert')).toHaveText('Enter the address of your ntfy server. It starts with https://, like https://ntfy.example.com.');
+      await expect(form.locator('[data-message="error"]')).toHaveText('Enter the address of your ntfy server. It starts with https://, like https://ntfy.example.com.');
       await card.screenshot({ path: join(dir, `own-server-error-scheme-${scheme}-${width}.png`) });
       await form.getByLabel('Server address').fill('https://ntfy.example.com/my-topic');
       await form.getByRole('button', { name: 'Save and send a test' }).click();
-      await expect(form.getByRole('alert')).toHaveText('Enter only the server address, like https://ntfy.example.com. Leave out anything after the address.');
+      await expect(form.locator('[data-message="error"]')).toHaveText('Enter only the server address, like https://ntfy.example.com. Leave out anything after the address.');
       await card.screenshot({ path: join(dir, `own-server-error-path-${scheme}-${width}.png`) });
     }
   }

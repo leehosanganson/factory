@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Hint } from './hint';
 import { Icon, IconButton } from './icons';
 import type { FormEvent } from 'react';
+import { useAnnounce } from './announcer';
 
 type Teammate = { username: string; name: string; principal_id: string; enabled: boolean; must_change_password: boolean; two_step?: boolean; sign_in_providers?: string[] };
 type Issued = { name: string; username: string; password: string; kind: 'added' | 'reset' };
@@ -213,6 +214,12 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
     );
   };
 
+  // A notice gets focus when it appears, so it is read without an announcement.
+  useAnnounce(loadError, 'assertive');
+  useAnnounce(!teammates && !loadError && !hidden && 'Loading teammates', 'polite', 1000);
+  useAnnounce(actionError, 'assertive');
+  useAnnounce(inviteError, 'assertive');
+  useAnnounce(formError, 'assertive');
   if (hidden) return null;
 
   return <section className="panel narrow github-settings teammates-settings" aria-labelledby="teammates-title">
@@ -221,10 +228,10 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
     {loopback && <div className="teammates-reach label-hint" role="note"><Icon name="warning"/>Teammates can't connect.<Hint id="shared-address" label="About shared addresses">This address works only on your computer. Ask whoever set up Factory for a shared address.</Hint></div>}
 
     {loadError && <>
-      <p className="github-field-error" role="alert">{loadError}</p>
+      <p className="github-field-error" data-message="error">{loadError}</p>
       <div className="actions"><button type="button" onClick={reload}>Try again</button></div>
     </>}
-    {!teammates && !loadError && <p role="status">Loading teammates...</p>}
+    {!teammates && !loadError && <p data-message="note">Loading teammates...</p>}
 
     {issued && <section className="teammates-issued" role="region" tabIndex={-1} ref={at('issued')} aria-labelledby="teammates-issued-title">
       <h2 id="teammates-issued-title">{issued.kind === 'added' ? `${issued.name} was added` : `New starting password for ${issued.name}`}</h2>
@@ -276,7 +283,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
           </>}
           {teammate.enabled && resettingTwoStep && <div className="teammates-confirm" role="group" aria-label={`Reset two-step sign-in for ${teammate.name}`}>
             <p>Reset two-step sign-in for {teammate.name}? Do this only when you are sure it is them, for example if they lost their phone. They will be signed out, their password alone will sign them in, and their recovery codes stop working.</p>
-            {actionError && <p className="github-field-error" role="alert">{actionError}</p>}
+            {actionError && <p className="github-field-error" data-message="error">{actionError}</p>}
             <div className="actions">
               <button type="button" className="danger" ref={at('confirm')} aria-disabled={busy !== ''} onClick={() => { if (busy === '') void resetTwoStep(teammate); }}>{inProgress && busy.startsWith('two-step:') ? 'Resetting...' : 'Reset two-step sign-in'}</button>
               <button type="button" className="secondary" aria-disabled={busy !== ''} onClick={() => {
@@ -302,8 +309,8 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
       })}
     </ul>}
 
-    {notice && <p role="status" className="muted" tabIndex={-1} ref={at('notice')}>{notice}</p>}
-    {actionError && !confirming.startsWith('two-step:') && <p className="github-field-error" role="alert">{actionError}</p>}
+    {notice && <p data-message="note" className="muted" tabIndex={-1} ref={at('notice')}>{notice}</p>}
+    {actionError && !confirming.startsWith('two-step:') && <p className="github-field-error" data-message="error">{actionError}</p>}
 
     {invites !== null && <div className="teammates-invite-box">
     <form className="github-form teammates-form teammates-invite-form" onSubmit={invite} noValidate>
@@ -315,7 +322,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
       <select id="invite-days" value={days} onChange={(event) => setDays(Number(event.target.value))} disabled={busy !== ''}>
         {inviteDays.map((count) => <option key={count} value={count}>{count === 1 ? '1 day' : `${count} days`}</option>)}
       </select>
-      {inviteError && <p className="github-field-error" role="alert">{inviteError}</p>}
+      {inviteError && <p className="github-field-error" data-message="error">{inviteError}</p>}
       <div className="actions"><button type="submit" aria-describedby="invite-link-info" aria-disabled={busy !== ''}>{busy === 'invite' ? 'Creating link...' : 'Create invite link'}</button></div>
     </form>
 
@@ -342,7 +349,7 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
         <div className="label-hint"><label htmlFor="teammate-username">Username to sign in with</label><Hint id="teammate-username-hint" label="Username rules">Letters, numbers, dashes or underscores, starting with a letter or number. Up to 64 characters.</Hint></div>
         <input id="teammate-username" ref={at('username')} value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" spellCheck={false} maxLength={200} readOnly={busy !== ''} aria-describedby="teammate-username-hint"/>
 
-        {formError && <p className="github-field-error" role="alert">{formError}</p>}
+        {formError && <p className="github-field-error" data-message="error">{formError}</p>}
         <div className="actions"><button type="submit" className={invites === null ? undefined : 'secondary'} aria-disabled={busy !== ''}>{busy === 'add' ? 'Adding...' : 'Add teammate'}</button></div>
       </form>
     </details>

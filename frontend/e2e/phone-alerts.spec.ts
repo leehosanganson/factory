@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -50,7 +50,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
   await page.screenshot({ path: testInfo.outputPath('phone-alerts-form.png'), fullPage: false });
   await form.getByLabel('Alert link').fill('https://ntfy.sh/my-hard-to-guess-topic');
   await form.getByRole('button', { name: 'Save and send a test' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved. A test alert was sent. Check your phone or chat.' })).toBeVisible();
   await expect(page.getByText('Phone alerts are on: when one of your requests finishes, Factory sends a message to your phone or chat app, even when no Factory tab is open.')).toBeVisible();
   await expect(page.getByText(reminderLine, { exact: true })).toBeVisible();
   expect(posted[0]).toEqual({ action: 'save', url: 'https://ntfy.sh/my-hard-to-guess-topic', origin: new URL(page.url()).origin, time_zone: 'Australia/Sydney' });
@@ -62,7 +62,7 @@ test('an operator saves a phone alert link, gets a test, and can turn it off', a
   }
 
   await page.getByRole('button', { name: 'Turn off', exact: true }).last().click();
-  await expect(page.getByRole('status').filter({ hasText: 'Phone alerts are off.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Phone alerts are off.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Use a phone app instead' })).toBeVisible();
 });
 
@@ -74,11 +74,11 @@ test('a link that does not work is explained in plain words', async ({ page }) =
   await expect(page.getByText('Factory sends a message to your phone or chat app', { exact: false })).toBeVisible();
   await expect(page.getByText(/The last alert was not sent \(.+\): The alert service did not accept the message \(HTTP 404\)\. Check the link, then use Send a test\./)).toBeVisible();
   await page.getByRole('button', { name: 'Send a test' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'The test alert was not sent: Factory could not reach the alert service.' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'The test alert was not sent: Factory could not reach the alert service.' })).toBeVisible();
   await page.getByRole('button', { name: 'Change link' }).click();
   await page.getByLabel('Alert link').fill('http://example.com/hook');
   await page.getByRole('button', { name: 'Save and send a test' }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Paste a full link that starts with https:// or http://.' })).toBeVisible();
+  await expect(page.locator('[data-message="error"]').filter({ hasText: 'Paste a full link that starts with https:// or http://.' })).toBeVisible();
   await expect(page.getByRole('form', { name: 'Send alerts to your phone or chat' })).toBeVisible();
 });
 

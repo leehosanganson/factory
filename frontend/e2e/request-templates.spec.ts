@@ -1,5 +1,5 @@
 import { visitPage } from './navigation.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixture.js';
 import type { Locator, Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -156,7 +156,7 @@ test('saving a finished request asks for a name and keeps its task', async ({ pa
   await page.getByLabel('Name for this saved request', { exact: true }).fill('Tidy notes');
   await shot(page, 'saved-request-save-form-390', page.getByRole('form', { name: 'Save for reuse' }));
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved as “Tidy notes”' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved as “Tidy notes”' })).toBeVisible();
   expect(writes).toEqual([{ method: 'POST', body: { project: 'fixture', name: 'Tidy notes', task: 'Tidy the notes.', agent: '' } }]);
 });
 
@@ -174,7 +174,7 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   await shot(page, 'saved-request-rename-390', row.locator('form'));
   await row.getByLabel('Name', { exact: true }).fill('Opening hours');
   await row.getByRole('button', { name: 'Save changes', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Saved “Opening hours”.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Saved “Opening hours”.' })).toBeVisible();
   await expect(row.locator('.template-name')).toHaveText('Opening hours');
   await row.getByRole('button', { name: 'Edit', exact: true }).click();
   await row.getByLabel('Task', { exact: true }).fill('Update the opening hours on the contact and footer pages.');
@@ -196,7 +196,7 @@ test('saved requests can be renamed, edited and deleted only by their creator', 
   expect(writes.map((write) => write.method)).toEqual(['PUT', 'PUT']);
   await row.getByRole('button', { name: 'Delete', exact: true }).click();
   await confirm.getByRole('button', { name: 'Delete', exact: true }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Deleted “Opening hours”.' })).toBeVisible();
+  await expect(page.locator('[data-message="note"]').filter({ hasText: 'Deleted “Opening hours”.' })).toBeVisible();
   await expect(row).toHaveCount(0);
   expect(writes.map((write) => write.method)).toEqual(['PUT', 'PUT', 'DELETE']);
   expect(writes[0].body).toMatchObject({ project: 'fixture', name: 'Opening hours', task: hours.task, agent: 'codex' });
@@ -214,7 +214,7 @@ test('a failed saved requests load says so, and Try again loads them', async ({ 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByText('Saved requests', { exact: true }).click();
   const panel = page.locator('.request-templates-panel');
-  await expect(panel.getByRole('status').filter({ hasText: 'Factory could not load your saved requests.' })).toBeVisible();
+  await expect(panel.locator('[data-message="note"]').filter({ hasText: 'Factory could not load your saved requests.' })).toBeVisible();
   await expect(panel.getByText('Not loaded', { exact: true })).toHaveCount(0);
   failing = false;
   await panel.getByRole('button', { name: 'Try again', exact: true }).click();
