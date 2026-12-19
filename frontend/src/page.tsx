@@ -1,10 +1,11 @@
 import { createContext, useContext, type ReactNode } from 'react';
+import { ToastSlot } from './actions';
 
 // PageNotices carries the frame's own page-level notices (such as the setup result) into the page's message slot.
 export const PageNotices = createContext<ReactNode>(null);
 
 // Page is the one layout for every main page: a header row with the page title (the page's only h1), an optional
-// count and a tools slot on the right, an optional subtitle under it, then one slot for page-level messages, then the
+// count and a tools slot on the right, an optional subtitle under it, then one slot for page-level messages (the action toast first), then the
 // body. The tools stay on the title row at every width; the title shortens first. Keyboard order follows the reading
 // order: back link, title, tools, messages, body.
 export function Page({ id, title, count, subtitle, back, tools, messages, className, label, children }: {
@@ -33,7 +34,7 @@ export function Page({ id, title, count, subtitle, back, tools, messages, classN
       {tools && <div className="page-actions">{tools}</div>}
       {subtitle && <p className="page-subtitle">{subtitle}</p>}
     </header>
-    <div className="page-messages">{notices}{messages}</div>
+    <div className="page-messages"><ToastSlot rank={1} />{notices}{messages}</div>
     <div className="page-content">{children}</div>
   </Frame>;
 }

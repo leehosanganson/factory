@@ -13,6 +13,7 @@ import { TrustLine, type RunDetails } from './trust-line';
 import { tableCsv } from './table-csv';
 import { announce, useAnnounce, useAnnounceChange } from './announcer';
 import { Page } from './page';
+import { runAction, ToastSlot, UndoChip, useToastLive } from './actions';
 
 // The notebook screens: the list of notebooks, a notebook's pages, and one page read or edited.
 // They use the dashboard's notebook routes under /ui/api/v1/folder/notebooks.
@@ -1946,6 +1947,8 @@ const discardWords = "Discard these changes? This can't be undone.";
 const restoreWords = "Restore the version before this? The pages this result changed go back to how they were before it was kept. The newer text stays in each page's History.";
 const keptWords = 'Kept. These changes are now in your notebook.';
 const keptStateWords = 'These changes are in your notebook.';
+const notKeptStateWords = 'These changes are not in your notebook.';
+const restoredStateWords = 'The pages show the versions from before this was kept.';
 const discardedWords = 'Discarded. These changes are not in your notebook.';
 const restoredWords = "Restored. The pages show the versions from before this was kept. The newer text is still in each page's History.";
 const clashLead = "Your pages changed while Factory was working, so these changes can't be kept as they are. Combine them into one page you can review, or discard Factory's changes.";
@@ -2088,7 +2091,6 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const [pending, setPending] = useState<ReviewAction | ''>('');
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<ReviewOutcome>('');
-  const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [clash, setClash] = useState<string[]>();
   const [stale, setStale] = useState<string[]>();
@@ -2114,6 +2116,9 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const sectionRef = useRef<HTMLElement>(null);
   const resultPath = `/${encodeURIComponent(name)}/results/${encodeURIComponent(jobID)}`;
   const headingID = `review-heading-${jobID}`;
+  // An action's result shows in place, as this review's toast; once it ends, the state line and its Undo chip show.
+  const resultScope = `review:${jobID}`;
+  const toastLive = useToastLive(resultScope);
   const Heading = level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3';
   const Subheading = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4';
 
@@ -2208,7 +2213,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const cannotKeepPages = review.pages.filter((page) => page.problem);
   const keepablePages = review.pages.filter((page) => !page.problem);
   const linkedPages = keepablePages.filter((page) => page.status !== 'removed');
-  const noticeText = notice || (kept ? keptStateWords : '');
+  const stateText = kept ? keptStateWords : outcome === 'discarded' || (outcome === 'settled' && !error) ? notKeptStateWords : outcome === 'restored' && !error ? restoredStateWords : '';
   const cannotKeep = cannotKeepPages.length;
   // Some pages can be kept: Keep offers those pages and leaves out the rest, including files outside the notebook's
   // pages, and the whole-result Keep is not offered. When no page can be kept, the whole-result summary stays.
@@ -2226,12 +2231,31 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     return keys.current[action];
   }
 
+  // undoKeep takes a kept result back by restoring the version before it, as Restore does without its question.
+  async function undoKeep() {
+    try {
+      await notebookCall(`${resultPath}/${reviewActionPaths.restore}`, 'POST', csrf);
+    } catch (caught) {
+      throw new Error(caught instanceof NotebookError && caught.message ? caught.message : reviewActionFailure, { cause: caught });
+    }
+    setOutcome('restored');
+    setError('');
+    setReview((current) => current && { ...current, kept: false });
+    onUpdate?.();
+  }
+
+  // write runs one review change through the action toast, which shows here in the review. A refusal is shown
+  // inline below, with what it means for this result. A change that keeps pages can be undone.
+  async function write(label: string, call: () => Promise<unknown>, undoable: boolean) {
+    const outcome = await runAction({ label, run: call, undo: undoable ? undoKeep : undefined, target: resultScope, scope: resultScope, inlineFailure: true });
+    if (!outcome.ok) throw outcome.error;
+  }
+
   async function act(action: ReviewAction) {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setError('');
-    setNotice('');
     setClash(undefined);
     setStale(undefined);
     try {
@@ -2241,10 +2265,9 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         setPending('');
         setCombineJob(created.job);
       } else if (action === 'mine' || action === 'factory' || action === 'both') {
-        await notebookCall(`${resultPath}/choose`, 'POST', csrf, { choice: action }, keyFor(action));
+        await write(choiceNotices[action], () => notebookCall(`${resultPath}/choose`, 'POST', csrf, { choice: action }, keyFor(action)), action !== 'mine');
         delete keys.current[action];
         setPending('');
-        setNotice(choiceNotices[action]);
         if (action === 'mine') {
           setOutcome('settled');
         } else {
@@ -2253,24 +2276,21 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
         }
       } else if (action === 'keep-rest') {
         // The body asks the server to keep the pages that can be kept and leave out the rest; the server checks them again.
-        await notebookCall(`${resultPath}/keep`, 'POST', csrf, { skip_pages_with_problems: true });
+        await write(keptSomeWords(keepablePages.length, cannotKeepPages), () => notebookCall(`${resultPath}/keep`, 'POST', csrf, { skip_pages_with_problems: true }), true);
         setPending('');
         setOutcome('kept');
-        setNotice(keptSomeWords(keepablePages.length, cannotKeepPages));
         setReview((current) => current && { ...current, kept: true });
       } else {
-        await notebookCall(`${resultPath}/${reviewActionPaths[action]}`, 'POST', csrf);
+        const words = action === 'keep' ? keptWords : action === 'discard' ? discardedWords : restoredWords;
+        await write(words, () => notebookCall(`${resultPath}/${reviewActionPaths[action]}`, 'POST', csrf), action === 'keep');
         setPending('');
         if (action === 'keep') {
           setOutcome('kept');
-          setNotice(keptWords);
           setReview((current) => current && { ...current, kept: true });
         } else if (action === 'discard') {
           setOutcome('discarded');
-          setNotice(discardedWords);
         } else {
           setOutcome('restored');
-          setNotice(restoredWords);
           setReview((current) => current && { ...current, kept: false });
         }
       }
@@ -2384,7 +2404,13 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
           <p className="muted">Original request: “{review.combined.request}”</p>
         </div>
       )}
-      {noticeText && <p data-message="note" tabIndex={-1} data-outcome className="review-notice">{noticeText}</p>}
+      <ToastSlot rank={3} scope={resultScope} />
+      {stateText && !toastLive && (
+        <div className="review-state">
+          <p data-message="note" tabIndex={-1} data-outcome className="review-notice">{stateText}</p>
+          <UndoChip target={resultScope} />
+        </div>
+      )}
       {review.sources && review.sources.length > 0 && <ReviewSources sources={review.sources} pages={review.pages} />}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
       {review.pages.length > 0 && !closed && !kept && !combining && (level !== 2 || review.pages.length > 1) && <p className="review-summary">{reviewSummaryWords(review.pages)}</p>}

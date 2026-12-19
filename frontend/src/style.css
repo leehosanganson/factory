@@ -1591,3 +1591,21 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .ticket-check { display: inline-flex; align-items: center; color: var(--muted); }
 .ticket-check[data-check="passed"] { color: var(--ok); }
 .ticket-check[data-check="failed"] { color: var(--bad); }
+/* The action toast sits in the page flow (a page's message slot, a modal sheet's top, or a review's result line),
+   never over cards or controls. It is one row: the result icon, a few words, and Undo when the change can be taken back. */
+.action-toast { display: flex; align-items: center; gap: var(--space-2) var(--space-3); flex-wrap: wrap; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: .9375rem; min-height: 44px; }
+.action-toast > svg { flex: none; width: 20px; height: 20px; color: var(--ok); }
+.action-toast[data-toast="error"] { border-color: var(--bad-line); background: var(--bad-tint); }
+.action-toast[data-toast="error"] > svg { color: var(--bad); }
+.action-toast > p { flex: 1 1 12rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.action-toast > p:focus { outline: none; }
+.action-toast .toast-undo { display: inline-flex; align-items: center; gap: var(--space-1); padding: 6px 14px; margin-left: auto; }
+.frame-messages { margin-bottom: var(--space-4); }
+.peek-messages { padding: var(--space-3) var(--space-6) 0; }
+@media (max-width: 1199px) { .peek-messages { padding: var(--space-3) var(--space-4) 0; } }
+.review .action-toast { margin: var(--space-3) 0; }
+.review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.review-state > p { margin: 0; }
+/* The Undo chip left on a card or line after its toast ends: icon and word, with a 44px target in a compact row. */
+.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; margin-block: -10px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 600; }
+.undo-chip:hover { background: var(--accent-tint); }

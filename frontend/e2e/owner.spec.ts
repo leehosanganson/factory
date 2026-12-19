@@ -171,7 +171,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await showOwnerEditor(page);
       await page.getByLabel('Change owner', { exact: true }).selectOption('carol');
       await page.getByRole('button', { name: 'Save owner', exact: true }).click();
-      await expect(page.locator('[data-message="note"]').filter({ hasText: 'The owner was not saved. Try again.' })).toBeVisible();
+      await expect(page.locator('[data-message="error"]').filter({ hasText: 'The owner was not saved. Try again.' })).toBeVisible();
       await expect(ownerRow(page)).toContainText('Bob Lee');
       await expect(card(page, bobRow.id).getByRole('img', { name: 'Bob Lee', exact: true })).toBeVisible();
     });

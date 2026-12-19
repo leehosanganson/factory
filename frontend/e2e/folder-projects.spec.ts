@@ -221,8 +221,11 @@ test('the request page applies and undoes a folder result for an operator', asyn
   await page.getByRole('button', { name: 'Apply to project', exact: true }).click();
   await expect(page.locator('[data-message="note"]', { hasText: 'Applied to your project.' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Apply to project', exact: true })).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  // The visible Undo beside the result stays; the toast offers the same Undo for 10 seconds.
+  const resultUndo = page.getByLabel('Outcome and next action').getByRole('button', { name: 'Undo', exact: true });
+  await expect(resultUndo).toBeEnabled();
+  await expect(page.locator('.action-toast').getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  await resultUndo.click();
   await expect(page.locator('[data-message="note"]', { hasText: 'Undone.' })).toBeVisible();
   expect(mock.actions).toEqual(['apply:site', 'undo:site']);
 });
