@@ -172,7 +172,13 @@ test('drafts admit only from the In progress drop zone or Queue, and retry a los
     await expect(ticket).toBeVisible();
     expect(writes).toHaveLength(0);
     // Start on the card's drag grip, not an interactive control or icon in the card.
-    await ticket.locator('.drag-grip').dragTo(lane(page, 'In progress drop zone'));
+    // The drop zone shows only while dragging when In progress already has cards, so start the drag, wait for it, then drop.
+    await ticket.locator('.drag-grip').hover();
+    await page.mouse.down();
+    await page.mouse.move(10, 10, { steps: 2 });
+    const dropZone = lane(page, 'In progress drop zone');
+    await dropZone.hover();
+    await page.mouse.up();
     await expect(queue).toBeDisabled();
     await expect(drafts.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
     await expect(ticket).not.toHaveAttribute('draggable', 'true');
