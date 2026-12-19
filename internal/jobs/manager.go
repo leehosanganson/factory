@@ -771,6 +771,8 @@ type LocalManager struct {
 	projectCheckPresets map[string]string
 	goals               map[string]Goal
 	goalThreads         map[string]string
+	livePages           map[livePageKey]*memoryLivePage
+	liveDelegations     map[string]LiveDelegation
 	notifications       []memoryNotification
 	nextNotificationID  int64
 	queue               []string
@@ -819,6 +821,8 @@ func NewManager(config Config) (*LocalManager, error) {
 		projectCheckPresets: make(map[string]string),
 		goals:               make(map[string]Goal),
 		goalThreads:         make(map[string]string),
+		livePages:           make(map[livePageKey]*memoryLivePage),
+		liveDelegations:     make(map[string]LiveDelegation),
 		notify:              make(chan struct{}),
 	}, nil
 }

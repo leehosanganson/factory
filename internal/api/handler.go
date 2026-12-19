@@ -195,6 +195,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
 	h.pages = workerPages{h: h}
 	h.live = newLivePages(systemLiveClock{})
+	if store, ok := manager.(restjobs.LivePageStore); ok {
+		h.live.store = store
+	}
 	h.readiness = newReadinessGate(h.probeReadiness)
 	if err := h.loadHarnessSettings(); err != nil {
 		return nil, err
@@ -263,6 +266,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 			return nil, err
 		}
 		h.downloads = downloads
+	}
+	if err := h.restoreLiveDelegations(); err != nil {
+		return nil, err
 	}
 	return h, nil
 }

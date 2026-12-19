@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/livepage"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
@@ -58,6 +59,9 @@ func (systemLiveClock) AfterFunc(d time.Duration, f func()) { time.AfterFunc(d, 
 // each page's session; several API replicas behind one page is a documented limit.
 type livePages struct {
 	clock livepage.Clock
+	// store keeps each page's state and the delegations, so an API restart resumes them. It is the
+	// server's job store; nil keeps nothing.
+	store restjobs.LivePageStore
 	// canEdit reports whether a principal may change a page. Today every principal that reaches a
 	// notebook route may PUT its pages, so it always may; tests replace it to check read-only callers.
 	canEdit func(principal string) bool
@@ -105,8 +109,6 @@ type liveSession struct {
 	saveMu sync.Mutex
 	// diskHash is the hash of the text the session last read or saved. saveMu guards it.
 	diskHash string
-	// saved lists, oldest first, the texts the page on disk held and at which revision. mu guards it.
-	saved []savedText
 }
 
 type liveAnswer struct {
@@ -150,13 +152,19 @@ func (l *livePages) open(ctx context.Context, pages notebookPages, notebook, pag
 	}
 }
 
-// ensure returns the page's session, creating it from the page on disk when there is none. A new
-// session lists the page's active delegations.
+// ensure returns the page's session, creating it when there is none: restored from the store when
+// the store keeps the page, otherwise from the page on disk with a new epoch. A restored session
+// imports a change made on disk since as a disk step. A new session lists the page's active
+// delegations.
 func (l *livePages) ensure(ctx context.Context, pages notebookPages, notebook, pagePath string) (*liveSession, error) {
 	if live := l.lookup(notebook, pagePath); live != nil {
 		return live, nil
 	}
 	text, hash, err := readLivePage(ctx, pages, notebook, pagePath)
+	if err != nil {
+		return nil, err
+	}
+	session, err := l.newSession(notebook, pagePath, text)
 	if err != nil {
 		return nil, err
 	}
@@ -170,16 +178,78 @@ func (l *livePages) ensure(ctx context.Context, pages notebookPages, notebook, p
 	live = &liveSession{
 		notebook: notebook,
 		page:     pagePath,
-		session:  livepage.NewSession(livepage.Options{Epoch: newLiveEpoch(), Text: text, Clock: l.clock}),
+		session:  session,
 		streams:  map[string]int{},
 		answers:  map[string]liveAnswer{},
 		diskHash: hash,
-		saved:    []savedText{{rev: 0, hash: textHash(text)}},
 	}
 	l.sessions[key] = live
 	l.mu.Unlock()
+	if session.DiskHash() != textHash(text) {
+		// Best effort: a change on disk that cannot be imported now is imported at the next save.
+		_, _, _ = session.ImportDisk(text)
+	}
 	l.seedDelegations(live)
 	return live, nil
+}
+
+// newSession starts a page's session: restored from the store when it keeps one, otherwise from text
+// with a new epoch. A kept state that cannot be read starts over from text. A store that cannot be
+// read refuses the page.
+func (l *livePages) newSession(notebook, pagePath, text string) (*livepage.Session, error) {
+	opts := livepage.Options{Epoch: newLiveEpoch(), Text: text, Clock: l.clock}
+	if l.store == nil {
+		return livepage.NewSession(opts), nil
+	}
+	opts.Journal = liveJournal{store: l.store, notebook: notebook, page: pagePath}
+	kept, found, err := l.store.LoadLivePage(notebook, pagePath)
+	if err != nil {
+		return nil, liveError(livepage.CodeNotebookUnavailable, "Live pages cannot be read right now; try again.")
+	}
+	if found {
+		if session, err := restoreLiveSession(opts, kept); err == nil {
+			return session, nil
+		}
+	}
+	return livepage.NewSession(opts), nil
+}
+
+func restoreLiveSession(opts livepage.Options, kept restjobs.LivePage) (*livepage.Session, error) {
+	var state livepage.Kept
+	if err := json.Unmarshal(kept.State, &state); err != nil {
+		return nil, err
+	}
+	steps := make([]livepage.Step, 0, len(kept.Steps))
+	for _, data := range kept.Steps {
+		var step livepage.Step
+		if err := json.Unmarshal(data, &step); err != nil {
+			return nil, err
+		}
+		steps = append(steps, step)
+	}
+	return livepage.Restore(opts, state, steps)
+}
+
+// liveJournal keeps one page's session in the store.
+type liveJournal struct {
+	store          restjobs.LivePageStore
+	notebook, page string
+}
+
+func (j liveJournal) AppendStep(step livepage.Step) error {
+	data, err := json.Marshal(step)
+	if err != nil {
+		return err
+	}
+	return j.store.AppendLivePageStep(j.notebook, j.page, step.Rev, data)
+}
+
+func (j liveJournal) SaveState(state livepage.Kept) error {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	return j.store.SaveLivePageState(j.notebook, j.page, state.Rev, data)
 }
 
 func newLiveEpoch() string {
@@ -503,7 +573,6 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 			if _, err := live.session.MarkSaved(state.Rev, state.Text, false, ""); err != nil {
 				return livepage.SaveResponse{}, err
 			}
-			live.recordSaved(state.Rev, state.Text)
 			return livepage.SaveResponse{Rev: state.Rev, Hash: state.Hash}, nil
 		}
 		if _, ok := live.session.CommitAuthor(state.Rev); !ok {
@@ -528,7 +597,6 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 		if _, err := live.session.MarkSaved(state.Rev, state.Text, true, ""); err != nil {
 			return livepage.SaveResponse{}, err
 		}
-		live.recordSaved(state.Rev, state.Text)
 		return livepage.SaveResponse{Rev: state.Rev, Hash: state.Hash, Committed: true}, nil
 	}
 }
@@ -548,9 +616,7 @@ func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liv
 		if _, _, importErr := live.session.ImportDisk(content); importErr == nil {
 			live.diskHash = textHash(content)
 			if state := live.session.State(); state.Hash == live.diskHash {
-				if _, err := live.session.MarkSaved(state.Rev, state.Text, false, ""); err == nil {
-					live.recordSaved(state.Rev, state.Text)
-				}
+				_, _ = live.session.MarkSaved(state.Rev, state.Text, false, "")
 			}
 		}
 	}
@@ -707,10 +773,13 @@ func (h *Handler) liveStreamEnded(live *liveSession, clientID string) {
 }
 
 // dropLiveIfIdle forgets a session with no participants, nothing unsaved and no undecided
-// suggestions, which live only in the session. One that still holds unsaved text is saved and checked
-// again later.
+// suggestions. Its kept state is deleted too unless an agent is still working on the page, whose
+// result then finds the revision it started from. One that still holds unsaved text is saved and
+// checked again later.
 func (h *Handler) dropLiveIfIdle(live *liveSession) {
 	key := liveKey(live.notebook, live.page)
+	// The delegations' lock comes before the live pages' lock.
+	working := h.live.hasActiveDelegation(live.notebook, live.page)
 	h.live.mu.Lock()
 	if h.live.sessions[key] != live || len(live.session.Participants()) > 0 || live.session.HasOpenSuggestions() {
 		h.live.mu.Unlock()
@@ -718,6 +787,10 @@ func (h *Handler) dropLiveIfIdle(live *liveSession) {
 	}
 	if state := live.session.State(); state.Rev == state.SavedRev {
 		delete(h.live.sessions, key)
+		if h.live.store != nil && !working {
+			// Best effort: a state left behind is restored the next time the page is opened.
+			_ = h.live.store.DeleteLivePage(live.notebook, live.page)
+		}
 		h.live.mu.Unlock()
 		return
 	}
@@ -789,6 +862,7 @@ var liveErrorStatus = map[string]int{
 	livepage.CodePageTooLarge:        http.StatusRequestEntityTooLarge,
 	livepage.CodeRateLimited:         http.StatusTooManyRequests,
 	livepage.CodeStreamCapacity:      http.StatusServiceUnavailable,
+	livepage.CodeNotebookUnavailable: http.StatusServiceUnavailable,
 }
 
 // writeLiveError answers a live route's refusal: a session error with its contract body, or a page
