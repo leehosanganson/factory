@@ -115,7 +115,7 @@ test('a single finished attempt shows its status only once, in the request statu
 test('failure shows its safe reason and stopped work offers a restart', async ({ page }) => {
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('failed-once', { status: 'failed', reply: 'The build broke.' })], 'need_attention', 'submitter', { failure_reason: 'The check failed.' });
-  await expect(page.locator('.thread-result .status')).toHaveText('Failed');
+  await expect(page.locator('.thread-result .status')).toHaveText('Run failed');
   await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('The check failed.');
   await expect(page.locator('.decision-block').getByRole('button', { name: 'Start again' })).toBeVisible();
   await expect(page.locator('.thread-job')).toContainText('The build broke.');
@@ -256,11 +256,11 @@ test('a multi-attempt request still shows each attempt status', async ({ page })
   ], 'need_attention');
   const jobs = page.locator('.thread-job');
   await expect(jobs).toHaveCount(2);
-  await expect(page.locator('.request-context .status')).toHaveText('Failed');
+  await expect(page.locator('.request-context .status')).toHaveText('Run failed');
   await expect(jobs.first()).toContainText('Second pass did not finish.');
   await expect(jobs.last()).toBeHidden();
   await page.getByText('Earlier attempts', { exact: true }).click();
-  await expect(jobs.last().locator('.status')).toHaveText('Finished');
+  await expect(jobs.last().locator('.status')).toHaveText('Done');
   await expect(jobs.last()).toBeVisible();
 });
 

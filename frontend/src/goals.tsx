@@ -4,13 +4,14 @@ import { Icon, IconButton } from './icons';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { RepositoryField } from './repository-field';
+import { requestStatus, StatusChip } from './status';
 
 // GoalRef is the Goal a request belongs to, as a request detail shows it.
 export type GoalRef = { id: string; name: string };
 type Progress = { total: number; done: number; in_progress: number; needs_attention: number };
 export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
 export type GoalListItem = Goal & { progress: Progress };
-type GoalRequest = { id: string; title: string; status: string; mine: boolean; created_at: string; updated_at: string };
+type GoalRequest = { id: string; title: string; status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string; mine: boolean; created_at: string; updated_at: string };
 type GoalPullRequest = { thread_id: string; title: string; url: string; number: number };
 type GoalDetail = { goal: Goal; progress: Progress; requests: GoalRequest[]; pull_requests: GoalPullRequest[] };
 
@@ -45,19 +46,6 @@ function GoalProgress({ progress }: { progress: Progress }) {
       <span className="muted">{`${progress.in_progress} in progress${attention}`}</span>
     </div>
   );
-}
-
-const statusWords: Record<string, string> = {
-  queued: 'Queued',
-  in_progress: 'In progress',
-  needs_answer: 'Needs your answer',
-  need_attention: 'Needs attention',
-  needs_attention: 'Needs attention',
-  done: 'Done',
-};
-
-function statusLabel(status: string): string {
-  return statusWords[status] ?? status;
 }
 
 // GoalsPage lists the Goals the person can read, optionally for one project.
@@ -224,7 +212,7 @@ export function GoalPage({ csrf, id }: { csrf: string; id: string }) {
                 {detail.requests.map((request) => (
                   <li key={request.id}>
                     <span>{request.mine ? (request.title || 'Untitled request') : 'Teammate request'}</span>
-                    <span className={`status ${request.status}`}><Icon name={request.status === 'done' ? 'checkCircle' : request.status === 'in_progress' ? 'progress' : request.status === 'queued' ? 'clock' : 'bubble'}/>{statusLabel(request.status)}</span>
+                    <StatusChip status={requestStatus(request)} className="status"/>
                   </li>
                 ))}
               </ul>

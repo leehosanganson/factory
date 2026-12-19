@@ -2054,6 +2054,10 @@
           "id": { "type": "string" },
           "title": { "type": "string", "description": "Shown only for the caller's own requests; empty otherwise." },
           "status": { "type": "string", "description": "Real status for the caller's own requests; in_progress for other people's requests awaiting an answer." },
+          "outcome": { "type": "string", "enum": ["failed", "stopped"], "description": "Present when the latest Job failed or was canceled." },
+          "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit authenticated owner completion action." },
+          "stopping": { "type": "boolean", "description": "The caller's own requests only: a requested stop is still being applied." },
+          "queued": { "type": "boolean", "description": "The caller's own requests only: the latest Job is still waiting for a Worker." },
           "mine": { "type": "boolean" },
           "created_at": { "type": "string", "format": "date-time" },
           "updated_at": { "type": "string", "format": "date-time" }

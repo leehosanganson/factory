@@ -62,13 +62,15 @@ These are the parts of the chosen style; reuse them instead of inventing new one
 
 | State | Icon | Colour | Example |
 |---|---|---|---|
-| Needs you (agent asked, needs approval) | speech bubble | `--warn` on `--warn-tint`; the whole card is tinted | Card tinted amber with an Answer action and `next` icon |
-| In progress | partial ring | `--accent` | Lane heading icon; the agent avatar gets a live ring |
-| Ready to review | eye | `--accent` | Lane heading icon |
-| Checks passed | check in circle | `--ok` on `--ok-tint` chip | `checkCircle` icon + "4 passed" |
-| Check failed | cross in circle | `--bad` on `--bad-tint` chip | cross icon + "1 failed" |
-| Waiting or not checked | clock | `--muted` | clock icon + "Unchecked" or "Queued" |
-| Done | check in circle | `--muted` | collapsed lane with a count |
+| Needs you (agent asked, needs approval) | speech bubble (`bubble`) | `--warn` on `--warn-tint`; the whole card is tinted | Card tinted amber with an Answer action and `next` icon |
+| Working | partial ring (`progress`) | `--accent` on `--accent-tint` | Lane heading icon; the agent avatar gets a live ring |
+| Queued | clock (`clock`) | `--muted` on `--sunk` | Card chip while the request waits for a helper |
+| Ready to review | eye (`eye`) | `--accent` on `--accent-tint` | Lane heading icon |
+| Done | check in circle (`checkCircle`) | `--ok` on `--ok-tint` | Lane heading icon and card chip |
+| Stopped | square (`stop`) | `--ink-soft` on `--hover` | Card chip in the Done lane |
+| Run failed | cross in circle (`failed`) | `--bad` on `--bad-tint` | Card chip; sits in Needs you until its owner closes it |
+
+These seven request states are the only status words. `frontend/src/status.tsx` holds them (`statuses`, `requestStatus`, `jobStatus`, `StatusChip`); every screen that shows a request or run status uses it, and a card shows exactly one status chip. Check results are not a status: a card shows them as one small icon (check in circle, cross in circle, or clock) whose accessible name says "All 4 checks passed", "A check failed" or "Not checked"; the review sheet lists the checks.
 
 - **Cards are compact.** Title (one or two lines, weight 600), then one row of chips and avatars. No sentence on a card. The project name and owner are small, muted, and iconed (folder, person), or hidden on phone.
 - **Agents are avatars.** Show the agent as a round avatar with its name; a coloured ring shows it is working. People are avatars with initials. Never a bare letter in a box.

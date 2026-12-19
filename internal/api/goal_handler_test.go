@@ -207,6 +207,12 @@ func TestGoalProgressAndPullRequestsAreTheSameForEveryViewer(t *testing.T) {
 			t.Errorf("teammate goal view leaks %q: %s", leak, teammate)
 		}
 	}
+	if strings.Contains(teammate, `"queued"`) {
+		t.Errorf("teammate goal view shows the owner-only queued flag: %s", teammate)
+	}
+	if owner := bodies[namedPrincipalToken("alice")]; !strings.Contains(owner, `"id":"`+queued.Thread.ID+`","title":"Queued work","status":"in_progress","queued":true`) {
+		t.Errorf("owner goal view does not mark the waiting request as queued: %s", owner)
+	}
 	if !strings.Contains(teammate, `"status":"in_progress"`) {
 		t.Errorf("teammate view does not read the pending request as in progress: %s", teammate)
 	}
