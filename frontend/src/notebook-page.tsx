@@ -14,7 +14,7 @@ import { downloadFailure, messageOf, notebookCall, NotebookError, notebookWord, 
 import { historyHref, notebookHref } from './notebook-links';
 import { HandStatus, HandToAgent, readHighlight, sameHighlight, selectionAnnounced, shortened, type HandSetup, type Highlight, type PageFacts } from './notebook-hand';
 import { NotebookReview, PageMenu } from './notebook-review';
-import { LiveSession } from './live/session';
+import { LiveSession, type FinishedDelegation } from './live/session';
 import { livePath, openLive, pageTitle } from './live/transport';
 import { LiveGate, LiveStatusWord, useLiveStatus } from './live/live-status';
 import { LiveAgents, LivePeopleStack, SuggestionBar, SuggestionPopover, useLivePeople } from './live/live-people';
@@ -352,20 +352,33 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     requestAnimationFrame(() => document.getElementById('live-instruct')?.focus());
   }
 
-  // A selection made with the pointer settles when the pointer is let go, wherever that is.
+  // A selection made with the pointer settles when the pointer is let go, wherever that is. A pointerup the page never
+  // hears, as when the window loses focus mid-drag, is forgotten on blur or Escape, so keyboard selections still settle.
+  const readInstructNow = useRef(readInstructAt);
+  readInstructNow.current = readInstructAt;
   useEffect(() => {
+    if (!liveSession) return;
     const up = () => {
       if (!settle.current.pointer) return;
       settle.current.pointer = false;
-      if (pageEditor.current) readInstructAt(pageEditor.current);
+      if (pageEditor.current) readInstructNow.current(pageEditor.current);
     };
+    const forget = () => { settle.current.pointer = false; };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') forget(); };
     document.addEventListener('pointerup', up);
     document.addEventListener('pointercancel', up);
+    window.addEventListener('blur', forget);
+    document.addEventListener('keydown', escape, true);
     return () => {
       document.removeEventListener('pointerup', up);
       document.removeEventListener('pointercancel', up);
+      window.removeEventListener('blur', forget);
+      document.removeEventListener('keydown', escape, true);
     };
-  });
+  }, [liveSession]);
+
+  // replyTo is the reply note on an agent's finished work.
+  const replyTo = (done: FinishedDelegation) => liveSession && <ReplyField session={liveSession} file={file} agents={setup.agents ?? []} done={done} />;
 
   // Clicking anywhere outside the text and its field dismisses the field and leaves the selection as it was.
   const instructShown = !!liveSession && !!instructAt && instructAt !== dismissedAt;
@@ -640,7 +653,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           }} />}
       </div>
       <h1 className="print-title">{title}</h1>
-      {highlight && !handing && <div className="selection-action" role="region" aria-label="Selected text">
+      {highlight && !handing && !liveSession && <div className="selection-action" role="region" aria-label="Selected text">
         <p className="selection-words" aria-hidden="true">{shortened(highlight.text, 60)}</p>
         <button type="button" onMouseDown={event => event.preventDefault()} onPointerDown={holdSelection} onClick={startHighlightHandOff}>Hand this to an agent</button>
       </div>}
@@ -648,9 +661,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {handJob?.status === 'succeeded' && <NotebookReview key={handJob.id} name={name} jobID={handJob.id} csrf={csrf} level={2} threadID={handThread} onUpdate={() => setRevision(n => n + 1)} />}
       {notice && <p data-message="note" className="notebook-status">{notice}</p>}
       {liveSession && liveStatus && <LiveGate session={liveSession} status={liveStatus} />}
-      {liveSession && livePeople && <LiveAgents session={liveSession} people={livePeople}
-        reply={(done) => <ReplyField session={liveSession} file={file} agents={setup.agents ?? []} done={done} />} />}
-      {liveSession && livePeople && <SuggestionBar session={liveSession} people={livePeople} />}
+      {liveSession && livePeople && <LiveAgents session={liveSession} people={livePeople} reply={replyTo} />}
+      {liveSession && livePeople && <SuggestionBar session={liveSession} people={livePeople} reply={replyTo} />}
       {offer !== null && (
         <section className="draft-offer" aria-label="Unsaved text from earlier">
           <p>You have unsaved text from earlier. Restore it to edit it, or discard it.</p>
@@ -666,8 +678,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {saveError && <p data-message="error" className="notebook-error">{saveError}</p>}
       {stale && <button type="button" className="secondary" onClick={() => void reload()}>Reload</button>}
       <div className="page-editor-panes" data-view={preview && !handing ? 'preview' : 'write'}>
-        <div className="page-editor" ref={editorBox} onPointerDownCapture={() => { settle.current.pointer = true; }}>
-          <p id="page-text-hint" className="sr-only">Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
+        <div className="page-editor" ref={editorBox} data-instructing={instructShown || undefined} onPointerDownCapture={() => { settle.current.pointer = true; }}>
+          <p id="page-text-hint" className="sr-only">Select text to format it{liveSession ? ', or press Control+Shift+Enter (Command+Shift+Enter on a Mac) to tell an agent what to do with it' : ''}. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus
             key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={liveBinding}
             value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
@@ -687,7 +699,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
               }
               if (view.state.readOnly || event.isComposing || event.shiftKey || event.altKey) return false;
               if (!(event.ctrlKey || event.metaKey)) {
-                if (event.key === 'Enter' && offerMention(view)) {
+                if (event.key === 'Enter' && !liveSession && offerMention(view)) {
                   event.preventDefault();
                   return true;
                 }

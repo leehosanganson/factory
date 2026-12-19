@@ -3,8 +3,8 @@
 // does. The visible editor mirrors it through editorBinding: its own changes come in, remote changes go out to it.
 
 import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from '@codemirror/collab';
-import { Annotation, ChangeSet, EditorState, StateEffect, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Annotation, ChangeSet, EditorState, StateEffect, StateField, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
+import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { ChangeSetJSON, Cursor, Delegation, DelegationRequest, LiveEvent, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, Target, User, WriteState } from './contract';
 import { cancelDelegation, delegationsPath, getDelegation, LiveError, openLive, openStream, postDecision, postDelegation, postPresence, postSteps, retryDelay, type LiveStream } from './transport';
 import { sectionAt } from './sections';
@@ -15,6 +15,45 @@ const liveRemote = Annotation.define<boolean>();
 // refreshMarks asks the editor to draw the waiting-text marks again after the session's state changed.
 const refreshMarks = StateEffect.define<null>();
 const waitingMark = Decoration.mark({ class: 'live-waiting-text' });
+// setInstructGap makes room of this many pixels under the line the selection ends on, for the field an instruction for
+// an agent is typed in, or takes the room away with 0.
+const setInstructGap = StateEffect.define<number>();
+const instructGapHeight = StateField.define<number>({
+  create: () => 0,
+  update: (height, transaction) => transaction.effects.reduce((value, effect) => (effect.is(setInstructGap) ? effect.value : value), height),
+});
+
+// InstructGap is the empty room in the text's flow that the field sits over, so the field pushes the text below it
+// down instead of covering it.
+class InstructGap extends WidgetType {
+  constructor(readonly height: number) {
+    super();
+  }
+  eq(other: InstructGap) {
+    return other.height === this.height;
+  }
+  toDOM() {
+    const gap = document.createElement('div');
+    gap.className = 'live-instruct-gap';
+    gap.setAttribute('aria-hidden', 'true');
+    gap.style.height = `${this.height}px`;
+    return gap;
+  }
+  get estimatedHeight() {
+    return this.height;
+  }
+}
+
+// instructGap draws the room after the whole line the selection ends on, so it never splits a line.
+const instructGap = EditorView.decorations.compute([instructGapHeight, 'selection'], (state) => {
+  const height = state.field(instructGapHeight);
+  if (!height) return Decoration.none;
+  const { from, to } = state.selection.main;
+  // A selection that ends at the start of a line, as a whole selected line does, ends on the line before.
+  const line = state.doc.lineAt(to > from && to > 0 && state.doc.lineAt(to).from === to ? to - 1 : to);
+  return Decoration.set([Decoration.widget({ widget: new InstructGap(height), block: true, side: 1 }).range(line.to)]);
+});
+
 // A waiting change in Review shows about this many characters of the text around it.
 const contextChars = 32;
 
@@ -55,7 +94,8 @@ export type WaitingChange = { before: string; deleted: string; inserted: string;
 export type LivePeople = {
   canEdit: boolean;
   people: { clientID: string; user: User; colorClass: string }[];
-  agents: { id: string; agent: User; activity: string }[];
+  // about is the text an agent at work was asked about: the selected words, or the section's heading.
+  agents: { id: string; agent: User; activity: string; about: string }[];
   // finished lists the delegations that ended while this tab was open, until the person dismisses them.
   finished: FinishedDelegation[];
   suggestions: { id: string; author: User; outdated: boolean; label: string }[];
@@ -77,6 +117,13 @@ export type DelegateTarget = { target: Target; quote: string };
 type InFlight = { token: number; request: { epoch: string; base_rev: number; client_id: string; step_id: string; changes: ChangeSetJSON }; answered: boolean };
 
 type Binding = { view: EditorView; offset: number; onTitleChange: (text: string) => void };
+
+// aboutWords is the text a delegation is about, as a person would point at it.
+function aboutWords(target: Target): string {
+  if (target.kind === 'selection') return target.quote.replace(/\s+/g, ' ').trim();
+  if (target.kind === 'section') return target.heading_path[target.heading_path.length - 1] ?? '';
+  return '';
+}
 
 function textOf(value: string): Text {
   return Text.of(value.split('\n'));
@@ -148,7 +195,7 @@ function sameList<T>(a: T[], b: T[], same: (x: T, y: T) => boolean): boolean {
 function samePeople(a: LivePeople, b: LivePeople): boolean {
   return a.canEdit === b.canEdit && a.active === b.active && a.activeAt === b.activeAt && a.busy === b.busy && a.error === b.error
     && sameList(a.people, b.people, (x, y) => x.clientID === y.clientID && x.colorClass === y.colorClass && sameUser(x.user, y.user))
-    && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && sameUser(x.agent, y.agent))
+    && sameList(a.agents, b.agents, (x, y) => x.id === y.id && x.activity === y.activity && x.about === y.about && sameUser(x.agent, y.agent))
     && sameList(a.finished, b.finished, (x, y) => x.id === y.id && x.status === y.status && x.activity === y.activity && x.message === y.message
       && sameUser(x.agent, y.agent) && x.suggestionIDs.join() === y.suggestionIDs.join())
     && sameList(a.suggestions, b.suggestions, (x, y) => x.id === y.id && x.outdated === y.outdated && x.label === y.label && sameUser(x.author, y.author));
@@ -298,7 +345,7 @@ export class LiveSession {
   // sent; remote changes are applied to it. A remote change inside the hidden part calls onTitleChange with the whole
   // text, and the editor must then be made again.
   editorBinding(offset: number, onTitleChange: (text: string) => void): Extension {
-    return ViewPlugin.define((view) => {
+    return [ViewPlugin.define((view) => {
       const binding: Binding = { view, offset, onTitleChange };
       this.binding = binding;
       fitCaretNames(view);
@@ -322,7 +369,7 @@ export class LiveSession {
         },
       };
       return plugin;
-    }, { decorations: (plugin) => plugin.decorations });
+    }, { decorations: (plugin) => plugin.decorations }), instructGapHeight, instructGap];
   }
 
   // held is true while changes wait for the person or for the connection, when the page marks the waiting text.
@@ -521,7 +568,9 @@ export class LiveSession {
     const quote = this.state.doc.sliceString(start, end);
     const back = this.composedLocal()?.invertedDesc;
     const [base, baseEnd] = back ? [back.mapPos(start, 1), back.mapPos(end, -1)] : [start, end];
-    return { target: { kind: 'selection', from: base, to: Math.max(base, baseEnd), rev: getSyncedVersion(this.state), quote }, quote };
+    // Text this tab typed that the server has not accepted yet has no place at the synced revision.
+    if (baseEnd <= base) return null;
+    return { target: { kind: 'selection', from: base, to: baseEnd, rev: getSyncedVersion(this.state), quote }, quote };
   }
 
   // replyTarget is what a reply note on an ended delegation is about: its selection, followed through the steps
@@ -566,6 +615,17 @@ export class LiveSession {
     if (!start || !end) return null;
     const left = start.top === end.top ? start.left : (this.spotAt(binding.offset, container)?.left ?? 0);
     return { ...end, left };
+  }
+
+  // makeInstructGap makes room of height pixels in the text's flow under the selection's last line, or none with 0, and
+  // answers where the room is, relative to container's box.
+  makeInstructGap(height: number, container: HTMLElement | null): { top: number } | null {
+    const view = this.binding?.view;
+    if (!view) return null;
+    if (view.state.field(instructGapHeight, false) !== height) view.dispatch({ effects: setInstructGap.of(height) });
+    const gap = view.dom.querySelector('.live-instruct-gap');
+    if (!height || !gap || !container) return null;
+    return { top: gap.getBoundingClientRect().top - container.getBoundingClientRect().top };
   }
 
   // delegate hands work to an agent with the request's Idempotency-Key. A retry after a network error reuses the key,
@@ -1236,7 +1296,7 @@ export class LiveSession {
       canEdit: this.canEdit,
       people: [...this.participants.values()].map((p) => ({ clientID: p.client_id, user: p.user, colorClass: whoClass(p.color, p.user.id) })),
       agents: [...this.delegations.values()].filter((d) => !ended(d))
-        .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working') })),
+        .map((d) => ({ id: d.id, agent: d.agent, activity: d.activity || (d.status === 'queued' ? 'Waiting to start' : 'Working'), about: aboutWords(d.target) })),
       finished: this.shownFinished.map((id) => this.delegations.get(id)!).map((d) => ({
         id: d.id, agent: d.agent, status: d.status as FinishedDelegation['status'], activity: d.activity ?? '', message: d.outcome?.message ?? '', suggestionIDs: d.outcome?.suggestion_ids ?? [],
       })),

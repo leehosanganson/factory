@@ -56,8 +56,12 @@ function namedAgent(text: string, agents: AgentChoice[]): { agent: Agent; rest: 
 // Send sends an instruction to an agent ('automatic' when none was named), answering an error to show or '' when sent.
 type Send = (instruction: string, agent: string) => Promise<string>;
 
-// InstructInput is the slim field an instruction is typed in: a chip for the agent named with @, the text, and the
-// agents to pick from while an @name is typed. Enter sends.
+// The field grows with its text up to this many lines, then scrolls.
+const maxLines = 4;
+
+// InstructInput is the slim field an instruction is typed in: a chip for the agent named with @, the text, which wraps
+// and grows as it is typed, and the agents to pick from while an @name is typed. Enter sends; Shift+Enter starts a new
+// line.
 function InstructInput({ id, label, placeholder, agents, initialAgent = null, text, onText, send, closeList }: {
   id: string;
   label: string;
@@ -69,7 +73,7 @@ function InstructInput({ id, label, placeholder, agents, initialAgent = null, te
   send: Send;
   closeList?: RefObject<(() => void) | null>;
 }) {
-  const input = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   // pendingCaret is where the caret goes once a picked agent's @word has left the text, before the next key.
   const pendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -77,6 +81,16 @@ function InstructInput({ id, label, placeholder, agents, initialAgent = null, te
     input.current?.setSelectionRange(pendingCaret.current, pendingCaret.current);
     pendingCaret.current = null;
   });
+  // The field is as tall as its text, up to maxLines lines.
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    const style = getComputedStyle(field);
+    const most = parseFloat(style.lineHeight) * maxLines + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+    field.style.height = 'auto';
+    field.style.height = `${Math.min(field.scrollHeight, most)}px`;
+    field.style.overflowY = field.scrollHeight > most ? 'auto' : 'hidden';
+  }, [text]);
   const [agent, setAgent] = useState<Agent | null>(initialAgent);
   const [caret, setCaret] = useState(text.length);
   const [active, setActive] = useState(0);
@@ -127,18 +141,18 @@ function InstructInput({ id, label, placeholder, agents, initialAgent = null, te
     setAgent(initialAgent);
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing) return;
     if (open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
       event.preventDefault();
       setActive((chosen + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
-    } else if (open && (event.key === 'Enter' || event.key === 'Tab')) {
+    } else if (open && (event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
       event.preventDefault();
       pick(options[chosen]);
     } else if (open && event.key === 'Escape') {
       event.preventDefault();
       setClosed(mention!.from);
-    } else if (event.key === 'Enter') {
+    } else if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       void submit();
     } else if (event.key === 'Backspace' && agent && event.currentTarget.selectionStart === 0 && event.currentTarget.selectionEnd === 0) {
@@ -153,7 +167,7 @@ function InstructInput({ id, label, placeholder, agents, initialAgent = null, te
     <div className="live-instruct-box">
       <div className="live-instruct-row">
         {agent && <span id={`${id}-to`} className="live-instruct-chip" title="Backspace removes the agent"><span className="sr-only">To </span>@{agent.label}</span>}
-        <input ref={input} id={id} type="text" role="combobox" aria-label={label} aria-autocomplete="list" aria-expanded={open} aria-controls={open ? listId : undefined}
+        <textarea ref={input} id={id} rows={1} aria-label={label} aria-autocomplete="list" aria-controls={open ? listId : undefined}
           aria-activedescendant={open ? `${listId}-${chosen}` : undefined} aria-invalid={error || tooLong ? true : undefined} aria-describedby={described}
           placeholder={placeholder} value={text} readOnly={busy} autoComplete="off"
           onChange={(event) => { onText(event.target.value); setCaret(event.target.selectionStart ?? event.target.value.length); setActive(0); setClosed(-1); if (error) setError(''); }}
@@ -177,12 +191,13 @@ function InstructInput({ id, label, placeholder, agents, initialAgent = null, te
 }
 
 // useDelegate sends instructions about a target as suggestions requests. Each instruction and agent keeps one
-// Idempotency-Key while it is retried, so a send whose answer was lost starts the work once.
-function useDelegate(session: LiveSession, file: string, target: () => DelegateTarget | null, onNotReady?: () => void, parentID?: string): Send {
+// Idempotency-Key while it is retried, so a send whose answer was lost starts the work once. missing says why nothing
+// is sent when there is no target.
+function useDelegate(session: LiveSession, file: string, target: () => DelegateTarget | null, missing: string, onNotReady?: () => void, parentID?: string): Send {
   const keys = useRef(new Map<string, string>());
   return async (instruction, agent) => {
     const about = target();
-    if (!about) return 'Select the text again.';
+    if (!about) return missing;
     if (about.target.kind === 'selection' && bytesOf(about.target.quote) > maxQuoteBytes) return 'Select less text: at most 16 KiB.';
     const request: DelegationRequest = { page: file, target: about.target, agent, instruction, result: 'suggestions', ...(parentID ? { parent_id: parentID } : {}) };
     const fingerprint = JSON.stringify(request);
@@ -217,9 +232,10 @@ function useKeyboardInset(enabled: boolean) {
   return inset;
 }
 
-// InstructField is the slim field under the selected text, like a note in the margin. It stays quiet until it is
-// used: Enter sends, and Escape dismisses it and leaves the selection as it was. A phone docks it at the bottom of the
-// screen, above the keyboard.
+// InstructField is the slim field under the selected text, like a note in the margin: the text below moves down to
+// make room for it, and it lines up with where the selection starts. It stays quiet until it is used: Enter sends, and
+// Escape dismisses it and leaves the selection as it was. A phone docks it at the bottom of the screen, above the
+// keyboard.
 export function InstructField({ session, file, agents, at, text, onText, onDismiss, onSent, container, onNotReady }: {
   session: LiveSession;
   file: string;
@@ -236,20 +252,31 @@ export function InstructField({ session, file, agents, at, text, onText, onDismi
   const closeList = useRef<(() => void) | null>(null);
   const [place, setPlace] = useState<{ top: number; left: number } | 'dock' | null>(null);
   useLayoutEffect(() => {
+    const field = ref.current;
+    if (!field) return;
     const measure = () => {
       if (window.matchMedia(phoneQuery).matches) {
+        session.makeInstructGap(0, null);
         setPlace('dock');
         return;
       }
       const box = container.current;
+      const room = session.makeInstructGap(field.offsetHeight + 2 * gap, box);
       const spot = box && session.selectionSpot(box);
-      if (!box || !spot) return;
-      const width = ref.current?.offsetWidth ?? 0;
-      setPlace({ top: Math.round(spot.bottom + gap), left: Math.round(Math.max(0, Math.min(spot.left, box.clientWidth - width))) });
+      if (!box || !room || !spot) return;
+      const next = { top: Math.round(room.top + gap), left: Math.round(Math.max(0, Math.min(spot.left, box.clientWidth - field.offsetWidth))) };
+      setPlace((previous) => (previous && previous !== 'dock' && previous.top === next.top && previous.left === next.left ? previous : next));
     };
     measure();
+    // The field grows as its text wraps, and the room under the text grows with it.
+    const resized = new ResizeObserver(measure);
+    resized.observe(field);
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    return () => {
+      resized.disconnect();
+      window.removeEventListener('resize', measure);
+      session.makeInstructGap(0, null);
+    };
   }, [container, session, at]);
   const docked = place === 'dock';
   const inset = useKeyboardInset(docked);
@@ -260,7 +287,7 @@ export function InstructField({ session, file, agents, at, text, onText, onDismi
     returnFocus: () => session.editorElement(),
     kept: () => text.trim() !== '',
   });
-  const delegate = useDelegate(session, file, () => session.selectionTarget(), onNotReady);
+  const delegate = useDelegate(session, file, () => session.selectionTarget(), 'Select the text again.', onNotReady);
   async function send(instruction: string, agent: string) {
     const refused = await delegate(instruction, agent);
     if (!refused) onSent();
@@ -280,7 +307,7 @@ export function InstructField({ session, file, agents, at, text, onText, onDismi
 // its parent. It goes back to the same agent unless another is named with @.
 export function ReplyField({ session, file, agents, done }: { session: LiveSession; file: string; agents: AgentChoice[]; done: FinishedDelegation }) {
   const [text, setText] = useState('');
-  const delegate = useDelegate(session, file, () => session.replyTarget(done.id), undefined, done.id);
+  const delegate = useDelegate(session, file, () => session.replyTarget(done.id), "Factory can't find the text this work was about. Select it and ask again.", undefined, done.id);
   const initial = done.agent.id === 'automatic' ? null : { name: done.agent.id, label: done.agent.name };
   async function send(instruction: string, agent: string) {
     const refused = await delegate(instruction, agent);
