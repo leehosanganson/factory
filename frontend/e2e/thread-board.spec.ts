@@ -291,7 +291,8 @@ test('a replaced account session does not retain the old tab draft', async ({ pa
   await expect(otherTab.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
   await page.bringToFront();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByText(draftTask)).toHaveCount(0);
+  // The tab notices the replaced session on focus or its next 5 s check, then clears unsent text and reloads.
+  await expect(page.getByText(draftTask)).toHaveCount(0, { timeout: 15_000 });
   await page.getByRole('button', { name: 'Sign out' }).click();
   await signIn(page, submitterToken);
   await expect(page.locator('#new-request')).toBeVisible();
