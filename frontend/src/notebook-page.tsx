@@ -1,6 +1,6 @@
 import { Icon, IconButton, IconLink } from './icons';
 import { confirmLayer } from './layer';
-import { Component, useDeferredValue, useEffect, useRef, useState } from 'react';
+import { Component, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AgentChip } from './thread-card';
 import { Markdown } from './markdown';
@@ -14,6 +14,9 @@ import { downloadFailure, messageOf, notebookCall, NotebookError, notebookWord, 
 import { historyHref, notebookHref } from './notebook-links';
 import { HandStatus, HandToAgent, readHighlight, sameHighlight, selectionAnnounced, shortened, type HandSetup, type Highlight, type PageFacts } from './notebook-hand';
 import { NotebookReview, PageMenu } from './notebook-review';
+import { LiveSession } from './live/session';
+import { livePath, openLive, pageTitle } from './live/transport';
+import { LiveGate, LiveStatusWord, useLiveStatus } from './live/live-status';
 
 // One notebook page, rendered from Markdown and edited in a Markdown editor, with its unsaved-text guard.
 
@@ -102,7 +105,8 @@ export class PageBoundary extends Component<{ children: ReactNode }, { failed: b
 
 // The page text seam. A page's text is read from the server only by readPageText, changes only through NotebookPage's
 // draft state (setDraft), and is written back only by savePageText against the version it was read at.
-// Live editing replaces these two functions and the draft state, and leaves the rest of the page as it is.
+// When the server opens the page live (live/session.ts), the session sends every change instead, and these two
+// functions are not used.
 function readPageText(pagePath: string): Promise<PageRead> {
   return notebookCall<PageRead>(pagePath);
 }
@@ -142,6 +146,14 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const [copyNote, setCopyNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [wordBusy, setWordBusy] = useState(false);
   const [wordError, setWordError] = useState('');
+  // mode is 'live' when the server opened the page live, and 'plain' when the page is read and saved by hand.
+  const [mode, setMode] = useState<'probe' | 'live' | 'plain'>('probe');
+  const [liveSession, setLiveSession] = useState<LiveSession | null>(null);
+  // editorGeneration makes the live editor again when a remote change edits the hidden title.
+  const [editorGeneration, setEditorGeneration] = useState(0);
+  const liveStatus = useLiveStatus(liveSession);
+  const csrfRef = useRef(csrf);
+  csrfRef.current = csrf;
   // The preview renders the draft at a lower priority, so typing stays responsive on a long page.
   const previewSource = useDeferredValue(draft);
   const bodyRef = useRef<HTMLElement>(null);
@@ -153,7 +165,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const holdRef = useRef(false);
   const holdTimer = useRef<number | undefined>(undefined);
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
-  const dirty = !!loaded && draft !== loaded.content;
+  const dirty = !liveSession && !!loaded && draft !== loaded.content;
   const title = loaded?.page.title || file;
   // Hide only the repeated Markdown title. Keep its exact spacing in saves and line references.
   const heading = '# ' + title + '\n';
@@ -161,7 +173,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const prefix = !raw && loaded?.content.startsWith(heading) && draft.startsWith(savedHeading) ? savedHeading : '';
   const body = draft.slice(prefix.length);
   // Hand-off text that has not been sent is unsaved text too, so the leave guard covers it.
-  const unsaved = dirty || (handing && handText.trim() !== '');
+  // In a live page, a change the server has not accepted yet is unsaved too.
+  const unsaved = dirty || (handing && handText.trim() !== '') || (!!liveStatus && liveStatus.write !== 'confirmed');
   const key = draftKey(name, file, baseHash);
   const dirtyRef = useRef(false);
   dirtyRef.current = unsaved;
@@ -171,7 +184,39 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     carriedNotice = '';
   }, []);
 
+  // liveBinding connects the editor to the live session. The editor is made again when the hidden title changes.
+  const liveBinding = useMemo(() => liveSession?.editorBinding(prefix.length, (text) => {
+    setDraft(text);
+    setEditorGeneration((generation) => generation + 1);
+  }), [liveSession, prefix.length]);
+
+  // The page is opened live first. A server without live editing answers 404, and the page is then read and saved by hand.
   useEffect(() => {
+    let active = true;
+    let session: LiveSession | null = null;
+    const path = livePath(name, file);
+    openLive(path).catch(() => null).then((snapshot) => {
+      if (!active) return;
+      if (!snapshot) {
+        setMode('plain');
+        return;
+      }
+      session = new LiveSession(path, () => csrfRef.current, snapshot);
+      session.start();
+      setLiveSession(session);
+      setLoaded({ page: { file, title: pageTitle(file, snapshot.text), hash: snapshot.hash, size: new TextEncoder().encode(snapshot.text).length, updated_at: '' }, content: snapshot.text });
+      setDraft(snapshot.text);
+      setBaseHash(snapshot.hash);
+      setMode('live');
+    });
+    return () => {
+      active = false;
+      session?.close();
+    };
+  }, [name, file]);
+
+  useEffect(() => {
+    if (mode !== 'plain') return;
     let active = true;
     readPageText(pagePath)
       .then((value) => {
@@ -190,7 +235,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         else setFailed(messageOf(caught));
       });
     return () => { active = false; };
-  }, [pagePath, name, file, revision]);
+  }, [mode, pagePath, name, file, revision]);
 
   // The App checks this before any hash change, so a navigation with unsaved text asks first.
   useEffect(() => {
@@ -202,10 +247,10 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   // A stored draft the person has not chosen to restore or discard is left alone, so typing cannot overwrite it.
   // Text edited back to match the page clears the stored draft.
   useEffect(() => {
-    if (!loaded || !baseHash || offer !== null) return;
+    if (liveSession || !loaded || !baseHash || offer !== null) return;
     if (dirty) writeDraft(key, draft);
     else clearDraft(key);
-  }, [loaded, baseHash, dirty, draft, key, offer]);
+  }, [liveSession, loaded, baseHash, dirty, draft, key, offer]);
 
   useEffect(() => {
     if (!unsaved) return;
@@ -473,9 +518,10 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       <div className="page-tools">
         <IconLink icon="back" label="Back to pages" href={notebookHref(name)} />
         <h1 id="notebook-page-title">{title}</h1>
+        {liveStatus && <LiveStatusWord status={liveStatus} />}
         {dirty && <IconButton icon="save" label="Save" title="Save" aria-keyshortcuts="Control+S Meta+S" disabled={saving || handing} onClick={() => void save()} />}
         <PageMenu>
-          <button type="button" onClick={() => saveFile(new Blob([loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}><Icon name="download" />Markdown (.md)</button>
+          <button type="button" onClick={() => saveFile(new Blob([liveSession ? draft : loaded.content], { type: 'text/markdown;charset=utf-8' }), file)}><Icon name="download" />Markdown (.md)</button>
           <button type="button" disabled={wordBusy} onClick={() => void downloadWord()}><Icon name="download" />{wordBusy ? 'Preparing the Word file…' : 'Word (.docx)'}</button>
           <a href={historyHref(name, file)}><Icon name="history" />History</a>
           <button type="button" onClick={() => void copyPage()}><Icon name="copy" />Copy formatted text</button>
@@ -490,7 +536,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         </IconButton>
         {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={() => void cancelHanding()}
           onClear={clearHighlight} highlight={handHighlight} setup={setup} initialAgent={mention?.agent || ''}
-          unsaved={(mention?.remaining ?? draft) !== loaded.content}
+          unsaved={liveStatus ? !liveStatus.saved : (mention?.remaining ?? draft) !== loaded.content}
           onSent={(threadID, job, agentLabel, quote) => {
             setHandAgent(agentLabel === 'the agent' ? 'Agent' : agentLabel);
             if (mention) setDraft(mention.remaining);
@@ -512,6 +558,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       {handJob && <HandStatus key={handThread} job={handJob} setJob={setHandJob} quote={handQuote} csrf={csrf} name={name} threadID={handThread} />}
       {handJob?.status === 'succeeded' && <NotebookReview key={handJob.id} name={name} jobID={handJob.id} csrf={csrf} level={2} threadID={handThread} onUpdate={() => setRevision(n => n + 1)} />}
       {notice && <p data-message="note" className="notebook-status">{notice}</p>}
+      {liveSession && liveStatus && <LiveGate session={liveSession} status={liveStatus} />}
       {offer !== null && (
         <section className="draft-offer" aria-label="Unsaved text from earlier">
           <p>You have unsaved text from earlier. Restore it to edit it, or discard it.</p>
@@ -530,7 +577,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <div className="page-editor">
           <p id="page-text-hint" className="sr-only">Select text to format it. Add a date like @2026-12-18, or a date and time like @2026-12-18 14:30, to a line to see it on This week.</p>
           <MarkdownEditor id="page-text" label="Page text" describedBy="page-text-hint" autoFocus
-            value={body} readOnly={saving || handing || offer !== null}
+            key={liveSession ? `live-${editorGeneration}-${prefix.length}` : undefined} extensions={liveBinding}
+            value={body} readOnly={saving || handing || offer !== null || (!!liveStatus && !liveStatus.canEdit)}
             onView={(view) => { pageEditor.current = view; }}
             onSelectionChange={readSelection}
             onChange={(text) => { setDraft(prefix + text); setSelection(null); setNotice(''); }}

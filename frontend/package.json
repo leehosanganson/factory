@@ -15,6 +15,7 @@
     "test:e2e": "tsc -p e2e/tsconfig.json --noEmit && playwright test && FACTORY_E2E_WORKERS=2 FACTORY_E2E_SETUP_DIR=1 playwright test teammate-accounts two-step && FACTORY_E2E_WORKERS=1 FACTORY_E2E_SETUP_DIR=1 FACTORY_E2E_SIGN_IN_PROVIDERS=1 playwright test sso"
   },
   "dependencies": {
+    "@codemirror/collab": "6.1.1",
     "@codemirror/commands": "6.11.2",
     "@codemirror/language": "6.13.1",
     "@codemirror/state": "6.7.6",
