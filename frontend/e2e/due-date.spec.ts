@@ -54,6 +54,36 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       expect(saves[1]).toEqual({ due_date: null, csrf: expect.any(String) });
     });
 
+    test('Undo on the toast writes the previous due date back, including no date', async ({ page }, testInfo) => {
+      const saves = await mockDue(page);
+      await signIn(page, testInfo);
+      const undo = page.locator('.action-toast').getByRole('button', { name: 'Undo', exact: true });
+      // An undated request gets a date; Undo clears it again.
+      await card(page, undatedRow.id).locator('.thread-select').click();
+      await showDueEditor(page);
+      const next = dayFrom(14);
+      await dueInput(page).fill(next);
+      await page.getByRole('button', { name: 'Save due date', exact: true }).click();
+      await expect(card(page, undatedRow.id).getByText(`Due ${dayWords(next)}`, { exact: true })).toBeVisible();
+      await undo.click();
+      await expect(card(page, undatedRow.id).getByText(/Due /)).toHaveCount(0);
+      await expect(dueInput(page)).toHaveValue('');
+      expect(saves.map((save) => save.due_date)).toEqual([next, null]);
+      await expect(page.locator('.action-toast')).toHaveCount(0);
+
+      // A dated request moves to a new date; Undo puts its old date back.
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+      await card(page, futureRow.id).locator('.thread-select').click();
+      await showDueEditor(page);
+      await dueInput(page).fill(dayFrom(30));
+      await page.getByRole('button', { name: 'Save due date', exact: true }).click();
+      await expect(card(page, futureRow.id).getByText(`Due ${dayWords(dayFrom(30))}`, { exact: true })).toBeVisible();
+      await undo.click();
+      await expect(card(page, futureRow.id).getByText(`Due ${dayWords(futureRow.due_date!)}`, { exact: true })).toBeVisible();
+      await expect(dueInput(page)).toHaveValue(futureRow.due_date!);
+      expect(saves.map((save) => save.due_date)).toEqual([next, null, dayFrom(30), futureRow.due_date]);
+    });
+
     test('an overdue request shows its warning on the request page and the warning goes once it is moved', async ({ page }, testInfo) => {
       const saves = await mockDue(page);
       await signIn(page, testInfo);

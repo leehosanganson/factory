@@ -124,14 +124,16 @@ html:has(.phone-bar) { scroll-padding-top: calc(60px + env(safe-area-inset-top))
 .workbench main:has(> .page-frame) { max-width: calc(var(--page-max) + 2 * var(--space-6)); }
 .workbench .page-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); width: 100%; max-width: var(--page-max); min-width: 0; margin: 0 auto; padding: 0; border: 0; }
 /* Title row: back link, title (with its count), tools. The tools never wrap under the title; the title cell keeps at
-   least room for a short title and shortens with an ellipsis on a phone. The subtitle spans the row below. The back
+   least its longest word, so a title never breaks inside a word, and the tools wrap within their own cell when the row
+   is short. A long title wraps between words and shortens on a phone. The subtitle spans the row below. The back
    arrow's glyph lines up with the page's left edge, so its 44px target reaches into the left gutter on every page. */
-.page-head { container: page-head / inline-size; display: grid; grid-template-columns: auto minmax(min(8rem, 100%), 1fr) minmax(0, max-content); align-items: center; gap: var(--space-2) 0; min-height: 44px; }
+.page-head { container: page-head / inline-size; display: grid; grid-template-columns: auto minmax(auto, 1fr) minmax(0, max-content); align-items: center; gap: var(--space-2) 0; min-height: 44px; }
 .page-head > .icon-action { grid-area: 1 / 1; margin: 0 var(--space-1) 0 -12px; }
-.page-title { grid-area: 1 / 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: 0; }
-.page-head h1 { min-width: 0; max-width: 100%; margin: 0; font-size: 1.5rem; line-height: 1.25; overflow-wrap: anywhere; }
+/* The cap leaves the tools room beside a title made of one very long word, which alone may break. */
+.page-title { grid-area: 1 / 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: auto; max-width: max(8rem, 100cqi - 9rem); }
+.page-head h1 { min-width: 0; max-width: 100%; margin: 0; font-size: 1.5rem; line-height: 1.25; overflow-wrap: break-word; }
 .page-count { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: .875rem; font-variant-numeric: tabular-nums; }
-.page-actions { grid-area: 1 / 3; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; margin-left: var(--space-3); }
+.page-actions { grid-area: 1 / 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; margin-left: var(--space-3); }
 .page-actions > * { flex: none; }
 .page-actions > button:not(.icon-action) { min-height: 44px; }
 .page-subtitle { grid-column: 1 / -1; margin: 0; color: var(--ink-soft); font-size: .875rem; }
@@ -908,7 +910,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 /* Notebooks */
 .notebook-page { display: grid; gap: var(--space-4); max-width: 720px; min-width: 0; padding: 0 0 var(--space-8); }
-.notebook-page h1, .notebook-page h2 { overflow-wrap: anywhere; }
+.notebook-page h1:not(.page-head h1), .notebook-page h2 { overflow-wrap: anywhere; }
 .notebook-page button, .notebook-page .back-link { min-height: 44px; }
 .notebook-page .back-link { display: inline-flex; align-items: center; padding: 8px 0; color: var(--accent); font-weight: 650; }
 .notebook-list, .page-list, .skipped-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -1607,5 +1609,15 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .review-state > p { margin: 0; }
 /* The Undo chip left on a card or line after its toast ends: icon and word, with a 44px target in a compact row. */
-.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; margin-block: -10px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 600; }
+.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; gap: var(--space-1); min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: .875rem; font-weight: 600; }
 .undo-chip:hover { background: var(--accent-tint); }
+/* On a card the chip joins the status row; the time caption gives way so the card keeps its height. */
+.workbench .ticket-label:has(> .undo-chip) { flex-wrap: nowrap; }
+.workbench .ticket-label > .undo-chip { flex: none; margin-left: auto; margin-right: -4px; }
+.workbench .ticket-label > .undo-chip ~ .ticket-when { display: none; }
+/* On a notebook result the chip sits on its own row, lined up with the words above it, with its full 44px. */
+.review-state:has(> .undo-chip) { flex-direction: column; align-items: flex-start; gap: 0; }
+.review-state > .undo-chip { margin-block: 0; margin-inline-start: -4px; }
+/* The card draws its title's focus ring around the whole card, so the action bar inside the card never covers it. */
+.workbench .request-card > .ticket-open:focus-visible { outline: none; }
+.workbench .request-card:has(> .ticket-open:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }

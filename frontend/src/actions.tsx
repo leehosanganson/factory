@@ -5,9 +5,9 @@ import { useShortcut } from './layer';
 
 // Every change a person makes goes through runAction, so each one leaves exactly one message: a toast in the
 // current page's message slot with the result in a few words and, for a change that can be taken back, Undo.
-// The toast stays 10 seconds (paused while it is hovered or has focus). After it ends, the card or line the
-// change was made on shows a small Undo chip until the next action on it, a reload, or 10 minutes. Z undoes
-// the latest change that can still be undone. Toasts sit in the page flow, never over cards or controls.
+// The toast stays 10 seconds (paused while it is hovered or the person has moved focus to its Undo). After it
+// ends, the card or line the change was made on shows a small Undo chip until the next action on it, a reload,
+// or 10 minutes. Z undoes the latest change that can still be undone. Toasts sit in the page flow, never over cards or controls.
 export const toastTime = 10_000;
 export const chipTime = 10 * 60_000;
 
@@ -86,6 +86,18 @@ function showToast(text: string, tone: Toast['tone'], record?: UndoRecord, scope
   changed();
 }
 
+// held tells whether the person holds the toast open: the pointer is over it, or they moved focus to one of its
+// buttons. Focus the app puts on the result's words, so they are read, does not hold it.
+function held(element: Element, focused: Element | null, hovered = element.matches(':hover')) {
+  return hovered || (!!focused && element.contains(focused) && !focused.matches('[data-outcome]'));
+}
+
+// reveal brings a toast that shows outside the visible part of the page or sheet into view, such as one that moves to
+// the page after a sheet closes over a board scrolled down.
+function reveal(element: HTMLElement | null) {
+  element?.scrollIntoView({ block: 'nearest' });
+}
+
 function pauseToast(paused: boolean) {
   if (!toast || paused === toastPaused) return;
   toastPaused = paused;
@@ -114,15 +126,14 @@ export async function runAction<T>({ label, run, undo, target, scope, inlineFail
   scope?: string;
   inlineFailure?: boolean;
 }): Promise<ActionResult<T>> {
-  if (target) {
-    // A new action on the same card or line ends the old one's Undo.
-    dropChip(target);
-    if (latest?.target === target) latest = null;
-    if (toast?.record?.target === target) toast.record.done = true;
-    changed();
-  }
   try {
     const value = await run();
+    if (target) {
+      // A new change on the same card or line ends the old one's Undo; a failed one leaves it as it was.
+      dropChip(target);
+      if (latest?.target === target) latest = null;
+      if (toast?.record?.target === target) toast.record.done = true;
+    }
     const text = typeof label === 'function' ? label(value) : label;
     const record = undo ? { label: text, undo: () => undo(value), target, scope, at: Date.now(), done: false } : undefined;
     if (record) latest = record;
@@ -213,11 +224,11 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
   const shown = toast;
   const record = shown.record && !shown.record.done ? shown.record : undefined;
   return (
-    <div className="action-toast" data-toast={shown.tone} key={shown.id}
+    <div className="action-toast" data-toast={shown.tone} key={shown.id} ref={reveal}
       onMouseEnter={() => pauseToast(true)}
-      onMouseLeave={(event) => pauseToast(event.currentTarget.contains(document.activeElement))}
-      onFocus={() => pauseToast(true)}
-      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !event.currentTarget.matches(':hover')) pauseToast(false); }}>
+      onMouseLeave={(event) => pauseToast(held(event.currentTarget, document.activeElement, false))}
+      onFocus={(event) => pauseToast(held(event.currentTarget, event.target))}
+      onBlur={(event) => pauseToast(held(event.currentTarget, event.relatedTarget as Element | null))}>
       <Icon name={shown.tone === 'error' ? 'failed' : 'checkCircle'} />
       <p data-message={shown.tone} data-outcome tabIndex={-1}>{sentence(shown.text)}</p>
       {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title="Undo (Z)" onClick={() => void undoRecord(record)}><Icon name="undo" />Undo</button>}

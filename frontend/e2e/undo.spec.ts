@@ -43,6 +43,7 @@ const heard = (page: Page, tone: string, text: string) =>
   expect.poll(async () => (await said(page)).filter((entry) => entry.tone === tone).map((entry) => entry.text).join(' ')).toContain(text);
 
 // mockOwners keeps each request's owner between reads, as the server does, and records every owner write.
+// options is read on every write, so a test can turn failSave on and off between saves.
 async function mockOwners(page: Page, options: { failSave?: boolean } = {}) {
   const live = new Map<string, Partial<Row>>();
   const view = (row: Row): Row => ({ ...row, ...live.get(row.id) });
@@ -63,10 +64,10 @@ async function mockOwners(page: Page, options: { failSave?: boolean } = {}) {
   return saves;
 }
 
-async function signIn(page: Page) {
+async function signIn(page: Page, role: 'submitter' | 'operator' = 'submitter') {
   const fixture = await runtime();
   await page.goto(fixture.url);
-  await page.getByLabel('Access token').fill(fixture.submitterToken);
+  await page.getByLabel('Access token').fill(role === 'operator' ? fixture.token : fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
@@ -77,7 +78,11 @@ const toast = (page: Page) => page.locator('.action-toast');
 // setOwner opens the request's sheet and saves a new owner through its picker.
 async function setOwner(page: Page, id: string, owner: string) {
   await card(page, id).locator('.thread-select').click();
-  await page.getByText('Change owner or due date', { exact: true }).click();
+  await openOwnerFields(page);
+  await saveOwner(page, owner);
+}
+const openOwnerFields = (page: Page) => page.getByText('Change owner or due date', { exact: true }).click();
+async function saveOwner(page: Page, owner: string) {
   await page.getByLabel('Change owner', { exact: true }).selectOption(owner);
   await page.getByRole('button', { name: 'Save owner', exact: true }).click();
 }
@@ -180,6 +185,136 @@ test.describe('undo on the requests board', () => {
   });
 });
 
+test.describe('undo on the requests board, more', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('hovering the toast keeps it past 10 seconds, and leaving it lets it end', async ({ page }) => {
+    await mockOwners(page);
+    await page.clock.install();
+    await signIn(page);
+    await setOwner(page, 'undo-plain', 'bob');
+    await toast(page).hover();
+    await page.clock.runFor(15_000);
+    await expect(toast(page)).toHaveCount(1);
+    await page.mouse.move(0, 0);
+    await page.clock.runFor(10_500);
+    await expect(toast(page)).toHaveCount(0);
+    await expect(card(page, 'undo-plain').getByRole('button', { name: 'Undo: Owner saved', exact: true })).toBeVisible();
+  });
+
+  test('a failed change on the same card keeps the earlier change\'s Undo chip and Z', async ({ page }) => {
+    await listen(page);
+    const options = { failSave: false };
+    const saves = await mockOwners(page, options);
+    await page.clock.install();
+    await signIn(page);
+    await setOwner(page, 'undo-plain', 'bob');
+    await expect(toast(page)).toHaveText(/Owner saved\./);
+    options.failSave = true;
+    await saveOwner(page, 'alice');
+    await expect(toast(page)).toHaveText('The owner was not saved. Try again.');
+    // The earlier change can still be undone, from its chip and from Z.
+    const chip = card(page, 'undo-plain').getByRole('button', { name: 'Undo: Owner saved', exact: true });
+    await expect(chip).toBeVisible();
+    options.failSave = false;
+    await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+    await page.keyboard.press('z');
+    await expect(card(page, 'undo-plain').locator('.ticket-owner')).toHaveCount(0);
+    expect(saves).toEqual(['bob', 'alice', '']);
+    await heard(page, 'polite', 'Undone: Owner saved');
+    await expect(chip).toHaveCount(0);
+  });
+
+  test('Z does nothing while a confirm is open, and works again once it closes', async ({ page }) => {
+    const saves = await mockOwners(page);
+    await page.clock.install();
+    await signIn(page, 'operator');
+    await setOwner(page, 'undo-plain', 'bob');
+    await expect(toast(page)).toHaveCount(1);
+    await page.getByRole('button', { name: 'More actions', exact: true }).click();
+    await page.getByRole('button', { name: 'Close request', exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: 'Close this request?', exact: true });
+    await expect(confirm).toBeVisible();
+    // Focus is on the confirm's buttons, not in a text field.
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BUTTON');
+    await page.keyboard.press('z');
+    await expect(confirm).toBeVisible();
+    expect(saves).toEqual(['bob']);
+    await expect(card(page, 'undo-plain').getByRole('img', { name: 'Bob Lee', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await page.getByRole('heading', { name: 'Requests', exact: true }).click();
+    await page.keyboard.press('z');
+    await expect(card(page, 'undo-plain').locator('.ticket-owner')).toHaveCount(0);
+    expect(saves).toEqual(['bob', '']);
+  });
+});
+
+// The Undo chip joins the card's status row in place of the time, so the card keeps its height.
+for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]] as const) {
+  test(`the Undo chip leaves the card's height unchanged on ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await mockOwners(page);
+    await page.clock.install();
+    await signIn(page);
+    const target = card(page, 'undo-plain');
+    await target.locator('.thread-select').click();
+    const sheet = page.getByRole('dialog', { name: 'Request review', exact: true });
+    await expect(sheet).toBeVisible();
+    // On a wide screen the sheet stays open beside the narrowed board, so the card is measured with it open.
+    if (name === 'phone') {
+      await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(sheet).toHaveCount(0);
+    }
+    const before = (await target.boundingBox())!.height;
+    if (name === 'phone') await target.locator('.thread-select').click();
+    await openOwnerFields(page);
+    await saveOwner(page, 'bob');
+    await expect(toast(page)).toHaveCount(1);
+    if (name === 'phone') {
+      await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(sheet).toHaveCount(0);
+      // The toast moves to the page and shows on screen, not above it.
+      await expect(toast(page)).toBeInViewport();
+    }
+    await page.clock.runFor(10_500);
+    const chip = target.getByRole('button', { name: 'Undo: Owner saved', exact: true });
+    await expect(chip).toBeVisible();
+    const after = (await target.boundingBox())!.height;
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
+    const row = (await target.locator('.ticket-state').boundingBox())!;
+    const chipBox = (await chip.boundingBox())!;
+    expect(Math.abs((chipBox.y + chipBox.height / 2) - (row.y + row.height / 2))).toBeLessThanOrEqual(2);
+  });
+}
+
+test('on a phone, closing the sheet with Escape shows the toast on screen and the card\'s tools inside the card', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockOwners(page);
+  await page.clock.install();
+  await signIn(page);
+  await setOwner(page, 'undo-plain', 'bob');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
+  await expect(toast(page)).toBeInViewport();
+  // Focus is back on the card from the keyboard, so its tools show; they and the focus ring stay clear of each other.
+  const target = card(page, 'undo-plain');
+  await expect(target.locator('.thread-select')).toBeFocused();
+  const tools = target.locator('.card-tools');
+  await expect(tools).toBeVisible();
+  const cardBox = (await target.boundingBox())!;
+  const toolsBox = (await tools.boundingBox())!;
+  expect(toolsBox.x).toBeGreaterThanOrEqual(cardBox.x);
+  expect(toolsBox.y).toBeGreaterThanOrEqual(cardBox.y);
+  expect(toolsBox.x + toolsBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+  expect(toolsBox.y + toolsBox.height).toBeLessThanOrEqual(cardBox.y + cardBox.height);
+  const rings = await target.evaluate((article) => ({
+    card: getComputedStyle(article).outlineStyle,
+    title: getComputedStyle(article.querySelector('.thread-select')!).outlineStyle,
+  }));
+  expect(rings).toEqual({ card: 'solid', title: 'none' });
+});
+
 // A notebook result kept inline below the page title can be undone: Undo restores the version before it.
 const heading = '# Renovation plan\n\n';
 const before = 'The kitchen needs new cabinets.';
@@ -263,8 +398,8 @@ test.describe('undo on a notebook page', () => {
     await page.clock.install();
     const review = await keepInline(page);
     await expect(review.locator('.action-toast')).toHaveCount(1);
-    // Focus on the result pauses the toast, so move it away first.
-    await page.locator('#page-text').focus();
+    // The app puts focus on the result's words so they are read; that does not hold the toast open.
+    await expect(review.locator('.action-toast [data-outcome]')).toBeFocused();
     await page.clock.runFor(10_500);
     await expect(page.locator('.action-toast')).toHaveCount(0);
     await expect(review.locator('[data-message="note"]')).toHaveText('These changes are in your notebook.');
