@@ -514,38 +514,11 @@ func templateListQueryAllowed(query map[string][]string) bool {
 	return true
 }
 
-// notebookProxyAllowed lists the dashboard routes for notebooks in the projects folder. The API
-// checks each name and page; the proxy only shapes the routes.
+// notebookProxyAllowed allows the notebook routes the API serves, from the API's one route table.
+// The API checks each name and page; the proxy only shapes the routes.
 func notebookProxyAllowed(path, method string) bool {
-	if path == "/ui/api/v1/folder/notebooks" {
-		return method == http.MethodGet || method == http.MethodPost
-	}
-	parts := strings.Split(strings.TrimPrefix(path, "/ui/api/v1/folder/notebooks/"), "/")
-	switch {
-	case len(parts) == 1 && parts[0] == "working":
-		return method == http.MethodGet
-	case len(parts) == 2 && parts[0] != "" && parts[1] == "pages":
-		return method == http.MethodGet
-	case len(parts) == 2 && parts[0] != "" && parts[1] == "download":
-		return method == http.MethodGet
-	case len(parts) == 3 && parts[0] != "" && parts[1] == "download" && strings.HasSuffix(parts[2], ".docx") && parts[2] != ".docx":
-		return method == http.MethodGet
-	case len(parts) == 2 && parts[0] != "" && parts[1] == "sources":
-		return method == http.MethodGet || method == http.MethodPost
-	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
-		return method == http.MethodGet || method == http.MethodPut
-	case len(parts) == 4 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history":
-		return method == http.MethodGet
-	case len(parts) == 5 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "":
-		return method == http.MethodGet
-	case len(parts) == 6 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "" && parts[5] == "restore":
-		return method == http.MethodPost
-	case len(parts) == 3 && parts[0] != "" && parts[1] == "results" && parts[2] != "":
-		return method == http.MethodGet
-	case len(parts) == 4 && parts[0] != "" && parts[1] == "results" && parts[2] != "" && (parts[3] == "keep" || parts[3] == "discard" || parts[3] == "restore-before" || parts[3] == "combine" || parts[3] == "choose"):
-		return method == http.MethodPost
-	}
-	return false
+	apiPath, ok := strings.CutPrefix(path, "/ui/api")
+	return ok && restapi.NotebookRouteAllowed(apiPath, method)
 }
 
 // projectChecksProxyAllowed allows reading and saving one project's check preset.

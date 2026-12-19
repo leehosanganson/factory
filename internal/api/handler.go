@@ -123,6 +123,8 @@ type Handler struct {
 	folders  *folderRegistry
 	// notebooks holds the calls the Worker runs against notebook folders.
 	notebooks *notebookRegistry
+	// pages reads and writes notebook pages; it runs through notebooks unless a test replaces it.
+	pages notebookPages
 	// projectAddMu serializes adding a GitHub or link project, so two adds
 	// cannot pick the same alias.
 	projectAddMu     sync.Mutex
@@ -187,6 +189,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	}
 	config.RepositoryAliases = aliases
 	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now)}
+	h.pages = workerPages{h: h}
 	h.readiness = newReadinessGate(h.probeReadiness)
 	if err := h.loadHarnessSettings(); err != nil {
 		return nil, err
@@ -1999,46 +2002,6 @@ func sameProgress(left, right *restjobs.ProgressSummary) bool {
 func writeStreamProgress(w http.ResponseWriter, controller *http.ResponseController, streamDeadline time.Time, progress restjobs.ProgressSummary) error {
 	data := fmt.Sprintf(`{"stage":%q,"state":%q}`, progress.Stage, progress.State)
 	return writeStreamControl(w, controller, streamDeadline, "workflow_progress", data)
-}
-
-func writeStreamHeartbeat(w http.ResponseWriter, controller *http.ResponseController, streamDeadline time.Time) error {
-	return writeStreamFrame(w, controller, streamDeadline, ": heartbeat\n\n")
-}
-
-func writeStreamControl(w http.ResponseWriter, controller *http.ResponseController, streamDeadline time.Time, event, data string) error {
-	return writeStreamFrame(w, controller, streamDeadline, fmt.Sprintf("event: %s\ndata: %s\n\n", event, data))
-}
-
-func setStreamWriteDeadline(controller *http.ResponseController, streamDeadline time.Time) error {
-	writeDeadline := time.Now().Add(eventStreamWriteTimeout)
-	if streamDeadline.Before(writeDeadline) {
-		writeDeadline = streamDeadline
-	}
-	if !time.Now().Before(writeDeadline) {
-		return context.DeadlineExceeded
-	}
-	if err := controller.SetWriteDeadline(writeDeadline); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return err
-	}
-	return nil
-}
-
-func writeStreamFrame(w http.ResponseWriter, controller *http.ResponseController, streamDeadline time.Time, frame string) error {
-	if err := setStreamWriteDeadline(controller, streamDeadline); err != nil {
-		return err
-	}
-	_, writeErr := io.WriteString(w, frame)
-	if writeErr == nil {
-		writeErr = controller.Flush()
-	}
-	return errors.Join(writeErr, clearStreamWriteDeadline(controller))
-}
-
-func clearStreamWriteDeadline(controller *http.ResponseController) error {
-	if err := controller.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return err
-	}
-	return nil
 }
 
 func safeEventType(value string) bool {

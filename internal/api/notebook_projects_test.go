@@ -237,3 +237,48 @@ func TestNotebookMessagesUsePlainWords(t *testing.T) {
 		}
 	}
 }
+
+// TestNotebookRouteTableAllowsExactlyTheNotebookRoutes pins which method and path pairs the route
+// table allows, over every route and a set of near misses. Every other pair is refused.
+func TestNotebookRouteTableAllowsExactlyTheNotebookRoutes(t *testing.T) {
+	const root = "/v1/folder/notebooks"
+	const history = "/house/pages/plan.md/history"
+	const result = "/house/results/job-1"
+	allowed := map[string]bool{
+		"GET ": true, "POST ": true, "GET /working": true,
+		"GET /house/pages": true, "GET /house/pages/plan.md": true, "PUT /house/pages/plan.md": true,
+		"GET /house/pages/junk": true, "PUT /house/pages/junk": true,
+		"GET " + history: true, "GET " + history + "/v1": true, "GET " + history + "/junk": true, "POST " + history + "/v1/restore": true,
+		"GET /house/download": true, "GET /house/download/plan.docx": true,
+		"GET /house/sources": true, "POST /house/sources": true,
+		"GET " + result: true, "POST " + result + "/keep": true, "POST " + result + "/discard": true,
+		"POST " + result + "/restore-before": true, "POST " + result + "/combine": true, "POST " + result + "/choose": true,
+	}
+	paths := []string{
+		"", "/working", "/house/pages", "/house/pages/plan.md", history, history + "/v1", history + "/v1/restore",
+		"/house/download", "/house/download/plan.docx", "/house/sources", result,
+		"X", "/house", "/unknown", "//pages", "/house/download/.docx", "/house/download/plan.md", "/house/pages/a/b.md",
+		"/house/sources/paper.pdf", "/house/pages/plan.md/restore", history + "//restore", "/house/results//keep", result + "/other",
+	}
+	for _, action := range notebookResultActions {
+		paths = append(paths, result+"/"+action)
+	}
+	seen := map[string]bool{}
+	for _, suffix := range paths {
+		for _, extra := range []string{"", "/", "/junk"} {
+			for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+				key := method + " " + suffix + extra
+				got := NotebookRouteAllowed(root+suffix+extra, method)
+				if got != allowed[key] {
+					t.Errorf("%s allowed = %t, want %t", key, got, allowed[key])
+				}
+				seen[key] = seen[key] || got
+			}
+		}
+	}
+	for key := range allowed {
+		if !seen[key] {
+			t.Errorf("%s was never allowed", key)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -273,39 +274,97 @@ func isNotebookPath(path string) bool {
 	return path == "/v1/folder/notebooks" || strings.HasPrefix(path, "/v1/folder/notebooks/")
 }
 
-func parseNotebookRoute(path string) (notebookRoute, bool) {
-	if path == "/v1/folder/notebooks" {
-		return notebookRoute{root: true}, true
-	}
-	parts := strings.Split(strings.TrimPrefix(path, "/v1/folder/notebooks/"), "/")
-	switch {
-	case len(parts) == 1 && parts[0] == "working":
-		return notebookRoute{working: true}, true
-	case len(parts) == 2 && parts[0] != "" && parts[1] == "pages":
-		return notebookRoute{name: parts[0]}, true
-	case len(parts) == 2 && parts[0] != "" && parts[1] == "download":
-		return notebookRoute{name: parts[0], download: true}, true
-	case len(parts) == 3 && parts[0] != "" && parts[1] == "download" && strings.HasSuffix(parts[2], ".docx") && parts[2] != ".docx":
-		return notebookRoute{name: parts[0], file: strings.TrimSuffix(parts[2], ".docx") + ".md", docx: true}, true
-	case len(parts) == 2 && parts[0] != "" && parts[1] == "sources":
-		return notebookRoute{name: parts[0], sources: true}, true
-	case len(parts) == 3 && parts[0] != "" && parts[1] == "pages" && parts[2] != "":
-		return notebookRoute{name: parts[0], file: parts[2]}, true
-	case len(parts) == 4 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history":
-		return notebookRoute{name: parts[0], file: parts[2], history: true}, true
-	case len(parts) == 5 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "":
-		return notebookRoute{name: parts[0], file: parts[2], version: parts[4]}, true
-	case len(parts) == 6 && parts[0] != "" && parts[1] == "pages" && parts[2] != "" && parts[3] == "history" && parts[4] != "" && parts[5] == "restore":
-		return notebookRoute{name: parts[0], file: parts[2], version: parts[4], restore: true}, true
-	case len(parts) == 3 && parts[0] != "" && parts[1] == "results" && parts[2] != "":
-		return notebookRoute{name: parts[0], result: parts[2]}, true
-	case len(parts) == 4 && parts[0] != "" && parts[1] == "results" && parts[2] != "" && slices.Contains(notebookResultActions, parts[3]):
-		return notebookRoute{name: parts[0], result: parts[2], resultAction: parts[3]}, true
-	}
-	return notebookRoute{}, false
+// notebookRouteSpec is one notebook route: its path after /v1/folder/notebooks, the methods it takes,
+// and the notebookRoute it parses to. In a pattern, {name}, {file}, {version} and {result} match one
+// non-empty segment, {docx} a segment ending in .docx, and {action} one of notebookResultActions.
+type notebookRouteSpec struct {
+	pattern string
+	methods []string
+	route   func(params map[string]string) notebookRoute
 }
 
-// NotebookRouteAllowed exposes the API's route check for comparison with the dashboard proxy.
+// notebookRoutes is the one list of notebook routes. The API serves it and the dashboard proxy allows
+// it, through NotebookRouteAllowed, so a new route is added here only.
+var notebookRoutes = []notebookRouteSpec{
+	{"", []string{http.MethodGet, http.MethodPost}, func(map[string]string) notebookRoute { return notebookRoute{root: true} }},
+	{"working", []string{http.MethodGet}, func(map[string]string) notebookRoute { return notebookRoute{working: true} }},
+	{"{name}/pages", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"]} }},
+	{"{name}/download", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], download: true} }},
+	{"{name}/download/{docx}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: strings.TrimSuffix(p["docx"], ".docx") + ".md", docx: true}
+	}},
+	{"{name}/sources", []string{http.MethodGet, http.MethodPost}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], sources: true} }},
+	{"{name}/pages/{file}", []string{http.MethodGet, http.MethodPut}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], file: p["file"]} }},
+	{"{name}/pages/{file}/history", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: p["file"], history: true}
+	}},
+	{"{name}/pages/{file}/history/{version}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: p["file"], version: p["version"]}
+	}},
+	{"{name}/pages/{file}/history/{version}/restore", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], file: p["file"], version: p["version"], restore: true}
+	}},
+	{"{name}/results/{result}", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], result: p["result"]} }},
+	{"{name}/results/{result}/{action}", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], result: p["result"], resultAction: p["action"]}
+	}},
+}
+
+// match returns the route's parameters when parts, the path after /v1/folder/notebooks/ split at each
+// slash, fits its pattern. The notebook list itself has no parts.
+func (spec notebookRouteSpec) match(parts []string) (map[string]string, bool) {
+	var pattern []string
+	if spec.pattern != "" {
+		pattern = strings.Split(spec.pattern, "/")
+	}
+	if len(pattern) != len(parts) {
+		return nil, false
+	}
+	params := map[string]string{}
+	for i, segment := range pattern {
+		part := parts[i]
+		name, isParam := strings.CutPrefix(segment, "{")
+		if !isParam {
+			if part != segment {
+				return nil, false
+			}
+			continue
+		}
+		name = strings.TrimSuffix(name, "}")
+		switch {
+		case part == "":
+			return nil, false
+		case name == "docx" && (!strings.HasSuffix(part, ".docx") || part == ".docx"):
+			return nil, false
+		case name == "action" && !slices.Contains(notebookResultActions, part):
+			return nil, false
+		}
+		params[name] = part
+	}
+	return params, true
+}
+
+// findNotebookRoute returns the route spec a notebook path matches and its parsed route.
+func findNotebookRoute(path string) (notebookRouteSpec, notebookRoute, bool) {
+	var parts []string
+	if path != "/v1/folder/notebooks" {
+		parts = strings.Split(strings.TrimPrefix(path, "/v1/folder/notebooks/"), "/")
+	}
+	for _, spec := range notebookRoutes {
+		if params, ok := spec.match(parts); ok {
+			return spec, spec.route(params), true
+		}
+	}
+	return notebookRouteSpec{}, notebookRoute{}, false
+}
+
+func parseNotebookRoute(path string) (notebookRoute, bool) {
+	_, route, ok := findNotebookRoute(path)
+	return route, ok
+}
+
+// NotebookRouteAllowed reports whether method on path, an API path, is a notebook route. The dashboard
+// proxy uses it, so the proxy allows exactly the routes the API serves.
 func NotebookRouteAllowed(path, method string) bool {
 	return isNotebookPath(path) && notebookRouteAllowed(path, method)
 }
@@ -316,31 +375,8 @@ func NotebookResultActions() []string {
 }
 
 func notebookRouteAllowed(path, method string) bool {
-	route, ok := parseNotebookRoute(path)
-	switch {
-	case !ok:
-		return false
-	case route.root:
-		return method == http.MethodGet || method == http.MethodPost
-	case route.working:
-		return method == http.MethodGet
-	case route.download || route.docx:
-		return method == http.MethodGet
-	case route.sources:
-		return method == http.MethodGet || method == http.MethodPost
-	case route.result != "" && route.resultAction == "":
-		return method == http.MethodGet
-	case route.result != "":
-		return method == http.MethodPost
-	case route.restore:
-		return method == http.MethodPost
-	case route.history || route.version != "":
-		return method == http.MethodGet
-	case route.file == "":
-		return method == http.MethodGet
-	default:
-		return method == http.MethodGet || method == http.MethodPut
-	}
+	spec, _, ok := findNotebookRoute(path)
+	return ok && slices.Contains(spec.methods, method)
 }
 
 func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principal string) {
@@ -413,7 +449,8 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 		return
 	}
 	if r.Method == http.MethodGet {
-		h.notebookCall(w, r, http.StatusOK, "read_page", route.name, map[string]string{"path": pagePath})
+		data, err := h.pages.Read(r.Context(), route.name, pagePath)
+		writePageAnswer(w, data, err)
 		return
 	}
 	h.savePage(w, r, route.name, pagePath)
@@ -608,7 +645,8 @@ func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, p
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	h.notebookCall(w, r, http.StatusOK, "restore_page", name, map[string]string{"path": pagePath, "version": version, "base_hash": input.BaseHash})
+	data, err := h.pages.Restore(r.Context(), name, pagePath, version, input.BaseHash)
+	writePageAnswer(w, data, err)
 }
 
 // notebookSummary is one ready notebook in the notebook list.
@@ -677,7 +715,8 @@ func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePat
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	h.notebookCall(w, r, http.StatusOK, "save_page", name, map[string]string{"path": pagePath, "content": input.Content, "base_hash": input.BaseHash})
+	data, err := h.pages.Save(r.Context(), name, pagePath, input.Content, input.BaseHash)
+	writePageAnswer(w, data, err)
 }
 
 // notebookCall queues one call for the Worker, waits for its answer, and writes the
@@ -709,20 +748,37 @@ func (h *Handler) awaitNotebookCall(w http.ResponseWriter, r *http.Request, kind
 // answerNotebookCall is awaitNotebookCall without the response. When the call gets no data, refusal
 // writes the response a refusal gets. It is nil when the request ended first, so nothing is written.
 func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, args any) (json.RawMessage, bool, func(http.ResponseWriter)) {
+	data, err := h.callNotebook(r.Context(), kind, notebook, args)
+	var refusal *notebookCallError
+	switch {
+	case errors.As(err, &refusal):
+		return nil, false, refusal.respond
+	case err != nil:
+		return nil, false, nil
+	}
+	return data, true, nil
+}
+
+// callNotebook queues one call and waits for the Worker's answer. A call that gets no data returns a
+// *notebookCallError, or ctx's error when ctx ended first.
+func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error) {
+	refuse := func(code string, respond func(http.ResponseWriter)) error {
+		return &notebookCallError{code: code, respond: respond}
+	}
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return nil, false, func(w http.ResponseWriter) {
+		return nil, refuse("", func(w http.ResponseWriter) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		}
+		})
 	}
 	op, err := h.notebooks.enqueue(kind, notebook, raw)
 	switch {
 	case errors.Is(err, errNotebookBusy):
-		return nil, false, func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) }
+		return nil, refuse("", func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) })
 	case err != nil:
-		return nil, false, func(w http.ResponseWriter) {
+		return nil, refuse("", func(w http.ResponseWriter) {
 			writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
-		}
+		})
 	}
 	timer := time.NewTimer(notebookWaitTimeout)
 	defer timer.Stop()
@@ -730,31 +786,33 @@ func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, arg
 	case <-op.done:
 	case <-timer.C:
 		h.notebooks.abandon(op)
-		return nil, false, func(w http.ResponseWriter) {
+		return nil, refuse("", func(w http.ResponseWriter) {
 			writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
-		}
-	case <-r.Context().Done():
+		})
+	case <-ctx.Done():
 		h.notebooks.abandon(op)
-		return nil, false, nil
+		return nil, ctx.Err()
 	}
 	if !op.result.ok {
-		if (kind == notebookAddSourceKind || kind == notebookAbortSourceKind) && op.result.code == "invalid" && op.result.message == notebookKindUnknownMessage {
-			return nil, false, func(w http.ResponseWriter) {
+		code := op.result.code
+		if (kind == notebookAddSourceKind || kind == notebookAbortSourceKind) && code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			return nil, refuse(code, func(w http.ResponseWriter) {
 				writeError(w, http.StatusBadRequest, "worker_outdated", sourceUploadOutdatedMessage)
-			}
+			})
 		}
-		if kind == notebookKeepSupportedKind && op.result.code == "invalid" && op.result.message == notebookKindUnknownMessage {
-			return nil, false, func(w http.ResponseWriter) {
+		if kind == notebookKeepSupportedKind && code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			return nil, refuse(code, func(w http.ResponseWriter) {
 				writeError(w, http.StatusConflict, "worker_outdated", workerOutdatedMessage)
-			}
+			})
 		}
-		return nil, false, func(w http.ResponseWriter) { writeNotebookFailure(w, op.result) }
+		result := op.result
+		return nil, refuse(code, func(w http.ResponseWriter) { writeNotebookFailure(w, result) })
 	}
 	data := op.result.data
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
 	}
-	return data, true, nil
+	return data, nil
 }
 
 // noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves.
