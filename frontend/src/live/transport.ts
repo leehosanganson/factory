@@ -2,7 +2,7 @@
 // presence POSTs, as docs/roadmap/live-editing-contract.md describes. It only moves data; live/session.ts decides
 // what to send and when.
 
-import type { ErrorCode, LiveEvent, LiveEventType, PresenceRequest, Snapshot, Step, StepsRequest, StepsResponse, SuggestionBatchRequest, SuggestionDecisionRequest, SuggestionDecisionResponse } from './contract';
+import type { Delegation, DelegationRequest, ErrorCode, LiveEvent, LiveEventType, PresenceRequest, Snapshot, Step, StepsRequest, StepsResponse, SuggestionBatchRequest, SuggestionDecisionRequest, SuggestionDecisionResponse } from './contract';
 
 const base = '/ui/api/v1/folder/notebooks';
 
@@ -11,14 +11,20 @@ export function livePath(notebook: string, file: string): string {
   return `${base}/${encodeURIComponent(notebook)}/pages/${encodeURIComponent(file)}/live`;
 }
 
-// LiveError is a refused or failed live call. code is the contract's error code, or 'network' when no answer came.
-// body keeps the whole error answer, which for stale_rev carries the missed steps.
+// delegationsPath is the notebook's delegations route, beside the live path P of one of its pages.
+export function delegationsPath(path: string): string {
+  return path.replace(/\/pages\/[^/]+\/live$/, '/delegations');
+}
+
+// LiveError is a refused or failed live call. code is the contract's error code, the job API's execution_not_ready when
+// agents cannot run yet, or 'network' when no answer came. body keeps the whole error answer, which for stale_rev
+// carries the missed steps.
 export class LiveError extends Error {
   readonly status: number;
-  readonly code: ErrorCode | 'network' | '';
+  readonly code: ErrorCode | 'execution_not_ready' | 'network' | '';
   readonly body: { epoch?: string; rev?: number; steps?: Step[] };
   readonly retryAfter: number | null;
-  constructor(status: number, code: ErrorCode | 'network' | '', message: string, body: LiveError['body'] = {}, retryAfter: number | null = null) {
+  constructor(status: number, code: LiveError['code'], message: string, body: LiveError['body'] = {}, retryAfter: number | null = null) {
     super(message);
     this.status = status;
     this.code = code;
@@ -90,6 +96,27 @@ export async function postDecision(url: string, csrf: string, request: Suggestio
   const response = await post(url, csrf, request, key);
   if (!response.ok) throw await failure(response);
   return await response.json() as SuggestionDecisionResponse;
+}
+
+// postDelegation hands work to an agent. A retry with the same key and body returns the first answer.
+export async function postDelegation(path: string, csrf: string, request: DelegationRequest, key: string): Promise<Delegation> {
+  const response = await post(path, csrf, request, key);
+  if (!response.ok) throw await failure(response);
+  return await response.json() as Delegation;
+}
+
+// cancelDelegation cancels a queued or working delegation; one that already finished is refused with delegation_finished.
+export async function cancelDelegation(path: string, csrf: string, id: string): Promise<Delegation> {
+  const response = await post(`${path}/${encodeURIComponent(id)}/cancel`, csrf, {});
+  if (!response.ok) throw await failure(response);
+  return await response.json() as Delegation;
+}
+
+// getDelegation reads a delegation's current state.
+export async function getDelegation(path: string, id: string): Promise<Delegation> {
+  const response = await send(`${path}/${encodeURIComponent(id)}`, { method: 'GET' });
+  if (!response.ok) throw await failure(response);
+  return await response.json() as Delegation;
 }
 
 const durable = new Set<LiveEventType>(['steps', 'suggestion.create', 'suggestion.update', 'suggestion.resolve', 'saved', 'delegation.status', 'delegation.done']);

@@ -39,6 +39,7 @@ const icons = {
   print: 'M6 8V3h12v5 M6 17H3V8h18v9h-3 M6 14h12v7H6z M17 11h1',
   external: 'M14 3h7v7 M21 3L10 14 M10 5H4v15h15v-6',
   reply: 'M9 5l-6 6 6 6 M3 11h10q8 0 8 8',
+  send: 'M4 12L20 4l-5 16-3-7z M12 13l8-9',
   check: 'M4 12l5 5L20 6',
   question: 'M4 4h16v13H9l-5 4z M8 9h8 M8 12h5',
   eye: 'M2 12Q12-3 22 12Q12 27 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',

@@ -3,13 +3,14 @@ import { ChangeSet, Text } from '@codemirror/state';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { ChangeSetJSON, Cursor, Delegation, DelegationStatus, Participant, Snapshot, Step, StepsRequest, Suggestion, SuggestionDecisionResponse, User } from '../src/live/contract.js';
+import type { ChangeSetJSON, Cursor, Delegation, DelegationRequest, DelegationStatus, Participant, Snapshot, Step, StepsRequest, Suggestion, SuggestionDecisionResponse, User } from '../src/live/contract.js';
 
 // A live page server for browser specs, built on Playwright routes. It follows docs/roadmap/live-editing-contract.md
 // for one page: GET P opens a client, P/events serves the event stream, P/steps applies changes in order or answers
 // stale_rev, P/presence answers 204, and P/suggestions/... keeps and drops suggestions. Several pages can share one
 // mock. Shapes start from the contract fixtures. A spec adds other people (join, move), agent suggestions (suggest)
-// and delegations (delegate) as the server would announce them.
+// and delegations (delegate) as the server would announce them. The notebook's delegation routes start, read and cancel
+// delegations as internal/api/livedelegations.go does, and a started one runs a short script (see run).
 //
 // A fulfilled route cannot stay open, so each stream request is held until there is something to send (or a second
 // passes), answered, and closed; the stream asks the browser to reconnect at once, which it does with Last-Event-ID.
@@ -20,6 +21,9 @@ const fixture = <T>(name: string): T => JSON.parse(readFileSync(fixtures + name,
 type Frame = { seq: number; type: string; data: unknown };
 type Posted = { key: string | undefined; csrf: string | undefined; body: StepsRequest };
 type Decided = { path: string; key: string | undefined; csrf: string | undefined; body: { epoch: string; ids?: string[] } };
+type Delegated = { key: string | undefined; csrf: string | undefined; body: DelegationRequest };
+// An agent's change in a scripted run: replace the first occurrence of find with insert.
+type Edit = { find: string; insert: string };
 
 export const agentUser: User = { id: 'agent-research', name: 'Research agent', kind: 'agent' };
 // The server's participant palette (internal/livepage), in order of joining.
@@ -45,6 +49,19 @@ export class LiveMock {
   private lastClient = new Map<Page, string>();
   // refused lists the error codes the live routes answered, in order.
   readonly refused: string[] = [];
+  // delegated records every delegation POST as it arrived, and cancels every cancel POST's delegation id.
+  readonly delegated: Delegated[] = [];
+  readonly cancels: string[] = [];
+  // run is the script a started delegation follows: 'finish' moves it to working, then makes edits as suggestions and
+  // ends it done; 'hold' leaves it working until a spec calls finish, or someone cancels it.
+  run: 'finish' | 'hold' = 'finish';
+  edits: Edit[] = [];
+  // agentLabels names the configured agents, as the server's agent choices do.
+  agentLabels: Record<string, string> = {};
+  // executionReady false refuses new delegations with execution_not_ready, as a server whose agents cannot run does.
+  executionReady = true;
+  // failDelegations makes the next N delegation POSTs fail as a lost network would, after they are recorded.
+  failDelegations = 0;
   presence = 0;
   // presenceFrom lists the client of each presence POST the mock accepted, in order.
   readonly presenceFrom: string[] = [];
@@ -64,7 +81,7 @@ export class LiveMock {
   // known lists the clients the mock still remembers; drop forgets them all.
   private known = new Set<string>();
   private wake: (() => void)[] = [];
-  private answers = new Map<string, { status: number; json: unknown }>();
+  private answers = new Map<string, { status: number; json: unknown; fingerprint?: string }>();
   private held: { client: string; release: () => void }[] = [];
   private holding = new Set<string>();
 
@@ -80,6 +97,8 @@ export class LiveMock {
     await page.route(at('/events'), (route) => this.events(route));
     await page.route(at('/steps'), (route) => this.steps(route, user));
     await page.route((url) => url.pathname.startsWith(path + '/suggestions/'), (route) => this.decide(route, page, path, user));
+    const delegations = `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/delegations`;
+    await page.route((url) => url.pathname === delegations || url.pathname.startsWith(delegations + '/'), (route) => this.delegation(route, delegations, notebook, user));
     await page.route(at('/presence'), (route) => {
       if (this.offline) return route.abort('internetdisconnected');
       const client = (route.request().postDataJSON() as { client_id: string }).client_id;
@@ -179,9 +198,9 @@ export class LiveMock {
   }
 
   // suggest adds an agent's suggestion to replace from..to with insert, at the current revision.
-  suggest(from: number, to: number, insert: string, author: User = agentUser): string {
+  suggest(from: number, to: number, insert: string, author: User = agentUser, delegation = 'd-1'): string {
     const id = `s-${++this.ids}`;
-    const suggestion: Suggestion = { id, author, delegation_id: 'd-1', from, to, insert, deleted: this.text.slice(from, to), status: 'open', created_rev: this.rev, created_at: new Date().toISOString() };
+    const suggestion: Suggestion = { id, author, delegation_id: delegation, from, to, insert, deleted: this.text.slice(from, to), status: 'open', created_rev: this.rev, created_at: new Date().toISOString() };
     this.suggestions.push(suggestion);
     this.emitSuggestion('suggestion.create', suggestion);
     return id;
@@ -193,9 +212,13 @@ export class LiveMock {
     const { activity: _activity, ...rest } = this.delegations.get(id) ?? { ...template, id, agent: agentUser };
     const delegation: Delegation = { ...rest, status, ...(activity ? { activity } : {}), updated_at: new Date().toISOString() };
     this.delegations.set(id, delegation);
-    this.seq++;
-    this.frames.push({ seq: this.seq, type: status === 'queued' || status === 'working' ? 'delegation.status' : 'delegation.done', data: { seq: this.seq, delegation } });
-    this.notify();
+    this.emitDelegation(status === 'queued' || status === 'working' ? 'delegation.status' : 'delegation.done', delegation);
+    return delegation;
+  }
+
+  // delegation is the mock's current state of one delegation.
+  delegationOf(id: string): Delegation | undefined {
+    return this.delegations.get(id);
   }
 
   private emitSuggestion(type: string, suggestion: Suggestion) {
@@ -249,6 +272,126 @@ export class LiveMock {
     const answer = { status: 200, json: { rev: this.rev, seq: this.seq, suggestions: targets.map((target) => ({ ...target! })) } satisfies SuggestionDecisionResponse };
     this.answers.set(headers['idempotency-key'], answer);
     return route.fulfill(answer);
+  }
+
+  // delegation answers POST delegations, GET delegations/{id} and POST delegations/{id}/cancel as the server does.
+  private delegation(route: Route, base: string, notebook: string, user: User) {
+    const request = route.request();
+    const headers = request.headers();
+    const tail = new URL(request.url()).pathname.slice(base.length);
+    if (request.method() === 'GET') {
+      const found = this.delegations.get(decodeURIComponent(tail.slice(1)));
+      return found ? route.fulfill({ json: found }) : this.error(route, 404, 'not_found');
+    }
+    if (tail.endsWith('/cancel')) {
+      const id = decodeURIComponent(tail.slice(1, -'/cancel'.length));
+      this.cancels.push(id);
+      if (!headers['x-csrf-token']) return route.fulfill({ status: 403, body: 'Forbidden' });
+      if (!this.canEdit) return this.error(route, 403, 'read_only');
+      const found = this.delegations.get(id);
+      if (!found) return this.error(route, 404, 'not_found');
+      if (found.status === 'done' || found.status === 'failed' || found.status === 'cancelled') return this.error(route, 409, 'delegation_finished');
+      return route.fulfill({ json: this.delegate('cancelled', undefined, id) });
+    }
+    const body = request.postDataJSON() as DelegationRequest;
+    const key = headers['idempotency-key'];
+    this.delegated.push({ key, csrf: headers['x-csrf-token'], body });
+    if (this.offline) return route.abort('internetdisconnected');
+    if (this.failDelegations > 0) {
+      this.failDelegations--;
+      return route.abort('internetdisconnected');
+    }
+    if (!headers['x-csrf-token']) return route.fulfill({ status: 403, body: 'Forbidden' });
+    if (!this.canEdit) return this.error(route, 403, 'read_only');
+    if (!key || !/^[A-Za-z0-9_-]{1,128}$/.test(key)) return this.error(route, 400, 'invalid_request');
+    const fingerprint = JSON.stringify(body);
+    const earlier = this.answers.get(`delegation:${key}`);
+    if (earlier) {
+      if (earlier.fingerprint !== fingerprint) return this.error(route, 409, 'idempotency_conflict');
+      return route.fulfill({ status: earlier.status, json: earlier.json });
+    }
+    const target = body.target;
+    const instruction = body.instruction ?? '';
+    if (!instruction.trim() || Buffer.byteLength(instruction) > 4096) return this.error(route, 400, 'invalid_request');
+    if (body.parent_id && !['done', 'failed', 'cancelled'].includes(this.delegations.get(body.parent_id)?.status ?? '')) return this.error(route, 400, 'invalid_request');
+    if (target.kind === 'card' || body.result === 'pr') return this.error(route, 501, 'not_supported');
+    if (body.agent !== 'automatic' && !(body.agent in this.agentLabels)) return this.error(route, 400, 'invalid_request');
+    if (!this.executionReady) return this.error(route, 503, 'execution_not_ready');
+    if (target.kind === 'selection') {
+      let [from, to] = [target.from, target.to];
+      for (const step of this.log.filter((entry) => entry.rev > target.rev)) {
+        const changes = ChangeSet.fromJSON(step.changes);
+        [from, to] = [changes.mapPos(from, 1), changes.mapPos(to, -1)];
+      }
+      if (this.text.slice(from, to) !== target.quote) return this.error(route, 409, 'target_changed');
+    } else if (!this.sectionFound(target.heading_path)) return this.error(route, 409, 'target_changed');
+    const id = `d-${++this.ids}`;
+    const stamp = new Date().toISOString();
+    const agent: User = body.agent === 'automatic' ? { id: 'automatic', name: 'Automatic agent', kind: 'agent' } : { id: body.agent, name: this.agentLabels[body.agent], kind: 'agent' };
+    const delegation: Delegation = {
+      id, notebook, page: body.page, target, agent, instruction, result: body.result, status: 'queued', activity: 'Waiting for an agent',
+      ...(body.parent_id ? { parent_id: body.parent_id } : {}), requested_by: user, created_at: stamp, updated_at: stamp,
+    };
+    this.delegations.set(id, delegation);
+    this.emitDelegation('delegation.status', delegation);
+    const answer = { status: 201, json: delegation, fingerprint };
+    this.answers.set(`delegation:${key}`, answer);
+    this.script(id);
+    return route.fulfill({ status: answer.status, json: answer.json });
+  }
+
+  // sectionFound is true when the page has a section under headingPath, read as the server reads headings.
+  private sectionFound(headingPath: string[]) {
+    const stack: { level: number; title: string }[] = [];
+    for (const line of this.text.split('\n')) {
+      const match = /^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$/.exec(line);
+      if (!match) continue;
+      const level = match[1].length;
+      while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
+      stack.push({ level, title: match[2] });
+      if (stack.length === headingPath.length && stack.every((entry, index) => entry.title === headingPath[index])) return true;
+    }
+    return false;
+  }
+
+  // script runs a started delegation as the server's watcher reports a job: working shortly after it starts, then, when
+  // run is 'finish', its edits added as suggestions and the delegation done.
+  private script(id: string) {
+    setTimeout(() => {
+      if (this.delegations.get(id)?.status !== 'queued') return;
+      this.delegate('working', 'Making the change', id);
+      if (this.run === 'finish') setTimeout(() => this.finish(id), 400);
+    }, 200);
+  }
+
+  // finish ends a delegation that is at work: its edits become suggestions, and it is done with their ids.
+  finish(id: string, edits: Edit[] = this.edits) {
+    const delegation = this.delegations.get(id);
+    if (!delegation || delegation.status === 'done' || delegation.status === 'failed' || delegation.status === 'cancelled') return;
+    const ids = edits.map(({ find, insert }) => {
+      const from = this.text.indexOf(find);
+      return this.suggest(from, from + find.length, insert, delegation.agent, id);
+    });
+    const message = ids.length === 0 ? 'No changes: the agent left the page as it was.' : ids.length === 1 ? 'One change to review.' : `${ids.length} changes to review.`;
+    this.end(id, 'done', { suggestion_ids: ids, message });
+  }
+
+  // fail ends a delegation that is at work as failed, with the activity line the server gives.
+  fail(id: string, activity = "The agent couldn't finish this") {
+    this.end(id, 'failed', undefined, activity);
+  }
+
+  private end(id: string, status: DelegationStatus, outcome?: Delegation['outcome'], activity?: string) {
+    const { activity: _activity, outcome: _outcome, ...rest } = this.delegations.get(id)!;
+    const delegation: Delegation = { ...rest, status, ...(activity ? { activity } : {}), ...(outcome ? { outcome } : {}), updated_at: new Date().toISOString() };
+    this.delegations.set(id, delegation);
+    this.emitDelegation('delegation.done', delegation);
+  }
+
+  private emitDelegation(type: string, delegation: Delegation) {
+    this.seq++;
+    this.frames.push({ seq: this.seq, type, data: { seq: this.seq, delegation } });
+    this.notify();
   }
 
   private async events(route: Route) {
