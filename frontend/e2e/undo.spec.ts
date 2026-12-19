@@ -44,14 +44,14 @@ const heard = (page: Page, tone: string, text: string) =>
   expect.poll(async () => (await said(page)).filter((entry) => entry.tone === tone).map((entry) => entry.text).join(' ')).toContain(text);
 
 // mockOwners keeps each request's owner between reads, as the server does, and records every owner write.
-// options is read on every write, so a test can turn failSave on and off between saves.
-async function mockOwners(page: Page, options: { failSave?: boolean } = {}) {
+// options is read on every write, so a test can turn failSave on and off between saves. board is the requests the board lists.
+async function mockOwners(page: Page, options: { failSave?: boolean } = {}, board: Row[] = rows) {
   const live = new Map<string, Partial<Row>>();
   const view = (row: Row): Row => ({ ...row, ...live.get(row.id) });
   const saves: string[] = [];
-  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: rows.map(view), has_more: false } }));
+  await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: board.map(view), has_more: false } }));
   await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people } }));
-  for (const row of rows) await page.route(`**/ui/api/v1/threads/${row.id}`, (route) => route.fulfill({ json: { thread: view(row), jobs: [], read_only: false } }));
+  for (const row of board) await page.route(`**/ui/api/v1/threads/${row.id}`, (route) => route.fulfill({ json: { thread: view(row), jobs: [], read_only: false } }));
   await page.route('**/ui/api/v1/threads/*/owner', async (route: Route) => {
     const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/')[5]);
     const owner = (route.request().postDataJSON() as { owner: string }).owner;
@@ -309,10 +309,16 @@ test('on a desktop board scrolled down, a change made beside the board does not 
 
 test('on a phone, closing the sheet with Escape shows the toast on screen and the card\'s tools inside the card', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await mockOwners(page);
+  // Earlier requests put the card far down the board, so the board is scrolled when the sheet opens over it.
+  const earlier = Array.from({ length: 10 }, (_, index): Row => ({ ...rows[1], id: `undo-earlier-${index}`, title: `Earlier work ${index + 1}` }));
+  await mockOwners(page, {}, [...earlier, ...rows]);
   await page.clock.install();
   await signIn(page);
   await setOwner(page, 'undo-plain', 'bob');
+  // The result shows in the sheet first; closing the sheet moves it to the page.
+  await expect(page.locator('.peek-messages > .action-toast')).toHaveText(/Owner saved\./);
+  // The page's message slot, where the toast moves to, sits just above the board, and the board's top is above the screen.
+  expect((await page.locator('[data-page="requests"] > .page-content').boundingBox())!.y).toBeLessThan(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
   await expect(toast(page)).toBeInViewport();
