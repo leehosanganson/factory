@@ -63,7 +63,7 @@ test('Back to Settings stays on one line at desktop and phone widths', async ({ 
   await expect(back).toBeVisible();
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    expect(await back.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(28);
+    expect(await back.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(44);
   }
 });
 

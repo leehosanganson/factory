@@ -1,3 +1,4 @@
+import { openBoardFilters } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -137,7 +138,7 @@ for (const [label, viewport] of viewports) {
         expect((await when.evaluate((el) => el.getClientRects().length))).toBe(1);
       }
       await noSideScroll(page, viewport.width);
-      if (label === 'phone') await page.getByRole('button', { name: 'Filter and sort' }).click();
+      await openBoardFilters(page);
       await page.getByLabel('Search requests').fill('Running');
       await expect(jump).toBeVisible();
       expect((await jump.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);

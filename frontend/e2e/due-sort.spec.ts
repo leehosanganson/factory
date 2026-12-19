@@ -1,3 +1,4 @@
+import { openBoardFilters } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page } from '@playwright/test';
 import { dayFrom, mockDue, signIn } from './due-date-fixtures.js';
@@ -20,8 +21,6 @@ const rows: DueRow[] = [
 const titles = (page: Page, lane: string) => page.locator(`[data-lane="${lane}"] .thread-select`);
 const sort = (page: Page) => page.getByLabel('Sort', { exact: true });
 const due = (page: Page) => page.getByLabel('Due', { exact: true });
-// On a phone the sort and filters fold away under Filter and sort.
-const showFilters = async (page: Page, phone: boolean) => { if (phone) await page.getByRole('button', { name: 'Filter and sort' }).click(); };
 
 for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
   test.describe(`due date sort and filter on ${name}`, () => {
@@ -30,7 +29,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('sorting by due date puts the soonest first and undated requests last, and Newest first restores the order', async ({ page }, testInfo) => {
       await mockDue(page, { mine: rows });
       await signIn(page, testInfo);
-      await showFilters(page, name === 'phone');
+      await openBoardFilters(page);
       await expect(sort(page)).toHaveValue('newest');
       await expect(titles(page, 'work')).toHaveText(['No date yet', 'Due in a fortnight', 'Due in a week', 'Already late', 'Due today']);
       await sort(page).selectOption({ label: 'Due date, soonest first' });
@@ -45,12 +44,13 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
     test('the due filter shows overdue, due this week, or undated requests, and a finished request is never overdue', async ({ page }, testInfo) => {
       await mockDue(page, { mine: rows });
       await signIn(page, testInfo);
-      await showFilters(page, name === 'phone');
+      await openBoardFilters(page);
       await expect(due(page)).toHaveValue('any');
 
       await due(page).selectOption({ label: 'Overdue' });
       await expect(titles(page, 'work')).toHaveText(['Already late']);
-      await expect(page.locator('[data-lane="attention"] .lane-empty')).toHaveText('No requests here.');
+      await expect(page.locator('[data-lane="attention"]')).toHaveCount(0);
+      await expect(page.locator('.all-clear')).toContainText('All clear');
       await expect(page.locator('[data-lane="finished"] .lane-empty')).toHaveText('No requests here.');
 
       await due(page).selectOption({ label: 'Due in the next 7 days' });

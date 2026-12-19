@@ -1,3 +1,4 @@
+import { openBoardFilters } from './navigation.js';
 import { expect, test } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -104,6 +105,7 @@ test.describe('New request composer', () => {
     await expect(card).toBeFocused();
 
     // A focused field takes the letter as text.
+    await openBoardFilters(page);
     await page.getByLabel('Search requests').fill('');
     await page.getByLabel('Search requests').press('c');
     await expect(page.getByLabel('Search requests')).toHaveValue('c');
@@ -254,6 +256,7 @@ test.describe('docked review on a wide screen', () => {
     await expect(review(page)).toBeVisible();
 
     const search = page.getByLabel('Search requests');
+    await openBoardFilters(page);
     await search.fill('pricing');
     await search.press('Escape');
     await expect(review(page)).toBeVisible();
@@ -305,6 +308,7 @@ test.describe('menus', () => {
     await expect(more).toBeFocused();
 
     // A click elsewhere closes the menu and leaves focus where the person clicked.
+    await openBoardFilters(page);
     await more.click();
     const search = page.getByLabel('Search requests');
     await search.click();

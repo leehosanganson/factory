@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { threadLabel } from './thread-card';
 import { notebookPageHref, notebookResultHref } from './notebooks';
 import { announce, useAnnounce } from './announcer';
+import { Page } from './page';
 
 // DigestItem is one request in the server's weekly digest. Title, project, pull_request, notebook and review_job_id appear only for the signed-in owner.
 // A hand-off to a notebook has notebook set instead of project, and review_job_id when its changes wait for the operator's review.
@@ -212,24 +213,23 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
   const viewingCurrent = !!digest && digest.week_start === digest.current_week_start;
   // Next week is offered only up to the current week; a later week has nothing yet to show.
   const nextIsFuture = !!digest && digest.next_week_start > digest.current_week_start;
-  return <section className="panel digest-panel" aria-label="Weekly summary">
-    <div className="digest-header">
+  return <Page id="digest" className="digest-panel" label="Weekly summary" title={<span className="digest-week">{digest ? weekLabel(digest, true) : 'This week'}</span>}
+    count={digest && <span className="digest-counts">
+      {lanes.map(([key, icon, label]) => <span key={key} data-lane={key} title={label}><Icon name={icon}/>{digest.counts[key]}<span className="sr-only"> {label}</span></span>)}
+    </span>}
+    tools={<>
       <IconButton icon="previous" label="Previous week" title="Previous week" disabled={!digest} onClick={() => digest && setWeekStart(digest.previous_week_start)} />
-      <h1 className="digest-week">{digest ? weekLabel(digest, true) : 'This week'}</h1>
       <IconButton icon="next" label="Next week" title="Next week" disabled={!digest || nextIsFuture} onClick={() => digest && setWeekStart(digest.next_week_start)} />
-    </div>
-    {copied && <p className="digest-copied" data-message="note">{copied}</p>}
-    {loading && !digest && <p className="muted" data-message="note">Loading this week…</p>}
-    {error && <p className="error" data-message="error">{error} <button type="button" className="secondary" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+      {digest && !viewingCurrent && <IconButton icon="digest" label="This week" title="This week" onClick={() => setWeekStart(null)}/>}
+      {digest && !empty && <IconButton icon="person" label="Group by owner" title="Group by owner" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}/>}
+      {digest && <IconButton icon="copy" label="Copy as text" title="Copy as text" onClick={() => void copyText()}/>}
+    </>}
+    messages={<>
+      {copied && <p className="digest-copied" data-message="note">{copied}</p>}
+      {loading && !digest && <p className="muted" data-message="note">Loading this week…</p>}
+      {error && <p className="error" data-message="error">{error} <button type="button" className="secondary" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+    </>}>
     {digest && <>
-      <div className="digest-tools">
-        <div className="digest-counts">
-          {lanes.map(([key, icon, label]) => <span key={key} data-lane={key} title={label}><Icon name={icon}/>{digest.counts[key]}<span className="sr-only"> {label}</span></span>)}
-        </div>
-        {!viewingCurrent && <IconButton icon="digest" label="This week" title="This week" onClick={() => setWeekStart(null)}/>}
-        {!empty && <IconButton icon="person" label="Group by owner" title="Group by owner" aria-pressed={groupByOwner} onClick={() => setGroupByOwner(!groupByOwner)}/>}
-        <IconButton icon="copy" label="Copy as text" title="Copy as text" onClick={() => void copyText()}/>
-      </div>
       {digest.truncated && <p className="muted">{truncatedNote}</p>}
       {!!digest.reminders?.length && <section className="digest-group" aria-labelledby="digest-coming-up">
         <h2 id="digest-coming-up">Coming up <span className="digest-count">{digest.reminders.length}</span></h2>
@@ -264,5 +264,5 @@ export function WeeklyDigest({ timeZone = Intl.DateTimeFormat().resolvedOptions(
         </>}
       </>}
     </>}
-  </section>;
+  </Page>;
 }

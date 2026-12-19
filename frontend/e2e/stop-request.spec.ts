@@ -101,7 +101,7 @@ test('stopping a queued request asks first, then cancels it at once', async ({ p
   await page.getByRole('group', { name: 'Confirm stop' }).getByRole('button', { name: 'Stop', exact: true }).click();
   await expect.poll(() => mock.cancels).toBe(1);
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Done', exact: true }).getByText('Stopped')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Stopped', exact: true }).locator('.status-chip')).toHaveText('Stopped');
 });
 
 test('a running request reads Stopped while the Worker applies the stop', async ({ page }) => {

@@ -8,6 +8,7 @@ import { RequestPeek } from './request-peek';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
+import { Page, PageNotices } from './page';
 import { threadLabel, type CardAction, type Thread } from './thread-card';
 import { jobStatus, requestStatus, StatusChip } from './status';
 import { usePeople, type OwnerFields } from './thread-owner';
@@ -25,7 +26,7 @@ import { DraftSetup, setupBlockedReason } from './draft-setup';
 import { StartChoice, hasCodeProject, hasLinkedProject } from './start-choice';
 import { IssueIntakeSettings } from './issue-intake-settings';
 import { TeammatesSettings } from './teammates-settings';
-import { SettingsOverview, SettingsSectionHeader, settingsSection } from './settings';
+import { SettingsOverview, settingsTitle, settingsSection } from './settings';
 import { SetupSummary, setupNeeds } from './setup-checklist';
 import { SignInCode, TwoStepSettings } from './two-step';
 import { LinkedSignIns, ProviderButtons, signInOutcome, startProviderSignIn } from './sign-in-providers';
@@ -1038,7 +1039,8 @@ function App() {
     setNewRequest(true);
     window.location.hash = 'workbench';
   }
-  const frame = (content: ReactNode) => (
+  const setupMessage = setupNotice && <p className="notice success" data-message="note">{setupNotice}</p>;
+  const frame = (content: ReactNode, pageLayout = true) => (
     <ChangeRequestContext.Provider value={cr}>
     <FolderProjectsContext.Provider value={folderNames}>
     <ProjectSourceContext.Provider value={projectSource}>
@@ -1053,12 +1055,9 @@ function App() {
           onSignOut={() => { void confirmLeave().then((ok) => { if (ok) void logout(); }); }}
         />
         <main>
-          {setupNotice && (
-            <p className="notice success" data-message="note">
-              {setupNotice}
-            </p>
-          )}
-          {content}
+          {/* A page's setup result sits in its message slot; the screens without the shared layout show it above them. */}
+          {!pageLayout && setupMessage}
+          <PageNotices.Provider value={setupMessage}>{content}</PageNotices.Provider>
         </main>
         <ConfirmHost />
       </div>
@@ -1067,13 +1066,12 @@ function App() {
     </ChangeRequestContext.Provider>
   );
   if (current === 'notifications') return frame(
-    <section className="panel notifications-page" aria-labelledby="notifications-title">
-      <h1 id="notifications-title">Notifications</h1>
+    <Page id="notifications" className="notifications-page" label="Notifications" title="Notifications">
       <NotificationChoices alerts={alerts} csrf={session.csrf ?? ''} operator={session.role === 'operator'} />
-    </section>
+    </Page>
   );
   if (current === 'digest') return frame(<WeeklyDigest />);
-  if (current === 'account') return frame(<><TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>);
+  if (current === 'account') return frame(<><TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></>, false);
   if (current === 'goals') return frame(<GoalsPage csrf={session.csrf || ''} repositories={session.repositories}/>);
   if (current === 'notebooks') return frame(<NotebooksPage csrf={session.csrf || ''}/>);
   if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
@@ -1095,13 +1093,16 @@ function App() {
       ) : <p data-message="note">Loading request…</p>}
     </section>
   );
-  if (fullPage) return frame(<><IconLink className="request-back" icon="back" label="← Requests" href="#workbench" />{review}</>);
+  if (fullPage) return frame(<><IconLink className="request-back" icon="back" label="← Requests" href="#workbench" />{review}</>, false);
   const boardThreads = boardScope === 'project' ? projectThreads : threads;
   const emptyBoard = boardScope === 'mine' && 'extended' in threadPagination && !threads.length;
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || !session.repositories?.some(name => name !== practiceProject));
   if (current === 'workbench') return frame(
-    <>
-      {session.role === 'operator' && <div className="setup-home">
+    <ThreadBoard
+      count={`${boardThreads.length} ${boardThreads.length === 1 ? 'request' : 'requests'}`}
+      subtitle={!firstRun && factoryPromise}
+      messages={!requestID && <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>{notice}</div>}
+      intro={session.role === 'operator' && <div className="setup-home">
         <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])} checking={session.execution_ready === undefined}/>
         {firstRun && firstRequest}
         <StartChoice
@@ -1110,38 +1111,8 @@ function App() {
           fallback={!session.repositories?.some(name => name !== practiceProject) ? <FirstRunCard /> : null}
         />
       </div>}
-      <div className="welcome requests-welcome">
-        <div>
-          <div className="requests-title">
-            <h1>Requests</h1>
-            <span className="board-total">{boardThreads.length} {boardThreads.length === 1 ? 'request' : 'requests'}</span>
-          </div>
-          {!firstRun && <p className="muted">{factoryPromise}</p>}
-        </div>
-        <IconButton icon="refresh" label="Refresh" className="secondary" onClick={refreshBoard} />
-      </div>
-      {!requestID && <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>
-        {notice}
-      </div>}
-      <section id="threads-title" className="panel threads-panel owner-board" aria-label={boardScope === 'project' ? 'Requests on this project' : 'Your requests'}>
-        <ThreadBoard
-          onRefresh={refreshBoard}
-          key={session.csrf}
-          threads={boardThreads}
-          emptyState={emptyBoard && !firstRun && <EmptyRequests onNewRequest={openNewRequest} />}
-          people={people}
-          morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
-          scope={boardScope}
-          onScope={session.role === 'submitter' ? chooseScope : undefined}
-          agents={session.agents}
-          selectedID={requestID}
-          onSelect={selectThread}
-          onQueue={async (request, key, goalID) => { await queueDraft(request, key, goalID); }}
-          onAskCheck={askCheckFromBoard}
-          queueBlocked={session.execution_ready === false}
-          queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
-          repositories={session.repositories}
-        />
+      label={boardScope === 'project' ? 'Requests on this project' : 'Your requests'}
+      footer={<>
         {boardScope === 'mine' && (
           <div className="thread-pagination">
             {(threadPagination.page.has_more || threadPagination.extended) && (
@@ -1182,7 +1153,24 @@ function App() {
           </div>
         )}
         {requestID && <RequestPeek key={requestID} id={requestID} close={closePeek}>{review}</RequestPeek>}
-      </section>
+      </>}
+      onRefresh={refreshBoard}
+      key={session.csrf}
+      threads={boardThreads}
+      emptyState={emptyBoard && !firstRun && <EmptyRequests onNewRequest={openNewRequest} />}
+      people={people}
+      morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
+      scope={boardScope}
+      onScope={session.role === 'submitter' ? chooseScope : undefined}
+      agents={session.agents}
+      selectedID={requestID}
+      onSelect={selectThread}
+      onQueue={async (request, key, goalID) => { await queueDraft(request, key, goalID); }}
+      onAskCheck={askCheckFromBoard}
+      queueBlocked={session.execution_ready === false}
+      queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
+      repositories={session.repositories}
+    >
       <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />
       {session.role === 'submitter' && (
         <section className="panel threads-panel" aria-labelledby="inbox-title">
@@ -1206,7 +1194,7 @@ function App() {
           </div>
         </section>
       )}
-    </>,
+    </ThreadBoard>,
   );
 
   if (current === 'harness') {
@@ -1214,9 +1202,9 @@ function App() {
     // Keep the target of a GitHub link above the other code forms as they finish loading.
     const githubFirst = hash === '#github' || hash.startsWith('#settings/code/');
     const csrf = session.csrf || '';
-    return frame(<div className="settings-page" key={csrf}>
-      {section ? <SettingsSectionHeader section={section} />
-        : <SettingsOverview session={session} source={projectSource} alertsOn={alerts.enabled} showSetup={hash === '#setup'} />}
+    return frame(<Page id="settings" key={csrf} className="settings-page" title={section ? settingsTitle(section) : 'Settings'}
+      back={section && <IconLink className="settings-back" icon="back" label="Back to Settings" href="#settings" />}>
+      {!section && <SettingsOverview session={session} source={projectSource} alertsOn={alerts.enabled} showSetup={hash === '#setup'} />}
       {section === 'ai-model' && <>
         <HarnessSettings csrf={csrf} onReady={refreshReadiness} />
         {firstRequest && <div className="narrow">{firstRequest}</div>}
@@ -1230,25 +1218,22 @@ function App() {
       {section === 'teammates' && <TeammatesSettings csrf={csrf} />}
       {(section === 'issues' || section === 'code') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code'} />}
       {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} folders={folderNames} />}
-    </div>);
+    </Page>);
   }
   return frame(
-    <>
-      {readiness}
-      <div className="welcome">
-        <div>
-          <h1>Tasks and schedules</h1>
-          <p className="muted">Send one-off requests, check recent requests and schedules, and look into anything that needs attention.</p>
+    <Page id="operations" title="Tasks and schedules"
+      subtitle="Send one-off requests, check recent requests and schedules, and look into anything that needs attention."
+      tools={<IconButton icon="refresh" label="Refresh" onClick={() => {
+        void refreshJobs();
+        void refreshSchedules();
+        setRecoveryRefresh((current) => current + 1);
+      }} />}
+      messages={<>
+        {readiness}
+        <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>
+          {notice}
         </div>
-        <IconButton icon="refresh" label="Refresh" className="secondary" onClick={() => {
-            void refreshJobs();
-            void refreshSchedules();
-            setRecoveryRefresh((current) => current + 1);
-          }} />
-      </div>
-      <div className={`notice ${noticeTone}`} data-message={noticeTone === 'error' ? 'error' : 'note'}>
-        {notice}
-      </div>
+      </>}>
       <div className="layout">
         <section className="panel admission" aria-labelledby="admit-title">
           <h2 id="admit-title">Send a request</h2>
@@ -1350,7 +1335,7 @@ function App() {
         />
       )}
       <WorkerSessions csrf={session.csrf || ''} />
-    </>,
+    </Page>,
   );
 }
 

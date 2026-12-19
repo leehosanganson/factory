@@ -124,7 +124,7 @@ test.describe('weekly digest', () => {
     await page.getByRole('button', { name: 'Previous week' }).click();
     await expect(page.locator('.digest-week')).toContainText('Nov 30');
     await expect(page.locator('.digest-week')).toHaveText(/Nov 30.*Dec 6, 2026/);
-    await expect(page.locator('.digest-header h1')).toHaveCount(1);
+    await expect(page.locator('.digest-panel h1')).toHaveCount(1);
     await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '0 need you', '0 in progress', '0 waiting to start']);
     await expect(page.getByText('Write the release notes')).toBeVisible();
     await expect(page.locator('.digest-group')).toHaveCount(1);
@@ -184,7 +184,7 @@ test.describe('weekly digest', () => {
     await openDigest(page, () => thisWeek, 500);
     await expect(page.locator('[data-message="error"]')).toContainText("Factory could not load this week's summary.");
     // With no week loaded, the heading still names the week it is asking for rather than staying empty.
-    await expect(page.locator('h1.digest-week')).toHaveText('This week');
+    await expect(page.locator('h1 .digest-week')).toHaveText('This week');
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.locator('.digest-counts > span')).toHaveText(['1 finished', '1 need you', '1 in progress', '1 waiting to start']);
   });
@@ -214,7 +214,7 @@ test.describe('weekly digest on a phone', () => {
     const dir = process.env.DIGEST_SHOT_DIR;
     if (dir) {
       await shoot(page, 'digest-phone.png');
-      await page.locator('.digest-tools').screenshot({ path: join(dir, 'digest-phone-controls.png') });
+      await page.locator('.digest-panel .page-actions').screenshot({ path: join(dir, 'digest-phone-controls.png') });
     }
   });
 
