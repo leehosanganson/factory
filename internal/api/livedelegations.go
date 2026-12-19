@@ -603,10 +603,14 @@ func (h *Handler) finishDelegationLocked(entry *delegationEntry, status, activit
 	}
 }
 
+// maxDelegationReadErrors is how many failed job reads in a row a delegation's watcher allows before it gives up.
+const maxDelegationReadErrors = 300
+
 // watchDelegation follows the delegation's job until it ends, sending each change of status or
 // activity. A job that succeeds after its delegation was cancelled has its result discarded.
 func (h *Handler) watchDelegation(id string) {
 	delegations := h.live.delegations
+	readErrors := 0
 	for {
 		time.Sleep(h.live.delegationPoll)
 		delegations.mu.Lock()
@@ -619,15 +623,19 @@ func (h *Handler) watchDelegation(id string) {
 		finished := livepage.DelegationFinished(entry.delegation.Status)
 		delegations.mu.Unlock()
 		job, err := h.manager.Get(jobID)
-		if errors.Is(err, restjobs.ErrNotFound) {
+		if err != nil && !errors.Is(err, restjobs.ErrNotFound) && !errors.Is(err, restjobs.ErrManagerClosed) {
+			// A store that cannot be read is retried for a while; one that stays unreadable loses the job.
+			if readErrors++; readErrors < maxDelegationReadErrors {
+				continue
+			}
+		}
+		if err != nil {
 			delegations.mu.Lock()
 			h.finishDelegationLocked(entry, livepage.DelegationFailed, activityLost, nil)
 			delegations.mu.Unlock()
 			return
 		}
-		if err != nil {
-			continue
-		}
+		readErrors = 0
 		switch job.Status {
 		case restjobs.StatusQueued, restjobs.StatusRunning:
 			if !finished {
