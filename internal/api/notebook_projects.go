@@ -270,6 +270,11 @@ type notebookRoute struct {
 	// (keep, drop, keep-all, drop-all). suggestion is the suggestion ID of a single keep or drop.
 	live       string
 	suggestion string
+	// delegations is set for the delegation routes. delegation is a delegation's ID, empty to create
+	// one; cancel is set for its cancel.
+	delegations bool
+	delegation  string
+	cancel      bool
 }
 
 // notebookResultActions are the actions on a result, after its review route.
@@ -319,6 +324,13 @@ var notebookRoutes = []notebookRouteSpec{
 	{"{name}/pages/{file}/live/suggestions/drop-all", []string{http.MethodPost}, liveRoute("drop-all")},
 	{"{name}/pages/{file}/live/suggestions/{suggestion}/{decision}", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
 		return notebookRoute{name: p["name"], file: p["file"], live: p["decision"], suggestion: p["suggestion"]}
+	}},
+	{"{name}/delegations", []string{http.MethodPost}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], delegations: true} }},
+	{"{name}/delegations/{delegation}", []string{http.MethodGet}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], delegations: true, delegation: p["delegation"]}
+	}},
+	{"{name}/delegations/{delegation}/cancel", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
+		return notebookRoute{name: p["name"], delegations: true, delegation: p["delegation"], cancel: true}
 	}},
 	{"{name}/results/{result}", []string{http.MethodGet}, func(p map[string]string) notebookRoute { return notebookRoute{name: p["name"], result: p["result"]} }},
 	{"{name}/results/{result}/{action}", []string{http.MethodPost}, func(p map[string]string) notebookRoute {
@@ -453,6 +465,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 	}
 	if route.result != "" {
 		h.serveNotebookResult(w, r, route, principal)
+		return
+	}
+	if route.delegations {
+		h.serveDelegations(w, r, route, principal)
 		return
 	}
 	if route.download {

@@ -65,6 +65,9 @@ type livePages struct {
 	// ping and lifetime time a stream; tests shorten them.
 	ping     time.Duration
 	lifetime time.Duration
+	// delegationPoll is how often a delegation's job is read; tests shorten it.
+	delegationPoll time.Duration
+	delegations    *liveDelegations
 
 	mu            sync.Mutex
 	sessions      map[string]*liveSession
@@ -73,13 +76,15 @@ type livePages struct {
 
 func newLivePages(clock livepage.Clock) *livePages {
 	return &livePages{
-		clock:         clock,
-		canEdit:       func(string) bool { return true },
-		streams:       make(chan struct{}, liveStreamConcurrency),
-		ping:          liveStreamPing,
-		lifetime:      liveStreamLifetime,
-		sessions:      map[string]*liveSession{},
-		personStreams: map[string]int{},
+		clock:          clock,
+		canEdit:        func(string) bool { return true },
+		streams:        make(chan struct{}, liveStreamConcurrency),
+		ping:           liveStreamPing,
+		lifetime:       liveStreamLifetime,
+		delegationPoll: time.Second,
+		delegations:    newLiveDelegations(),
+		sessions:       map[string]*liveSession{},
+		personStreams:  map[string]int{},
 	}
 }
 
@@ -100,6 +105,8 @@ type liveSession struct {
 	saveMu sync.Mutex
 	// diskHash is the hash of the text the session last read or saved. saveMu guards it.
 	diskHash string
+	// saved lists, oldest first, the texts the page on disk held and at which revision. mu guards it.
+	saved []savedText
 }
 
 type liveAnswer struct {
@@ -126,33 +133,53 @@ func (l *livePages) lookup(notebook, pagePath string) *liveSession {
 // is none.
 func (l *livePages) open(ctx context.Context, pages notebookPages, notebook, pagePath string, user livepage.User, canEdit bool) (*liveSession, livepage.Snapshot, error) {
 	key := liveKey(notebook, pagePath)
-	l.mu.Lock()
-	if live := l.sessions[key]; live != nil {
-		snapshot, err := live.session.Open(user, canEdit)
+	for {
+		live, err := l.ensure(ctx, pages, notebook, pagePath)
+		if err != nil {
+			return nil, livepage.Snapshot{}, err
+		}
+		// The session is opened under the lock that drops idle sessions, so a client never joins a
+		// dropped one.
+		l.mu.Lock()
+		if l.sessions[key] == live {
+			snapshot, err := live.session.Open(user, canEdit)
+			l.mu.Unlock()
+			return live, snapshot, err
+		}
 		l.mu.Unlock()
-		return live, snapshot, err
 	}
-	l.mu.Unlock()
+}
+
+// ensure returns the page's session, creating it from the page on disk when there is none. A new
+// session lists the page's active delegations.
+func (l *livePages) ensure(ctx context.Context, pages notebookPages, notebook, pagePath string) (*liveSession, error) {
+	if live := l.lookup(notebook, pagePath); live != nil {
+		return live, nil
+	}
 	text, hash, err := readLivePage(ctx, pages, notebook, pagePath)
 	if err != nil {
-		return nil, livepage.Snapshot{}, err
+		return nil, err
 	}
+	key := liveKey(notebook, pagePath)
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	live := l.sessions[key]
-	if live == nil {
-		live = &liveSession{
-			notebook: notebook,
-			page:     pagePath,
-			session:  livepage.NewSession(livepage.Options{Epoch: newLiveEpoch(), Text: text, Clock: l.clock}),
-			streams:  map[string]int{},
-			answers:  map[string]liveAnswer{},
-			diskHash: hash,
-		}
-		l.sessions[key] = live
+	if live != nil {
+		l.mu.Unlock()
+		return live, nil
 	}
-	snapshot, err := live.session.Open(user, canEdit)
-	return live, snapshot, err
+	live = &liveSession{
+		notebook: notebook,
+		page:     pagePath,
+		session:  livepage.NewSession(livepage.Options{Epoch: newLiveEpoch(), Text: text, Clock: l.clock}),
+		streams:  map[string]int{},
+		answers:  map[string]liveAnswer{},
+		diskHash: hash,
+		saved:    []savedText{{rev: 0, hash: textHash(text)}},
+	}
+	l.sessions[key] = live
+	l.mu.Unlock()
+	l.seedDelegations(live)
+	return live, nil
 }
 
 func newLiveEpoch() string {
@@ -476,6 +503,7 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 			if _, err := live.session.MarkSaved(state.Rev, state.Text, false, ""); err != nil {
 				return livepage.SaveResponse{}, err
 			}
+			live.recordSaved(state.Rev, state.Text)
 			return livepage.SaveResponse{Rev: state.Rev, Hash: state.Hash}, nil
 		}
 		if _, ok := live.session.CommitAuthor(state.Rev); !ok {
@@ -500,6 +528,7 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 		if _, err := live.session.MarkSaved(state.Rev, state.Text, true, ""); err != nil {
 			return livepage.SaveResponse{}, err
 		}
+		live.recordSaved(state.Rev, state.Text)
 		return livepage.SaveResponse{Rev: state.Rev, Hash: state.Hash, Committed: true}, nil
 	}
 }
@@ -519,7 +548,9 @@ func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liv
 		if _, _, importErr := live.session.ImportDisk(content); importErr == nil {
 			live.diskHash = textHash(content)
 			if state := live.session.State(); state.Hash == live.diskHash {
-				_, _ = live.session.MarkSaved(state.Rev, state.Text, false, "")
+				if _, err := live.session.MarkSaved(state.Rev, state.Text, false, ""); err == nil {
+					live.recordSaved(state.Rev, state.Text)
+				}
 			}
 		}
 	}
@@ -675,12 +706,13 @@ func (h *Handler) liveStreamEnded(live *liveSession, clientID string) {
 	})
 }
 
-// dropLiveIfIdle forgets a session with no participants and nothing unsaved. One that still holds
-// unsaved text is saved and checked again later.
+// dropLiveIfIdle forgets a session with no participants, nothing unsaved and no undecided
+// suggestions, which live only in the session. One that still holds unsaved text is saved and checked
+// again later.
 func (h *Handler) dropLiveIfIdle(live *liveSession) {
 	key := liveKey(live.notebook, live.page)
 	h.live.mu.Lock()
-	if h.live.sessions[key] != live || len(live.session.Participants()) > 0 {
+	if h.live.sessions[key] != live || len(live.session.Participants()) > 0 || live.session.HasOpenSuggestions() {
 		h.live.mu.Unlock()
 		return
 	}
@@ -750,6 +782,9 @@ var liveErrorStatus = map[string]int{
 	livepage.CodeIdempotencyConflict: http.StatusConflict,
 	livepage.CodeSuggestionOutdated:  http.StatusConflict,
 	livepage.CodeSuggestionResolved:  http.StatusConflict,
+	livepage.CodeTargetChanged:       http.StatusConflict,
+	livepage.CodeDelegationFinished:  http.StatusConflict,
+	livepage.CodeNotSupported:        http.StatusNotImplemented,
 	livepage.CodeStepTooLarge:        http.StatusRequestEntityTooLarge,
 	livepage.CodePageTooLarge:        http.StatusRequestEntityTooLarge,
 	livepage.CodeRateLimited:         http.StatusTooManyRequests,
