@@ -123,11 +123,11 @@ test('a request that newly needs you is announced once, politely, by name', asyn
   await signIn(page, mock);
   mock.rows = mock.rows.map((row) => row.id === 'grammar-thread' ? { ...row, status: 'needs_answer', updated_at: '2026-12-10T09:05:00Z' } : row);
   await poll(page);
-  await expect.poll(() => said(page)).toEqual([{ tone: 'polite', text: 'Switch the blog grammar needs you' }]);
+  await expect.poll(() => said(page)).toEqual([{ tone: 'polite', text: 'Switch the blog grammar needs you.' }]);
   // The same state on the next refresh is not news.
   await poll(page);
   await poll(page);
-  expect(await said(page)).toEqual([{ tone: 'polite', text: 'Switch the blog grammar needs you' }]);
+  expect(await said(page)).toEqual([{ tone: 'polite', text: 'Switch the blog grammar needs you.' }]);
 });
 
 test('a request that newly failed or became ready to review is named once', async ({ page }) => {
@@ -136,7 +136,7 @@ test('a request that newly failed or became ready to review is named once', asyn
   await signIn(page, mock);
   mock.rows = mock.rows.map((row) => row.id === 'grammar-thread' ? { ...row, status: 'done', outcome: 'failed' } : row.id === 'pricing-thread' ? { ...row, status: 'done' } : row);
   await poll(page);
-  await expect.poll(() => said(page)).toEqual([{ tone: 'polite', text: 'Switch the blog grammar failed Update the pricing page is ready to review' }]);
+  await expect.poll(() => said(page)).toEqual([{ tone: 'polite', text: 'Switch the blog grammar failed. Update the pricing page is ready to review.' }]);
   await poll(page);
   expect(await said(page)).toHaveLength(1);
 });

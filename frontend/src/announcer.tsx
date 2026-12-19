@@ -38,7 +38,7 @@ function flush() {
   const batch = waiting;
   waiting = [];
   for (const tone of ['assertive', 'polite'] as const) {
-    const text = batch.filter((message) => message.tone === tone).map((message) => message.text).join(' ');
+    const text = batch.filter((message) => message.tone === tone).map((message) => (/[.!?]$/.test(message.text) ? message.text : `${message.text}.`)).join(' ');
     if (!text) continue;
     const region = regionFor(tone);
     // Emptying first and filling a moment later makes a repeat of the same words a change, so it is read again.
