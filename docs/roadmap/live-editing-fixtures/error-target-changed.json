@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "target_changed",
+    "message": "The selected text changed; select it again."
+  }
+}

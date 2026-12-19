@@ -1,0 +1,20 @@
+{
+  "event": "participant.join",
+  "data": {
+    "participant": {
+      "client_id": "c-ben-1",
+      "user": {
+        "id": "u-ben",
+        "name": "Ben",
+        "kind": "person"
+      },
+      "color": "#5e6ad2",
+      "can_edit": true,
+      "cursor": {
+        "anchor": 57,
+        "head": 63,
+        "rev": 42
+      }
+    }
+  }
+}

@@ -1,0 +1,236 @@
+# Live editing and delegation contract
+
+## Status and authority
+
+This is a **target contract**, not shipped behaviour. It is the one written agreement that the frontend and backend tracks for live page editing and agent delegation build against, in parallel. Nothing below exists in the current server or dashboard until a later pull request ships it and documents it under [features](../features/README.md). The product reasons are in the [product brief](product-brief.md); the style follows the [REST job contract](rest-api-contract.md).
+
+Machine-checked examples of every request, response, error and stream event are in [live-editing-fixtures](live-editing-fixtures/). The Go types are in `internal/livepage/contract.go` and the TypeScript types in `frontend/src/live/contract.ts`; `make test` and `make frontend-check` decode every fixture against them, so a change to one side that the other does not follow fails CI. When this document and a fixture disagree, fix whichever is wrong in the same pull request.
+
+## Model
+
+The API process keeps each page that someone has open as a **live session**: the page text, a revision number `rev`, a capped log of the steps that produced each revision, the open suggestions, and who is on the page. It works in the style of `@codemirror/collab`: a client sends a change made against the revision it last saw (`base_rev`); the server applies changes one at a time, in order, and sends each accepted step to everyone on the page. The server is authoritative; there is no CRDT and no Yjs.
+
+`rev` counts text steps only. Every accepted step adds exactly one to `rev`. A separate counter, `seq`, counts every durable event on the page (steps, suggestion changes, saves and delegation changes) and is what the stream resumes from. Clients use `rev` for text and `seq` for the stream.
+
+`epoch` is an opaque string naming one incarnation of a page's session. It changes only when the server cannot continue the old step log: for example, after an API restart that found no persisted log, or after the page was deleted and created again. A client that sees a new `epoch` discards its local revision state and opens the page again.
+
+The Worker remains the only process that writes notebook files. The API session never touches the folder; it flushes text to the Worker through the existing notebook operation queue (`save_page` with `base_hash`). One API process owns a page's session. Running several API replicas behind one page is a documented limit; there is no fleet coordinator.
+
+## Positions and the ChangeSet
+
+All positions and lengths are **UTF-16 code units**, the unit JavaScript strings and CodeMirror use. An emoji such as 🚀 is two units; é written as one code point is one unit. A position or a change boundary that falls between the two halves of a surrogate pair is refused with `invalid_changes`.
+
+A change is sent as exactly the JSON that `ChangeSet.toJSON()` from `@codemirror/state` produces, and is read back with `ChangeSet.fromJSON()`. It is an array of sections covering the whole document at `base_rev`, in order:
+
+- a number `n` keeps the next `n` units unchanged;
+- `[n]` deletes the next `n` units;
+- `[n, "line 1", "line 2", ...]` deletes the next `n` units (`n` may be 0) and inserts the given lines joined with `\n`.
+
+The kept and deleted lengths must add up to the document's length at `base_rev`, or the change is refused with `invalid_changes`. For example, on the text `Café ☕` (6 units), `[4, [0, " 🚀"], 2]` inserts ` 🚀` after `Café` and gives `Café 🚀 ☕`. The fixture `example-emoji-step.json` pins a harder case (emoji outside the Basic Multilingual Plane, accents and an inserted line break), and both the Go and the TypeScript checks apply it.
+
+Pages are Markdown text with `\n` line breaks. The resulting page, measured in UTF-8 bytes, must stay within the current page limit (256 KiB).
+
+## Routes
+
+Let **P** be `/v1/folder/notebooks/{nb}/pages/{file}/live`. The dashboard reaches every route at the same path under `/ui/api` (for example `/ui/api/v1/folder/notebooks/{nb}/pages/{file}/live`). The new routes are added to one route table that both the API's notebook route parser and the dashboard proxy's notebook allow-list read, so the two cannot drift.
+
+| Method | Path | Purpose | Success |
+|---|---|---|---|
+| GET | P | Open the page: a snapshot | 200 `Snapshot` |
+| GET | P/events | Stream of events (SSE) | 200 `text/event-stream` |
+| POST | P/steps | Send one change | 200 `StepsResponse` |
+| POST | P/presence | Send my cursor | 204 |
+| POST | P/suggestions/{id}/keep | Keep one suggestion | 200 `SuggestionDecisionResponse` |
+| POST | P/suggestions/{id}/drop | Drop one suggestion | 200 `SuggestionDecisionResponse` |
+| POST | P/suggestions/keep-all | Keep the listed suggestions | 200 `SuggestionDecisionResponse` |
+| POST | P/suggestions/drop-all | Drop the listed suggestions | 200 `SuggestionDecisionResponse` |
+| POST | P/save | Save checkpoint now | 200 `SaveResponse` |
+| POST | /v1/folder/notebooks/{nb}/delegations | Hand work to an agent | 201 `Delegation` |
+| GET | /v1/folder/notebooks/{nb}/delegations/{id} | Delegation status | 200 `Delegation` |
+| POST | /v1/folder/notebooks/{nb}/delegations/{id}/cancel | Cancel a delegation | 200 `Delegation` |
+
+Every POST except presence and cancel needs an `Idempotency-Key` header (1 to 128 characters of `[A-Za-z0-9_-]`). A retry with the same key and the same body returns the first answer; the same key with a different body is refused with `idempotency_conflict`. Keys are remembered for at least 15 minutes per page and person. For steps, the key must equal `step_id`.
+
+### Open
+
+`GET P` creates the page's session if none exists (reading the file through the Worker), registers a new client for the caller, and returns a `Snapshot`: `epoch`, `rev`, `seq`, `text`, `hash` (SHA-256 hex of the UTF-8 text), `saved_rev` (the last revision written to disk), `participants`, open and outdated `suggestions`, the page's active `delegations`, `you` (`client_id`, `user`, `can_edit`) and `limits`. The `client_id` is assigned by the server and names this tab's connection in every later call. A client that has not opened its stream within 30 seconds is forgotten.
+
+### Stream
+
+`GET P/events?client_id={id}&epoch={epoch}&from_seq={seq}` opens a same-origin Server-Sent Events stream. `EventSource` needs no headers: the session cookie authenticates it. On the first connect the client passes the `epoch` and `seq` from its snapshot. When the browser reconnects, it sends `Last-Event-ID`, which takes precedence over the query values.
+
+The dashboard proxy admits exactly these three query parameters on this route and no others.
+
+Every durable event carries an SSE `id` of `{epoch}:{seq}`. Presence, participant, ping, resync and error events have no `id`, so they never move the resume point. On connect the server first replays every durable event after the given `seq`, then sends one `participant.join` per current participant (so the client rebuilds presence), then live events.
+
+If the `epoch` does not match, or the events after `seq` have left the capped log, the server sends one `resync` event and closes the stream. The client then opens the page again (`GET P`) and reconnects from the new snapshot, keeping any unsent local changes as queued (see the write pipeline).
+
+Each stream lives at most 10 minutes; the server then closes it and the browser reconnects with `Last-Event-ID`, which costs nothing when the log still covers it. A `ping` event is sent every 15 seconds; a client that hears nothing for 45 seconds treats the stream as lost. Live streams have their own concurrency cap, separate from the 16-slot job event pool. A stream the server cannot write to within 2 seconds is closed as too slow and the client resumes.
+
+### Steps
+
+`POST P/steps` sends one change: `{epoch, base_rev, client_id, step_id, changes}`. `step_id` is a client-generated unique string (a UUID) and is also the `Idempotency-Key`. A client keeps at most one step in flight and folds later typing into the next step.
+
+When `base_rev` equals the current `rev`, the server applies the change, adds one to `rev` and to `seq`, sends a `steps` event to everyone (including the sender), and answers `{rev, seq}` with the new values.
+
+When `base_rev` is older, the server answers **409 `stale_rev`** with the current `epoch`, `rev`, and the `steps` the client missed after `base_rev`. If one of those steps carries the client's own `step_id`, an earlier attempt already landed and the change is confirmed. Otherwise the client rebases its change over the missed steps (as `@codemirror/collab` does) and sends it again with a **new** `step_id`. A `base_rev` older than the log keeps is answered with `resync_required` instead.
+
+A `base_rev` newer than `rev`, or a change whose lengths do not match, is `invalid_changes`. An `epoch` that does not match is `epoch_changed`.
+
+### Presence
+
+`POST P/presence` sends `{epoch, client_id, cursor}`, where `cursor` is `{anchor, head, rev}` (positions at that `rev`) or `null` when the page has no focus. The server answers 204 and never acknowledges further: no event goes back to the sender, and presence is never refused for rate. A client sends at most one presence update per 100 ms and only when its cursor moved. The server keeps the latest cursor per client and fans out at most 10 `presence` events per second per client, dropping intermediate ones. Receivers map a cursor from its `rev` through later steps before drawing it.
+
+### Suggestions
+
+A **suggestion** is a tracked change from an agent: replace the text between `from` and `to` with `insert`. Suggestions are stored beside the page in Factory's store (memory, SQLite or PostgreSQL), never written into the Markdown. The dashboard draws them in the text like Word's edit mode: `insert` underlined in the accent colour, the replaced text (`deleted`) struck through in grey.
+
+`from` and `to` are positions at the `rev` given by the snapshot or event that carried the suggestion. Clients and the server map them through every later step the same way: `from` with `assoc` 1 and `to` with `assoc` -1, and both with `assoc` 1 when `from` equals `to`. Text typed at either edge therefore stays outside the suggestion. If a later step changes or deletes any text strictly inside the range, the suggestion becomes `outdated`; an outdated suggestion can only be dropped.
+
+Statuses are `open`, `outdated`, `kept` and `dropped`. Anyone who can edit the page may keep or drop any suggestion. Keeping applies the replacement as an ordinary step whose `author` is the person who kept it and whose `suggestion_id` names the suggestion. Each decision records `decided_by` and `decided_at`.
+
+`POST P/suggestions/{id}/keep` and `.../drop` take `{epoch}`. `POST P/suggestions/keep-all` and `.../drop-all` take `{epoch, ids}`: the client lists the suggestions it showed, so one that arrived after the click is not decided by accident (at most 500 ids). All four answer `{rev, seq, suggestions}` with the decided suggestions. In a batch, an id that is already decided or outdated is skipped and returned with its current status; a single keep of an outdated suggestion is `suggestion_outdated`, and a keep of a dropped one (or a drop of a kept one) is `suggestion_resolved`. Keeping one that is already kept, or dropping one already dropped, succeeds unchanged.
+
+### Save checkpoint
+
+`POST P/save` takes `{epoch}`, flushes the current text to the Worker and makes a checkpoint commit. It answers `{rev, hash, committed, commit}`; `committed` is false when nothing changed since the last commit. Everyone receives a `saved` event. If the Worker cannot be reached, the answer is `notebook_unavailable` or `notebook_timeout`, and the session keeps the text.
+
+### Delegation
+
+`POST /v1/folder/notebooks/{nb}/delegations` hands work to an agent: `{page, target, agent, instruction, result, parent_id}`.
+
+- `target` is one of `{kind: "selection", from, to, rev, quote}`, `{kind: "section", heading_path}` or `{kind: "card", card_id}`. A selection's positions are at `rev` and `quote` is the exact selected text; the server maps the range to the current revision and refuses with `target_changed` when the text there no longer equals `quote`. `heading_path` lists headings from the top level down to the section's own heading. `page` is required for selection and section targets and omitted for a card.
+- `agent` is the id of one of the configured agents (the same choices the dashboard already lists).
+- `instruction` is what the person asks for: not empty, at most 4 KiB.
+- `result` is `suggestions` (tracked changes in the page) or `pr` (a pull request with checks).
+- `parent_id` is set when a person sends a finished delegation back with a note; `instruction` is then the note.
+
+The answer is a `Delegation` with `status` `queued`. Status moves through `queued`, `working`, then one of `done`, `failed` or `cancelled`, and `activity` is a short line for the page while it works ("Reading sources"). Everyone on the page receives `delegation.status` on each change and `delegation.done` once at the end. A finished `suggestions` delegation lists its `suggestion_ids` in `outcome`; a finished `pr` delegation gives `pull_request_url`. `GET .../delegations/{id}` returns the current state. `POST .../delegations/{id}/cancel` cancels a queued or working delegation and returns it; cancelling a finished one is `delegation_finished`.
+
+Agent results arrive as a finished set of suggestions. Live agent typing in the page waits until a harness can stream edits; until then the page shows the agent's presence and `activity`, honestly, rather than simulated typing.
+
+## Stream events
+
+Each event is one SSE frame, `event: {type}`, an optional `id: {epoch}:{seq}`, and one `data:` line of JSON.
+
+| Event | `id` | Data |
+|---|---|---|
+| `steps` | yes | `{epoch, seq, steps}`: accepted steps in order, each `{rev, client_id, step_id, author, changes, suggestion_id?, at}` |
+| `presence` | no | `{client_id, cursor}` |
+| `participant.join` | no | `{participant}` |
+| `participant.leave` | no | `{client_id}` |
+| `suggestion.create` | yes | `{seq, rev, suggestion}` |
+| `suggestion.update` | yes | `{seq, rev, suggestion}`: for example, now `outdated` |
+| `suggestion.resolve` | yes | `{seq, rev, suggestion}`: now `kept` or `dropped`, with `decided_by` |
+| `saved` | yes | `{seq, rev, hash, committed, commit?, at}` |
+| `delegation.status` | yes | `{seq, delegation}` |
+| `delegation.done` | yes | `{seq, delegation}` |
+| `resync` | no | `{reason, epoch}`; `reason` is `epoch_changed`, `log_trimmed` or `too_slow`; the server then closes |
+| `error` | no | `{code, message}`; the server then closes |
+| `ping` | no | `{at}` |
+
+A step's `author` is the person or agent that made it, or the user `{id: "disk", kind: "disk"}` for a change imported from disk. Steps that come back for the client's own `step_id` confirm its change.
+
+## Shapes
+
+- **User**: `{id, name, kind}`, where `kind` is `person`, `agent` or `disk`.
+- **Cursor**: `{anchor, head, rev}`.
+- **Participant**: `{client_id, user, color, can_edit, cursor}`. One person with two tabs is two participants with the same `user`. `color` is a CSS hex colour from the dashboard's participant palette, stable per user on the page.
+- **Suggestion**: `{id, author, delegation_id?, from, to, insert, deleted, status, created_rev, created_at, decided_by?, decided_at?}`. `deleted` is the text the suggestion replaces, as it was when created.
+- **Delegation**: `{id, notebook, page?, target, agent, instruction, result, status, activity?, parent_id?, requested_by, created_at, updated_at, outcome?}`, where `agent` and `requested_by` are users and `outcome` is `{suggestion_ids?, pull_request_url?, message?}`.
+- **Error**: `{error: {code, message}}`, as for every other API route. `stale_rev` adds `epoch`, `rev` and `steps`; `epoch_changed` and `resync_required` add `epoch` and `rev`.
+
+Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every other field is always present, and `cursor` is present as `null` when there is none.
+
+## Errors
+
+| HTTP | Code | When |
+|---|---|---|
+| 400 | `invalid_request` | Malformed body, unknown field, bad query or missing `Idempotency-Key` |
+| 400 | `invalid_changes` | Lengths do not match the document at `base_rev`, `base_rev` is in the future, or a boundary splits a surrogate pair |
+| 401 | `unauthorized` | No valid session or token |
+| 403 | `read_only` | The caller may read the page but not edit it |
+| 403 | (plain text) | The dashboard proxy refused a POST without the CSRF header or from another origin |
+| 404 | `not_found` | Unknown notebook, page, client, suggestion or delegation |
+| 409 | `stale_rev` | `base_rev` is behind; the body carries the missed steps |
+| 409 | `epoch_changed` | The page's session restarted; open it again |
+| 409 | `resync_required` | `base_rev` or `from_seq` is older than the kept log; open it again |
+| 409 | `idempotency_conflict` | The same key was used with a different body |
+| 409 | `suggestion_outdated` | Keep of a suggestion whose range was edited |
+| 409 | `suggestion_resolved` | Keep of a dropped suggestion, or drop of a kept one |
+| 409 | `target_changed` | A selection target's `quote` no longer matches the page |
+| 409 | `delegation_finished` | Cancel of a delegation that already finished |
+| 409 | `page_live` | `PUT` of the page while a live session holds it |
+| 413 | `step_too_large` | The request body or the inserted text is over the step limit |
+| 413 | `page_too_large` | The page would grow past 256 KiB |
+| 429 | `rate_limited` | Too many steps; `Retry-After` gives the seconds to wait |
+| 503 | `stream_capacity` | The live stream cap is full; retry with back-off |
+| 503 | `notebook_unavailable` | The Worker cannot be reached for open or save |
+| 504 | `notebook_timeout` | The Worker did not answer in time |
+
+## Limits
+
+| Limit | Value |
+|---|---|
+| Steps request body | 128 KiB |
+| Inserted text in one step | 64 KiB of UTF-8 |
+| Page size after a step | 256 KiB of UTF-8 (the current page limit) |
+| Steps per client | 20 per second, bursts of 40 |
+| Presence sent by a client | at most one per 100 ms |
+| Presence fanned out per client | at most 10 per second |
+| Participants on one page | 32 |
+| Live streams per API process | 256, separate from the job event pool |
+| Live streams per person | 16 |
+| Stream lifetime | 10 minutes, then resume |
+| Ping interval | 15 seconds |
+| Step log kept per page | the last 1000 steps or 2 MiB, whichever is smaller |
+| Open suggestions per page | 500 |
+| Ids in one keep-all or drop-all | 500 |
+| Delegation instruction | 4 KiB; a selection `quote` 16 KiB |
+
+The snapshot's `limits` repeats the values a client needs: `max_step_bytes`, `max_page_bytes`, `steps_per_second`, `presence_interval_ms` and `stream_lifetime_seconds`.
+
+## Authentication and permission
+
+The dashboard uses the existing cookie session through `/ui/api`. Every POST needs the existing `X-CSRF-Token` header and a same-origin request; the SSE GET needs neither, because `EventSource` sends the cookie and cannot send headers. Direct API callers use their usual credentials. No Content Security Policy change is needed: the stream is same-origin, which `connect-src 'self'` already allows.
+
+The permission to write live is the permission to edit the page today (the same principals that may `PUT` it). A person who may read but not edit gets a snapshot with `can_edit` false and a read-only stream: they appear as a participant, may send presence, and receive every event, but steps, suggestion decisions, save and delegation are refused with `read_only`. Agents act through delegations, not through these routes.
+
+## Flush and commit policy
+
+The session writes text to disk through the Worker's existing `save_page` operation with `base_hash`. It flushes about 2 seconds after the last step, and at most every 10 seconds while typing continues. A flush writes the file but does not commit; this needs a save variant on the Worker that writes without committing, which the backend track adds.
+
+A **checkpoint** commits what has been flushed. A checkpoint happens after 60 seconds without steps, when the last participant leaves, on an explicit save (`POST P/save`), and before an agent's result is applied to the page. Commit authorship stays human only: the commit is authored by the person who made the checkpoint's edits (the most recent editor when there are several), and agents are named only in the message body. Each `saved` event says whether a commit was made.
+
+While the Worker cannot be reached, steps are still accepted and the session keeps the text; `saved` events stop until a flush succeeds. The step log and suggestions are persisted in the API store, so an API restart resumes the session with the same `epoch`.
+
+`PUT` of a page that has a live session is refused with `page_live`, so an older client cannot overwrite live text.
+
+## Changes on disk
+
+A change on disk that the session did not make (the Worker's keep or restore of a result, a history restore, a manual edit in the folder) is imported as a step. The server diffs the last flushed text against the text on disk, maps that change over any steps accepted since the flush, and applies it as an ordinary step with `author` `{id: "disk", name: "Disk", kind: "disk"}`. Clients treat it like any other remote step.
+
+## Client write pipeline
+
+Each local change moves through these states. The page stays typeable in every state.
+
+| State | Meaning | What the page shows |
+|---|---|---|
+| `pending` | Typed but not sent yet, because another step is in flight | Nothing |
+| `sent` | POSTed, waiting for the answer | Nothing; after 2 seconds, a quiet "Sending" next to the save status |
+| `confirmed` | Accepted (a 200, or seen in a `steps` event with its own `step_id`) | Nothing for the change; the save status shows "Saved" after the next `saved` event |
+| `failed` | Refused for good (`invalid_changes`, `read_only`, `step_too_large`, `page_too_large`) | The change stays visible, marked, with "Not sent" and Copy and Discard |
+| `queued` | Held while offline or after a resync | "Offline · N changes waiting"; after reconnecting, "N changes waiting" with Send, Review and Discard |
+
+`stale_rev` is not a failure: the client rebases and sends again. `rate_limited`, `notebook_unavailable` and network errors retry with back-off while the stream is up.
+
+**Offline send gate.** When the stream is lost for more than 10 seconds, or a POST fails on the network and the stream is down, every unsent change becomes `queued`. After reconnecting, queued changes are **never** sent automatically: the person sees "N changes waiting" with **Send** (rebase onto the current page and send as one step), **Review** (show the waiting changes as tracked changes against the current text, to keep or drop one by one) and **Discard**. Remote steps keep arriving while changes wait.
+
+## Out of scope
+
+- CRDTs, Yjs or peer-to-peer editing; the server keeps each page.
+- Several API replicas serving one page's session.
+- Live agent typing before a harness can stream edits (finished suggestions ship first).
+- Comments, per-character authorship history, and live editing of anything other than Markdown pages.
+- Automatic sending of offline edits.
+- Changes to the Content Security Policy or the job event stream.

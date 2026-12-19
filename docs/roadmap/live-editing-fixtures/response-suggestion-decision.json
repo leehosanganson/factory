@@ -1,0 +1,28 @@
+{
+  "rev": 43,
+  "seq": 99,
+  "suggestions": [
+    {
+      "id": "s-7",
+      "author": {
+        "id": "agent-research",
+        "name": "Research agent",
+        "kind": "agent"
+      },
+      "delegation_id": "d-3",
+      "from": 120,
+      "to": 145,
+      "insert": "Weekly sync moves to Tuesday.",
+      "deleted": "Weekly sync is on Monday.",
+      "status": "kept",
+      "created_rev": 40,
+      "created_at": "2026-12-19T10:14:00Z",
+      "decided_by": {
+        "id": "u-ana",
+        "name": "Ana",
+        "kind": "person"
+      },
+      "decided_at": "2026-12-19T10:16:00Z"
+    }
+  ]
+}

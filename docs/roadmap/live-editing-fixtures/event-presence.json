@@ -1,0 +1,11 @@
+{
+  "event": "presence",
+  "data": {
+    "client_id": "c-ben-1",
+    "cursor": {
+      "anchor": 57,
+      "head": 63,
+      "rev": 42
+    }
+  }
+}
