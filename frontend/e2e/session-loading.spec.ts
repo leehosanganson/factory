@@ -1,4 +1,4 @@
-import { expect, test } from './fixture.js';
+import { expect, reopen, test } from './fixture.js';
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -31,16 +31,12 @@ test('a signed-in reload shows the opening line, never the sign-in form, then th
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let markHeld!: () => void;
   const held = new Promise<void>((resolve) => { markHeld = resolve; });
-  // Reloading the open page just after interception is switched on sometimes failed the page navigation itself with
-  // net::ERR_TOO_MANY_RETRIES (about 1 run in 10 with 4 workers). Leaving the page first and opening it again is the
-  // same signed-in page load without that race.
-  await page.goto('about:blank');
-  await page.route(sessionURL, async (route: Route) => {
+  // The route is added while away, so the open page's own session checks cannot use up its one answer.
+  await reopen(page, () => page.route(sessionURL, async (route: Route) => {
     markHeld();
     await gate;
     await route.continue();
-  }, { times: 1 });
-  await page.goto(fixture.url);
+  }, { times: 1 }));
   await held;
 
   await expect(page.getByText(opening)).toBeVisible();

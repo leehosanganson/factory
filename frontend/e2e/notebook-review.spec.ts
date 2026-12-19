@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -220,7 +220,7 @@ async function openThread(page: Page, token: string, mock: Mock, job: object = n
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('region', { name: 'Your requests' })).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await page.getByRole('region', { name: 'Your requests' }).locator(`[data-thread-id="${thread.id}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }

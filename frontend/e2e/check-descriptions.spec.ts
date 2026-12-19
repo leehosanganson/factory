@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -37,7 +37,7 @@ async function openRequest(page: Page, fixture: Runtime, token: string, job: Rec
   await page.getByRole('button', { name: 'Sign in' }).click();
   // A submitter lands on Inbox and an operator on Requests; both show the mocked request list.
   await expect(page.getByRole('heading', { name: /^(Inbox|Requests)$/ }).first()).toBeVisible();
-  await page.reload();
+  await reopen(page);
   await page.locator(`[data-thread-id="${threadID}"]`).first().click();
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
 }

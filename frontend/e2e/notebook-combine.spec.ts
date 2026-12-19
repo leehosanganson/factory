@@ -1,4 +1,4 @@
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
@@ -157,7 +157,7 @@ test('a reload during a combine keeps the combining state and does not offer the
   await browser.getByRole('button', { name: 'Combine the changes', exact: true }).click();
   await browser.getByRole('button', { name: 'Yes, combine the changes', exact: true }).click();
   await expect(browser.locator('[data-message="note"]').filter({ hasText: combineStarting })).toBeVisible();
-  await browser.reload();
+  await reopen(browser);
   await expect(browser.getByRole('heading', { name: 'Review', exact: true, level: 1 })).toBeVisible();
   await expect(browser.locator('[data-message="note"]').filter({ hasText: combineStarting })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);

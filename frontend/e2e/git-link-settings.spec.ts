@@ -1,5 +1,5 @@
 import { visitSettings } from './navigation.js';
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -58,7 +58,7 @@ async function keepOnlyPracticeProject(page: Page) {
     if (body.repositories) body.repositories = ['local'];
     await route.fulfill({ response, json: body });
   });
-  await page.reload();
+  await reopen(page);
 }
 
 // With no notebook list the start choice is not offered on Requests, so the setup block with the link option is shown.
@@ -136,7 +136,7 @@ async function captureLinkStates(page: Page, name: string, width: number, height
 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await stubLinks(page, [{ alias: 'website', url: 'https://gitlab.com/group/website' }]);
-  await page.reload();
+  await reopen(page);
   await openSettings(page);
   await expect(linkRegion(page).getByText('Download only (no pull request)')).toBeVisible();
   await shot(page, `${name}-settings-project`);

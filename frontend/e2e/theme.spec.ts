@@ -1,4 +1,4 @@
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
@@ -17,7 +17,7 @@ test('Theme overrides the system, persists on reload and can follow system chang
   await expect(theme).toHaveValue('system');
   await theme.selectOption('dark');
   await expect(canvas).toHaveCSS('background-color', dark);
-  await page.reload();
+  await reopen(page);
   await expect(theme).toHaveValue('dark');
   await expect(canvas).toHaveCSS('background-color', dark);
 

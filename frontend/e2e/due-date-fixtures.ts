@@ -1,3 +1,4 @@
+import { reopen } from './fixture.js';
 import { expect } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -56,7 +57,7 @@ export async function signIn(page: Page, testInfo: TestInfo) {
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
-  await page.reload();
+  await reopen(page);
 }
 
 // mockDue answers the board and request routes and records each due-date save. failSave makes saves fail.

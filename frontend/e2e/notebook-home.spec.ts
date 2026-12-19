@@ -1,4 +1,4 @@
-import { expect, test } from './fixture.js';
+import { expect, test, reopen } from './fixture.js';
 import type { Page, Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -90,7 +90,7 @@ test('a notebook-only operator who picks Requests stays there, also after a relo
   await expect(requestsHeading(page)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your notebooks' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Work on your own website' })).toHaveCount(0);
-  await page.reload();
+  await reopen(page);
   await expect(requestsHeading(page)).toBeVisible();
   await expect(notebooksHeading(page)).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe('#workbench');
@@ -151,11 +151,11 @@ test('the notebook page-link order is the same after a reload on Notebooks and o
   await signIn(page, onlyNotebooks);
   await expect(notebooksHeading(page)).toBeVisible();
   await expect(pageLinks(page)).toHaveText(notebookOrder);
-  await page.reload();
+  await reopen(page);
   await expect(notebooksHeading(page)).toBeVisible();
   await expect(pageLinks(page)).toHaveText(notebookOrder);
   await pageLink(page, 'Requests').click();
-  await page.reload();
+  await reopen(page);
   await expect(requestsHeading(page)).toBeVisible();
   await expect(pageLinks(page)).toHaveText(notebookOrder);
   await page.waitForTimeout(500);
