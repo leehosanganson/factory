@@ -31,8 +31,8 @@ test("phone alerts are saved and a test alert arrives", async ({ page }) => {
   await shot(page, "15-phone-alerts");
   await page.getByLabel("Alert link").fill(alertLink);
   await page.getByRole("button", { name: "Save and send a test" }).click();
-  await expect(page.getByText("Saved. A test alert was sent. Check your phone or chat.")).toBeVisible();
-  await expect(page.getByText("Phone alerts are on:", { exact: false })).toBeVisible();
+  await expect(page.locator("#root").getByText("Saved. A test alert was sent. Check your phone or chat.")).toBeVisible();
+  await expect(page.locator("#root").getByText("Phone alerts are on:", { exact: false })).toBeVisible();
   expect((await receivedAlerts(page)).map((alert) => alert.title)).toEqual(["Factory test alert"]);
 });
 

@@ -56,7 +56,7 @@ test.describe("@github", () => {
     const toggle = intake.locator(".issue-intake-project").filter({ hasText: repository }).getByRole("switch");
     await toggle.click();
     await expect(toggle).toBeChecked({ timeout: 30_000 });
-    await expect(intake.getByRole("status").filter({ hasText: "Turned on." })).toBeVisible({ timeout: 30_000 });
+    await expect(intake.locator("[data-message]").filter({ hasText: "Turned on." })).toBeVisible({ timeout: 30_000 });
     await regionShot(intake, "18-issue-intake");
     await page.setViewportSize({ width: 390, height: 844 });
     await regionShot(intake, "18-issue-intake-phone");
