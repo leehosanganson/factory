@@ -278,3 +278,68 @@ func TestRestoreTakesTheChangeSinceTheTextOnDisk(t *testing.T) {
 		t.Fatal("no disk step")
 	}
 }
+
+// A crash after the page was written but before the save was kept leaves the restored session with
+// an older text on disk; the file then holds the session's text, which is no change at all.
+func TestRestoreTakesAFileThatHoldsTheSessionTextAsSaved(t *testing.T) {
+	journal := newMemJournal()
+	session := newJournaledSession("abc", journal)
+	snap := open(t, session, ana, true)
+	mustStep(t, session, snap.You.ClientID, 0, "s1", `[3,[0,"d"]]`)
+	restored := journal.restore(t)
+	if hash := restored.DiskHash(); hash != hashText("abc") {
+		t.Fatalf("disk hash %s", hash)
+	}
+	step, changed, err := restored.ImportDisk("abcd")
+	if err != nil || changed || step.Rev != 0 {
+		t.Fatalf("import %+v %v %v", step, changed, err)
+	}
+	state := restored.State()
+	if state.Text != "abcd" || state.Rev != 1 || state.SavedRev != 1 || restored.DiskHash() != hashText("abcd") {
+		t.Fatalf("state %+v", state)
+	}
+	if slices.ContainsFunc(restored.log, func(step Step) bool { return step.Author == DiskUser }) {
+		t.Fatal("a disk step was added")
+	}
+	// The save is kept: a second restart starts from it.
+	if again := journal.restore(t).State(); again.SavedRev != 1 || again.Text != "abcd" {
+		t.Fatalf("restored again %+v", again)
+	}
+}
+
+// A drop has no step to replay, so one that cannot be kept is refused and undone rather than come
+// back open after a restart.
+func TestDropIsRefusedWhenItCannotBeKept(t *testing.T) {
+	journal := newMemJournal()
+	session := newJournaledSession("one two", journal)
+	snap := open(t, session, ana, true)
+	added, err := session.AddSuggestions(agent, "d-1", 0, []SuggestionInput{{From: 4, To: 7, Insert: "three"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub, err := session.Subscribe(snap.You.ClientID, "e1", session.State().Seq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal.mu.Lock()
+	journal.failState = true
+	journal.mu.Unlock()
+	if _, err := session.Drop("e1", snap.You.ClientID, added[0].ID); ErrorCode(err) != CodeNotebookUnavailable {
+		t.Fatalf("drop error %v", err)
+	}
+	if open := suggestionByID(session, added[0].ID); open.Status != SuggestionOpen || open.DecidedBy != nil {
+		t.Fatalf("after a refused drop %+v", open)
+	}
+	if types := eventTypesOf(drain(sub)); slices.Contains(types, EventSuggestionResolve) {
+		t.Fatalf("events %v", types)
+	}
+	journal.mu.Lock()
+	journal.failState = false
+	journal.mu.Unlock()
+	if _, err := session.Drop("e1", snap.You.ClientID, added[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if dropped := suggestionByID(journal.restore(t), added[0].ID); dropped.Status != SuggestionDropped {
+		t.Fatalf("restored %+v", dropped)
+	}
+}

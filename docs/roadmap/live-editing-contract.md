@@ -166,7 +166,7 @@ Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every
 | 429 | `rate_limited` | Too many steps; `Retry-After` gives the seconds to wait |
 | 501 | `not_supported` | A delegation this server cannot run yet: a `pr` result or a `card` target |
 | 503 | `stream_capacity` | The live stream cap is full; retry with back-off |
-| 503 | `notebook_unavailable` | The Worker cannot be reached for open or save, or the API store cannot keep a step, suggestions or a delegation |
+| 503 | `notebook_unavailable` | The Worker cannot be reached for open or save, or the API store cannot keep a step, a dropped suggestion, new suggestions or a delegation |
 | 504 | `notebook_timeout` | The Worker did not answer in time |
 
 ## Limits

@@ -1070,8 +1070,12 @@ func (s *Session) decide(epoch, clientID string, ids []string, keep, batch bool)
 		}
 	}
 	user := c.participant.User
-	// A decision is kept with the state; one that cannot be kept now is kept before the next step.
-	defer func() { _ = s.saveState() }()
+	if keep {
+		// A keep is a step, kept before it is accepted, and a restored session replays it as a keep;
+		// the state after the keeps is kept for the rest.
+		defer func() { _ = s.saveState() }()
+	}
+	var dropped []Suggestion
 	for _, suggestion := range targets {
 		decided := suggestion.Status == SuggestionKept || suggestion.Status == SuggestionDropped
 		if decided || suggestion.Status == SuggestionOutdated && (keep || batch) {
@@ -1081,12 +1085,34 @@ func (s *Session) decide(epoch, clientID string, ids []string, keep, batch bool)
 			if err := s.keepOne(c, suggestion); err != nil {
 				return SuggestionDecisionResponse{}, err
 			}
+		} else {
+			dropped = append(dropped, *suggestion)
 		}
 		suggestion.Status = want
 		decider := user
 		suggestion.DecidedBy = &decider
 		suggestion.DecidedAt = s.timestamp()
-		s.emitSuggestion(EventSuggestionResolve, suggestion)
+		if keep {
+			s.emitSuggestion(EventSuggestionResolve, suggestion)
+		}
+	}
+	if !keep && len(dropped) > 0 {
+		// A drop has no step: it is refused, and undone, when its state cannot be kept.
+		if s.saveState() != nil {
+			for _, before := range dropped {
+				for _, suggestion := range targets {
+					if suggestion.ID == before.ID {
+						*suggestion = before
+					}
+				}
+			}
+			return SuggestionDecisionResponse{}, storeUnavailable()
+		}
+		for _, suggestion := range targets {
+			if slices.ContainsFunc(dropped, func(before Suggestion) bool { return before.ID == suggestion.ID }) {
+				s.emitSuggestion(EventSuggestionResolve, suggestion)
+			}
+		}
 	}
 	out := make([]Suggestion, 0, len(targets))
 	for _, suggestion := range targets {
@@ -1168,10 +1194,18 @@ func (s *Session) keepOne(c *client, suggestion *Suggestion) error {
 
 // ImportDisk applies text found on disk that the session did not write. The change since the text
 // last known on disk is mapped over the steps accepted since and applied as a step authored by
-// DiskUser. It reports false when the text on disk adds nothing.
+// DiskUser. It reports false when the text on disk adds nothing. A file that holds the session's text
+// is that text saved, not a change: for example when the API stopped after writing the page but
+// before it kept the save.
 func (s *Session) ImportDisk(text string) (Step, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if text == s.text {
+		if s.diskText != text || s.savedRev != s.rev {
+			s.markSaved(s.rev, text, false, "")
+		}
+		return Step{}, false, nil
+	}
 	var changes ChangeSet
 	pending := make([]ChangeSet, 0, len(s.diskPending))
 	if s.diskPendingOK {
@@ -1245,6 +1279,11 @@ func (s *Session) MarkSaved(rev int, text string, committed bool, commit string)
 	if rev > s.rev || rev < s.savedRev {
 		return SavedEvent{}, newError(CodeInvalidRequest, "rev is not after the last save.")
 	}
+	return s.markSaved(rev, text, committed, commit), nil
+}
+
+// markSaved is MarkSaved once rev is checked. The caller holds the session's lock.
+func (s *Session) markSaved(rev int, text string, committed bool, commit string) SavedEvent {
 	s.savedRev = rev
 	s.resetDiskPending(text)
 	if rev >= s.logBase() {
@@ -1272,7 +1311,7 @@ func (s *Session) MarkSaved(rev int, text string, committed bool, commit string)
 		return saved
 	})
 	_ = s.saveState()
-	return saved, nil
+	return saved
 }
 
 // SavedRev returns the latest revision at which the page on disk held the text with hash.
