@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -413,7 +414,8 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, principa
 		return
 	}
 	if r.Method == http.MethodGet {
-		h.notebookCall(w, r, http.StatusOK, "read_page", route.name, map[string]string{"path": pagePath})
+		data, err := h.pages.Read(r.Context(), route.name, pagePath)
+		writePageAnswer(w, data, err)
 		return
 	}
 	h.savePage(w, r, route.name, pagePath)
@@ -608,7 +610,8 @@ func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, p
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	h.notebookCall(w, r, http.StatusOK, "restore_page", name, map[string]string{"path": pagePath, "version": version, "base_hash": input.BaseHash})
+	data, err := h.pages.Restore(r.Context(), name, pagePath, version, input.BaseHash)
+	writePageAnswer(w, data, err)
 }
 
 // notebookSummary is one ready notebook in the notebook list.
@@ -677,7 +680,8 @@ func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePat
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	h.notebookCall(w, r, http.StatusOK, "save_page", name, map[string]string{"path": pagePath, "content": input.Content, "base_hash": input.BaseHash})
+	data, err := h.pages.Save(r.Context(), name, pagePath, input.Content, input.BaseHash)
+	writePageAnswer(w, data, err)
 }
 
 // notebookCall queues one call for the Worker, waits for its answer, and writes the
@@ -709,20 +713,37 @@ func (h *Handler) awaitNotebookCall(w http.ResponseWriter, r *http.Request, kind
 // answerNotebookCall is awaitNotebookCall without the response. When the call gets no data, refusal
 // writes the response a refusal gets. It is nil when the request ended first, so nothing is written.
 func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, args any) (json.RawMessage, bool, func(http.ResponseWriter)) {
+	data, err := h.callNotebook(r.Context(), kind, notebook, args)
+	var refusal *notebookCallError
+	switch {
+	case errors.As(err, &refusal):
+		return nil, false, refusal.respond
+	case err != nil:
+		return nil, false, nil
+	}
+	return data, true, nil
+}
+
+// callNotebook queues one call and waits for the Worker's answer. A call that gets no data returns a
+// *notebookCallError, or ctx's error when ctx ended first.
+func (h *Handler) callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error) {
+	refuse := func(code string, respond func(http.ResponseWriter)) error {
+		return &notebookCallError{code: code, respond: respond}
+	}
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return nil, false, func(w http.ResponseWriter) {
+		return nil, refuse("", func(w http.ResponseWriter) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		}
+		})
 	}
 	op, err := h.notebooks.enqueue(kind, notebook, raw)
 	switch {
 	case errors.Is(err, errNotebookBusy):
-		return nil, false, func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) }
+		return nil, refuse("", func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) })
 	case err != nil:
-		return nil, false, func(w http.ResponseWriter) {
+		return nil, refuse("", func(w http.ResponseWriter) {
 			writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
-		}
+		})
 	}
 	timer := time.NewTimer(notebookWaitTimeout)
 	defer timer.Stop()
@@ -730,31 +751,33 @@ func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, arg
 	case <-op.done:
 	case <-timer.C:
 		h.notebooks.abandon(op)
-		return nil, false, func(w http.ResponseWriter) {
+		return nil, refuse("", func(w http.ResponseWriter) {
 			writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
-		}
-	case <-r.Context().Done():
+		})
+	case <-ctx.Done():
 		h.notebooks.abandon(op)
-		return nil, false, nil
+		return nil, ctx.Err()
 	}
 	if !op.result.ok {
-		if (kind == notebookAddSourceKind || kind == notebookAbortSourceKind) && op.result.code == "invalid" && op.result.message == notebookKindUnknownMessage {
-			return nil, false, func(w http.ResponseWriter) {
+		code := op.result.code
+		if (kind == notebookAddSourceKind || kind == notebookAbortSourceKind) && code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			return nil, refuse(code, func(w http.ResponseWriter) {
 				writeError(w, http.StatusBadRequest, "worker_outdated", sourceUploadOutdatedMessage)
-			}
+			})
 		}
-		if kind == notebookKeepSupportedKind && op.result.code == "invalid" && op.result.message == notebookKindUnknownMessage {
-			return nil, false, func(w http.ResponseWriter) {
+		if kind == notebookKeepSupportedKind && code == "invalid" && op.result.message == notebookKindUnknownMessage {
+			return nil, refuse(code, func(w http.ResponseWriter) {
 				writeError(w, http.StatusConflict, "worker_outdated", workerOutdatedMessage)
-			}
+			})
 		}
-		return nil, false, func(w http.ResponseWriter) { writeNotebookFailure(w, op.result) }
+		result := op.result
+		return nil, refuse(code, func(w http.ResponseWriter) { writeNotebookFailure(w, result) })
 	}
 	data := op.result.data
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
 	}
-	return data, true, nil
+	return data, nil
 }
 
 // noteNotebookCreated adds a notebook the Worker just created to the folder list the API serves.
