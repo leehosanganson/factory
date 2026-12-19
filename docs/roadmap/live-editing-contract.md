@@ -79,7 +79,7 @@ A `base_rev` newer than `rev`, or a change whose lengths do not match, is `inval
 
 ### Presence
 
-`POST P/presence` sends `{epoch, client_id, cursor}`, where `cursor` is `{anchor, head, rev}` (positions at that `rev`) or `null` when the page has no focus. The server answers 204 and never acknowledges further: no event goes back to the sender, and presence is never refused for rate. A client sends at most one presence update per 100 ms and only when its cursor moved. The server keeps the latest cursor per client and fans out at most 10 `presence` events per second per client, dropping intermediate ones. Receivers map a cursor from its `rev` through later steps before drawing it.
+`POST P/presence` sends `{epoch, client_id, cursor}`, where `cursor` is `{anchor, head, rev}` (positions at that `rev`) or `null` when the page has no focus. The server answers 204 and never acknowledges further: no event goes back to the sender, and presence is never refused for rate. A client sends at most one presence update per 100 ms and only when its cursor moved. The server keeps the latest cursor per client and fans out at most 10 `presence` events per second per client, dropping intermediate ones. Receivers map a cursor from its `rev` through later steps before drawing it. A presence POST with an old `epoch` gets 409 `epoch_changed`, and one with an unknown `client_id` gets 404 `not_found`; a read-only participant may send presence.
 
 ### Suggestions
 
@@ -154,7 +154,7 @@ Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every
 | 404 | `not_found` | Unknown notebook, page, client, suggestion or delegation |
 | 409 | `stale_rev` | `base_rev` is behind; the body carries the missed steps |
 | 409 | `epoch_changed` | The page's session restarted; open it again |
-| 409 | `resync_required` | `base_rev` or `from_seq` is older than the kept log; open it again |
+| 409 | `resync_required` | A step POST's `base_rev` is older than the kept log; open it again. A stream GET that cannot resume gets a `resync` event instead (see the stream) |
 | 409 | `idempotency_conflict` | The same key was used with a different body |
 | 409 | `suggestion_outdated` | Keep of a suggestion whose range was edited |
 | 409 | `suggestion_resolved` | Keep of a dropped suggestion, or drop of a kept one |
@@ -178,13 +178,13 @@ Times are RFC 3339 UTC strings. Fields marked `?` are left out when empty; every
 | Steps per client | 20 per second, bursts of 40 |
 | Presence sent by a client | at most one per 100 ms |
 | Presence fanned out per client | at most 10 per second |
-| Participants on one page | 32 |
+| Participants on one page | 32; opening the page as a 33rd tab is refused with 503 `stream_capacity` |
 | Live streams per API process | 256, separate from the job event pool |
 | Live streams per person | 16 |
 | Stream lifetime | 10 minutes, then resume |
 | Ping interval | 15 seconds |
 | Step log kept per page | the last 1000 steps or 2 MiB, whichever is smaller |
-| Open suggestions per page | 500 |
+| Open suggestions per page | 500; an agent result that would pass it is not added, and its delegation fails with the activity text "Too many changes waiting — keep or drop some first" |
 | Ids in one keep-all or drop-all | 500 |
 | Delegation instruction | 4 KiB; a selection `quote` 16 KiB |
 
@@ -200,7 +200,7 @@ The permission to write live is the permission to edit the page today (the same 
 
 The session writes text to disk through the Worker's existing `save_page` operation with `base_hash`. It flushes about 2 seconds after the last step, and at most every 10 seconds while typing continues. A flush writes the file but does not commit; this needs a save variant on the Worker that writes without committing, which the backend track adds.
 
-A **checkpoint** commits what has been flushed. A checkpoint happens after 60 seconds without steps, when the last participant leaves, on an explicit save (`POST P/save`), and before an agent's result is applied to the page. Commit authorship stays human only: the commit is authored by the person who made the checkpoint's edits (the most recent editor when there are several), and agents are named only in the message body. Each `saved` event says whether a commit was made.
+A **checkpoint** commits what has been flushed. A checkpoint happens after 60 seconds without steps, when the last participant leaves, on an explicit save (`POST P/save`), and before an agent's result is applied to the page. Commit authorship stays human only: the commit is authored by the person behind the most recent person-authored step in the checkpoint, never `disk` and never an agent. If the checkpoint holds only `disk` steps, no commit is made, because the change on disk already has its own history. Agents and other editors are named only in the message body. Each `saved` event says whether a commit was made.
 
 While the Worker cannot be reached, steps are still accepted and the session keeps the text; `saved` events stop until a flush succeeds. The step log and suggestions are persisted in the API store, so an API restart resumes the session with the same `epoch`.
 
