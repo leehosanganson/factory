@@ -1,0 +1,149 @@
+// The live page transport: open a page (GET P), its Server-Sent Events stream (GET P/events), and the steps and
+// presence POSTs, as docs/roadmap/live-editing-contract.md describes. It only moves data; live/session.ts decides
+// what to send and when.
+
+import type { ErrorCode, LiveEvent, LiveEventType, PresenceRequest, Snapshot, Step, StepsRequest, StepsResponse } from './contract';
+
+const base = '/ui/api/v1/folder/notebooks';
+
+// livePath is P for one page, under the dashboard's /ui/api proxy.
+export function livePath(notebook: string, file: string): string {
+  return `${base}/${encodeURIComponent(notebook)}/pages/${encodeURIComponent(file)}/live`;
+}
+
+// LiveError is a refused or failed live call. code is the contract's error code, or 'network' when no answer came.
+// body keeps the whole error answer, which for stale_rev carries the missed steps.
+export class LiveError extends Error {
+  readonly status: number;
+  readonly code: ErrorCode | 'network' | '';
+  readonly body: { epoch?: string; rev?: number; steps?: Step[] };
+  readonly retryAfter: number | null;
+  constructor(status: number, code: ErrorCode | 'network' | '', message: string, body: LiveError['body'] = {}, retryAfter: number | null = null) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.body = body;
+    this.retryAfter = retryAfter;
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// isSnapshot checks the fields the client relies on, so an answer that is not a live snapshot (an older server, or a
+// route that answers every path with the page) is never taken for one.
+function isSnapshot(value: unknown): value is Snapshot {
+  if (!isRecord(value) || !isRecord(value.you) || !isRecord(value.limits)) return false;
+  return typeof value.epoch === 'string' && value.epoch !== '' && Number.isInteger(value.rev) && Number.isInteger(value.seq)
+    && typeof value.text === 'string' && typeof value.hash === 'string' && Number.isInteger(value.saved_rev)
+    && typeof value.you.client_id === 'string' && value.you.client_id !== '' && typeof value.you.can_edit === 'boolean';
+}
+
+async function failure(response: Response): Promise<LiveError> {
+  const value: unknown = await response.json().catch(() => ({}));
+  const error = isRecord(value) && isRecord(value.error) ? value.error : {};
+  const code = typeof error.code === 'string' ? error.code as ErrorCode : '';
+  const message = typeof error.message === 'string' && error.message ? error.message : "Factory couldn't finish this. Try again.";
+  const seconds = Number(response.headers.get('Retry-After'));
+  return new LiveError(response.status, code, message, isRecord(value) ? value as LiveError['body'] : {}, Number.isFinite(seconds) && seconds > 0 ? seconds : null);
+}
+
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...init });
+  } catch {
+    throw new LiveError(0, 'network', 'Factory could not reach the server.');
+  }
+}
+
+// openLive opens the page live. It answers null when the server has no live editing for it (404, or an answer that is
+// not a snapshot), and throws a LiveError for any other refusal.
+export async function openLive(path: string): Promise<Snapshot | null> {
+  const response = await send(path, { method: 'GET' });
+  if (response.status === 404) return null;
+  if (!response.ok) throw await failure(response);
+  const value: unknown = await response.json().catch(() => null);
+  return isSnapshot(value) ? value : null;
+}
+
+function post(path: string, csrf: string, body: unknown, key?: string): Promise<Response> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf };
+  if (key) headers['Idempotency-Key'] = key;
+  return send(path, { method: 'POST', headers, body: JSON.stringify(body) });
+}
+
+// postSteps sends one change. Its Idempotency-Key is its step_id, so a retry of the same body returns the first answer.
+export async function postSteps(path: string, csrf: string, request: StepsRequest): Promise<StepsResponse> {
+  const response = await post(`${path}/steps`, csrf, request, request.step_id);
+  if (!response.ok) throw await failure(response);
+  return await response.json() as StepsResponse;
+}
+
+// postPresence sends this tab's cursor. The server answers 204 and never acknowledges it further.
+export async function postPresence(path: string, csrf: string, request: PresenceRequest): Promise<void> {
+  const response = await post(`${path}/presence`, csrf, request);
+  if (!response.ok) throw await failure(response);
+}
+
+const durable = new Set<LiveEventType>(['steps', 'suggestion.create', 'suggestion.update', 'suggestion.resolve', 'saved', 'delegation.status', 'delegation.done']);
+const eventTypes: LiveEventType[] = ['steps', 'presence', 'participant.join', 'participant.leave', 'suggestion.create', 'suggestion.update',
+  'suggestion.resolve', 'saved', 'delegation.status', 'delegation.done', 'resync', 'error', 'ping'];
+
+export type StreamHandlers = {
+  onOpen: () => void;
+  onEvent: (event: LiveEvent) => void;
+  // onLost runs when the connection drops. closed is true when the browser gave up and will not reconnect by itself.
+  onLost: (closed: boolean) => void;
+};
+
+export type LiveStream = { close: () => void };
+
+// openStream opens the page's event stream from a snapshot's epoch and seq. EventSource sends the session cookie and,
+// when it reconnects by itself, Last-Event-ID, which the server prefers over from_seq.
+export function openStream(path: string, query: { client_id: string; epoch: string; from_seq: number }, handlers: StreamHandlers): LiveStream {
+  const params = new URLSearchParams({ client_id: query.client_id, epoch: query.epoch, from_seq: String(query.from_seq) });
+  const source = new EventSource(`${path}/events?${params}`);
+  let closed = false;
+  source.addEventListener('open', () => {
+    if (!closed) handlers.onOpen();
+  });
+  for (const type of eventTypes) {
+    source.addEventListener(type, (event) => {
+      if (closed) return;
+      // The browser's own connection error is also called "error"; only a server event carries data.
+      if (!(event instanceof MessageEvent)) {
+        handlers.onLost(source.readyState === EventSource.CLOSED);
+        return;
+      }
+      let data: unknown;
+      try {
+        data = JSON.parse(event.data as string);
+      } catch {
+        return;
+      }
+      if (!isRecord(data)) return;
+      handlers.onEvent({ event: type, ...(durable.has(type) ? { id: event.lastEventId } : {}), data } as unknown as LiveEvent);
+    });
+  }
+  return {
+    close() {
+      closed = true;
+      source.close();
+    },
+  };
+}
+
+// retryDelay is the back-off before attempt n (from 0): about 0.5, 1, 2, 4 seconds and so on, up to 30 seconds.
+export function retryDelay(attempt: number): number {
+  const delay = Math.min(30_000, 500 * 2 ** Math.min(attempt, 6));
+  return delay / 2 + Math.random() * (delay / 2);
+}
+
+// pageTitle names a page from its text as the server does: the first "# " heading, or the file name in words.
+export function pageTitle(file: string, text: string): string {
+  for (const line of text.split('\n')) {
+    if (line.startsWith('# ') && line.slice(2).trim()) return line.slice(2).trim();
+  }
+  const words = file.replace(/\.md$/, '').split('/').pop()!.replace(/[-_]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return 'Untitled page';
+  return [words[0][0].toUpperCase() + words[0].slice(1), ...words.slice(1)].join(' ');
+}

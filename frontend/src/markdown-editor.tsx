@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { Annotation, Compartment, EditorState, Prec, RangeSetBuilder, Transaction, type Range } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Prec, RangeSetBuilder, Transaction, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, drawSelection, keymap, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Language, defineLanguageFacet, syntaxHighlighting, syntaxTree } from '@codemirror/language';
@@ -216,11 +216,13 @@ export type MarkdownEditorProps = {
   onSelectionChange?: (view: EditorView) => void;
   // onView receives the editor once it is mounted and null when it unmounts, for callers that change the text directly.
   onView?: (view: EditorView | null) => void;
+  // extensions are added when the editor is made, such as the live page binding. Later changes are not applied.
+  extensions?: Extension;
 };
 
 // MarkdownEditor edits Markdown as plain text with live styling. External value changes are applied as the smallest
 // edit, so the cursor stays where it was.
-export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView }: MarkdownEditorProps) {
+export function MarkdownEditor({ value, onChange, readOnly = false, label, id, describedBy, autoFocus, onKeyDown, onSelectionChange, onView, extensions = [] }: MarkdownEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const callbacks = useRef({ onChange, onKeyDown, onSelectionChange });
@@ -258,6 +260,7 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
           // The sticky page tools above and the formatting bar below stay clear of the cursor line.
           EditorView.scrollMargins.of(() => ({ top: 72, bottom: 96 })),
           settings.current.of(attributes(readOnly)),
+          extensions,
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(external))) {
               callbacks.current.onChange(update.state.doc.toString());
