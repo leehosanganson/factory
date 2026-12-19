@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Icon } from './icons';
+import { Sheet, useShortcut } from './layer';
 import { AgentField, type AgentChoice } from './agent-field';
 import { setupBlockedReason } from './draft-setup';
 import { loadCompose, saveCompose, type StoredDraft } from './draft-storage';
@@ -25,8 +26,9 @@ export function RequestComposer({ repositories, agents, queueBlocked, pending, o
   onOpen: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const [open, setOpen] = useState(false);
+  const [restored, setRestored] = useState(false);
   const [task, setTask] = useState(loadCompose);
   const [project, setProject] = useState('');
   const [goal, setGoal] = useState('');
@@ -35,18 +37,7 @@ export function RequestComposer({ repositories, agents, queueBlocked, pending, o
   const reason = assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent)
     || (pending ? 'Wait for the previous request to finish sending.' : '');
 
-  useEffect(() => {
-    function shortcut(event: KeyboardEvent) {
-      if (event.key.toLowerCase() !== 'c' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.repeat) return;
-      const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'))) return;
-      if (document.querySelector('dialog[open], [role="dialog"]:not([hidden])')) return;
-      event.preventDefault();
-      trigger.current?.click();
-    }
-    document.addEventListener('keydown', shortcut);
-    return () => document.removeEventListener('keydown', shortcut);
-  }, []);
+  useShortcut('c', () => trigger.current?.click());
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -65,16 +56,17 @@ export function RequestComposer({ repositories, agents, queueBlocked, pending, o
     setGoal('');
     setAgent('');
     event.currentTarget.reset();
-    dialog.current?.close();
+    setOpen(false);
   }
 
   return <>
     <button hidden id="board-new-request" ref={trigger} type="button" aria-haspopup="dialog" aria-keyshortcuts="c" onClick={() => {
       onOpen();
-      dialog.current?.showModal();
-      field.current?.focus();
+      setRestored(task.trim() !== '');
+      setOpen(true);
     }}>New request</button>
-    <dialog className="request-composer" ref={dialog} aria-labelledby="composer-title" onClose={() => document.getElementById('new-request')?.focus()}>
+    <Sheet open={open} onClose={() => setOpen(false)} className="request-composer" labelledBy="composer-title"
+      initialFocus={() => field.current} kept={() => task.trim() !== ''}>
       <h2 id="composer-title">New request</h2>
       <form onSubmit={submit} autoComplete="off" onKeyDown={(event) => {
         // Enter in a one-line field assigns, like the primary button; it never saves a draft by surprise.
@@ -91,16 +83,17 @@ export function RequestComposer({ repositories, agents, queueBlocked, pending, o
           saveCompose(currentTarget.value);
           currentTarget.setCustomValidity(currentTarget.value.trim() ? '' : 'Enter a task.');
         }}/>
+        {restored && task.trim() !== '' && <p className="draft-kept" role="note"><Icon name="save" />Draft kept</p>}
         <p className="muted field-note" id="draft-task-warning">Never paste passwords or API keys.</p>
         <AgentField id="draft-agent" agents={agents} value={agent} onChange={setAgent}/>
         <GoalSelect id="draft-goal" repository={repository} value={goal} onChange={setGoal} hideWhenEmpty help="Optional. Adds this request to a goal so you can track it with others."/>
         {reason && <p className="muted disabled-reason" id="assign-reason">{reason}</p>}
         <div className="composer-actions">
-          <button type="button" className="secondary" onClick={() => dialog.current?.close()}>Cancel</button>
+          <button type="button" className="secondary" onClick={() => setOpen(false)}>Cancel</button>
           <button type="submit" className="secondary"><Icon name="save" />Save as draft</button>
           <button type="submit" id="assign-request" aria-describedby={reason ? 'assign-reason' : undefined} disabled={!!reason}><Icon name="assign" />Assign</button>
         </div>
       </form>
-    </dialog>
+    </Sheet>
   </>;
 }

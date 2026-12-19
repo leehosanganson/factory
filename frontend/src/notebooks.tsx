@@ -1,4 +1,5 @@
 import { Icon, IconButton, IconLink } from './icons';
+import { confirmLayer, MenuButton, useLayer } from './layer';
 import { Component, useCallback, useDeferredValue, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { AgentChip } from './thread-card';
@@ -43,8 +44,8 @@ export const notebookTemplates = [
 const base = '/ui/api/v1/folder/notebooks';
 const loadFailure = "Factory couldn't load your notebooks. Refresh the page to try again.";
 const listFailure = "Factory couldn't load your notebooks.";
-const leaveWarning = 'You have unsaved text on this page. Leave without saving? It stays in this tab until you save or discard it.';
-const discardWarning = 'Discard your unsaved text?';
+const leaveWarning = 'Your unsaved text stays in this tab until you save or discard it.';
+const discardWarning = 'The text you typed here is removed.';
 const staleMessage = 'This page changed while you were editing. Your text is kept below. Reload to see the newest version, then Save to replace it with your text.';
 const staleRestoreMessage = 'This page changed since you opened its History. Reload the History to see the newest versions, then restore again.';
 const restoredNotice = 'Restored. The page shows the earlier version now, and the newer text is still in its History.';
@@ -399,10 +400,15 @@ function clearDraft(key: string) {
 // button or Sign out cannot silently drop typed text.
 let unsavedCheck: (() => boolean) | null = null;
 
-// allowLeave returns true when a navigation may go ahead. With unsaved text it asks first.
-export function allowLeave(): boolean {
-  if (!unsavedCheck || !unsavedCheck()) return true;
-  return window.confirm(leaveWarning);
+// hasUnsavedText is true while the open page has typed text that is not saved.
+export function hasUnsavedText(): boolean {
+  return !!unsavedCheck?.();
+}
+
+// confirmLeave resolves true when a navigation may go ahead. With unsaved text it asks first.
+export function confirmLeave(): Promise<boolean> {
+  if (!hasUnsavedText()) return Promise.resolve(true);
+  return confirmLayer({ title: 'Leave this page?', body: leaveWarning, action: 'Leave' });
 }
 
 // HandSetup says whether a hand-off can be sent now. blocked is true while AI model setup is not finished; refresh re-reads it.
@@ -1108,6 +1114,9 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
   highlight: Highlight | null;
 }) {
   const [busy, setBusy] = useState(false);
+  const handOff = useRef<HTMLElement>(null);
+  // The form is a non-modal layer: Escape inside it cancels, unless a send is in progress.
+  useLayer(handOff, true, { close: () => { if (!busy) onCancel(); }, initialFocus: 'none' });
   const [error, setError] = useState('');
   const [sources, setSources] = useState<string[]>([]);
   const [web, setWeb] = useState(false);
@@ -1176,7 +1185,7 @@ function HandToAgent({ csrf, name, text, onText, onCancel, onClear, onSent, high
     else if (shownText !== highlight.text) note = 'Shortened here. The full highlight is sent.';
   }
   return (
-    <section className="hand-off" aria-labelledby="hand-off-title" onKeyDown={event => { if (!busy && event.key === 'Escape') onCancel(); }}>
+    <section className="hand-off" aria-labelledby="hand-off-title" ref={handOff}>
       <form className="notebook-form" onSubmit={submit} aria-labelledby="hand-off-title">
         <h2 id="hand-off-title" className="sr-only">{highlight ? 'Hand this to an agent' : 'Assign to an agent'}</h2>
         {highlight && (
@@ -1312,23 +1321,7 @@ function HandStatus({ job, setJob, quote, csrf, name, threadID }: { job: JobStat
 }
 
 function PageMenu({ children, label = 'Page options' }: { children: ReactNode; label?: string }) {
-  const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
-  function close() {
-    setOpen(false);
-    trigger.current?.focus();
-  }
-  return <div className="page-download" onBlur={event => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-  }} onKeyDown={event => {
-    if (open && event.key === 'Escape') {
-      event.preventDefault();
-      close();
-    }
-  }}>
-    <IconButton icon="more" label={label} title={label} ref={trigger} aria-expanded={open} onClick={() => setOpen(!open)} />
-    {open && <div className="download-options" onClick={close}>{children}</div>}
-  </div>;
+  return <MenuButton label={label} className="page-download" menuClassName="download-options">{children}</MenuButton>;
 }
 
 // NotebookPage shows one page rendered from Markdown, and edits it in a textarea.
@@ -1509,8 +1502,8 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
   // A pending hold timer is dropped when the page leaves the screen, so it never sets state after unmount.
   useEffect(() => () => window.clearTimeout(holdTimer.current), []);
 
-  function cancelHanding() {
-    if (handText.trim() !== '' && !window.confirm(discardWarning)) return;
+  async function cancelHanding() {
+    if (handText.trim() !== '' && !(await confirmLayer({ title: 'Discard your text?', body: discardWarning, action: 'Discard', danger: true }))) return;
     returnFocus.current = true;
     setHanding(false);
     setMention(undefined);
@@ -1663,8 +1656,8 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
     setOffer(null);
   }
 
-  function cancelEditing() {
-    if (dirty && !window.confirm(discardWarning)) return;
+  async function cancelEditing() {
+    if (dirty && !(await confirmLayer({ title: 'Discard your edits?', body: discardWarning, action: 'Discard', danger: true }))) return;
     clearDraft(key);
     setDraft(loaded!.content);
     setStale(false);
@@ -1725,12 +1718,12 @@ function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string;
           <button type="button" aria-pressed={preview} onClick={() => { setPreview(!preview); setSelection(null); }}><Icon name="expand" />{preview ? 'Write' : 'Preview'}</button>
           <button type="button" aria-pressed={formatting} onClick={() => setFormatting(!formatting)}><Icon name="code" />Formatting</button>
           {(prefix || raw) && <button type="button" onClick={() => { setRaw(!raw); setSelection(null); }}><Icon name="edit" />{raw ? 'Hide repeated title' : 'Edit Markdown title'}</button>}
-          {dirty && <button type="button" disabled={saving || handing} onClick={cancelEditing}><Icon name="trash" />Discard edits</button>}
+          {dirty && <button type="button" disabled={saving || handing} onClick={() => void cancelEditing()}><Icon name="trash" />Discard edits</button>}
         </PageMenu>
         <IconButton icon="assign" label="Assign" title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>
           <AgentChip name={agent} avatarOnly />
         </IconButton>
-        {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={cancelHanding}
+        {handing && <HandToAgent csrf={csrf} name={name} text={handText} onText={setHandText} onCancel={() => void cancelHanding()}
           onClear={clearHighlight} highlight={handHighlight} setup={setup} initialAgent={mention?.agent || ''}
           unsaved={(mention?.remaining ?? draft) !== loaded.content}
           onSent={(threadID, job, agentLabel, quote) => {

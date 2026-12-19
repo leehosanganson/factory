@@ -9,6 +9,7 @@ import type { Person } from './thread-owner';
 import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton } from './icons';
+import { MenuButton } from './layer';
 import { phoneLayout } from './app-shell';
 import { statuses } from './status';
 
@@ -73,9 +74,8 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
   // sortOrder 'newest' keeps the server's order, newest first; 'due' puts the soonest due date first.
   const [sortOrder, setSortOrder] = useState<'newest' | 'due'>('newest');
   const [dueFilter, setDueFilter] = useState<DueFilter>('any');
-  const [more, setMore] = useState<string | null>(null);
   const editReturn = useRef<string | null>(null);
-  const moreButtons = useRef(new Map<string, HTMLButtonElement>());
+  const moreButtons = useRef(new Map<string, HTMLElement>());
   const editField = useRef<HTMLTextAreaElement | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [editTask, setEditTask] = useState('');
@@ -113,7 +113,7 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
   useLayoutEffect(() => {
     if (editing) editField.current?.focus();
     else if (editReturn.current) {
-      moreButtons.current.get(editReturn.current)?.focus({ preventScroll: true });
+      moreButtons.current.get(editReturn.current)?.querySelector('button')?.focus({ preventScroll: true });
       editReturn.current = null;
     }
   }, [editing]);
@@ -211,23 +211,12 @@ export function ThreadBoard({ threads, emptyState, onRefresh, selectedID, onSele
         {editing !== draft.key && <div className="ticket-actions">
           <button type="button" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
           {reason && <p className="muted disabled-reason" id={`queue-blocked-${draft.key}`}>{reason}</p>}
-          <div className="draft-more" onBlur={event => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setMore(null);
-          }} onKeyDown={event => {
-            if (event.key === 'Escape' && more === draft.key) {
-              event.preventDefault();
-              setMore(null);
-              moreButtons.current.get(draft.key)?.focus();
-            }
-          }}>
-            <IconButton icon="more" label="More" aria-expanded={more === draft.key}
-              ref={(button) => { if (button) moreButtons.current.set(draft.key, button); else moreButtons.current.delete(draft.key); }}
-              onClick={() => setMore(more === draft.key ? null : draft.key)} />
-            {more === draft.key && <div className="draft-options">
-              <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { setMore(null); editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }} />
+          <span className="draft-more-slot" ref={(element) => { if (element) moreButtons.current.set(draft.key, element); else moreButtons.current.delete(draft.key); }}>
+            <MenuButton label="More" className="draft-more" menuClassName="draft-options">
+              <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }} />
               <IconButton icon="trash" label="Discard" disabled={pending === draft.key} onClick={() => setDrafts((rows) => rows.filter((row) => row.key !== draft.key))} />
-            </div>}
-          </div>
+            </MenuButton>
+          </span>
         </div>}
         </article>;
       })}

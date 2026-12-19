@@ -5,6 +5,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
+import { ConfirmHost, confirmLayer } from './layer';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { threadLabel, type CardAction, type Thread } from './thread-card';
 import { jobStatus, requestStatus, StatusChip } from './status';
@@ -33,7 +34,7 @@ import { ProjectChecksSettings, chosenNoChecksLimitation, noWebPagesLimitation }
 import { RequestTemplatesPanel, StartFromTemplate } from './request-templates';
 import { GoalPage, GoalsPage, goalIDFromHash, type GoalRef } from './goals';
 import { WeeklyDigest } from './weekly-digest';
-import { NotebookScreen, NotebooksPage, allowLeave, readNotebooksOnce, notebookChecksSkippedLimitation, notebookReviewWords, refreshNotebookRepositories } from './notebooks';
+import { NotebookScreen, NotebooksPage, confirmLeave, hasUnsavedText, readNotebooksOnce, notebookChecksSkippedLimitation, notebookReviewWords, refreshNotebookRepositories } from './notebooks';
 import { RepositoryField } from './repository-field';
 import { AgentField } from './agent-field';
 import { NotificationChoices, useDoneAlerts } from './alerts';
@@ -223,6 +224,8 @@ function App() {
   const [newRequest, setNewRequest] = useState(false);
   const lastHash = useRef(window.location.hash);
   const revertingHash = useRef(false);
+  // leaving is set while a navigation the person agreed to in the leave confirm goes ahead.
+  const leaving = useRef(false);
   useEffect(() => {
     // A navigation that would leave unsaved notebook text is undone unless the person agrees to leave.
     const changed = () => {
@@ -230,10 +233,19 @@ function App() {
         revertingHash.current = false;
         return;
       }
-      if (!lastHash.current.startsWith('#request/') && !allowLeave()) {
-        setNewRequest(false);
+      if (leaving.current) leaving.current = false;
+      else if (!lastHash.current.startsWith('#request/') && hasUnsavedText()) {
+        const target = window.location.hash;
         revertingHash.current = true;
         window.location.hash = lastHash.current;
+        void confirmLeave().then((ok) => {
+          if (!ok) {
+            setNewRequest(false);
+            return;
+          }
+          leaving.current = true;
+          window.location.hash = target;
+        });
         return;
       }
       lastHash.current = window.location.hash;
@@ -805,7 +817,6 @@ function App() {
       setThreadJobs([]);
       if (route === 'workbench' && boardScroll.current !== null) window.scrollTo(0, boardScroll.current);
       boardScroll.current = null;
-      if (route === 'workbench') document.querySelector<HTMLButtonElement>(`[data-thread-id="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
     }
     // openThread is a new function each render; only a route or session change should open or close a request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1028,7 +1039,7 @@ function App() {
           passwordLogin={session.password_login}
           signInOff={session.sign_in_off}
           onNewRequest={openNewRequest}
-          onSignOut={() => { if (allowLeave()) void logout(); }}
+          onSignOut={() => { void confirmLeave().then((ok) => { if (ok) void logout(); }); }}
         />
         <main>
           {setupNotice && (
@@ -1038,6 +1049,7 @@ function App() {
           )}
           {content}
         </main>
+        <ConfirmHost />
       </div>
     </ProjectSourceContext.Provider>
     </FolderProjectsContext.Provider>
@@ -1663,7 +1675,8 @@ function ScheduleCard({ schedule, repositories, revision, csrf, onInspect, onRef
         {schedule.status !== 'removed' && (
           <IconButton icon="trash" label={`Remove schedule ${describeCron(schedule.cron)}`} disabled={busy}
             onClick={() => {
-              if (window.confirm('Remove this schedule? Requests it already started are not changed.')) void mutate('remove');
+              void confirmLayer({ title: 'Remove schedule?', body: 'Requests it already started are not changed.', action: 'Remove', danger: true })
+                .then((ok) => { if (ok) void mutate('remove'); });
             }}
           />
         )}
