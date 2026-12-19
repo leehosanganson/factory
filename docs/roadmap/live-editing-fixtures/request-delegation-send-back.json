@@ -1,0 +1,14 @@
+{
+  "page": "planning.md",
+  "target": {
+    "kind": "selection",
+    "from": 120,
+    "to": 145,
+    "rev": 40,
+    "quote": "Weekly sync is on Monday."
+  },
+  "agent": "agent-research",
+  "instruction": "Keep Monday for the first week of the month.",
+  "result": "suggestions",
+  "parent_id": "d-3"
+}

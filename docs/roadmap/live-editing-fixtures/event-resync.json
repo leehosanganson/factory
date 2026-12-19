@@ -1,0 +1,7 @@
+{
+  "event": "resync",
+  "data": {
+    "reason": "log_trimmed",
+    "epoch": "e1f9c2"
+  }
+}

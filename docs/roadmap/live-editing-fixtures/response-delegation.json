@@ -1,0 +1,27 @@
+{
+  "id": "d-3",
+  "notebook": "team-notes",
+  "page": "planning.md",
+  "target": {
+    "kind": "selection",
+    "from": 120,
+    "to": 145,
+    "rev": 40,
+    "quote": "Weekly sync is on Monday."
+  },
+  "agent": {
+    "id": "agent-research",
+    "name": "Research agent",
+    "kind": "agent"
+  },
+  "instruction": "Move the weekly sync to Tuesday and say why.",
+  "result": "suggestions",
+  "status": "queued",
+  "requested_by": {
+    "id": "u-ana",
+    "name": "Ana",
+    "kind": "person"
+  },
+  "created_at": "2026-12-19T10:12:00Z",
+  "updated_at": "2026-12-19T10:12:00Z"
+}

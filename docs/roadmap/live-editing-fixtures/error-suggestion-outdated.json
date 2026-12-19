@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "suggestion_outdated",
+    "message": "The text under this change was edited; drop it instead."
+  }
+}

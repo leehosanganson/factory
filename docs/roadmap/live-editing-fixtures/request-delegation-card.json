@@ -1,0 +1,9 @@
+{
+  "target": {
+    "kind": "card",
+    "card_id": "card-58"
+  },
+  "agent": "agent-code",
+  "instruction": "Fix the broken export link.",
+  "result": "pr"
+}

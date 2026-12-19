@@ -1,0 +1,24 @@
+{
+  "event": "suggestion.update",
+  "id": "e1f9c2:100",
+  "data": {
+    "seq": 100,
+    "rev": 43,
+    "suggestion": {
+      "id": "s-8",
+      "author": {
+        "id": "agent-research",
+        "name": "Research agent",
+        "kind": "agent"
+      },
+      "delegation_id": "d-3",
+      "from": 200,
+      "to": 210,
+      "insert": "Q3",
+      "deleted": "Q2 plan",
+      "status": "outdated",
+      "created_rev": 40,
+      "created_at": "2026-12-19T10:14:00Z"
+    }
+  }
+}

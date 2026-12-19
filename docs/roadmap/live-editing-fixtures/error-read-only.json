@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "read_only",
+    "message": "You can read this page but not edit it."
+  }
+}

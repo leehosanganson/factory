@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "delegation_finished",
+    "message": "This work already finished."
+  }
+}

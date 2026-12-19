@@ -1,0 +1,13 @@
+{
+  "page": "planning.md",
+  "target": {
+    "kind": "section",
+    "heading_path": [
+      "Planning",
+      "Next steps"
+    ]
+  },
+  "agent": "agent-research",
+  "instruction": "Tighten this section.",
+  "result": "suggestions"
+}

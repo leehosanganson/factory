@@ -1,0 +1,6 @@
+{
+  "error": {
+    "code": "notebook_timeout",
+    "message": "The notebook helper did not answer in time."
+  }
+}
