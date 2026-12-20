@@ -71,14 +71,14 @@ async function openTasks(page: Page, url: string, token: string) {
   await expect(page.getByRole('heading', { name: 'Send a request', exact: true })).toBeVisible();
 }
 
-test('setup blocks Assign but allows saving a draft', async ({ page }) => {
+test('setup blocks Start but allows saving a draft', async ({ page }) => {
   const { url, token } = await fixture();
   await mockAISetup(page);
   await signIn(page, url, token);
   await page.getByRole('button', { name: 'New request' }).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
   await dialog.getByLabel('Task').fill(requestTask);
-  const assign = dialog.getByRole('button', { name: 'Assign', exact: true });
+  const assign = dialog.getByRole('button', { name: 'Start', exact: true });
   await expect(assign).toBeDisabled();
   await expect(assign).toHaveAccessibleDescription(reason);
   await dialog.getByRole('button', { name: 'Save as draft' }).click();

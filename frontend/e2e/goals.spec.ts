@@ -9,7 +9,7 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 const created = '2026-12-10T09:00:00Z';
 const agents = [{ name: 'codex', label: 'Codex', ready: true }];
 
-type Progress = { total: number; done: number; in_progress: number; needs_attention: number };
+type Progress = { total: number; todo?: number; done: number; in_progress: number; needs_attention: number };
 type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
 type Row = { id: string; title: string; status: string; mine: boolean; created_at: string; updated_at: string };
 type Detail = { goal: Goal; progress: Progress; requests: Row[]; pull_requests: { thread_id: string; title: string; url: string; number: number }[] };
@@ -114,6 +114,25 @@ test('the creator reads progress and pull requests and can edit the goal', async
   await expect(page.getByRole('link', { name: 'Check the prices', exact: true })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
   await expect(page.getByRole('button', { name: 'Edit goal' })).toBeVisible();
   await shot(page, 'goal-creator-desktop');
+});
+
+test('a goal counts its todo tickets apart from the work in progress, and leaves out a zero count', async ({ page }) => {
+  const tickets: Detail = {
+    ...launch,
+    goal: { ...launch.goal, id: 'goal_tickets', name: 'Plan the offsite' },
+    progress: { total: 4, todo: 2, done: 1, in_progress: 1, needs_attention: 0 },
+    requests: [],
+    pull_requests: [],
+  };
+  await mockGoals(page, [tickets, { ...launch, progress: { ...launch.progress, todo: 0 } }]);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  const card = (name: string) => page.locator('.goal-card', { has: page.getByRole('link', { name, exact: true }) });
+  await expect(card('Plan the offsite').locator('.goal-progress .muted')).toHaveText('2 to do · 1 in progress');
+  await expect(card('Launch the spring menu').locator('.goal-progress .muted')).toHaveText('2 in progress');
+  await page.getByRole('link', { name: 'Plan the offsite', exact: true }).click();
+  await expect(page.getByText('2 to do · 1 in progress', { exact: true })).toBeVisible();
 });
 
 test('a GitLab server names the goal results as merge requests', async ({ page }) => {

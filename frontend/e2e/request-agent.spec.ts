@@ -49,22 +49,22 @@ async function openDashboard(page: Page, sessionAgents: typeof agents, submitted
   await expect(page.getByRole('heading', { name: 'Send a request' })).toBeVisible();
 }
 
-test('Assign sends the chosen available agent from the request dialog', async ({ page }) => {
+test('Start sends the chosen available agent from the request dialog', async ({ page }) => {
   await openDashboard(page, agents, { body: null });
   await visitPage(page, 'Requests');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog', { name: 'New request' });
-  const select = dialog.getByLabel('Assign to', { exact: true });
-  await expect(select.locator('option').first()).toHaveText('Any available agent');
-  await expect(select).toHaveValue('');
+  const picker = dialog.getByRole('button', { name: /^Assignee:/ });
+  await expect(picker).toHaveAccessibleName('Assignee: Any agent');
   await dialog.getByLabel('Task', { exact: true }).fill('Review the navigation.');
-  await select.selectOption('claude');
-  const assign = dialog.getByRole('button', { name: 'Assign', exact: true });
+  const pick = async (name: string) => { await picker.click(); await page.getByRole('menuitemradio', { name, exact: true }).click(); };
+  await pick('Claude Code (not ready)');
+  const assign = dialog.getByRole('button', { name: 'Start', exact: true });
   await expect(assign).toBeDisabled();
   await expect(assign).toHaveAccessibleDescription(/agent is not ready/);
-  await select.selectOption('codex');
-  await expect(dialog.locator('.agent-picker .agent-face')).toHaveText('C');
+  await pick('Codex');
+  await expect(picker.locator('.agent-face')).toHaveText('C');
   expect(await dialog.evaluate((element) => [element.clientWidth, element.scrollWidth])).toEqual([390, 390]);
   const sent = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/v1/threads'));
   await assign.click();
@@ -106,11 +106,12 @@ test('a single agent configuration shows no agent choice', async ({ page }) => {
   await shot(page, 'agent-single-desktop');
   await visitPage(page, 'Requests');
   await page.getByRole('button', { name: 'New request' }).and(page.locator('#new-request')).click();
-  const recipient = page.getByRole('dialog').locator('.agent-single');
-  await expect(recipient.getByText('Assign to:')).toBeVisible();
-  await expect(recipient.getByText('Codex')).toBeVisible();
-  await expect(recipient.locator('.agent-face')).toHaveText('C');
-  await expect(page.getByRole('dialog').getByLabel('Assign to')).toHaveCount(0);
+  // The only agent is picked at first, and Any agent is left out of the list.
+  const picker = page.getByRole('dialog').getByRole('button', { name: /^Assignee:/ });
+  await expect(picker).toHaveAccessibleName('Assignee: Codex');
+  await expect(picker.locator('.agent-face')).toHaveText('C');
+  await picker.click();
+  await expect(page.getByRole('menuitemradio', { name: 'Any agent' })).toHaveCount(0);
 });
 
 test('without agents the request dialog has no recipient or picker', async ({ page }) => {
@@ -120,7 +121,7 @@ test('without agents the request dialog has no recipient or picker', async ({ pa
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('Task', { exact: true })).toBeVisible();
   await expect(dialog.locator('.agent-single, .agent-picker')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Assign', exact: true })).toHaveAccessibleDescription(/AI model setup is not finished/);
+  await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toHaveAccessibleDescription(/AI model setup is not finished/);
 });
 
 // The request page is driven by mocked thread responses so each job-card state is deterministic.

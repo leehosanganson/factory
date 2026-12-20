@@ -5,7 +5,8 @@ import { visitPage } from './navigation.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // Every screen names a request's state from one table: the board card, the review sheet and the Goal page show the
-// same word and icon, and a card carries exactly one status chip. Threads and the Goal are mocked; the sign-in is
+// same word and icon. A card's lane says its state, so a card carries a chip only when its state differs from the lane's
+// (Queued in Working); a lane never repeats it on each card. Threads and the Goal are mocked; the sign-in is
 // the real runtime.
 const created = '2026-12-10T09:00:00Z';
 const goalID = 'goal_status_words';
@@ -55,19 +56,24 @@ const card = (page: Page, id: string) => page.locator('article.ticket', { has: p
 // glyph is the drawn path of a chip's icon, so two chips can be compared by shape as well as by word.
 const glyph = (chip: ReturnType<Page['locator']>) => chip.locator('svg path').getAttribute('d');
 
-test('every request state shows one status chip with the same word and icon on the card, the review sheet and Goals', async ({ page }) => {
+// laneWords is the heading of the lane or row group each state sits in; Queued waits in Working.
+const laneWords: Record<string, string> = { needs_you: 'Needs you', queued: 'Working', working: 'Working', review: 'Ready to review', done: 'Done', stopped: 'Stopped', failed: 'Run failed' };
+
+test('every request state is said once on the board, with the same word and icon on the review sheet and Goals', async ({ page }) => {
   await mockStates(page);
   await signIn(page);
 
   const glyphs = new Map<string, string | null>();
   for (const state of states) {
     const chips = card(page, state.id).locator('.status-chip');
-    await expect(chips).toHaveCount(1);
-    await expect(chips).toHaveText(state.word);
-    await expect(chips).toHaveAttribute('data-status', state.key);
-    const shape = await glyph(chips);
-    if (glyphs.has(state.key)) expect(shape, `${state.key} icon`).toBe(glyphs.get(state.key));
-    glyphs.set(state.key, shape);
+    const section = page.locator('section', { has: card(page, state.id) }).last();
+    await expect(section.locator('.lane-heading')).toContainText(laneWords[state.key]);
+    if (laneWords[state.key] === state.word) await expect(chips).toHaveCount(0);
+    else {
+      await expect(chips).toHaveCount(1);
+      await expect(chips).toHaveText(state.word);
+      await expect(chips).toHaveAttribute('data-status', state.key);
+    }
 
     await card(page, state.id).locator('[data-thread-id]').click();
     const review = page.getByRole('dialog', { name: 'Request review', exact: true });
@@ -75,7 +81,10 @@ test('every request state shows one status chip with the same word and icon on t
     const header = review.locator('.request-context .status-chip');
     await expect(header).toHaveText(state.word);
     await expect(header).toHaveAttribute('data-status', state.key);
-    expect(await glyph(header), `${state.id} review icon`).toBe(shape);
+    const shape = await glyph(header);
+    if (glyphs.has(state.key)) expect(shape, `${state.key} icon`).toBe(glyphs.get(state.key));
+    glyphs.set(state.key, shape);
+    if (laneWords[state.key] !== state.word) expect(await glyph(chips), `${state.id} card icon`).toBe(shape);
     await review.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(review).toHaveCount(0);
   }
@@ -112,7 +121,7 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['deskto
       await page.emulateMedia({ colorScheme: scheme });
       await mockStates(page);
       await signIn(page);
-      await expect(card(page, 'words-failed').locator('.status-chip')).toBeVisible();
+      await expect(card(page, 'words-queued').locator('.status-chip')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
       await page.screenshot({ path: test.info().outputPath(`board-${name}-${scheme}.png`), fullPage: true });
       await card(page, 'words-review').locator('[data-thread-id]').click();

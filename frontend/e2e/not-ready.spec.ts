@@ -40,7 +40,7 @@ test('a refused assignment opens the draft and reuses its key on Send', async ({
   await signInAsOperator(page, await runtime(testInfo));
   await page.getByRole('button', { name: 'New request' }).click();
   await page.getByRole('dialog').getByLabel('Task').fill('Check the opening hours.');
-  await page.getByRole('button', { name: 'Assign', exact: true }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
   const ticket = page.locator('.draft-ticket');
   await expect(ticket.locator('[data-message="error"]')).toContainText(writeMessage);
   expect(keys).toHaveLength(1);
