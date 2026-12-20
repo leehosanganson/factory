@@ -170,12 +170,12 @@ test('owner: a public github.com link says the change came back as a download, w
   await shot(page, 'owner-download');
 });
 
-test('teammate: a teammate request omits delivery details', { tag: '@core' }, async ({ page }) => {
+test('teammate: a teammate request says only that no pull request was opened', { tag: '@core' }, async ({ page }) => {
   const fixture = await runtime();
   await signInAs(page, fixture, fixture.submitterToken);
   await openThread(page, [finished('teammate', {})], false);
-  const job = page.locator('.thread-result');
-  await expect(job.locator('.delivery-note')).toHaveCount(0);
-  await expect(job.getByPlaceholder('Add a comment')).toBeVisible();
+  const job = page.locator('.thread-job').first();
+  await expect(job.locator('.delivery-note')).toHaveText('No pull request was opened for this project.');
+  await expect(page.getByPlaceholder('Add a comment')).toBeVisible();
   await expect(job.getByRole('link')).toHaveCount(0);
 });

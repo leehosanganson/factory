@@ -40,7 +40,7 @@ func TestDashboardOwnerGitHubReview(t *testing.T) {
 		t.Helper()
 		res := teammateGet(t, h, path, restserver.Principal{ID: person, Role: "submitter"})
 		body := res.Body.String()
-		if res.Code != 200 || strings.Contains(body, teammateLink) != (person == "alice") || strings.Contains(body, "secret") || strings.Contains(body, `"review":`) != want || want && !strings.Contains(body, `"review":{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z"}`) {
+		if res.Code != 200 || !strings.Contains(body, teammateLink) || strings.Contains(body, "secret") || strings.Contains(body, `"review":`) != want || want && !strings.Contains(body, `"review":{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z"}`) {
 			t.Fatalf("%s: %d %s", person, res.Code, body)
 		}
 	}

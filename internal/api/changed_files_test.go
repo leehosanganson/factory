@@ -82,7 +82,8 @@ func TestDashboardChangedFilesAreOwnerOnly(t *testing.T) {
 		if res.Code != tc.want {
 			t.Fatalf("%s status=%d body=%s", tc.name, res.Code, body)
 		}
-		if strings.Contains(body, "changed-by-agent.txt") != (tc.id == "alice") || strings.Contains(body, "alice reply") != (tc.id == "alice") {
+		// A same-project teammate sees What changed; the reply stays with the owner.
+		if !strings.Contains(body, "changed-by-agent.txt") || strings.Contains(body, "alice reply") != (tc.id == "alice") {
 			t.Errorf("%s changed-file or reply visibility is wrong: %s", tc.name, body)
 		}
 	}

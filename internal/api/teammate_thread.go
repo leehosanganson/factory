@@ -47,12 +47,18 @@ type teammateThreadPage struct {
 	NextCursor string              `json:"next_cursor,omitempty"`
 }
 
-// Teammates see the discussion separately, never the execution evidence.
+// teammateThreadJobResponse is the part of a Job a teammate may see: the pull
+// request and What changed, plus the check results that go with them. Replies,
+// questions, agent fields, controls, progress and worker details stay owner-only.
 type teammateThreadJobResponse struct {
-	ID        string          `json:"id"`
-	Status    restjobs.Status `json:"status"`
-	CreatedAt time.Time       `json:"created_at"`
-	UpdatedAt time.Time       `json:"updated_at"`
+	ID               string                         `json:"id"`
+	Status           restjobs.Status                `json:"status"`
+	CreatedAt        time.Time                      `json:"created_at"`
+	UpdatedAt        time.Time                      `json:"updated_at"`
+	Verification     *restjobs.VerificationEvidence `json:"verification,omitempty"`
+	PullRequest      *ownerPullRequest              `json:"pull_request,omitempty"`
+	Changes          []restjobs.ChangedFile         `json:"changes,omitempty"`
+	ChangesTruncated bool                           `json:"changes_truncated,omitempty"`
 	// Interrupted is true while a running Job that a restart cut off waits for an operator.
 	Interrupted bool `json:"interrupted,omitempty"`
 }
@@ -112,9 +118,21 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 	return teammateThreadDetailResponse{Thread: row, Jobs: jobs, ReadOnly: true}
 }
 
+// projectTeammateThreadJob mirrors the owner's rules for What changed and the
+// pull request: changes appear once the Job is terminal, and the pull request
+// appears only after the Job succeeded. The latest Job awaiting the owner's answer
+// reads as running, with no verification, changes or pull request, so the Job
+// status agrees with the Thread status and hints at nothing.
 func projectTeammateThreadJob(job restjobs.Snapshot, latest bool) teammateThreadJobResponse {
 	if latest && job.AwaitingAnswer() {
 		return teammateThreadJobResponse{ID: job.ID, Status: restjobs.StatusRunning, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
 	}
-	return teammateThreadJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
+	result := teammateThreadJobResponse{ID: job.ID, Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
+	if job.Status.Terminal() && job.Verification != nil {
+		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
+	}
+	if job.Status == restjobs.StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
+		result.PullRequest = &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
+	}
+	return result
 }

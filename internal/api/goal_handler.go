@@ -122,21 +122,23 @@ type goalPullRequest struct {
 	Number   int    `json:"number"`
 }
 
-// goalPullRequestFor returns the latest published pull request for the submitter.
+// goalPullRequestFor returns the pull request of a done request, using the same
+// rule as a teammate's Thread: the latest succeeded Job that published one.
 func goalPullRequestFor(snapshot restjobs.ThreadSnapshot, caller restserver.Principal) (goalPullRequest, bool) {
-	if snapshot.Thread.Status != restjobs.ThreadStatusDone || snapshot.Thread.Submitter != caller.ID {
+	if snapshot.Thread.Status != restjobs.ThreadStatusDone {
 		return goalPullRequest{}, false
 	}
 	var found *ownerPullRequest
-	for _, job := range snapshot.Jobs {
-		if job.Status == restjobs.StatusSucceeded && job.Provider != nil && job.Provider.URL != "" {
-			found = &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
+	for index, job := range snapshot.Jobs {
+		if projected := projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1); projected.PullRequest != nil {
+			found = projected.PullRequest
 		}
 	}
 	if found == nil {
 		return goalPullRequest{}, false
 	}
-	return goalPullRequest{ThreadID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, true), URL: found.URL, Number: found.Number}, true
+	mine := snapshot.Thread.Submitter == caller.ID
+	return goalPullRequest{ThreadID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, mine), URL: found.URL, Number: found.Number}, true
 }
 
 type goalListItem struct {

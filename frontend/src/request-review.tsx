@@ -661,6 +661,42 @@ export function focusCardAction(heading: HTMLElement, action: CardAction) {
   requestAnimationFrame(() => review.querySelector<HTMLElement>(target[action])?.focus());
 }
 
+// TeammateJobs shows a teammate's request: the pull request, What changed and the checks. It shows no reply, question, agent, progress or controls.
+function TeammateJobs({ jobs }: { jobs: Job[] }) {
+  return (
+    <>
+      <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>
+      {jobs.map((job, index) => (
+        <article className="thread-job teammate-job" data-status={job.status} key={job.id}>
+          <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
+          <StatusChip status={jobStatus(job)} className="status"/>
+          {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
+          <span className="job-meta">
+            Started {date(job.created_at)} · Updated {date(job.updated_at)}
+          </span>
+          {job.verification && (
+            <div className="safe-outcome">
+              <h3>How it was checked</h3>
+              <CheckHeadline job={job} />
+              {job.verification.checks?.map((check) => (
+                <Fragment key={check.name}>
+                  <p>{checkSentence(check, false)}</p>
+                  {check.detail && <p className="check-detail">{check.detail}</p>}
+                </Fragment>
+              ))}
+              <CheckCommands checks={job.verification.checks} />
+            </div>
+          )}
+          {job.folder_result && !isNotebookJob(job) && !isUnfinishedJob(job) && (
+            <FolderResultLine jobID={job.id} result={job.folder_result} operator={false} csrf="" refresh={() => undefined} />
+          )}
+          <ChangedFiles job={{ ...job, download: false }} teammate />
+        </article>
+      ))}
+    </>
+  );
+}
+
 export function RequestReview(props: ReviewProps) {
   const { thread, threadJobs, threadReadOnly, session, threadGoal, threadHeading, assign, applyDueDate } = props;
   const threadRepository = threadReadOnly
@@ -740,7 +776,7 @@ export function RequestReview(props: ReviewProps) {
           </span>
         )}
       </div>
-      {threadReadOnly ? <><p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>{metadata}{latest?.interrupted && <article className="thread-job"><StatusChip status={jobStatus(latest)} className="status"/><p className="interrupted-note">{interruptedWords}</p></article>}</>
+      {threadReadOnly ? <>{metadata}<TeammateJobs jobs={threadJobs} /></>
         : thread.status === 'todo' && !threadJobs.length ? <TodoTicket review={props} repository={threadRepository} details={metadata}/>
           : <OwnerReview {...props} threadRepository={threadRepository} answering={answering} details={metadata} />}
       <Discussion {...props} />

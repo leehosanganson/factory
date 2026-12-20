@@ -10,7 +10,7 @@ Use the box below the timeline. Press Ctrl+Enter or Command+Enter to send. The b
 - **Send back** starts a follow-up Job on the ticket's project when the submitter comments on an idle, open request with previous work. The comment becomes the task.
 - **Comment** records a note without starting work. This applies to teammates, completed tickets and tickets with no agent and no run. While work is queued or running, the submitter's note is marked `next_run`. It does not interrupt the Job or send instructions to the running agent. Use **Stop** to stop or redirect work.
 
-The submitter, assigned owner and teammates with project access can read and comment. Assignment alone does not let another person start a Job with a comment. Teammates see the questions, answers, follow-ups and replies but not the original specification, verification evidence, changed files or pull request details. Write comments and replies for this shared audience.
+The submitter, assigned owner and teammates with project access can read and comment. Assignment alone does not let another person start a Job with a comment. Teammates see the questions, answers, follow-ups and replies, plus the read-only pull request link, **What changed** and **How it was checked**. They do not see the original specification. Write comments and replies for this shared audience.
 
 ## API
 

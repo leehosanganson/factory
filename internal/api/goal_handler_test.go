@@ -161,7 +161,7 @@ func TestGoalRequestAttachIsOwnerOnlyAndSameProject(t *testing.T) {
 
 // A teammate sees the same progress as the owner. A pending owner question reads
 // as in progress, and no private title, creator or question leaks.
-func TestGoalProgressIsSharedButPullRequestsArePrivate(t *testing.T) {
+func TestGoalProgressAndPullRequestsAreTheSameForEveryViewer(t *testing.T) {
 	handler, manager := goalTestHandler(t)
 	goal := createGoalForTest(t, handler, namedPrincipalToken("alice"), goalTestBody)
 	asked := finishedTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
@@ -216,8 +216,8 @@ func TestGoalProgressIsSharedButPullRequestsArePrivate(t *testing.T) {
 	if !strings.Contains(teammate, `"status":"in_progress"`) {
 		t.Errorf("teammate view does not read the pending request as in progress: %s", teammate)
 	}
-	if strings.Contains(teammate, teammateLink) || !strings.Contains(bodies[namedPrincipalToken("alice")], teammateLink) {
-		t.Error("published PR should only be visible to submitter")
+	if !strings.Contains(teammate, `"pull_requests":[{"thread_id":"`+shipped+`","title":"","url":"`+teammateLink+`","number":21}]`) {
+		t.Errorf("teammate pull requests = %s, want the done request only", teammate)
 	}
 }
 

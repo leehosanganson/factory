@@ -91,7 +91,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await await shot(page, scope, testInfo.outputPath(`switch-mine-${name}.png`));
     });
 
-    test('a teammate can discuss a question without seeing the first request or controlling jobs', async ({ page }, testInfo) => {
+    test('a teammate sees the result and can discuss a question without seeing the first request or controlling jobs', async ({ page }, testInfo) => {
       await openEveryone(page, testInfo);
       // On a phone the empty review is left out, so the lanes come first.
       await expect(page.getByRole('dialog', { name: 'Request review', exact: true })).toHaveCount(0);
@@ -126,9 +126,9 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(review.locator('.outcome-sentence')).toHaveCount(0);
       await expect(review).not.toContainText(/Waiting for your review|Approved by|Changes requested by|Merged by|closed without merging/);
       const link = review.getByRole('link', { name: 'Open pull request #12', exact: true });
-      await expect(link).toHaveCount(0);
-      await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);
-      await expect(review.getByRole('group', { name: 'Change to hello.txt' })).toHaveCount(0);
+      await expect(link).toHaveAttribute('href', 'https://github.com/example/fixture/pull/12');
+      await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
+      await expect(review.getByRole('group', { name: 'Change to hello.txt' })).toBeVisible();
       for (const control of ['Stop', 'Ask Factory to check this work']) {
         await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
       }
@@ -179,7 +179,7 @@ const failedDetail = {
   }],
 };
 
-test('a teammate sees no unfinished files or controls after failure', async ({ page }, testInfo) => {
+test('a teammate failed request shows the unfinished caution behind a closed disclosure, with no controls', async ({ page }, testInfo) => {
   const fixture = await runtimeFixture(testInfo);
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [ownThread] } }));
   await page.route('**/ui/api/v1/threads?scope=project', (route) => route.fulfill({ json: { threads: [ownThread, otherThread, waitingThread, failedTeammate], has_more: false } }));
@@ -197,10 +197,11 @@ test('a teammate sees no unfinished files or controls after failure', async ({ p
   await expect(review.getByText('Read only. You can comment', { exact: false })).toBeVisible();
   await expect(review).not.toContainText(/Private reason|Private agent|Private task|Private question|Partway through/);
   await expect(review.locator('.decision-block, .submitted-specification, .comment-composer:has([placeholder="Answer the question"])')).toHaveCount(0);
-  await expect(review.locator('.unfinished-caution')).toHaveCount(0);
-  await expect(review.locator('.unfinished-changes')).toHaveCount(0);
-  await expect(review.locator('.changed-files')).toHaveCount(0);
-  await expect(review).not.toContainText('hello.txt');
+  await expect(review.locator('.unfinished-caution')).toHaveText("Don't use these changes yet. They are unfinished.");
+  await expect(review.locator('.unfinished-changes')).not.toHaveAttribute('open', '');
+  await expect(review.locator('.changed-files')).toBeHidden();
+  await review.getByText('Show the unfinished changes', { exact: true }).click();
+  await expect(review.locator('.changed-files')).toContainText('hello.txt');
   await expect(review.getByPlaceholder('Add a comment')).toBeVisible();
   for (const control of ['Send back', 'Close request', 'Stop', 'Ask Factory to check this work', 'Start again', 'Apply to project', 'Undo', 'Save for reuse']) {
     await expect(review.getByRole('button', { name: control, exact: true })).toHaveCount(0);
