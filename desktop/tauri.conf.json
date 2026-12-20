@@ -1,0 +1,20 @@
+{
+  "productName": "Factory Desktop",
+  "version": "0.1.0",
+  "identifier": "com.leehosanganson.factory.desktop",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "windows": [],
+    "security": {
+      "capabilities": ["connect"],
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["appimage", "deb", "app", "dmg"],
+    "icon": ["icons/icon.png"],
+    "category": "Productivity",
+    "shortDescription": "Connect to a Factory server"
+  }
+}

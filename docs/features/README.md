@@ -8,6 +8,7 @@ This index links to documentation for behavior in the current Factory CLI and RE
 - [Local Compose task board](compose-local-control-plane.md)
 - [Desktop launcher core](desktop-launcher.md) - `factory start`, `stop` and `status` for the Compose stack, without a terminal.
 - [Optional three-service Compose stack](three-service-compose.md)
+- [Factory Desktop](desktop-client.md) - connect to an existing Factory server from Linux or macOS
 - [Embedded REST operator dashboard](rest-web-ui.md)
 - [Goals](goals.md) - named groups of related requests in one project, with progress and pull requests.
 

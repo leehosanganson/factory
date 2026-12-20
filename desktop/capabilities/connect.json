@@ -1,0 +1,7 @@
+{
+  "identifier": "connect",
+  "description": "Only the bundled connection form can select a server.",
+  "local": true,
+  "windows": ["connect"],
+  "permissions": ["allow-normalize", "allow-last-server", "allow-connect"]
+}

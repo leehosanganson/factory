@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Factory Desktop</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="connect.js"></script>
+</head>
+<body>
+  <main>
+    <svg width="38" height="38" viewBox="0 0 16 16" aria-hidden="true">
+      <rect width="16" height="16" rx="3" fill="#242632"/>
+      <path fill="#a2baff" d="M6 3h6v3h-1V5H8v2h3v2H8v4H6V9H5V7h1z"/>
+    </svg>
+    <h1>Connect to Factory</h1>
+    <form>
+      <label for="address">Server address</label>
+      <input id="address" required placeholder="factory.example.com" autocapitalize="none" spellcheck="false" autocomplete="off">
+      <output for="address" hidden></output>
+      <p id="status" role="status"></p>
+      <div>
+        <button id="change" type="button" hidden>Change server</button>
+        <button id="submit" disabled>Continue</button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>

@@ -1,0 +1,34 @@
+# Factory Desktop
+
+Factory Desktop is a small Tauri 2 client for an existing Factory server. The server supplies the dashboard, runs the agents and keeps repositories and model credentials. You do not need Docker, a local server or an agent on your computer. The browser remains a full alternative. The [desktop launcher](desktop-launcher.md) is a different tool for operators who run a local server.
+
+## Connect
+
+Enter the host or HTTPS address your team gave you, such as `factory.example.com` or `https://factory.example.com:8443/ui/`. Check the full address, then select **Connect**. Sign in on the server's own page with your password and, if required, your second factor. For single sign-on, use your browser instead.
+
+The app saves only the last confirmed origin (scheme, host and port) in the file `server` under its app config directory, named `com.leehosanganson.factory.desktop`. It opens that server on restart. If the initial connection fails, select **Retry** or **Change server**. A server must have a certificate that your system trusts. There is no option to accept an invalid certificate.
+
+Closing a window hides it. Use the tray or menu bar icon to **Show Factory**, **Change server** or **Quit Factory**. Linux needs a desktop environment with AppIndicator support to show this menu. The dashboard uses a private webview: closing the window keeps the session alive, but changing servers or quitting discards the view. Expect to sign in again on restart.
+
+## Security boundaries
+
+- The bundled form has a restrictive content security policy and permission to normalize an address, read the last server and connect. The separate remote view uses Wry (Tauri's webview library) without a native command bridge, Tauri scripts or capabilities. It loads `/ui/` directly, not a bundled copy or a proxy.
+- Only the confirmed origin can open inside the dashboard. The same rule applies to redirects and new windows. Same-origin popups reuse the window. Other HTTP and HTTPS links go to the system browser. Unsupported schemes and links with embedded credentials are refused.
+- HTTP inside the app is for development only. Enter `http://localhost:PORT` or `http://127.0.0.1:PORT` explicitly. The form warns that the connection is not encrypted. Use HTTPS for real sign-in.
+
+## Build and check
+
+Install stable Rust with Clippy and rustfmt, the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/) and the Tauri 2 CLI. Linux needs WebKitGTK 4.1, GTK 3, Ayatana AppIndicator, librsvg, OpenSSL, libxdo, pkg-config and patchelf. On macOS install the Xcode command line tools. From the repository root:
+
+```sh
+cargo install tauri-cli --version '=2.12.6' --locked
+make desktop-check
+cargo run --locked --manifest-path desktop/Cargo.toml
+make desktop-build
+```
+
+Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses a disposable loopback server, follows a redirect and checks that the remote page has no native bridge.
+
+## Not included
+
+This version does not implement multiple saved servers, invitation links, desktop single sign-on, Windows builds, signed releases, updates or native notifications. The tray keeps the process alive so a later background connection can receive notifications even when the window is closed. That connection must not depend on the dashboard staying visible or grant it native permissions.
