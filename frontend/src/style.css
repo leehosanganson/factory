@@ -142,7 +142,7 @@ html:has(.phone-bar) { scroll-padding-top: calc(60px + env(safe-area-inset-top))
    is short. A long title wraps between words and shortens on a phone. The subtitle spans the row below. The back
    arrow's glyph lines up with the page's left edge, so its 44px target reaches into the left gutter on every page. */
 .page-head { container: page-head / inline-size; display: grid; grid-template-columns: auto minmax(auto, 1fr) minmax(0, max-content); align-items: center; gap: var(--space-2) 0; min-height: 44px; }
-.page-head > .icon-action { grid-area: 1 / 1; margin: 0 var(--space-1) 0 -12px; }
+.page-head > .icon-action { grid-area: 1 / 1; margin: 0 var(--space-1) 0 calc((16px - var(--icon-size)) / 2); }
 /* The cap leaves the tools room beside a title made of one very long word, which alone may break. */
 .page-title { grid-area: 1 / 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-width: auto; max-width: max(8rem, 100cqi - 9rem); }
 .page-head h1 { min-width: 0; max-width: 100%; margin: 0; font-size: .875rem; line-height: 1.25; overflow-wrap: break-word; }
@@ -203,8 +203,7 @@ body:has(#login-title) { min-height: 100vh; background: var(--paper); }
 .panel:has(#login-title) { margin-block: clamp(32px, 12vh, 144px); }
 .panel:has(#login-title) .error:empty { margin: 0; min-height: 0; }
 
-.workbench button { min-height: var(--button-height); font-size: .875rem; border-radius: var(--radius); }
-.workbench .icon-action { min-height: var(--icon-size); }
+.workbench button { font-size: .875rem; border-radius: var(--radius); }
 .workbench button:focus-visible, .workbench a:focus-visible,
 .workbench input:focus, .workbench textarea:focus { outline-color: var(--accent); }
 .workbench .secondary { background: var(--panel); color: var(--ink-soft); border: 1px solid var(--line); }
@@ -401,7 +400,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .assignee-trigger { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: 30px; margin: 0; padding: 0 8px 0 4px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--ink-soft); font-size: .875rem; font-weight: 500; box-shadow: none; }
 .assignee-trigger:hover { background: var(--hover); }
 .assignee-trigger[aria-expanded="true"] { border-color: var(--line); background: var(--hover); }
-.assignee-picker.is-compact .assignee-trigger { padding: 0 3px; min-height: 28px; }
+.assignee-picker.is-compact .assignee-trigger { padding: 0 3px; min-height: var(--button-height); }
 /* Outside a card the trigger is a chip with a chevron, so it reads as a picker; a quiet one (Reviewer) shows its chip on hover. */
 .assignee-picker:not(.is-compact, .is-quiet) .assignee-trigger { border-color: var(--line); background: var(--panel); color: var(--ink); }
 .assignee-picker:not(.is-compact) .assignee-trigger:is(:hover, [aria-expanded="true"]) { border-color: var(--line-strong); background: var(--hover); }
@@ -429,7 +428,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .assignee-sheet .assignee-menu .assignee-option { min-height: 44px; font-size: .875rem; }
 .request-composer .assignee-picker { justify-self: start; }
 .request-composer .assignee-trigger { min-height: var(--button-height); padding-inline: 8px 12px; border-color: var(--line); }
-.request-context .assignee-trigger { min-height: 32px; }
+.request-context .assignee-trigger { min-height: var(--icon-size); }
 .ticket-task { white-space: pre-wrap; }
 @media (width < 941px) {
   .assignee-trigger, .assignee-picker.is-compact .assignee-trigger { min-height: 44px; min-width: 44px; justify-content: center; }
@@ -945,7 +944,7 @@ select:focus { outline: 3px solid var(--accent); outline-offset: 2px; }
 .notify-choice .phone-alerts-form { max-width: none; margin-top: 8px; padding: 12px 14px; }
 .notify-choice a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
 .notify button { min-height: 44px; }
-.notify-status .icon-action { min-width: 44px; }
+.notebook-page, .notify, .github-settings { --icon-size: 44px; --button-height: 44px; }
 .notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .notify code { white-space: nowrap; padding: 1px 6px; border-radius: var(--radius); background: var(--sunk); }
 .phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
