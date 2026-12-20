@@ -4,6 +4,15 @@ build:
 	mkdir -p bin
 	go build -o bin/factory ./cmd/factory
 
+.PHONY: desktop-check desktop-build
+desktop-check:
+	cd desktop && cargo fmt --check
+	cd desktop && cargo clippy --locked --all-targets -- -D warnings
+	cd desktop && cargo test --locked
+
+desktop-build:
+	cd desktop && cargo tauri build --ci
+
 frontend-dev:
 	npm ci --prefix frontend
 	npm run dev --prefix frontend
@@ -397,6 +406,8 @@ help:
 		build 'Compile the Factory CLI' \
 		frontend-dev 'Watch UI source and reload at https://127.0.0.1:5173 (requires local TLS files)' \
 		frontend-build 'Compile React dashboard assets into the embedded Go asset directory' \
+		desktop-check 'Check desktop formatting, lint and tests' \
+		desktop-build 'Bundle Factory Desktop with the Tauri CLI' \
 		frontend-check 'Type-check dashboard e2e tests and live contract fixtures, build React assets and verify the checked-in assets are current' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		e2e-spec 'Run dashboard browser specs in the Playwright Docker image: SPEC=e2e/theme.spec.ts GREP=title PLAYWRIGHT_ARGS=--repeat-each=20' \
