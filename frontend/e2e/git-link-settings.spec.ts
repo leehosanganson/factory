@@ -122,7 +122,12 @@ async function captureLinkStates(page: Page, name: string, width: number, height
   await signInAsOperator(page, fixture);
   await keepOnlyPracticeProject(page);
   await shot(page, `${name}-requests-first-run`);
-  if (screenshotDir) await page.locator('select[name="repository"] + button').first().screenshot({ path: join(screenshotDir, `${name}-project-picker.png`) });
+  if (screenshotDir) {
+    await page.getByRole('button', { name: 'New request', exact: true }).click();
+    const composer = page.getByRole('dialog', { name: 'New request' });
+    await composer.getByRole('button', { name: 'Project', exact: true }).screenshot({ path: join(screenshotDir, `${name}-project-picker.png`) });
+    await page.keyboard.press('Escape');
+  }
   await openSettings(page);
   await expect(linkRegion(page)).toBeVisible();
   await shot(page, `${name}-settings-empty`);
