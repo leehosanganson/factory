@@ -1,3 +1,4 @@
+use crate::alerts::Read;
 use crate::policy::{route, Route};
 use std::{
     cell::{Cell, RefCell},
@@ -66,32 +67,77 @@ pub fn load(window: Window, server: Url, token: Option<String>, notifications: b
     tauri::async_runtime::spawn_blocking(move || monitor(window, generation, rx));
 }
 
+#[derive(Default)]
+struct Backoff(usize);
+
+impl Backoff {
+    fn next(&mut self, success: bool) -> Duration {
+        const DELAYS: [u64; 5] = [15, 30, 60, 120, 300];
+        if success {
+            self.0 = 0;
+            return Duration::from_secs(DELAYS[0]);
+        }
+        let delay = DELAYS[self.0];
+        self.0 = (self.0 + 1).min(DELAYS.len() - 1);
+        Duration::from_secs(delay)
+    }
+}
+
+#[test]
+fn inbox_backoff_caps_and_resets() {
+    let mut backoff = Backoff::default();
+    for seconds in [15, 30, 60, 120, 300, 300] {
+        assert_eq!(backoff.next(false).as_secs(), seconds);
+    }
+    assert_eq!(backoff.next(true).as_secs(), 15);
+    assert_eq!(backoff.next(false).as_secs(), 15);
+}
+
 fn monitor(window: Window, generation: u64, events: Receiver<Load>) {
     let mut started = Some(Instant::now());
+    let mut backoff = Backoff::default();
+    let mut delay = backoff.next(true);
+    let mut pending = None;
     loop {
         let event = match started {
             Some(time) => {
                 events.recv_timeout(Duration::from_secs(20).saturating_sub(time.elapsed()))
             }
-            None => events.recv_timeout(Duration::from_secs(3)),
+            None => events.recv_timeout(delay),
         };
         let success = match event {
             Err(RecvTimeoutError::Disconnected) => return,
             Ok(Load::Started) => {
+                pending = None;
+                delay = backoff.next(true);
                 started.get_or_insert_with(Instant::now);
                 continue;
             }
             Err(RecvTimeoutError::Timeout) if started.is_none() => {
                 let dashboard = window.clone();
+                let (reply, result) = mpsc::channel();
+                let collect = pending.is_some();
                 let _ = window.run_on_main_thread(move || {
                     if generation == GENERATION.get() && ready() {
                         VIEW.with_borrow(|view| {
                             if let Some(view) = view {
-                                crate::alerts::poll(&dashboard, view);
+                                crate::alerts::poll(&dashboard, view, collect, reply);
                             }
                         });
                     }
                 });
+                // Wait only for a synchronous JS evaluation, never the network.
+                let read = result
+                    .recv_timeout(Duration::from_secs(2))
+                    .unwrap_or(Read::Failed);
+                if matches!(read, Read::Pending)
+                    && pending.get_or_insert_with(Instant::now).elapsed() < Duration::from_secs(16)
+                {
+                    delay = Duration::from_millis(250);
+                } else {
+                    pending = None;
+                    delay = backoff.next(matches!(read, Read::Success));
+                }
                 continue;
             }
             Ok(Load::Finished) => true,
@@ -171,6 +217,11 @@ fn build(
             WebViewBuilder::new().with_incognito(true)
         }
     };
+    // WKWebView can suspend the whole hidden page, including fetch callbacks.
+    // The native timer alone cannot keep those running. The tray can enable
+    // alerts without rebuilding this view. Wry supports this on macOS 14+ only.
+    #[cfg(target_os = "macos")]
+    let builder = builder.with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled);
     let navigation = server.clone();
     let popup = server.clone();
     let committed = server.clone();
@@ -180,7 +231,6 @@ fn build(
     // Direct Wry: no Tauri scripts, protocol handlers or IPC bridge.
     let builder = builder
         .with_devtools(false)
-        .with_background_throttling(wry::BackgroundThrottlingPolicy::Disabled)
         .with_permission_handler(|_| PermissionResponse::Deny)
         .with_download_started_handler(|_, _| false)
         .with_navigation_handler(move |raw| {

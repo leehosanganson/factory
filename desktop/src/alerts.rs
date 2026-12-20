@@ -110,16 +110,25 @@ fn events(origin: &str, raw: &str) -> Option<Vec<Event>> {
     Some(entries)
 }
 
-pub fn poll(window: &Window, view: &wry::WebView) {
-    if !ENABLED.get() {
-        return;
-    }
-    let Some(origin) = ORIGIN.with_borrow(Clone::clone) else {
+pub enum Read {
+    Pending,
+    Success,
+    Failed,
+}
+
+pub fn poll(
+    window: &Window,
+    view: &wry::WebView,
+    collect: bool,
+    reply: std::sync::mpsc::Sender<Read>,
+) {
+    let Some(origin) = ORIGIN.with_borrow(Clone::clone).filter(|_| ENABLED.get()) else {
+        let _ = reply.send(Read::Success);
         return;
     };
     let epoch = EPOCH.get();
     let script = format!(
-        "{}({}, {epoch})",
+        "{}({}, {epoch}, {collect})",
         include_str!("inbox.js"),
         serde_json::to_string(&origin).unwrap()
     );
@@ -128,13 +137,25 @@ pub fn poll(window: &Window, view: &wry::WebView) {
         if epoch != EPOCH.get() || result.len() > 65536 {
             return;
         }
-        let board = focused(&dashboard);
         let Ok(raw) = serde_json::from_str::<String>(&result) else {
             return;
         };
+        if raw == "pending" {
+            let _ = reply.send(Read::Pending);
+            return;
+        }
+        if raw == "skip" {
+            let _ = reply.send(Read::Success);
+            return;
+        }
         let Some(entries) = events(&origin, &raw) else {
+            let _ = reply.send(Read::Failed);
             return;
         };
+        if reply.send(Read::Success).is_err() {
+            return;
+        }
+        let board = focused(&dashboard);
         let Some(latest) = entries.first() else {
             return;
         };
@@ -160,6 +181,10 @@ pub fn poll(window: &Window, view: &wry::WebView) {
     });
 }
 
+fn current_click(epoch: u64, current: u64, origin: Option<&str>, link: &str) -> bool {
+    epoch == current && origin.is_some_and(|s| valid_link(s, link))
+}
+
 pub fn listen(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
     let window = app.get_window("dashboard").unwrap();
     app.notification().on_action(move |action| {
@@ -175,11 +200,11 @@ pub fn listen(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
         let link = link.to_string();
         let dashboard = window.clone();
         let _ = window.run_on_main_thread(move || {
-            if epoch == EPOCH.get()
-                && ENABLED.get()
+            if ENABLED.get()
                 && remote::ready()
-                && ORIGIN
-                    .with_borrow(|origin| origin.as_ref().is_some_and(|s| valid_link(s, &link)))
+                && ORIGIN.with_borrow(|origin| {
+                    current_click(epoch, EPOCH.get(), origin.as_deref(), &link)
+                })
             {
                 badge(&dashboard, 0);
                 show(&dashboard);
@@ -225,6 +250,15 @@ mod tests {
         assert!(events(ORIGIN, &raw.replace("{", r#"{"cmd":1,"#)).is_none());
         assert!(events(ORIGIN, &raw.replace("do", "unknown")).is_none());
         assert!(events(ORIGIN, &format!("{}[]", " ".repeat(32768))).is_none());
+    }
+
+    #[test]
+    fn clicks_expire_on_epoch_or_origin_change() {
+        let link = "https://example.org/ui/#request/t";
+        assert!(current_click(1, 1, Some(ORIGIN), link));
+        assert!(!current_click(1, 2, Some(ORIGIN), link));
+        assert!(!current_click(1, 1, Some("https://other.org"), link));
+        assert!(!current_click(1, 1, None, link));
     }
 
     #[test]

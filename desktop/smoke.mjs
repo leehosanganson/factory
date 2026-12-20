@@ -116,19 +116,30 @@ async function notifications(server) {
   writeFileSync(conf, '[global]\nforce_xwayland = true\n');
   const daemon = spawn('dunst', ['-config', conf], { stdio: 'inherit' });
   const visible = ['search', '--onlyvisible', '--name', 'development, unencrypted'];
-  const app = start();
+  const app = start(['--autostart']);
   const exit = once(app, 'exit');
-  const signal = AbortSignal.timeout(30000);
+  const signal = AbortSignal.timeout(45000);
   try {
     const [cookie] = await Promise.race([once(server, 'poll', { signal }), exit]);
     assert.equal(cookie, 'session=a');
+    assert.throws(() => execFileSync('xdotool', visible));
+    assert.throws(() => execFileSync('xdotool', ['search', '--onlyvisible', '--name', '^Factory Desktop$']));
+    const second = start();
+    try {
+      assert.deepEqual(await once(second, 'exit', { signal }), [0, null]);
+    } finally {
+      second.kill();
+    }
+    execFileSync('xdotool', ['search', '--sync', ...visible.slice(1)], { timeout: 5000 });
     execFileSync('wmctrl', ['-c', 'development, unencrypted']);
+    const count = () => Number(execFileSync('dunstctl', ['count', 'displayed']));
+    await delay(1000);
+    assert.equal(count(), 0, 'Old inbox entries should not trigger alerts');
     await once(server, 'poll', { signal });
     assert.throws(() => execFileSync('xdotool', visible));
-    const count = () => Number(execFileSync('dunstctl', ['count', 'displayed']));
-    assert.equal(count(), 0, 'Old inbox entries should not trigger alerts');
     while (!count()) await delay(200, undefined, { signal });
     assert.equal(count(), 1);
+    assert.equal(server.polls, 2, 'Delivery must not wait for a third poll');
     if (process.env.NOTIFICATION_SHOT) execFileSync('import', ['-window', 'root', process.env.NOTIFICATION_SHOT]);
     const opened = once(server, 'opened', { signal });
     execFileSync('dunstctl', ['action']);

@@ -12,9 +12,11 @@ Closing a window hides it. Use the tray or menu bar icon to **Show Factory**, **
 
 ## Desktop notifications
 
-After connecting, check **Notifications** in the tray menu. This setting starts off for each server. While you are signed in, the active server can alert you when a request finishes or needs your answer. This works with the window open or closed to the tray. **Quit Factory** stops alerts. Check **Start at login** to open the app automatically when you sign in to your computer. This setting applies to the whole app and starts off.
+When you confirm a new server, **Notify me when a request needs me or is finished** is checked by default. Clear it before connecting if you do not want alerts. Saved servers keep their own settings. Change the active server's setting with **Notifications** in the tray menu. While you are signed in, the active server can alert you when a request finishes or needs your answer. This works with the window open or closed to the tray. **Quit Factory** stops alerts.
 
-Factory checks the newest 100 inbox entries every three seconds. The first check sets the starting point, so the app does not replay old alerts on launch or reconnection. Several updates in one check share a banner. Click it to show the dashboard and open the newest request. Banner visibility and click support depend on your desktop's notification settings and service. If notifications are blocked, Factory does not override that choice.
+Check **Start at login** to reconnect to your last server in the tray without opening a window when you sign in to your computer. This setting applies to the whole app and starts off. Launch Factory normally or choose **Show Factory** to see the window. On Linux, the login entry records the AppImage path. If you move or rename the file, turn **Start at login** off and back on from the new location.
+
+Factory checks the newest 100 inbox entries every 15 seconds. After network or server errors, including expired sign-ins, it waits 15, 30, 60, 120 and then 300 seconds between attempts. A successful read restores the 15-second interval. The first check sets the starting point, so the app does not replay old alerts on launch or reconnection. Several updates in one check share a banner. Click it to show the dashboard and open the newest request. Banner visibility and click support depend on your desktop's notification settings and service. If notifications are blocked, Factory does not override that choice.
 
 The tray label (where supported) and the macOS Dock show the number of unseen updates, up to **99+**. Focus the request board or open an alert to clear it. Switching servers or turning notifications off clears the count and disables earlier alerts' links.
 

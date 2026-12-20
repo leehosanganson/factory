@@ -95,7 +95,12 @@ async fn remove_server(app: AppHandle, address: String) -> Result<(), &'static s
 }
 
 #[tauri::command]
-fn connect(app: AppHandle, address: String, id: Option<u64>) -> Result<(), &'static str> {
+fn connect(
+    app: AppHandle,
+    address: String,
+    id: Option<u64>,
+    notifications: bool,
+) -> Result<(), &'static str> {
     let _guard = PROFILE_CHANGE
         .try_lock()
         .map_err(|_| "Profile removal in progress. Retry shortly.")?;
@@ -103,11 +108,13 @@ fn connect(app: AppHandle, address: String, id: Option<u64>) -> Result<(), &'sta
     if url.origin().ascii_serialization() != address {
         return Err("Confirm the full server address.");
     }
-    if !app
-        .get_window("connect")
-        .unwrap()
-        .is_visible()
-        .unwrap_or(false)
+    // Only a previously confirmed server may reconnect in the tray.
+    if (id.is_some() || !autostart())
+        && !app
+            .get_window("connect")
+            .unwrap()
+            .is_visible()
+            .unwrap_or(false)
     {
         return Err("Connection paused.");
     }
@@ -122,7 +129,7 @@ fn connect(app: AppHandle, address: String, id: Option<u64>) -> Result<(), &'sta
         None => return Err("Confirm the full server address."),
     };
     servers
-        .remember(&address)
+        .remember(&address, notifications)
         .map_err(|_| "Could not remember this server.")?;
     update_menu(&app, &servers.entries).map_err(|_| "Could not update the tray.")?;
     remote::load(
@@ -152,6 +159,12 @@ fn switch(app: &AppHandle, origin: Option<&str>) {
     ));
 }
 
+const AUTOSTART: &str = "--autostart";
+
+fn autostart() -> bool {
+    std::env::args().skip(1).eq([AUTOSTART])
+}
+
 fn main() {
     // Use the deep-link plugin's bundle registration, but consume OS deliveries
     // directly: its runtime caches the last URL and broadcasts it to webviews.
@@ -160,6 +173,9 @@ fn main() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.iter().skip(1).map(String::as_str).eq([AUTOSTART]) {
+                return;
+            }
             let handle = app.clone();
             let link = argument(&args);
             let _ = app.run_on_main_thread(move || {
@@ -175,7 +191,11 @@ fn main() {
             });
         }))
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_autostart::Builder::new().build())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(AUTOSTART)
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             links::normalize,
             links::cancel,
@@ -221,6 +241,7 @@ fn main() {
             app.manage(alerts::Toggle(notifications));
             WebviewWindowBuilder::new(app, "connect", WebviewUrl::App("index.html".into()))
                 .title("Factory Desktop")
+                .visible(!autostart())
                 .inner_size(480., 390.)
                 .min_inner_size(360., 360.)
                 .on_navigation(|url| url.scheme() == "tauri" && url.host_str() == Some("localhost"))

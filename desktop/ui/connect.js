@@ -30,6 +30,7 @@ function edit() {
   screen('form', 'Connect to Factory');
   address.hidden = false;
   confirmed.hidden = true;
+  $('#notify').hidden = true;
   $('#hint').textContent = '';
   $('#back').hidden = !entries.length;
   $('#submit').textContent = 'Continue';
@@ -68,6 +69,8 @@ function confirmServer(result) {
   address.hidden = true;
   confirmed.value = origin;
   confirmed.hidden = false;
+  $('#notify').hidden = entries.some(entry => entry.origin === origin);
+  $('#notify input').checked = true;
   $('#back').hidden = false;
   $('#submit').textContent = invite ? 'Open invitation' : 'Connect';
   $('#hint').textContent = origin.startsWith('http:')
@@ -81,8 +84,10 @@ async function receiveLink(startup = false) {
   clearTimeout(timer);
   const result = await invoke('normalize');
   if (request !== revision) return;
-  if (result) confirmServer(result);
-  else if (startup) switchServer(null, true);
+  if (result) {
+    entries = await invoke('saved_servers');
+    if (request === revision) confirmServer(result);
+  } else if (startup) switchServer(null, true);
 }
 
 function row({ name, origin }) {
@@ -140,7 +145,7 @@ async function connect(id) {
   $('#message').textContent = '';
   $('#retry').disabled = $('#switch').disabled = true;
   try {
-    await invoke('connect', { address: current, id });
+    await invoke('connect', { address: current, id, notifications: $('#notify input').checked });
   } catch (error) {
     if (id) invoke('cancel', { id });
     offline(String(error));

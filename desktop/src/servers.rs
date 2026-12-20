@@ -69,7 +69,7 @@ impl Servers {
                         .ok()
                         .filter(|s| policy::server(s).is_some())
                     {
-                        servers.remember(address)?;
+                        servers.remember(address, false)?;
                         fs::remove_file(legacy)?;
                     }
                 }
@@ -83,7 +83,7 @@ impl Servers {
         self.entries.iter().any(|s| s.origin == origin)
     }
 
-    pub fn remember(&mut self, address: &str) -> io::Result<()> {
+    pub fn remember(&mut self, address: &str, notifications: bool) -> io::Result<()> {
         let url = policy::server(address).ok_or(io::ErrorKind::InvalidInput)?;
         let origin = url.origin().ascii_serialization();
         let mut entry = match self.entries.iter().position(|s| s.origin == origin) {
@@ -92,7 +92,7 @@ impl Servers {
                 origin,
                 name: url.host_str().unwrap().into(),
                 last_used: 0,
-                notifications: false,
+                notifications,
             },
         };
         entry.last_used = timestamp();
@@ -149,7 +149,7 @@ mod tests {
         let dir = fixture();
         let mut servers = Servers::open(dir.clone()).unwrap();
         for address in ["host", "host:8443", "https://HOST:443/ui/"] {
-            servers.remember(address).unwrap();
+            servers.remember(address, false).unwrap();
         }
         let entries = Servers::open(dir.clone()).unwrap().entries;
         assert_eq!(entries.len(), 2);
@@ -161,7 +161,21 @@ mod tests {
     }
 
     #[test]
-    fn notifications_require_opt_in_for_each_origin() {
+    fn confirmation_sets_notifications_only_for_new_servers() {
+        let dir = fixture();
+        let mut servers = Servers::open(dir.clone()).unwrap();
+        servers.remember("one", true).unwrap();
+        servers.remember("two", false).unwrap();
+        servers.remember("one", false).unwrap();
+        servers.remember("two", true).unwrap();
+        let saved = Servers::open(dir.clone()).unwrap();
+        assert!(!saved.entries[0].notifications);
+        assert!(saved.entries[1].notifications);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_servers_stay_off_until_toggled() {
         let dir = fixture();
         let origin = "https://host";
         fs::write(
@@ -172,8 +186,8 @@ mod tests {
         let mut servers = Servers::open(dir.clone()).unwrap();
         assert!(!servers.entries[0].notifications);
         servers.set_notifications(origin, true).unwrap();
-        servers.remember("host:8443").unwrap();
-        servers.remember(origin).unwrap();
+        servers.remember("host:8443", false).unwrap();
+        servers.remember(origin, false).unwrap();
         let mut saved = Servers::open(dir.clone()).unwrap();
         assert!(saved.entries[0].notifications);
         assert!(!saved.entries[1].notifications);
@@ -207,7 +221,7 @@ mod tests {
             "https://other",
         ];
         for origin in origins {
-            servers.remember(origin).unwrap();
+            servers.remember(origin, false).unwrap();
             let path = profile(&dir, origin);
             assert_eq!(path.parent().unwrap(), dir.join("profiles"));
             fs::create_dir_all(&path).unwrap();
