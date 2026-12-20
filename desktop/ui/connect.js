@@ -147,7 +147,15 @@ async function connect(id) {
   try {
     await invoke('connect', { address: current, id, notifications: $('#notify input').checked });
   } catch (error) {
-    if (id) invoke('cancel', { id });
+    if (id) {
+      await invoke('cancel', { id });
+      // A newer link replaced this confirmation while it was opening: show it, not an error.
+      const next = await invoke('normalize');
+      if (next) {
+        if (confirmation?.id !== next.id) receiveLink();
+        return;
+      }
+    }
     offline(String(error));
   }
 }

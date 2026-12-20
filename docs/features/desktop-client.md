@@ -29,6 +29,8 @@ When Factory Desktop is registered as the `factory` link handler, it also accept
 - `factory://open?server=https%3A%2F%2Ffactory.example.com` asks you to confirm the server before opening its dashboard.
 - `factory://invite?server=https%3A%2F%2Ffactory.example.com#<token>` asks you to confirm the invitation, even for a saved server.
 
+A newer link replaces a confirmation you have not opened yet, even if it arrives while you select **Open invitation** or **Connect**. **Back** or entering another address discards the link, including when the address is invalid.
+
 Use an HTTPS origin without credentials, path or query. The origin may be percent-encoded. The invitation token is the 43-character fragment from the original link. The app saves only the server details, not the link. The fragment is not part of the HTTP request for the page. The page sends the token to the confirmed server to check and accept the invitation. Treat links as secrets: on Linux the desktop passes the link as a process argument. Paste the original web link instead if you do not want it in the command line.
 
 ## Saved servers
@@ -57,7 +59,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 make desktop-build
 ```
 
-Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code on Linux and compiles and tests it on macOS, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js, xdotool and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses two disposable loopback servers. It checks migration, redirects, the absence of a native bridge, cookie isolation across ports, persistence after restart, recovery after a later HTTP 503 response and invitation confirmation on first and subsequent launches. With Openbox, wmctrl and Dunst installed, set `TEST_NOTIFICATIONS=1` for the smoke test to close the window, check native delivery and activate the notification to reopen the request.
+Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code on Linux and compiles and tests it on macOS, builds Linux test artifacts, installs the deb and checks that it registers the `factory` link handler and its binary, runs a headless smoke test against the installed binary and checks that the AppImage opens its window. It does not sign or publish releases. To repeat the smoke test on Linux with Node.js, xdotool and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses two disposable loopback servers. It checks migration, redirects, the absence of a native bridge, cookie isolation across ports, persistence after restart, recovery after a later HTTP 503 response, invitation confirmation on first and subsequent launches, and a link that arrives while you open another confirmation. With Openbox, wmctrl and Dunst installed, set `TEST_NOTIFICATIONS=1` for the smoke test to close the window, check native delivery and activate the notification to reopen the request.
 
 ## Not included
 

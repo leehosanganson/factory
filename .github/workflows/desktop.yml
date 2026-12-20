@@ -31,12 +31,41 @@ jobs:
         run: make desktop-build
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
-      - name: Check the remote webview under Xvfb
+      - name: Install the deb and check its link handler
+        timeout-minutes: 5
+        run: |
+          deb=$(ls desktop/target/release/bundle/deb/*.deb)
+          sudo apt-get install -y "./$deb"
+          package=$(dpkg-deb -f "$deb" Package)
+          entry=$(dpkg -L "$package" | grep -x '/usr/share/applications/[^/]*\.desktop')
+          grep '^MimeType=.*x-scheme-handler/factory' "$entry"
+          binary=$(dpkg -L "$package" | grep -x '/usr/bin/[^/]*')
+          test -x "$binary"
+          echo "FACTORY_DESKTOP=$binary" >> "$GITHUB_ENV"
+      - name: Check the installed app and remote webview under Xvfb
+        timeout-minutes: 10
         working-directory: desktop
-        run: dbus-run-session -- xvfb-run -a node smoke.mjs target/release/factory-desktop
+        run: dbus-run-session -- xvfb-run -a node smoke.mjs "$FACTORY_DESKTOP"
         env:
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
           TEST_NOTIFICATIONS: '1'
+      - name: Check that the AppImage starts
+        timeout-minutes: 3
+        run: |
+          appimage=$(realpath desktop/target/release/bundle/appimage/*.AppImage)
+          home=$(mktemp -d)
+          # shellcheck disable=SC2016 # The launch script expands its own arguments.
+          XDG_CONFIG_HOME=$home XDG_DATA_HOME=$home XDG_CACHE_HOME=$home dbus-run-session -- xvfb-run -a sh -c '
+            "$1" & app=$!
+            timeout 60 xdotool search --sync --onlyvisible --name "^Factory Desktop$"
+            found=$?
+            kill -0 "$app" || found=1
+            kill "$app"
+            wait "$app"
+            exit "$found"' sh "$appimage"
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
       - name: Keep unsigned test bundles
         uses: actions/upload-artifact@v4
         with:
