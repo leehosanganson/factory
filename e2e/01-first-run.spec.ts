@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { operator, shot, signIn } from "./helpers";
+import { openAccount, operator, shot, signIn } from "./helpers";
 
 test("the first visitor on this computer creates the operator account without a token", async ({ page }) => {
   await page.goto("/ui");
@@ -14,6 +14,7 @@ test("the first visitor on this computer creates the operator account without a 
 
   // Setup signs the new operator straight in and says so.
   await expect(page.locator("[data-message]").filter({ hasText: `Account created. You are signed in as ${operator.username}.` })).toBeVisible();
+  await openAccount(page);
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   await shot(page, "02-account-created");
 });
@@ -27,6 +28,7 @@ test("the setup page is gone once the account exists", async ({ page }) => {
 
 test("the operator can sign in and out", async ({ page }) => {
   await signIn(page);
+  await openAccount(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });

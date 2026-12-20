@@ -10,20 +10,28 @@ export async function shot(page: Page, name: string) {
   if (folder) await page.screenshot({ path: `${folder}/${name}.png`, fullPage: true });
 }
 
+// Sign out and the theme live in the account menu at the bottom of the sidebar.
+export async function openAccount(page: Page) {
+  const trigger = page.getByRole("button", { name: "Your account", exact: true });
+  if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+}
+
 export async function signIn(page: Page) {
   await page.goto("/ui");
   await page.getByLabel("Username").fill(operator.username);
   await page.getByLabel(/^Password/).fill(operator.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  // On a phone, Sign out sits inside the Menu drawer, so the Menu button shows sign-in finished.
-  await expect(page.getByRole("button", { name: "Sign out" }).or(page.getByRole("button", { name: "Menu", exact: true }))).toBeVisible();
+  // On a phone, the account menu sits inside the Menu drawer, so the Menu button shows sign-in finished.
+  await expect(page.getByRole("button", { name: "Your account", exact: true }).or(page.getByRole("button", { name: "Menu", exact: true }))).toBeVisible();
 }
 
 // Drafts live only in the browser tab; queueing one starts a Thread.
 export async function addDraft(page: Page, task: string, project = "local") {
   await page.getByRole("button", { name: "New request" }).and(page.locator("#new-request")).click();
   const dialog = page.getByRole("dialog", { name: "New request" });
-  await dialog.getByLabel("Project", { exact: true }).selectOption(project);
+  await dialog.getByRole("button", { name: "Project", exact: true }).click();
+  const label = project === "local" ? "Practice project (empty)" : project;
+  await page.getByRole("option", { name: new RegExp(`^${label.replace(/[()]/g, "\\$&")}( \\(projects folder\\))?$`) }).click();
   await dialog.getByLabel("Task").fill(task);
   await dialog.getByRole("button", { name: "Save as draft" }).click();
   if (await page.locator(".drafts-tray:not([open])").count()) await page.locator(".drafts-tray summary").click();

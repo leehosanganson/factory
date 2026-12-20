@@ -8,6 +8,7 @@ test.describe("@sign-in-off", () => {
     await page.goto("/ui");
     await expect(page.locator("#root").getByText("Sign-in is off on this computer", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Your account", exact: true }).click();
     await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Ready to review" })).toBeVisible();
     await shot(page, "13-sign-in-off");
