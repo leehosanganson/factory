@@ -51,6 +51,8 @@ const rowGroups: Group[] = [
   { id: 'done', ...statuses.done },
   { id: 'stopped', ...statuses.stopped },
 ];
+// laneStatus is the status each lane or row group names in its heading.
+const laneStatus: Record<BoardLane, StatusKey> = { todo: 'todo', attention: 'needs_you', finished: 'review', work: 'working', failed: 'failed', done: 'done', stopped: 'stopped' };
 const dueWords: Record<Exclude<DueFilter, 'any'>, string> = { overdue: 'Overdue', week: 'Due in the next 7 days', none: 'No due date' };
 
 // news names the statuses worth a word when a request reaches them without the person doing anything.
@@ -300,9 +302,10 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     const priority = id === 'attention' ? attentionRank(a) - attentionRank(b) : 0;
     return priority || (sortOrder === 'due' ? compareDue(a.due_date, b.due_date) : 0);
   });
-  const cards = (rows: Thread[]) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
+  // Each lane or row group names its status, so its cards leave out that chip.
+  const cards = (rows: Thread[], group: BoardLane) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
     registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && askCheck} asking={asking} error={askErrors[thread.id]}
-    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={assign}/>);
+    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={assign} laneStatus={laneStatus[group]}/>);
   const heading = ({ id, word, icon, tone }: Group, count: number) => <div className="lane-heading" data-tone={tone}>
     <Icon name={icon}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
   </div>;
@@ -326,7 +329,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
         <span aria-hidden="true">+</span> Drag a draft here, or press Send on its card, to send it
       </div>}
       <div className="ticket-stack">
-        {rows.length ? cards(rows) : <p className="lane-empty">No requests here.</p>}
+        {rows.length ? cards(rows, group.id) : <p className="lane-empty">No requests here.</p>}
       </div>
     </section>;
   };
@@ -341,7 +344,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
           <Icon name={group.icon}/><span id={`lane-${group.id}`}>{group.word}</span><span className="lane-count">{rows.length}</span><Icon name="next"/>
         </button>
       </h2>
-      {open && <div className="ticket-stack" id={`rows-${group.id}`}>{cards(rows)}</div>}
+      {open && <div className="ticket-stack" id={`rows-${group.id}`}>{cards(rows, group.id)}</div>}
     </section>;
   };
   const failedRows = laneRows('failed');
@@ -355,7 +358,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const board = <>
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
       {heading(failedGroup, failedRows.length)}
-      <div className="ticket-stack">{cards(failedRows)}</div>
+      <div className="ticket-stack">{cards(failedRows, 'failed')}</div>
     </section>}
     {clear && !hiddenNeedsYou && <p className="all-clear"><Icon name="checkCircle"/>All clear<span className="visually-hidden">: nothing needs you</span></p>}
     {clear && hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">

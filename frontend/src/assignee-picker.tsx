@@ -3,8 +3,8 @@ import { Icon } from './icons';
 import { Sheet, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './app-shell';
-import { runAction } from './actions';
-import { Face, type Thread } from './thread-card';
+import { PartlySaved, runAction } from './actions';
+import { Face, threadLabel, type Thread } from './thread-card';
 import { writeOwner, type Person } from './thread-owner';
 import type { AgentChoice } from './agent-field';
 
@@ -51,7 +51,7 @@ function AssigneeFace({ option }: { option: AssigneeOption }) {
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space picks, and Escape closes it and returns to the button.
-export function AssigneePicker({ id, value, options, onPick, disabled, compact = false, label = 'Assignee' }: {
+export function AssigneePicker({ id, value, options, onPick, disabled, compact = false, quiet = false, label = 'Assignee', note }: {
   id: string;
   value: string;
   options: AssigneeOption[];
@@ -59,7 +59,11 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
   disabled?: boolean;
   // compact shows the face only, as on a board card; the name stays in the button's accessible name.
   compact?: boolean;
+  // quiet draws the trigger without its chip border, for a second field such as Reviewer.
+  quiet?: boolean;
   label?: string;
+  // note adds to the button's name and tooltip, such as who reviews an agent's work.
+  note?: string;
 }) {
   const phone = useNarrowScreen(phoneLayout);
   const [open, setOpen] = useState(false);
@@ -114,11 +118,12 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
       </button>)}
     </div>)}
   </div>;
-  return <span ref={wrapper} className={`assignee-picker${compact ? ' is-compact' : ''}`}
+  const named = `${label}: ${selected.name}${note ? `, ${note}` : ''}`;
+  return <span ref={wrapper} className={`assignee-picker${compact ? ' is-compact' : ''}${quiet ? ' is-quiet' : ''}`}
     // A board card swipes and opens on its own pointer events; the picker keeps them to itself.
     onPointerDown={(event) => event.stopPropagation()}>
     <button ref={trigger} id={id} type="button" className="assignee-trigger" aria-haspopup={phone ? 'dialog' : 'menu'} aria-expanded={open}
-      aria-label={`${label}: ${selected.name}`} title={`${label}: ${selected.name}`} disabled={disabled}
+      aria-label={named} title={named} disabled={disabled}
       onClick={() => setOpen(!open)}
       onKeyDown={(event) => {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -126,7 +131,7 @@ export function AssigneePicker({ id, value, options, onPick, disabled, compact =
         setOpen(true);
       }}>
       <AssigneeFace option={selected}/>
-      {!compact && <span className="assignee-name">{selected.name}</span>}
+      {!compact && <><span className="assignee-name">{selected.name}</span><span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}
     {open && phone && <Sheet open onClose={close} className="assignee-sheet" labelledBy={`${id}-sheet-title`} initialFocus={checked}>
@@ -172,22 +177,26 @@ const stopJob = (jobID: string, csrf: string) => send(`/ui/api/v1/jobs/${encodeU
 
 // assignThread saves a pick from a request's Assignee picker and reports it once. An agent is set on the request (on
 // a todo request that starts its work, and the toast offers Stop). A person, or No one, becomes the owner, after any
-// agent is cleared. changed gets the saved fields so the card and the page show them at once.
+// agent is cleared. Such a pick is two writes: when the second fails the first is taken back, and the message says
+// nothing changed, or, when that fails too, exactly what was saved. Undo works the same way. changed gets the saved
+// fields so the card and the page show them at once.
 export function assignThread({ thread, value, options, csrf, changed }: {
-  thread: Pick<Thread, 'id' | 'assigned_agent' | 'owner' | 'status'>;
+  thread: Thread;
   value: string;
   options: AssigneeOption[];
   csrf: string;
   changed: (fields: Partial<Thread>) => void;
 }) {
   const choice = parseAssignee(value);
-  const name = options.find((option) => option.value === value)?.name ?? '';
+  const nameOf = (option: string) => (options.find((known) => known.value === option)?.name ?? '').replace(/ \(not ready\)$/, '');
+  const name = nameOf(value);
   const target = `thread:${thread.id}`;
   const previousAgent = thread.assigned_agent ?? '';
   const previousOwner = thread.owner ?? '';
+  const agentName = previousAgent ? nameOf(agentValue(previousAgent)) || previousAgent : '';
   if (choice.kind === 'agent') {
     return runAction({
-      label: (answer: AgentAnswer) => answer.job ? `${name} started.` : `Assigned to ${name}.`,
+      label: (answer: AgentAnswer) => answer.job ? `${name} started on “${threadLabel(thread)}”` : `Assigned to ${name}.`,
       run: async () => {
         const answer = await writeAgent(thread.id, choice.name, csrf) ?? {};
         changed({ ...answer.thread, assigned_agent: answer.thread?.assigned_agent ?? choice.name });
@@ -200,10 +209,15 @@ export function assignThread({ thread, value, options, csrf, changed }: {
         changed({ ...back.thread, assigned_agent: previousAgent });
       },
       undoButton: (answer) => answer.job ? { text: 'Stop', icon: 'stop' } : undefined,
+      // The started banner is about this request only; it ends when the person opens another one or the composer.
+      fleeting: (answer) => !!answer.job,
       target,
     });
   }
   const owner = choice.kind === 'person' ? choice.id : '';
+  const ownerChanges = owner !== previousOwner;
+  // The earlier agent comes back only on a request that already ran; on a todo request it would start work.
+  const agentReturns = !!previousAgent && thread.status !== 'todo';
   return runAction({
     label: owner ? `Assigned to ${name}.` : 'Assignee cleared.',
     run: async () => {
@@ -211,17 +225,64 @@ export function assignThread({ thread, value, options, csrf, changed }: {
         await writeAgent(thread.id, '', csrf);
         changed({ assigned_agent: '' });
       }
-      changed(await writeOwner(thread.id, owner, csrf));
+      if (!ownerChanges) return;
+      try {
+        changed(await writeOwner(thread.id, owner, csrf));
+      } catch (error) {
+        if (!previousAgent) throw error;
+        const lost = owner ? `${name} was not set as assignee` : 'the owner was not cleared';
+        try {
+          if (!agentReturns) throw error;
+          await writeAgent(thread.id, previousAgent, csrf);
+          changed({ assigned_agent: previousAgent });
+        } catch {
+          throw new PartlySaved(`${agentName} was removed, but ${lost}.`);
+        }
+        throw new Error(`${sentenceStart(lost)}. Nothing changed.`, { cause: error });
+      }
     },
-    // The earlier agent comes back only on a request that already ran; on a todo request it would start work.
     undo: async () => {
-      changed(await writeOwner(thread.id, previousOwner, csrf));
-      if (previousAgent && thread.status !== 'todo') {
+      if (ownerChanges) changed(await writeOwner(thread.id, previousOwner, csrf));
+      if (!agentReturns) return;
+      try {
         await writeAgent(thread.id, previousAgent, csrf);
         changed({ assigned_agent: previousAgent });
+      } catch (error) {
+        if (!ownerChanges) throw error;
+        const lost = `${agentName} was not set again`;
+        try {
+          changed(await writeOwner(thread.id, owner, csrf));
+        } catch {
+          const ownerName = nameOf(personValue(previousOwner)) || previousOwner;
+          throw new PartlySaved(previousOwner ? `${ownerName} is the owner again, but ${lost}.` : `The owner was cleared, but ${lost}.`);
+        }
+        throw new Error(`${lost}. Nothing changed.`, { cause: error });
       }
     },
     target,
+  });
+}
+
+const sentenceStart = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// assignReviewer saves a pick from the Reviewer picker: the person who approves an agent's work. It sets the owner and
+// leaves the agent as it is.
+export function assignReviewer({ thread, value, options, csrf, changed }: {
+  thread: Pick<Thread, 'id' | 'owner'>;
+  value: string;
+  options: AssigneeOption[];
+  csrf: string;
+  changed: (fields: Partial<Thread>) => void;
+}) {
+  const choice = parseAssignee(value);
+  const owner = choice.kind === 'person' ? choice.id : '';
+  const name = options.find((option) => option.value === value)?.name ?? owner;
+  const previousOwner = thread.owner ?? '';
+  return runAction({
+    label: owner ? `Reviewer: ${name}.` : 'Reviewer cleared.',
+    run: async () => changed(await writeOwner(thread.id, owner, csrf)),
+    undo: async () => changed(await writeOwner(thread.id, previousOwner, csrf)),
+    target: `thread:${thread.id}`,
   });
 }
 
@@ -245,11 +306,28 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false }: {
   assign: ThreadAssign;
   compact?: boolean;
 }) {
+  // On a card the agent's tile stands for the request, so its name also says who reviews the work.
+  const note = compact ? reviewerNote(thread) : undefined;
   const keep = [
     ...(thread.assigned_agent ? [{ value: agentValue(thread.assigned_agent), name: assignedAgentLabel(assign.agents, thread)!, agent: true }] : []),
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
   const options = assigneeOptions(assign.people, assign.agents, { notReadyOff: true, keep });
-  return <AssigneePicker id={id} compact={compact} value={threadAssignee(thread)} options={options}
+  return <AssigneePicker id={id} compact={compact} value={threadAssignee(thread)} options={options} note={note}
     onPick={(value) => void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) })}/>;
+}
+
+// reviewerNote names the person who approves an agent's work, when an agent is assigned and a person owns the request.
+export function reviewerNote(thread: Pick<Thread, 'assigned_agent' | 'owner' | 'owner_name' | 'owner_mine'>) {
+  if (!thread.assigned_agent || !thread.owner) return undefined;
+  return `reviewer ${thread.owner_name || thread.owner}${thread.owner_mine ? ' (you)' : ''}`;
+}
+
+// ThreadReviewerPicker is the request page's Reviewer picker, shown while an agent is assigned: the person who
+// approves the agent's work. It lists people only, and a pick keeps the agent.
+export function ThreadReviewerPicker({ id, thread, assign }: { id: string; thread: Thread; assign: ThreadAssign }) {
+  const keep = thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : [];
+  const options = assigneeOptions(assign.people, assign.agents, { withAgents: false, keep });
+  return <AssigneePicker id={id} label="Reviewer" quiet value={thread.owner ? personValue(thread.owner) : ''} options={options}
+    onPick={(value) => void assignReviewer({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) })}/>;
 }

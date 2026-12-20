@@ -37,9 +37,17 @@ export type Ticketing = {
   ownerPuts: { id: string; owner: string }[];
   cancels: string[];
   completes: string[];
-  // refuseAgent answers the next agent PUTs with this status and error code.
-  refuseAgent?: { status: number; code: string };
+  // refuse picks the answer to an agent or owner PUT: a status and error code to refuse it, 'abort' to fail it as a
+  // network error, or nothing to save it.
+  refuse?: (write: 'agent' | 'owner', value: string) => { status: number; code: string } | 'abort' | undefined;
 };
+
+async function refused(route: Route, answer: ReturnType<NonNullable<Ticketing['refuse']>>) {
+  if (!answer) return false;
+  if (answer === 'abort') await route.abort('failed');
+  else await route.fulfill({ status: answer.status, json: { error: { code: answer.code, message: 'Refused.' } } });
+  return true;
+}
 
 const owned = (id: string) => {
   const person = people.find((candidate) => candidate.id === id);
@@ -90,7 +98,7 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
     const id = idOf(route);
     const { agent } = route.request().postDataJSON() as { agent: string };
     state.agentPuts.push({ id, agent, key: route.request().headers()['idempotency-key'] });
-    if (state.refuseAgent) return route.fulfill({ status: state.refuseAgent.status, json: { error: { code: state.refuseAgent.code, message: 'Refused.' } } });
+    if (await refused(route, state.refuse?.('agent', agent))) return;
     const row = find(id)!;
     row.assigned_agent = agent || undefined;
     row.updated_at = new Date().toISOString();
@@ -103,10 +111,11 @@ export async function mockTickets(page: Page, rows: Row[]): Promise<Ticketing> {
     }
     return route.fulfill({ json: { thread: row, job, replayed: false } });
   });
-  await page.route('**/ui/api/v1/threads/*/owner', (route) => {
+  await page.route('**/ui/api/v1/threads/*/owner', async (route) => {
     const id = idOf(route);
     const { owner } = route.request().postDataJSON() as { owner: string };
     state.ownerPuts.push({ id, owner });
+    if (await refused(route, state.refuse?.('owner', owner))) return;
     Object.assign(find(id)!, owned(owner));
     return route.fulfill({ json: { id, ...owned(owner) } });
   });

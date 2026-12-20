@@ -33,6 +33,7 @@ const icons = {
   back: 'M21 12H3l7-7 M3 12l7 7',
   previous: 'M15 5l-7 7 7 7',
   next: 'M9 5l7 7-7 7',
+  chevronDown: 'M6 9l6 6 6-6',
   more: 'M5 12h.5 M12 12h.5 M19 12h.5',
   download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
   repeat: 'M3 11V8a2 2 0 0 1 2-2h15l-3-3 M20 6l-3 3 M21 13v3a2 2 0 0 1-2 2H4l3 3 M4 18l3-3',

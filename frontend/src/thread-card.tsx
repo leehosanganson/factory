@@ -3,9 +3,9 @@ import { useChangeRequest } from './change-request';
 import { FolderProjectsContext, repositoryLabel } from './repository-field';
 import { Icon, IconButton, IconLink } from './icons';
 import { DueLine } from './thread-due-date';
-import { requestStatus, StatusChip } from './status';
+import { requestStatus, StatusChip, type StatusKey } from './status';
 import { UndoChip } from './actions';
-import { ThreadAssigneePicker, assignedAgentLabel, type ThreadAssign } from './assignee-picker';
+import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
 // task is a ticket's own text; agent is the assigned agent's name, or '' when none is.
@@ -66,17 +66,20 @@ export function Face({ name, agent = false }: { name: string; agent?: boolean })
   return <span className={agent ? 'ticket-face agent-face' : 'ticket-face'} aria-hidden="true">{initials}</span>;
 }
 
-export function AgentChip({ name, avatarOnly = false }: { name: string; avatarOnly?: boolean }) {
-  return <span className="ticket-agent" role="img" aria-label={name}>
+// note adds to the chip's name and tooltip, such as who reviews the agent's work.
+export function AgentChip({ name, avatarOnly = false, note }: { name: string; avatarOnly?: boolean; note?: string }) {
+  const named = note ? `${name}, ${note}` : name;
+  return <span className="ticket-agent" role="img" aria-label={named} title={note ? named : undefined}>
     <Face name={name} agent/>
     {!avatarOnly && <span className="agent-name">{name}</span>}
   </span>;
 }
 
-export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel, showProject, submitter, assign }: {
+// laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
+export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel, showProject, submitter, assign, laneStatus }: {
   thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; error?: string; agentLabel?: string; showProject: boolean; submitter: boolean;
-  assign?: ThreadAssign;
+  assign?: ThreadAssign; laneStatus?: StatusKey;
 }) {
   const folders = useContext(FolderProjectsContext);
   const cr = useChangeRequest();
@@ -89,6 +92,7 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const running = thread.status === 'in_progress' && !thread.outcome;
   const live = running && !thread.queued && !thread.stopping;
   const check = checkMark(thread);
+  const status = requestStatus(thread);
   const open = !teammate && !thread.completed_at && !thread.stopping;
   const answer = thread.status === 'needs_answer';
   const todo = thread.status === 'todo';
@@ -155,11 +159,11 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     </div>}
     <div className="ticket-label">
       <span className="ticket-progress" data-live={live}>
-        <StatusChip status={requestStatus(thread)} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>
+        {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
         {runAgent && <AgentChip name={runAgent}/>}
         {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign}/>
-          : thread.assigned_agent ? <AgentChip name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly/>
+          : thread.assigned_agent ? <AgentChip name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={reviewerNote(thread)}/>
             : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>

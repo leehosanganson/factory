@@ -283,7 +283,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
     await expect(chip).toBeVisible();
     const after = (await target.boundingBox())!.height;
     expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
-    const row = (await target.locator('.ticket-state').boundingBox())!;
+    const row = (await target.locator('.ticket-progress').boundingBox())!;
     const chipBox = (await chip.boundingBox())!;
     expect(Math.abs((chipBox.y + chipBox.height / 2) - (row.y + row.height / 2))).toBeLessThanOrEqual(2);
   });

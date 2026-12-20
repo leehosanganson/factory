@@ -13,7 +13,8 @@ import { announce, useAnnounce } from './announcer';
 
 // GoalRef is the Goal a request belongs to, as a request detail shows it.
 export type GoalRef = { id: string; name: string };
-type Progress = { total: number; done: number; in_progress: number; needs_attention: number };
+// todo counts the tickets no one has started; they are not in progress. An older server leaves it out.
+type Progress = { total: number; todo?: number; done: number; in_progress: number; needs_attention: number };
 export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; created_by?: string; created_at: string; updated_at: string };
 export type GoalListItem = Goal & { progress: Progress };
 type GoalRequest = { id: string; title: string; status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string; mine: boolean; created_at: string; updated_at: string };
@@ -48,7 +49,7 @@ function GoalProgress({ progress }: { progress: Progress }) {
     <div className="goal-progress">
       <span>{summary}</span>
       <progress value={progress.done} max={progress.total} aria-label={summary}/>
-      <span className="muted">{`${progress.in_progress} in progress${attention}`}</span>
+      <span className="muted">{`${progress.todo ? `${progress.todo} to do · ` : ''}${progress.in_progress} in progress${attention}`}</span>
     </div>
   );
 }

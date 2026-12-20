@@ -100,13 +100,14 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await expect(waitingCard.locator('.ticket-open')).toHaveText(waitingThread.title);
       await expect(waitingCard.locator('.ticket-owner')).toHaveAccessibleName('Carol Chen');
       const progress = waitingCard.locator('.ticket-progress');
-      await expect(progress.locator('.ticket-state')).toHaveText('Working');
+      // The Working lane says the state, so the card does not repeat it.
+      await expect(progress.locator('.ticket-state')).toHaveCount(0);
       await expect(progress.getByRole('img', { name: 'Claude Code' })).toBeVisible();
       await expect(progress.locator('.agent-face')).toBeVisible();
       const label = waitingCard.locator('.ticket-label');
       expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.clientHeight < 40)).toBe(true);
       await expect(waitingCard.getByText('Needs your answer', { exact: false })).toHaveCount(0);
-      await expect(waitingCard.locator('.status-chip')).toHaveCount(1);
+      await expect(waitingCard.locator('.status-chip')).toHaveCount(0);
       await await shot(page, waitingCard, testInfo.outputPath(`teammate-waiting-card-${name}.png`));
 
       await page.locator(`[data-thread-id="${otherThreadID}"]`).click();

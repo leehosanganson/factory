@@ -7,7 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { RequestPeek } from './request-peek';
 import { ConfirmHost, confirmLayer } from './layer';
 import { Announcer, useAnnounce, announce } from './announcer';
-import { notify, runAction, ToastSlot, UndoShortcut } from './actions';
+import { leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { Page, PageNotices } from './page';
 import { threadLabel, type CardAction, type Thread } from './thread-card';
@@ -259,6 +259,8 @@ function App() {
       const next = routeFromHash(window.location.hash);
       setRoute(next);
       setHash(window.location.hash);
+      // A banner about one request does not follow the person to another screen.
+      if (next !== 'workbench') leaveToast();
       if (next === 'workbench') void refreshReadiness();
     };
     window.addEventListener('hashchange', changed);
@@ -803,6 +805,7 @@ function App() {
   }
   function openThread(id: string) {
     setUnavailable('');
+    leaveToast(`thread:${id}`);
     const selection = { id, action: cardAction.current?.id === id ? cardAction.current.action : undefined };
     cardAction.current = null;
     threadSelection.current = selection;

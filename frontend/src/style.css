@@ -374,7 +374,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .ticket-people .ticket-due { margin-left: auto; }
 .ticket-progress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .ticket-progress .ticket-state { overflow-wrap: normal; }
-.ticket-face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--sunk); color: var(--ink-soft); font-size: .6875rem; font-weight: 700; }
+.ticket-face { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: light-dark(var(--sunk), #3a414d); color: var(--ink-soft); font-size: .6875rem; font-weight: 700; }
 .agent-face { width: 20px; height: 20px; border-radius: 6px; background: var(--accent-tint); color: var(--accent); }
 /* The Assignee picker: one button with the assignee's face (and name, outside a card) that opens a list of No one, people
    and agents. It drops down on a desktop and opens as a bottom sheet on a phone. */
@@ -386,6 +386,13 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .assignee-trigger:hover { background: var(--hover); }
 .assignee-trigger[aria-expanded="true"] { border-color: var(--line); background: var(--hover); }
 .assignee-picker.is-compact .assignee-trigger { padding: 0 3px; min-height: 28px; }
+/* Outside a card the trigger is a chip with a chevron, so it reads as a picker; a quiet one (Reviewer) shows its chip on hover. */
+.assignee-picker:not(.is-compact, .is-quiet) .assignee-trigger { border-color: var(--line); background: var(--panel); color: var(--ink); }
+.assignee-picker:not(.is-compact) .assignee-trigger:is(:hover, [aria-expanded="true"]) { border-color: var(--line-strong); background: var(--hover); }
+.assignee-chevron { display: inline-grid; place-items: center; flex: none; color: var(--muted); }
+.assignee-chevron svg { width: 14px; height: 14px; }
+.assignee-field { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.assignee-field-label { color: var(--muted); font-size: .875rem; }
 .assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assignee-empty { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px dashed var(--line-strong); border-radius: 50%; color: var(--muted); }
 .assignee-empty svg { width: 14px; height: 14px; }
@@ -1791,7 +1798,10 @@ input.two-step-code[aria-invalid="true"]:focus, .two-step-settings input[aria-in
 .request-card:is([data-revealed="true"], :focus-within) .card-tools { visibility: visible; }
 @media (width >= 941px) {
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
-  .request-card .card-tools { top: -12px; }
+  /* The tray floats over the card's top edge as a small bordered toolbar, so its icons never read as cut by that edge. */
+  .request-card .card-tools { top: -12px; border: 1px solid var(--line); }
+  /* While a card's Assignee list is open, the list is the only tool shown. */
+  .request-card:has(.assignee-trigger[aria-expanded="true"]) .card-tools { visibility: hidden; }
   .workbench .card-tools .icon-action { width: 32px; min-width: 32px; min-height: 28px; }
 }
 .peek-handle { display: none; }

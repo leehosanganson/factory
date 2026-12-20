@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useAnnounce } from './announcer';
+import { leaveToast } from './actions';
 import { Icon } from './icons';
 import { Sheet, useShortcut } from './layer';
 import type { AgentChoice } from './agent-field';
@@ -109,6 +110,7 @@ export function RequestComposer({ repositories, agents, people, queueBlocked, pe
   return <>
     <button hidden id="board-new-request" ref={trigger} type="button" aria-haspopup="dialog" aria-keyshortcuts="c" onClick={() => {
       onOpen();
+      leaveToast();
       setRestored(task.trim() !== '');
       setOpen(true);
     }}>New request</button>

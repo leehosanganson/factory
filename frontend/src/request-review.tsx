@@ -5,7 +5,7 @@ import { TrustLine, type RunDetails } from './trust-line';
 import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
 import { jobStatus, requestStatus, StatusChip } from './status';
 import { ownerLabel } from './thread-owner';
-import { ThreadAssigneePicker, type ThreadAssign } from './assignee-picker';
+import { ThreadAssigneePicker, ThreadReviewerPicker, type ThreadAssign } from './assignee-picker';
 import { DueSummary, ThreadDueDateControl, type DueFields } from './thread-due-date';
 import { ProjectChecksChoice, chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { SaveAsTemplate } from './request-templates';
@@ -787,7 +787,15 @@ export function RequestReview(props: ReviewProps) {
       </h2>
       <div className="request-context">
         <StatusChip as="p" status={status} className="status"/>
-        {canAssign && <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign}/>}
+        {canAssign && <span className="assignee-field">
+          <span className="assignee-field-label" aria-hidden="true">Assignee</span>
+          <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign}/>
+        </span>}
+        {/* While an agent is assigned, the owner is the person who approves its work. */}
+        {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">
+          <span className="assignee-field-label" aria-hidden="true">Reviewer</span>
+          <ThreadReviewerPicker id="thread-reviewer" thread={thread} assign={assign}/>
+        </span>}
         {threadRepository && (
           <span>
             {isNotebookRepository(threadRepository) || (!threadReadOnly && latest && isNotebookJob(latest))

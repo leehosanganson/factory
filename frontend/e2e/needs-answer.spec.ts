@@ -118,22 +118,20 @@ for (const [label, viewport] of viewports) {
       await openBoard(page, freshThreads(), seen);
       const attention = page.locator('[data-lane="attention"]');
       await expect(attention.locator('.ticket').first().locator('[data-thread-id]')).toHaveAttribute('data-thread-id', 'ask-thread');
-      const badge = attention.locator('[data-thread-id="ask-thread"]').locator('xpath=..').locator('.ticket-state');
-      await expect(badge).toHaveText('Needs you');
-      await expect(badge).toHaveCSS('color', 'rgb(144, 86, 8)');
+      // The amber lane says Needs you once; its cards do not repeat it.
+      await expect(attention.locator('[data-thread-id="ask-thread"]').locator('xpath=..').locator('.ticket-state')).toHaveCount(0);
+      await expect(attention.locator('.lane-heading')).toHaveAttribute('data-tone', 'warn');
       await expect(attention.getByRole('heading')).toHaveText('Needs you');
+      // In Working, only a card whose status differs from the lane's carries a chip.
       await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Stopped' })).toHaveCSS('color', grey);
-      await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Working' })).toHaveCSS('color', primaryBlue);
+      await expect(page.locator('[data-lane="work"] .ticket-state', { hasText: 'Working' })).toHaveCount(0);
       await expect(page.locator('[data-lane="answer"]')).toHaveCount(0);
       const jump = page.getByRole('button', { name: '1 request needs you', exact: true });
       await expect(jump).toHaveCount(0);
       await captureBoard(page, label, 'board');
       if (label === 'desktop') {
-        const oneLine = 30;
         const requestWord = attention.locator('.ticket').first().locator('.ticket-label > span').first();
-        const badge = attention.locator('.ticket').first().locator('.ticket-state');
         expect((await requestWord.evaluate((el) => el.getClientRects().length))).toBe(1);
-        expect((await badge.boundingBox())?.height ?? 0).toBeLessThan(oneLine);
         const when = attention.locator('.ticket').first().locator('.ticket-when');
         expect((await when.evaluate((el) => el.getClientRects().length))).toBe(1);
       }
