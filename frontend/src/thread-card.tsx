@@ -5,13 +5,15 @@ import { Icon, IconButton, IconLink } from './icons';
 import { DueLine } from './thread-due-date';
 import { requestStatus, StatusChip } from './status';
 import { UndoChip } from './actions';
+import { ThreadAssigneePicker, assignedAgentLabel, type ThreadAssign } from './assignee-picker';
 
 // mine is false for a teammate's request in the project listing; those rows are read-only and carry the project alias.
-export type Thread = { id: string; title?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; agent?: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
+// task is a ticket's own text; agent is the assigned agent's name, or '' when none is.
+export type Thread = { id: string; title?: string; task?: string; status: string; outcome?: 'failed' | 'stopped'; failure_reason?: string; agent?: string; assigned_agent?: string; stopping?: boolean; queued?: boolean; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download'; owner?: string; owner_name?: string; owner_mine?: boolean; due_date?: string };
 
-// threadLabel is the card text: the owner-visible title, or the day the request was made when no title is visible.
-export function threadLabel(thread: Pick<Thread, 'title' | 'created_at'>) {
-  return thread.title || `Request from ${new Date(thread.created_at).toLocaleString()}`;
+// threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
+export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
+  return thread.title || thread.task?.trim().split('\n')[0] || `Request from ${new Date(thread.created_at).toLocaleString()}`;
 }
 
 const passedCheck = 'passed';
@@ -30,12 +32,12 @@ function checkMark(thread: Pick<Thread, 'status' | 'check' | 'check_count'>) {
 // canAskCheck matches the request page's check button: the owner's own open request whose finished work was not checked or did not pass.
 const canAskCheck = (thread: Thread) => checkWarned(thread) && thread.mine !== false && !thread.completed_at;
 
-export type CardAction = 'answer' | 'followup' | 'stop' | 'owner' | 'due';
+export type CardAction = 'answer' | 'followup' | 'stop' | 'due';
 export type SelectCard = (id: string, action?: CardAction) => void;
 
-// BoardLane is where a request sits on the board: one of the three lanes, the Failed group above them, or the Done
-// and Stopped rows below them.
-export type BoardLane = 'failed' | 'attention' | 'finished' | 'work' | 'done' | 'stopped';
+// BoardLane is where a request sits on the board: Todo or one of the three lanes, the Failed group above them, or the
+// Done and Stopped rows below them.
+export type BoardLane = 'failed' | 'todo' | 'attention' | 'finished' | 'work' | 'done' | 'stopped';
 
 // A failed request needs its owner until they close it; a teammate cannot act on it, so it sits in Done for them.
 // An unknown server code waits as Queued, so it sits with Working.
@@ -46,6 +48,7 @@ export function threadLane(thread: Pick<Thread, 'status' | 'outcome' | 'complete
     case 'needs_answer':
     case 'need_attention': return 'attention';
     case 'done': return thread.completed_at ? 'done' : 'finished';
+    case 'todo': return thread.completed_at ? 'done' : 'todo';
     default: return 'work';
   }
 }
@@ -70,9 +73,10 @@ export function AgentChip({ name, avatarOnly = false }: { name: string; avatarOn
   </span>;
 }
 
-export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel, showProject, submitter }: {
+export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel, showProject, submitter, assign }: {
   thread: Thread; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null; error?: string; agentLabel?: string; showProject: boolean; submitter: boolean;
+  assign?: ThreadAssign;
 }) {
   const folders = useContext(FolderProjectsContext);
   const cr = useChangeRequest();
@@ -87,6 +91,12 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
   const check = checkMark(thread);
   const open = !teammate && !thread.completed_at && !thread.stopping;
   const answer = thread.status === 'needs_answer';
+  const todo = thread.status === 'todo';
+  // The submitter, the owner or an operator may pick the assignee of an open request; everyone else sees it.
+  const canAssign = !!assign && (!teammate || !!thread.owner_mine) && !thread.completed_at;
+  // A card shows the agent's tile when an agent is set, otherwise the person's initials. A run's agent shows while it
+  // works or waits, even when the request names none.
+  const runAgent = !thread.assigned_agent && agentLabel && (running || lane === 'finished' || answer) ? agentLabel : undefined;
   const pr = !teammate && thread.pull_request;
   const [revealed, setRevealed] = useState(false);
   const card = useRef<HTMLElement>(null);
@@ -138,18 +148,19 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     {(!teammate || thread.owner_mine) && <div className="card-tools" role="group" aria-label="Request actions">
       {pr && pr.url.startsWith('https://') && <IconLink icon="external" className="ticket-pr-link" label={cr.label(pr.number)} title={cr.open(pr.number)} href={pr.url} target="_blank" rel="noreferrer noopener"/>}
       {open && answer && submitter && <IconButton icon="reply" title="Answer" label="Answer" onClick={() => select('answer')}/>}
-      {open && !answer && <IconButton icon="reply" title="Send back" label="Send back" onClick={() => select('followup')}/>}
+      {open && !answer && !todo && <IconButton icon="reply" title="Send back" label="Send back" onClick={() => select('followup')}/>}
       {open && running && submitter && <IconButton icon="stop" title="Stop" label="Stop" onClick={() => select('stop')}/>}
       {onCheck && canAskCheck(thread) && <IconButton icon="checkCircle" title="Ask Factory to check this" label={asking === thread.id ? 'Asking…' : 'Ask Factory to check this'} aria-disabled={asking !== null} onClick={() => onCheck(thread.id)}/>}
-      <IconButton icon="assign" title="Set owner" label="Set owner" onClick={() => select('owner')}/>
       <IconButton icon="digest" title="Set due date" label="Set due date" onClick={() => select('due')}/>
     </div>}
     <div className="ticket-label">
       <span className="ticket-progress" data-live={live}>
         <StatusChip status={requestStatus(thread)} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>
         {check && <span className="ticket-check" data-check={check.tone} role="img" aria-label={check.words} title={check.words}><Icon name={check.icon}/></span>}
-        {agentLabel && (running || lane === 'finished' || answer) && <AgentChip name={agentLabel}/>}
-        {owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
+        {runAgent && <AgentChip name={runAgent}/>}
+        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign}/>
+          : thread.assigned_agent ? <AgentChip name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly/>
+            : owner && <span className="ticket-owner" role="img" title={ownerLabel} aria-label={ownerLabel}><Face name={owner}/></span>}
         {!teammate && thread.delivery && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Saved in your projects folder' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>}
       </span>
       {/* After its toast ends, the latest owner or due date change on this card can still be undone here. */}
@@ -163,3 +174,4 @@ export function ThreadCard({ thread, selected, registerTicket, onSelect, onCheck
     {error && <p className="draft-error" data-message="error">{error}</p>}
   </article>;
 }
+

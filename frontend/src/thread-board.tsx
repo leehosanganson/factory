@@ -4,7 +4,8 @@ import type { ReactNode } from 'react';
 import { FolderProjectsContext, RepositoryField, repositoryLabel } from './repository-field';
 import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
 import { loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft } from './draft-storage';
-import { assignmentBlock, RequestComposer } from './request-composer';
+import { assignmentBlock, RequestComposer, type TicketRequest } from './request-composer';
+import type { ThreadAssign } from './assignee-picker';
 import type { Person } from './thread-owner';
 import { compareDue, matchesDueFilter, type DueFilter } from './thread-due-date';
 import { useNarrowScreen } from './phone-fold';
@@ -36,8 +37,10 @@ function matchesOwnerFilter(thread: Thread, filter: string) {
 const answerPending = (thread: Thread) => thread.status === 'needs_answer' && thread.mine !== false;
 const attentionRank = (thread: Thread) => answerPending(thread) ? 0 : 1;
 type Group = { id: BoardLane; word: string; icon: IconName; tone: string };
-// At most three lanes sit side by side: Needs you, Ready to review and Working (with drafts and queued requests).
-// Failed requests sit above them as one full-width group; Done and Stopped are folding rows below them.
+// Todo comes first while it holds tickets no one has started. Then come Needs you, Ready to review and Working (with
+// drafts and queued requests). Failed requests sit above them as one full-width group; Done and Stopped are folding
+// rows below them.
+const todoGroup: Group = { id: 'todo', ...statuses.todo };
 const boardLanes: Group[] = [
   { id: 'attention', ...statuses.needs_you },
   { id: 'finished', ...statuses.review },
@@ -74,7 +77,7 @@ function useBoardNews(threads: Thread[]) {
   }, [threads]);
 }
 
-export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads, emptyState, onRefresh, selectedID, onSelect, onQueue, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false }: {
+export function ThreadBoard({ count, subtitle, messages, intro, label, footer, children, threads, emptyState, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
   // count and subtitle sit beside and under the page title; messages are the page's own notices.
   count?: ReactNode;
   subtitle?: ReactNode;
@@ -91,6 +94,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   selectedID?: string;
   onSelect: SelectCard;
   onQueue: (request: ThreadRequest, key: string, goalID?: string) => Promise<void>;
+  // onAddTicket adds a ticket that no agent works on yet; it rejects with a message to show in the composer.
+  onAddTicket: (ticket: TicketRequest, key: string, goalID?: string) => Promise<void>;
   // onAskCheck sends the request page's check follow-up for a finished card; it rejects with a message to show on the card.
   onAskCheck?: (id: string) => Promise<void>;
   queueBlocked?: boolean;
@@ -104,6 +109,8 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   // people fills the owner filter; morePages is true when older requests exist beyond the loaded rows.
   people?: Person[];
   morePages?: boolean;
+  // assign lets a card's Assignee picker save a pick; without it cards show the assignee only.
+  assign?: ThreadAssign;
 }) {
   const folders = useContext(FolderProjectsContext);
   const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
@@ -295,7 +302,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   });
   const cards = (rows: Thread[]) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
     registerTicket={registerTicket} onSelect={onSelect} onCheck={onAskCheck && askCheck} asking={asking} error={askErrors[thread.id]}
-    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)}/>);
+    showProject={showProject} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={assign}/>);
   const heading = ({ id, word, icon, tone }: Group, count: number) => <div className="lane-heading" data-tone={tone}>
     <Icon name={icon}/><h2 id={`lane-${id}`}>{word}</h2><span className="lane-count">{count}</span>
   </div>;
@@ -343,6 +350,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
   const needsYou = laneRows('attention').length;
   const hiddenNeedsYou = threads.filter(thread => threadLane(thread) === 'attention').length - needsYou;
   const clear = !needsYou;
+  const shownLanes = [...(laneRows('todo').length ? [todoGroup] : []), ...boardLanes.filter(group => !clear || group.id !== 'attention')];
   const clearFilters = () => { setOwnerFilter('any'); setDueFilter('any'); setQuery(''); };
   const board = <>
     {failedRows.length > 0 && <section className="ticket-lane ticket-failed" data-lane="failed" aria-labelledby="lane-failed">
@@ -354,7 +362,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
       <Icon name={statuses.needs_you.icon}/>{hiddenNeedsYou} {hiddenNeedsYou === 1 ? 'needs' : 'need'} you · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
-    <div className="ticket-lanes" data-count={clear ? 2 : 3}>{boardLanes.filter(group => !clear || group.id !== 'attention').map(lane)}</div>
+    <div className="ticket-lanes" data-count={shownLanes.length}>{shownLanes.map(lane)}</div>
     {rowGroups.map(rowGroup)}
   </>;
   const filterWords = [
@@ -374,7 +382,7 @@ export function ThreadBoard({ count, subtitle, messages, intro, label, footer, c
     {firstAnswer && firstAnswer !== visibleAnswer && <button type="button" className="answer-jump" onClick={() => onSelect(firstAnswer, 'answer')}>
       <Icon name="question"/>{awaitingAnswer.length}<span className="jump-words"> {awaitingAnswer.length === 1 ? 'request needs' : 'requests need'} you</span>
     </button>}
-    <RequestComposer repositories={repositories} agents={agents} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create}/>
+    <RequestComposer repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
     <IconButton icon="refresh" label="Refresh" onClick={onRefresh} />
     {filterWords ? <span className="filter-on">
       <button type="button" className="secondary filter-button" {...filterToggle}><Icon name="filter"/><span className="visually-hidden">Filter: </span><span className="filter-label">{filterWords}</span></button>

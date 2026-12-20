@@ -12,7 +12,8 @@ import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { Page, PageNotices } from './page';
 import { threadLabel, type CardAction, type Thread } from './thread-card';
 import { jobStatus, requestStatus, StatusChip } from './status';
-import { usePeople, type OwnerFields } from './thread-owner';
+import { usePeople } from './thread-owner';
+import type { TicketRequest } from './request-composer';
 import type { DueFields } from './thread-due-date';
 import { focusCardAction, RequestReview, checkRequestTask, agentNotVerdictLimitation, checkSentence, plural, type Session, type Job } from './request-review';
 import { SetupGate, setupOutcome } from './setup';
@@ -679,6 +680,26 @@ function App() {
     void refreshThreads('quiet');
     return result.thread.id;
   }
+  // addTicket adds a ticket that no agent works on yet. It stays on the board, in Todo, until someone assigns an agent or completes it.
+  async function addTicket(ticket: TicketRequest, key: string, goalID?: string) {
+    const generation = loginGeneration.current;
+    const result = await api<{ thread: Thread }>('/v1/threads', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ ...ticket, start: false }),
+    }, session.csrf);
+    if (!mounted.current || loginGeneration.current !== generation) return;
+    let attached = true;
+    if (goalID) {
+      try {
+        await api(`/v1/threads/${encodeURIComponent(result.thread.id)}/goal`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ goal_id: goalID }) }, session.csrf);
+      } catch {
+        attached = false;
+      }
+    }
+    if (attached) notify(`Added: ${shorten(ticket.task)}`);
+    else notify('Your ticket was added, but it could not be added to the goal. Try again from its page.', 'error');
+    setThreadReads((rows) => rows.some((row) => row.thread.id === result.thread.id) ? rows : [{ thread: result.thread, order: ++threadReadOrder.current }, ...rows]);
+    void refreshThreads('quiet');
+  }
   // loadProjectThreads reads the teammate-visible listing of every request in the projects this submitter may read.
   async function loadProjectThreads(older = false) {
     const read = ++projectRead.current;
@@ -736,12 +757,18 @@ function App() {
       }
     }
   }
-  // applyOwner shows a saved owner on the open request and on its board cards.
-  function applyOwner(id: string, fields: OwnerFields) {
+  // applyAssignee shows a saved assignee on the open request and on its board cards. An agent that started work moves
+  // the request out of Todo, so the list and the open request are read again.
+  function applyAssignee(id: string, fields: Partial<Thread>) {
     setThread((current) => current && current.id === id ? { ...current, ...fields } : current);
     setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: { ...row.thread, ...fields } } : row));
     setProjectThreads((rows) => rows.map((row) => row.id === id ? { ...row, ...fields } : row));
+    if (fields.status === undefined) return;
+    if (activeThreadID.current === id) { threadMutationGeneration.current++; void inspectThread(id); }
+    void refreshThreads('quiet');
+    if (boardScope === 'project') void loadProjectThreads(false);
   }
+  const assign = { people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee };
   // applyDueDate shows a saved due date on the open request and on its board cards.
   function applyDueDate(id: string, fields: DueFields) {
     setThread((current) => current && current.id === id ? { ...current, ...fields } : current);
@@ -1084,9 +1111,9 @@ function App() {
       {notice && <div className="notice error" data-message="error">{notice}</div>}
       {thread?.id === requestID ? <RequestReview
         key={thread.id} thread={thread} threadJobs={threadJobs} threadReadOnly={threadReadOnly}
-        threadHeading={threadHeading} session={session} people={people} firstRequestID={firstRequestID}
+        threadHeading={threadHeading} session={session} firstRequestID={firstRequestID}
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
-        limitationWords={limitationWords} threadPending={threadPending} applyOwner={applyOwner} applyDueDate={applyDueDate}
+        limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDueDate={applyDueDate}
         sendFollowup={sendFollowup} appendThread={appendThread} restoreFollowup={restoreFollowup}
         completeThread={completeThread} inspectThread={inspectThread} repeatOnSchedule={repeatOnSchedule}
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
@@ -1169,6 +1196,8 @@ function App() {
       selectedID={requestID}
       onSelect={selectThread}
       onQueue={async (request, key, goalID) => { await queueDraft(request, key, goalID); }}
+      onAddTicket={addTicket}
+      assign={assign}
       onAskCheck={askCheckFromBoard}
       queueBlocked={session.execution_ready === false}
       queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}

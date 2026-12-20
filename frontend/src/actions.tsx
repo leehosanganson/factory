@@ -1,6 +1,6 @@
 import { useEffect, useId, useSyncExternalStore } from 'react';
 import { announce } from './announcer';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { useShortcut } from './layer';
 
 // Every change a person makes goes through runAction, so each one leaves exactly one message: a toast in the
@@ -11,7 +11,9 @@ import { useShortcut } from './layer';
 export const toastTime = 10_000;
 export const chipTime = 10 * 60_000;
 
-type UndoRecord = { label: string; undo: () => Promise<unknown>; target?: string; scope?: string; at: number; done: boolean };
+// button names the take-back when it is not a plain Undo, such as Stop for work an assignment just started.
+type UndoButton = { text: string; icon: IconName };
+type UndoRecord = { label: string; undo: () => Promise<unknown>; button?: UndoButton; target?: string; scope?: string; at: number; done: boolean };
 type Toast = { id: number; text: string; tone: 'note' | 'error'; record?: UndoRecord; scope?: string };
 
 let toast: Toast | null = null;
@@ -125,10 +127,12 @@ export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unkno
 // made on ('thread:<id>', 'review:<job id>'), for its Undo chip. scope sends the toast to a slot of the same
 // scope, such as a review that shows its own result in place. inlineFailure leaves a failure to the caller,
 // for a screen that shows it beside the control with more to do; otherwise the toast says why it failed.
-export async function runAction<T>({ label, run, undo, target, scope, inlineFailure = false }: {
+// undoButton renames Undo for a result, such as Stop for an assignment that started work.
+export async function runAction<T>({ label, run, undo, undoButton, target, scope, inlineFailure = false }: {
   label: string | ((value: T) => string);
   run: () => Promise<T>;
   undo?: (value: T) => Promise<unknown>;
+  undoButton?: (value: T) => UndoButton | undefined;
   target?: string;
   scope?: string;
   inlineFailure?: boolean;
@@ -142,7 +146,7 @@ export async function runAction<T>({ label, run, undo, target, scope, inlineFail
       if (toast?.record?.target === target) toast.record.done = true;
     }
     const text = typeof label === 'function' ? label(value) : label;
-    const record = undo ? { label: text, undo: () => undo(value), target, scope, at: Date.now(), done: false } : undefined;
+    const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false } : undefined;
     if (record) latest = record;
     showToast(text, 'note', record, scope);
     announce(text);
@@ -182,7 +186,7 @@ async function undoRecord(record: UndoRecord) {
   if (latest === record) latest = null;
   if (toast?.record === record) endToast();
   else changed();
-  announce(`Undone: ${record.label.replace(/[.!?]$/, '')}`);
+  announce(record.button ? `${record.button.text}: done` : `Undone: ${record.label.replace(/[.!?]$/, '')}`);
 }
 
 // undoLatest takes back the latest change that can still be undone, as Z does.
@@ -238,7 +242,7 @@ export function ToastSlot({ rank, scope }: { rank: number; scope?: string }) {
       onBlur={(event) => pauseToast(held(event.currentTarget, event.relatedTarget as Element | null))}>
       <Icon name={shown.tone === 'error' ? 'failed' : 'checkCircle'} />
       <p data-message={shown.tone} data-outcome tabIndex={-1}>{sentence(shown.text)}</p>
-      {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title="Undo (Z)" onClick={() => void undoRecord(record)}><Icon name="undo" />Undo</button>}
+      {record && <button type="button" className="secondary toast-undo" aria-keyshortcuts="z" title={`${record.button?.text ?? 'Undo'} (Z)`} onClick={() => void undoRecord(record)}><Icon name={record.button?.icon ?? 'undo'} />{record.button?.text ?? 'Undo'}</button>}
     </div>
   );
 }
@@ -250,9 +254,9 @@ export function UndoChip({ target }: { target: string }) {
   if (!chip || chip.record.done || toast?.record === chip.record) return null;
   const record = chip.record;
   return (
-    <button type="button" className="undo-chip" aria-label={`Undo: ${record.label.replace(/[.!?]$/, '')}`} title="Undo (Z)"
+    <button type="button" className="undo-chip" aria-label={`${record.button?.text ?? 'Undo'}: ${record.label.replace(/[.!?]$/, '')}`} title={`${record.button?.text ?? 'Undo'} (Z)`}
       aria-keyshortcuts={latest === record ? 'z' : undefined} onClick={() => void undoRecord(record)}>
-      <Icon name="undo" />Undo
+      <Icon name={record.button?.icon ?? 'undo'} />{record.button?.text ?? 'Undo'}
     </button>
   );
 }
