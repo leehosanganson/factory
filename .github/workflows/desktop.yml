@@ -1,0 +1,46 @@
+name: Desktop
+
+on:
+  pull_request:
+    paths: ['desktop/**']
+  push:
+    branches: [main]
+    paths: ['desktop/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install WebKit, tray and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf xvfb xauth
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add clippy rustfmt
+      - run: make desktop-check
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version '=2.12.6' --locked
+      - name: Build AppImage and deb
+        run: make desktop-build
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+      - name: Check the remote webview under Xvfb
+        working-directory: desktop
+        run: dbus-run-session -- xvfb-run -a node smoke.mjs target/release/factory-desktop
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+      - name: Keep unsigned test bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-desktop-linux
+          if-no-files-found: error
+          path: |
+            desktop/target/release/bundle/appimage/*.AppImage
+            desktop/target/release/bundle/deb/*.deb

@@ -13,6 +13,8 @@ Factory lets you hand work to an AI agent from your browser and get back a resul
 
 If someone on your team already runs Factory, you need only a browser. Open the address your admin gives you, sign in with the account they made for you, and install Factory from the browser: choose **Install Factory** on the sign-in screen or in the top bar when your browser offers it, or on iPhone and iPad tap Share, then Add to Home Screen. The AI agent runs on your team's Factory server, not on your device. See [Install the web app](docs/features/rest-web-ui.md#install-the-web-app).
 
+Prefer a separate window? [Factory Desktop](docs/features/desktop-client.md) connects to the same server on Linux and macOS.
+
 ### For the person who runs the server
 
 You need Docker with the Compose plugin, `make`, and an Anthropic API key for [Claude Code](https://docs.anthropic.com/en/docs/claude-code).
