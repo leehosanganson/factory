@@ -540,6 +540,8 @@ type Snapshot struct {
 	// ClaimedAgent is the agent the latest claim ran the Job on. It is set only
 	// from remote claim records and is never part of the public JSON form.
 	ClaimedAgent string `json:"-"`
+	// Comments exist only on the claim, never on the stored Job or its public JSON.
+	Comments *TicketComments `json:"-"`
 }
 
 func (s Snapshot) MarshalJSON() ([]byte, error) {
@@ -970,7 +972,7 @@ func (m *LocalManager) ClaimNextAttemptForWorker(workerID, bootID string) (Attem
 		return AttemptClaim{}, ErrStaleAttempt
 	}
 	entry.snapshot.Worker = &WorkerSummary{WorkerID: workerID, BootID: bootID}
-	claim.Job = cloneSnapshot(entry.snapshot)
+	claim.Job.Worker = &WorkerSummary{WorkerID: workerID, BootID: bootID}
 	return claim, nil
 }
 
@@ -1072,7 +1074,7 @@ func (m *LocalManager) claimLegacyLocked() (Snapshot, error) {
 	entry.snapshot.Status = StatusRunning
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	m.running++
-	return cloneSnapshot(entry.snapshot), nil
+	return m.claimSnapshotLocked(entry), nil
 }
 
 func (m *LocalManager) claimLocked() (AttemptClaim, error) {
@@ -1106,7 +1108,7 @@ func (m *LocalManager) claimLocked() (AttemptClaim, error) {
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	m.running++
 	return AttemptClaim{
-		Job: cloneSnapshot(entry.snapshot), Harness: m.config.LocalHarness,
+		Job: m.claimSnapshotLocked(entry), Harness: m.config.LocalHarness,
 		Attempt: AttemptHandle{JobID: id, Generation: entry.generation, OwnerToken: entry.ownerToken},
 	}, nil
 }

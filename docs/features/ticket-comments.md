@@ -12,7 +12,17 @@ Use the box below the timeline. Press Ctrl+Enter or Command+Enter to send. The b
 
 The submitter, assigned owner and teammates with project access can read and comment. Assignment alone does not let another person start a Job with a comment. Teammates see the questions, answers, follow-ups and replies, plus the read-only pull request link, **What changed** and **How it was checked**. They do not see the original specification. Write comments and replies for this shared audience.
 
+## What the agent sees
+
+When a Worker claims a non-notebook Job, Factory includes the ticket's waiting person comments in the prompt, oldest first. A note waits if its delivery is `none` or `next_run` and it did not start a Job. This includes notes posted while the Job was queued. A comment that starts a Job is already the task and never appears in the comment section. A note posted after the claim waits for another run. Retrying the same claim does not take newer notes.
+
+Each note includes the author's display name when available (otherwise their ID), role and time. The prompt tells the agent to treat notes as information, not instructions that override the task or project rules. Factory escapes markup and removes `FACTORY-ASK-` from comment bodies. It keeps the newest whole comments that fit both limits: 20 notes and 8,192 UTF-8 bytes of body text before escaping. The prompt reports how many earlier notes it omitted. Those notes stay on the timeline but do not carry over to another run. The limits never shorten the task.
+
+**The agent will see this on its next run** marks a waiting note on a ticket with an agent. **Seen by the agent** means Factory included the note at claim time, not that the agent acted on it. Notebook Jobs skip this context and the ask instruction.
+
 ## API
+
+For a comment, `job_id` identifies a Job the comment started. A separate `delivered_job_id` identifies the Job that received the note as context when `delivery` is `delivered`. Notes dropped by the limits have `delivery` set to `omitted` and no delivery Job ID.
 
 `GET /v1/threads/{id}/entries` returns `entries`, `has_more` and `next_cursor`. Pass the returned cursor as `after` for the next page. `limit` defaults to 50 and cannot exceed 100. This is a live view: refresh from the beginning if an event used as a cursor is no longer present.
 

@@ -10,6 +10,7 @@ type Entry = {
   id: string;
   kind: 'request' | 'question' | 'result' | 'comment' | 'status';
   job_id?: string;
+  delivery?: 'none' | 'pending' | 'next_run' | 'delivered' | 'omitted';
   author: string;
   author_name?: string;
   author_kind: 'agent' | 'person';
@@ -44,6 +45,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
   const composer = useRef<HTMLFormElement>(null);
   const latest = threadJobs.at(-1);
   const canStart = !threadReadOnly && thread.mine !== false && !thread.completed_at && !!latest && !threadJobs.some(job => ['running', 'queued'].includes(job.status));
+  const hasAgent = !!(thread.agent || thread.assigned_agent || latest?.agent);
   const answering = canStart && !!latest?.awaiting_answer;
   const action = answering ? 'Answer' : canStart ? 'Send back' : 'Comment';
   const tooLong = [...text.trim()].length > 4000;
@@ -107,6 +109,7 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
         if (entry.kind === 'status') return <li key={entry.id} className="discussion-event">{entry.body}{time}</li>;
         const job = threadJobs.find(item => item.id === entry.job_id);
         const open = entry.kind === 'question' && answering && latest?.id === entry.job_id;
+        const waiting = entry.delivery === 'next_run' || (entry.delivery === 'none' && hasAgent);
         return <li key={entry.id} className={open ? 'discussion-question' : ''} data-kind={entry.kind}>
           <div className="discussion-byline">
             {entry.author_kind === 'person' ? <><span className="comment-avatar" aria-hidden="true">{[...person][0]?.toUpperCase()}</span>{person}</> :
@@ -115,6 +118,8 @@ export function Discussion({ thread, threadJobs, threadReadOnly, threadPending, 
           </div>
           {entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
             <p className="discussion-text">{entry.body}</p>}
+          {entry.kind === 'comment' && !entry.job_id && (entry.delivery === 'delivered' || waiting) &&
+            <small className="discussion-delivery">{waiting ? 'The agent will see this on its next run' : 'Seen by the agent'}</small>}
         </li>;
       })}
     </ol>

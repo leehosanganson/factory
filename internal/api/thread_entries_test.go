@@ -56,6 +56,9 @@ func TestCommentPermissionsAndTimeline(t *testing.T) {
 		return res.Body.String()
 	}
 	shared := get("bob", "", 200)
+	if !strings.Contains(shared, `"delivered_job_id":"`+entry.JobID+`"`) || !strings.Contains(shared, `"delivery":"delivered"`) {
+		t.Fatalf("missing delivery: %s", shared)
+	}
 	for _, forbidden := range []string{"secret request", "hello.txt", "greeting", teammateLink, "verification", "checks"} {
 		if strings.Contains(shared, forbidden) {
 			t.Errorf("leaked %s: %s", forbidden, shared)

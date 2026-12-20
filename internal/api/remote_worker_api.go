@@ -154,10 +154,11 @@ type remoteGitLinkProjectDTO struct {
 }
 
 type remoteJobDTO struct {
-	ThreadID       string           `json:"thread_id,omitempty"`
-	ThreadPosition int              `json:"thread_position,omitempty"`
-	ID             string           `json:"id"`
-	Request        remoteRequestDTO `json:"request"`
+	Comments       *restjobs.TicketComments `json:"ticket_comments,omitempty"`
+	ThreadID       string                   `json:"thread_id,omitempty"`
+	ThreadPosition int                      `json:"thread_position,omitempty"`
+	ID             string                   `json:"id"`
+	Request        remoteRequestDTO         `json:"request"`
 }
 
 type remoteRequestDTO struct {
@@ -394,6 +395,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		taken := h.folderTaken()
 		folders = h.folders.workerFolders(request.WorkerID, request.BootID)
 		folders.Names = slices.DeleteFunc(folders.Names, taken)
+		folders.Notebooks = slices.DeleteFunc(folders.Notebooks, taken)
 		if request.WebResearch {
 			folders.ResearchNotebooks = slices.DeleteFunc(folders.ResearchNotebooks, taken)
 		} else {
@@ -492,7 +494,12 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if provenance := claim.Job.Request.IssueProvenance; provenance != nil {
 		jobRequest.IssueProvenance = &remoteIssueProvenanceDTO{Tracker: provenance.Tracker, SourceRepository: provenance.SourceRepository, IssueNumber: provenance.IssueNumber, Version: provenance.Version, URL: provenance.URL, Title: provenance.Title}
 	}
-	job := remoteJobDTO{ID: claim.Job.ID, Request: jobRequest}
+	job := remoteJobDTO{ID: claim.Job.ID, Request: jobRequest, Comments: claim.Job.Comments}
+	if job.Comments != nil {
+		for i, note := range job.Comments.Notes {
+			job.Comments.Notes[i].Author = h.personName(note.Author)
+		}
+	}
 	if request.ThreadSessions {
 		job.ThreadID, job.ThreadPosition = claim.ThreadID, claim.ThreadPosition
 	}
