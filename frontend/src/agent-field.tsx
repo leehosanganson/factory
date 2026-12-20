@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { useEffect, useRef, useState } from 'react';
 import { AgentChip, type Thread } from './thread-card';
 
@@ -37,10 +38,10 @@ export function AgentField({ id, agents, value, defaultValue, onChange, disabled
   const unknown = [...new Set([value, defaultValue].filter((name): name is string => !!name && !known.has(name)))];
   return <><label htmlFor={id}>Assign to</label><span className="agent-picker">
     {label && <AgentChip name={label} avatarOnly/>}
-    <select ref={select} id={id} name="agent" disabled={disabled} aria-describedby={`${id}-hint`} value={value} defaultValue={value === undefined ? defaultValue ?? '' : undefined} onChange={(event) => { setChoice(event.target.value); onChange?.(event.target.value); }}>
+    <Select ref={select} id={id} name="agent" disabled={disabled} aria-describedby={`${id}-hint`} value={value} defaultValue={value === undefined ? defaultValue ?? '' : undefined} onChange={(event) => { setChoice(event.target.value); onChange?.(event.target.value); }}>
       <option value="">Any available agent</option>
       {unknown.map((name) => <option key={name} value={name}>{name}</option>)}
       {agents.map((agent) => <option key={agent.name} value={agent.name}>{`${agent.label}${agent.ready ? '' : ' (not ready)'}`}</option>)}
-    </select>
+    </Select>
   </span><span className="muted" id={`${id}-hint`}>Choose who does the work, or let Factory pick an available agent.</span></>;
 }

@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { useState } from 'react';
 
 // The server stores five-field cron in UTC. These helpers let people choose a plain repeat in
@@ -101,15 +102,15 @@ export function SchedulePicker({ id, initialCron }: { id: string; initialCron?: 
   const update = (change: Partial<Plan>) => setPlan((current) => ({ ...current, ...change, cron: change.repeat === 'custom' && current.repeat !== 'custom' ? cronFromPlan(current) : change.cron ?? current.cron }));
   return <div className="schedule-picker">
     <label htmlFor={`${id}-repeat`}>How often</label>
-    <select id={`${id}-repeat`} value={plan.repeat} onChange={(event) => update({ repeat: event.target.value as Repeat })}>
+    <Select id={`${id}-repeat`} value={plan.repeat} onChange={(event) => update({ repeat: event.target.value as Repeat })}>
       <option value="weekdays">Every weekday (Monday to Friday)</option>
       <option value="daily">Every day</option>
       <option value="weekly">Once a week</option>
       <option value="hourly">Every hour</option>
       <option value="custom">Custom (cron, UTC)</option>
-    </select>
+    </Select>
     {plan.repeat === 'weekly' && <><label htmlFor={`${id}-day`}>Day</label>
-      <select id={`${id}-day`} value={plan.day} onChange={(event) => update({ day: Number(event.target.value) })}>{dayNames.map((name, day) => <option key={name} value={day}>{name}</option>)}</select></>}
+      <Select id={`${id}-day`} value={plan.day} onChange={(event) => update({ day: Number(event.target.value) })}>{dayNames.map((name, day) => <option key={name} value={day}>{name}</option>)}</Select></>}
     {['weekdays', 'daily', 'weekly'].includes(plan.repeat) && <><label htmlFor={`${id}-time`}>{`Time (${zoneWords()})`}</label>
       <input id={`${id}-time`} type="time" required value={plan.time} onChange={(event) => update({ time: event.target.value })}/></>}
     {plan.repeat === 'custom'

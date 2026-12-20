@@ -437,26 +437,42 @@ for (const scheme of schemes) {
   }
 }
 
+function buttonContrast(button: Element) {
+  const style = getComputedStyle(button);
+  const luminance = (color: string) => {
+    const [r, g, b] = color.match(/[\d.]+/g)!.map((channel) => {
+      const v = Number(channel) / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const foreground = luminance(style.color);
+  const background = luminance(style.backgroundColor);
+  return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+}
+
 // Keyboard focus must show a visible ring in both colour schemes. Focus is moved with Tab so the ring is the :focus-visible one.
 for (const scheme of schemes) {
+  test(`primary New request button has readable text in ${scheme} mode`, async ({ page }, testInfo) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    const fixture = await runtimeFixture(testInfo);
+    await signIn(page, fixture, fixture.token);
+    const primary = page.getByRole('button', { name: 'New request', exact: true });
+    await expect(primary).toBeVisible();
+    expect(await primary.evaluate(buttonContrast)).toBeGreaterThanOrEqual(4.5);
+    await expect(primary).toHaveCSS('font-weight', '500');
+    expect(await page.evaluate(async () => {
+      await document.fonts.ready;
+      return Array.from(document.fonts).some((face) => face.family === 'Inter' && face.status === 'loaded');
+    })).toBe(true);
+  });
+
   test(`disabled Save goal remains readable in ${scheme} mode`, async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme: scheme });
     await openRequestResult(page, await runtimeFixture(testInfo));
     const save = page.getByRole('button', { name: 'Save goal', exact: true });
     await expect(save).toBeDisabled();
-    const contrast = await save.evaluate((button) => {
-      const style = getComputedStyle(button);
-      const luminance = (color: string) => {
-        const [r, g, b] = color.match(/[\d.]+/g)!.map((channel) => {
-          const v = Number(channel) / 255;
-          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      };
-      const foreground = luminance(style.color);
-      const background = luminance(style.backgroundColor);
-      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
-    });
+    const contrast = await save.evaluate(buttonContrast);
     expect(contrast).toBeGreaterThanOrEqual(3);
   });
 

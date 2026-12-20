@@ -8,7 +8,7 @@
 https://localhost, https://{$FACTORY_UI_HOSTNAME:localhost} {
 	tls internal
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy no-referrer
@@ -44,7 +44,7 @@ https://localhost, https://{$FACTORY_UI_HOSTNAME:localhost} {
 		}
 		@manifest path /ui/assets/manifest.webmanifest
 		header @manifest Content-Type application/manifest+json
-		@asset path /ui/assets/dashboard.js /ui/assets/dashboard.css /ui/assets/manifest.webmanifest /ui/assets/icon-192.png /ui/assets/icon-512.png /ui/assets/icon-maskable-192.png /ui/assets/icon-maskable-512.png /ui/assets/offline.html /ui/assets/offline.css /ui/assets/offline.js
+		@asset path /ui/assets/dashboard.js /ui/assets/dashboard.css /ui/assets/InterVariable.woff2 /ui/assets/Inter-LICENSE.txt /ui/assets/manifest.webmanifest /ui/assets/icon-192.png /ui/assets/icon-512.png /ui/assets/icon-maskable-192.png /ui/assets/icon-maskable-512.png /ui/assets/offline.html /ui/assets/offline.css /ui/assets/offline.js
 		handle @asset {
 			root * /srv/factory
 			uri strip_prefix /ui/assets

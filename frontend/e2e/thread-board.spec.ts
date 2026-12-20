@@ -1,6 +1,6 @@
 import { openBoardFilters, visitPage } from './navigation.js';
 import { expect, test, reopen } from './fixture.js';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
@@ -300,29 +300,42 @@ test('a replaced account session does not retain the old tab draft', async ({ pa
   await expect(page.locator('.drafts-tray')).toHaveCount(0);
 });
 
-test('draft field borders contrast with the field and surrounding form', async ({ page }) => {
+async function expectFieldContrast(field: Locator) {
+  const ratios = await field.evaluate((element) => {
+    function luminance(color: string) {
+      const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
+        const value = Number(channel) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+    }
+    function contrast(a: string, b: string) {
+      const x = luminance(a), y = luminance(b);
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+    const style = getComputedStyle(element);
+    let parent = element.parentElement!;
+    while (parent.parentElement && getComputedStyle(parent).backgroundColor === 'rgba(0, 0, 0, 0)') parent = parent.parentElement;
+    const panel = getComputedStyle(parent).backgroundColor;
+    const label = (element as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).labels![0];
+    return {
+      label: label.getClientRects().length ? contrast(getComputedStyle(label).color, panel) : 0,
+      text: contrast(style.color, style.backgroundColor),
+      edge: Math.min(contrast(style.borderTopColor, style.backgroundColor), contrast(style.borderTopColor, panel)),
+    };
+  });
+  expect(ratios.label).toBeGreaterThanOrEqual(4.5);
+  expect(ratios.text).toBeGreaterThanOrEqual(4.5);
+  expect(ratios.edge).toBeGreaterThanOrEqual(1.5);
+}
+
+test('draft fields have readable labels and text with visible hairlines', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
   await page.getByRole('button', { name: 'New request' }).click();
   for (const name of ['Project', 'Task']) {
-    const ratio = await page.getByRole('dialog').getByLabel(name, { exact: true }).evaluate((field) => {
-      function luminance(color: string) {
-        const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
-          const value = Number(channel) / 255;
-          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-      }
-      const style = getComputedStyle(field);
-      const border = luminance(style.borderTopColor);
-      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('dialog')!).backgroundColor];
-      return Math.min(...backgrounds.map((color) => {
-        const background = luminance(color);
-        return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
-      }));
-    });
-    expect(ratio, name).toBeGreaterThanOrEqual(3);
+    await expectFieldContrast(page.getByRole('dialog').getByLabel(name, { exact: true }));
   }
 });
 
@@ -349,7 +362,7 @@ test('sending a follow-up says so in plain words and lists it as the next reques
   await expect(page.locator('.thread-job')).toHaveCount(2);
 });
 
-test('follow-up field borders contrast with the field and surrounding panel', async ({ page }) => {
+test('follow-up fields have readable labels and text with visible hairlines', async ({ page }) => {
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
@@ -358,23 +371,7 @@ test('follow-up field borders contrast with the field and surrounding panel', as
   await expect(page.getByRole('dialog', { name: 'Request review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   await page.getByRole('button', { name: 'Send back', exact: true }).click();
   for (const name of ['Follow-up project', 'Follow-up task']) {
-    const ratio = await page.getByLabel(name, { exact: true }).evaluate((field) => {
-      function luminance(color: string) {
-        const channels = color.match(/[\d.]+/g)!.slice(0, 3).map((channel) => {
-          const value = Number(channel) / 255;
-          return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-      }
-      const style = getComputedStyle(field);
-      const border = luminance(style.borderTopColor);
-      const backgrounds = [style.backgroundColor, getComputedStyle(field.closest('section')!).backgroundColor];
-      return Math.min(...backgrounds.map((color) => {
-        const background = luminance(color);
-        return (Math.max(border, background) + 0.05) / (Math.min(border, background) + 0.05);
-      }));
-    });
-    expect(ratio, name).toBeGreaterThanOrEqual(3);
+    await expectFieldContrast(page.getByLabel(name, { exact: true }));
   }
 });
 

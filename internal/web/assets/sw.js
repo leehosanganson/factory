@@ -6,9 +6,9 @@
 // The cache holds only that page and the files it uses, never app pages, sign-in
 // pages or API replies. Change the version when any of these files changes, so the
 // new worker stores fresh copies and removes the old cache.
-const offlineCache = 'factory-offline-v1';
+const offlineCache = 'factory-offline-v2';
 const offlinePage = '/ui/assets/offline.html';
-const offlineFiles = [offlinePage, '/ui/assets/offline.css', '/ui/assets/offline.js'];
+const offlineFiles = [offlinePage, '/ui/assets/InterVariable.woff2', '/ui/assets/offline.css', '/ui/assets/offline.js'];
 
 const storeOfflineFiles = () => caches.open(offlineCache).then((cache) => cache.addAll(offlineFiles));
 

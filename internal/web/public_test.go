@@ -105,27 +105,29 @@ func TestPublicCaddyfileMatchesLocalAndAddsHSTS(t *testing.T) {
 // rest, so every file the dashboard ships under /ui/assets/ must be listed there.
 // The public Caddyfile is kept in step by the test above.
 func TestCaddyfileServesEveryDashboardAsset(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "scripts", "web-service.Caddyfile"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var listed []string
-	for _, line := range strings.Split(string(data), "\n") {
-		if fields := strings.Fields(line); len(fields) > 2 && fields[0] == "@asset" && fields[1] == "path" {
-			listed = fields[2:]
+	for _, name := range []string{"web-service.Caddyfile", "web-service.public.Caddyfile"} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	entries, err := embedded.ReadDir("assets")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, entry := range entries {
-		// index.html is served at /ui/ and sw.js at /ui/sw.js, each by its own route.
-		if entry.Name() == "index.html" || entry.Name() == "sw.js" {
-			continue
+		var listed []string
+		for _, line := range strings.Split(string(data), "\n") {
+			if fields := strings.Fields(line); len(fields) > 2 && fields[0] == "@asset" && fields[1] == "path" {
+				listed = fields[2:]
+			}
 		}
-		if !slices.Contains(listed, "/ui/assets/"+entry.Name()) {
-			t.Errorf("web-service.Caddyfile @asset does not list /ui/assets/%s, so Caddy answers 404 for it", entry.Name())
+		entries, err := embedded.ReadDir("assets")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			// index.html is served at /ui/ and sw.js at /ui/sw.js, each by its own route.
+			if entry.Name() == "index.html" || entry.Name() == "sw.js" {
+				continue
+			}
+			if !slices.Contains(listed, "/ui/assets/"+entry.Name()) {
+				t.Errorf("%s @asset does not list /ui/assets/%s, so Caddy answers 404 for it", name, entry.Name())
+			}
 		}
 	}
 }

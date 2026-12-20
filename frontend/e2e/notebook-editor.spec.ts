@@ -79,7 +79,7 @@ test('Markdown marks hide off the cursor line and show on it, and the text never
   await expect(line(page, 'Kitchen')).toHaveClass(/cm-md-h2/);
   await expect(line(page, 'cabinets')).toHaveText('The cabinets need paint and oil.');
   expect(await line(page, 'cabinets').locator('.cm-md-code').getByText('oil', { exact: true }).evaluate((node) => getComputedStyle(node).fontFamily)).toMatch(/mono/i);
-  expect(await line(page, 'cabinets').getByText('cabinets', { exact: true }).evaluate((node) => getComputedStyle(node).fontWeight)).toBe('600');
+  expect(await line(page, 'cabinets').getByText('cabinets', { exact: true }).evaluate((node) => getComputedStyle(node).fontWeight)).toBe('500');
   await expect(line(page, 'landlord')).toHaveText('Ask the landlord first.');
   await expect(line(page, 'measure')).toHaveClass(/cm-md-fence/);
   const sizes = await page.evaluate(() => ['.cm-md-h2', '.cm-line:not([class*="cm-md-"])'].map((selector) => parseFloat(getComputedStyle(document.querySelector(`#page-text ${selector}`)!).fontSize)));
@@ -206,7 +206,7 @@ test('lists show bullets and numbers with a hanging indent, and nested lists ind
   expect(await pageValue(editor)).toBe(body);
 });
 
-test('the cursor is a 2 px accent line and the page shows when the editor has focus', async ({ page }) => {
+test('the cursor is a 2 px accent line and the title divider stays neutral during focus', async ({ page }) => {
   const { editor } = await openPage(page);
   await placePageCursor(editor, body.indexOf('Kitchen'));
   const accent = await page.evaluate(() => {
@@ -221,10 +221,12 @@ test('the cursor is a 2 px accent line and the page shows when the editor has fo
   await expect(cursor).toHaveCSS('border-left-width', '2px');
   await expect(cursor).toHaveCSS('border-left-color', accent);
   const rule = page.locator('.writing-page .page-tools');
-  await expect(rule).toHaveCSS('border-bottom-color', accent);
-  expect(await rule.evaluate((node) => getComputedStyle(node).boxShadow)).toContain(accent);
+  const divider = await rule.evaluate((node) => getComputedStyle(node).borderBottomColor);
+  expect(divider).not.toBe(accent);
+  await expect(rule).toHaveCSS('border-bottom-width', '1px');
+  await expect(rule).toHaveCSS('box-shadow', 'none');
   await page.getByRole('heading', { name: 'Renovation plan', exact: true, level: 1 }).click();
-  await expect(rule).not.toHaveCSS('border-bottom-color', accent);
+  await expect(rule).toHaveCSS('border-bottom-color', divider);
   await expect(cursor).toBeHidden();
 });
 

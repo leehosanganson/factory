@@ -1059,7 +1059,7 @@ test('operator can sign in, admit and inspect a job, and sign out', { tag: '@cor
   await page.getByRole('button', { name: 'Send request' }).click();
   await expect(page.locator('.action-toast')).toContainText('Request sent.');
   await expect(page.locator('.action-toast')).toHaveAttribute('data-toast', 'note');
-  await expect(page.locator('a[href="#settings"]').first()).toHaveCSS('color', 'rgb(57, 67, 82)');
+  await expect(page.locator('a[href="#settings"]').first()).toHaveCSS('color', 'rgb(58, 59, 66)');
   const jobID = (await (await admission).json() as { job: { id: string } }).job.id;
   expect(jobID).toBeTruthy();
   const jobLink = page.locator(`.job-link[title="${jobID}"]`);

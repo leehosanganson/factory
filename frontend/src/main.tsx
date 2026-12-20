@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { changeRequest, ChangeRequestContext, useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink } from './icons';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -194,11 +195,11 @@ function ThemeSwitch() {
   }
 
   return (
-    <select className="theme" aria-label="Theme" title="Theme" defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={event => choose(event.currentTarget.value)}>
+    <Select className="theme" aria-label="Theme" title="Theme" defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={event => choose(event.currentTarget.value)}>
       <option value="system">System</option>
       <option value="light">Light</option>
       <option value="dark">Dark</option>
-    </select>
+    </Select>
   );
 }
 

@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { Icon } from './icons';
 import { Hint } from './hint';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
@@ -88,9 +89,9 @@ export function HarnessSettings({ csrf, onReady, embedded = false }: { csrf: str
     {!snapshot && !pollError && <p data-message="note">Loading settings...</p>}
     {agents.length > 1 && <div className="harness-form">
       <div className="label-hint"><label htmlFor="harness-agent">Agent</label><Hint id="agent-hint" label="About agents">Each agent has its own settings.</Hint></div>
-      <select id="harness-agent" aria-describedby="agent-hint" value={agentName} onChange={(event) => setChosen(event.target.value)}>
+      <Select id="harness-agent" aria-describedby="agent-hint" value={agentName} onChange={(event) => setChosen(event.target.value)}>
         {agents.map((item) => <option key={item.name} value={item.name}>{item.label}</option>)}
-      </select>
+      </Select>
     </div>}
 
     {snapshot && <AgentHarnessSettings key={agentName ?? ''} csrf={csrf} snapshot={snapshot} agentName={agentName} agents={agents} setSnapshot={setSnapshot} />}
@@ -293,11 +294,11 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
   return <>
     <form className="harness-form" onSubmit={(event) => { event.preventDefault(); saveAndCheck(); }}>
       <label htmlFor="harness-provider-choice">AI service name</label>
-      <select id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
+      <Select id="harness-provider-choice" value={typedProvider ? 'other' : provider} onChange={(event) => chooseService(event.target.value)}>
         {!provider && <option value="" disabled>Choose a service</option>}
         {services.map((name) => <option key={name} value={name}>{serviceLabel(name)}</option>)}
         <option value="other">Other (type a name)</option>
-      </select>
+      </Select>
       {typedProvider && <>
         <label htmlFor="harness-provider">Other AI service name</label>
         <input id="harness-provider" list="harness-provider-names" value={provider} onChange={(event) => setProvider(event.target.value)} required maxLength={128} placeholder="For example: local" aria-describedby={unlistedProvider ? 'harness-provider-hint' : undefined} />
@@ -307,10 +308,10 @@ function AgentHarnessSettings({ csrf, snapshot: full, agentName, agents, setSnap
       </>}
       {showModelSelect && <>
         <label htmlFor="harness-choice">Model</label>
-        <select id="harness-choice" value={manual || modelIndex < 0 ? 'other' : String(modelIndex)} onChange={(event) => chooseModel(event.target.value)}>
+        <Select id="harness-choice" value={manual || modelIndex < 0 ? 'other' : String(modelIndex)} onChange={(event) => chooseModel(event.target.value)}>
           {listedModels.map(({ item, index }) => <option key={`${item.provider}/${item.model}`} value={String(index)}>{serviceReported ? item.model : `${serviceLabel(item.provider)} — ${item.model}`}</option>)}
           <option value="other">Type a different model…</option>
-        </select>
+        </Select>
       </>}
       {showModelInput && <>
         <div className="label-hint"><label htmlFor="harness-model">Model name</label><Hint id="harness-model-help" label="About model names">Use the name from your AI service's list of models.</Hint></div>

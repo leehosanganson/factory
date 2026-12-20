@@ -711,6 +711,8 @@ test('older reviews omit unknown run details', async ({ page }) => {
 test('review decisions fit on the first phone screen before the end of the changes', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const mock = keepableMock();
+  // Keep the review longer than one screen even with compact spacing.
+  mock.pages.splice(1, 0, { ...mock.pages[0], title: 'Questions for the plumber', path: 'pages/plumber.md' });
   mock.handOffs = [reviewHandOff];
   mock.trust = sandboxed;
   await openResult(page, mock);

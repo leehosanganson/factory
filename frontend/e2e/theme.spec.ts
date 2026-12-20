@@ -12,8 +12,8 @@ test('Theme overrides the system, persists on reload and can follow system chang
 
   const theme = page.getByRole('combobox', { name: 'Theme' });
   const canvas = page.locator('body');
-  const dark = 'rgb(20, 22, 25)';
-  const light = 'rgb(250, 251, 252)';
+  const dark = 'rgb(14, 15, 17)';
+  const light = 'rgb(252, 252, 253)';
   await expect(theme).toHaveValue('system');
   await theme.selectOption('dark');
   await expect(canvas).toHaveCSS('background-color', dark);

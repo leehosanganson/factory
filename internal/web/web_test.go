@@ -403,9 +403,11 @@ func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 		"/ui/assets/icon-maskable-512.png": "image/png",
 		"/ui/assets/offline.html":          "text/html; charset=utf-8",
 		"/ui/assets/offline.css":           "text/css; charset=utf-8",
+		"/ui/assets/InterVariable.woff2":   "font/woff2",
+		"/ui/assets/Inter-LICENSE.txt":     "text/plain; charset=utf-8",
 		"/ui/assets/offline.js":            "text/javascript; charset=utf-8",
 	}
-	for _, path := range []string{"/ui/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png", "/ui/assets/icon-maskable-192.png", "/ui/assets/icon-maskable-512.png", "/ui/assets/offline.html", "/ui/assets/offline.css", "/ui/assets/offline.js"} {
+	for _, path := range []string{"/ui/", "/ui/assets/dashboard.css", "/ui/assets/dashboard.js", "/ui/assets/InterVariable.woff2", "/ui/assets/Inter-LICENSE.txt", "/ui/sw.js", "/ui/assets/manifest.webmanifest", "/ui/assets/icon-192.png", "/ui/assets/icon-512.png", "/ui/assets/icon-maskable-192.png", "/ui/assets/icon-maskable-512.png", "/ui/assets/offline.html", "/ui/assets/offline.css", "/ui/assets/offline.js"} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Code != http.StatusOK || recorder.Body.Len() == 0 {
@@ -431,7 +433,7 @@ func TestDashboardAssetsAreEmbeddedAndHardened(t *testing.T) {
 				t.Errorf("GET %s omitted %s", path, header)
 			}
 		}
-		if recorder.Header().Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" {
+		if recorder.Header().Get("Content-Security-Policy") != "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" {
 			t.Errorf("GET %s content security policy=%q", path, recorder.Header().Get("Content-Security-Policy"))
 		}
 	}

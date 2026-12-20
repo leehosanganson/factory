@@ -13,9 +13,9 @@ type Seen = { followups: { thread: string; task: string }[] };
 
 const baseTime = '2026-12-09T10:00:00Z';
 const question = 'Keep the old grammar, or switch to the new one?';
-const grey = 'rgb(57, 67, 82)';
-const waitingGrey = 'rgb(96, 105, 119)';
-const primaryBlue = 'rgb(23, 97, 203)';
+const grey = 'rgb(58, 59, 66)';
+const waitingGrey = 'rgb(93, 94, 102)';
+const primaryIndigo = 'rgb(75, 82, 196)';
 
 function freshThreads(): ThreadState[] {
   return [
@@ -160,7 +160,7 @@ for (const [label, viewport] of viewports) {
       const sendAnswer = page.getByRole('button', { name: 'Answer', exact: true });
       await capture(page, label, 'answer-box-disabled');
       await page.getByLabel('Your answer', { exact: true }).fill('Switch to the new grammar.');
-      await expect(sendAnswer).toHaveCSS('background-color', primaryBlue);
+      await expect(sendAnswer).toHaveCSS('background-color', primaryIndigo);
       await expect(sendAnswer).toHaveCSS('color', 'rgb(255, 255, 255)');
       const card = await page.locator('.answer-request').boundingBox();
       const field = await page.getByLabel('Your answer', { exact: true }).boundingBox();
@@ -209,12 +209,12 @@ for (const [label, viewport] of viewports) {
       await capture(page, label, 'stop-running');
     });
 
-    test('a finished run reads Ready to review in the calm blue pill, not amber', async ({ page }) => {
+    test('a finished run reads Ready to review in the calm indigo pill, not amber', async ({ page }) => {
       const seen: Seen = { followups: [] };
       await openRequest(page, freshThreads(), seen, 'done-thread', 'Finished request');
       const pill = page.locator('.thread-result p.status');
       await expect(pill).toHaveText('Ready to review');
-      await expect(pill).toHaveCSS('background-color', 'rgb(237, 244, 255)');
+      await expect(pill).toHaveCSS('background-color', 'rgb(239, 240, 255)');
       await capture(page, label, 'finished-pill');
       await noSideScroll(page, viewport.width);
     });

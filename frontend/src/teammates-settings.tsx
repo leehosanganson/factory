@@ -1,3 +1,4 @@
+import { Select } from './select';
 import { useEffect, useRef, useState } from 'react';
 import { Hint } from './hint';
 import { Icon, IconButton } from './icons';
@@ -319,9 +320,9 @@ export function TeammatesSettings({ csrf }: { csrf: string }) {
       <input id="invite-name" ref={at('invite-name')} value={inviteName} onChange={(event) => setInviteName(event.target.value)} autoComplete="off" maxLength={200} readOnly={busy !== ''} aria-describedby="invite-name-hint"/>
 
       <label htmlFor="invite-days">Link works for</label>
-      <select id="invite-days" value={days} onChange={(event) => setDays(Number(event.target.value))} disabled={busy !== ''}>
+      <Select id="invite-days" value={days} onChange={(event) => setDays(Number(event.target.value))} disabled={busy !== ''}>
         {inviteDays.map((count) => <option key={count} value={count}>{count === 1 ? '1 day' : `${count} days`}</option>)}
-      </select>
+      </Select>
       {inviteError && <p className="github-field-error" data-message="error">{inviteError}</p>}
       <div className="actions"><button type="submit" aria-describedby="invite-link-info" aria-disabled={busy !== ''}>{busy === 'invite' ? 'Creating link...' : 'Create invite link'}</button></div>
     </form>
