@@ -24,7 +24,7 @@ async function fixture(): Promise<Runtime> {
 async function shoot(page: Page, name: string) {
   mkdirSync(folder!, { recursive: true });
   // The whole request board, so the setup card is judged at its real width beside the other lanes.
-  await page.locator('section.threads-panel').screenshot({ path: `${folder}/${name}.png` });
+  await page.getByRole('region', { name: 'Your requests', exact: true }).screenshot({ path: `${folder}/${name}.png` });
 }
 
 for (const scheme of schemes) {
