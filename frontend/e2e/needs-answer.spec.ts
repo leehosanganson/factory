@@ -200,6 +200,8 @@ for (const [label, viewport] of viewports) {
       const decision = page.locator('.decision-block');
       await expect(decision.locator('.outcome-sentence')).toHaveText('Working on it.');
       const stop = decision.getByRole('button', { name: 'Stop', exact: true });
+      // Check the resting style, not the hover style left by the click that opened the request.
+      await page.mouse.move(0, 0);
       await expect(stop).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       await expect(stop).toHaveCSS('border-top-width', '1px');
       await expect(page.locator('.submitted-specification .specification-text')).toBeVisible();
