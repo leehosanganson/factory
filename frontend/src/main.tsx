@@ -124,6 +124,7 @@ const api = async <T,>(path: string, options: RequestInit = {}, csrf = '', onRes
 
 const idempotency = () => crypto.randomUUID();
 const date = (value: string) => new Date(value).toLocaleString();
+const shortDate = (value: string) => new Date(value).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 function newestThreadRead(previous: ThreadRead | undefined, incoming: ThreadRead) {
   if (!previous) return incoming;
@@ -1163,20 +1164,19 @@ function App() {
     <div className="notification-list">
       {inboxError && <ListError message={inboxError} retry={refreshInbox} />}
       {!notifications ? (!inboxError && <LoadingRows />) : notifications.length ? (
-        notifications.map((item) => (
-          <article className="thread-row" key={item.id}>
-            <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
-              {item.status === 'comment' ? <span className="comment-notice">
-                <Icon name="bubble" />
-                <span>{item.count && item.count > 1 ? `${item.count} new comments` : 'New comment'} on {notificationLabel(item)}</span>
-              </span> : notificationLabel(item)}
-            </button>
-            {item.status === 'comment' ? <time className="muted" dateTime={item.created_at}>{date(item.created_at)}</time> : <>
-              <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>
-              <span className="job-meta">Completed {date(item.created_at)}</span>
-            </>}
-          </article>
-        ))
+        notifications.map((item) => {
+          const comment = item.status === 'comment';
+          return (
+            <article className="thread-row notice-row" key={item.id}>
+              <Icon name={comment ? 'bubble' : 'check'} />
+              <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
+                {comment ? `${item.count && item.count > 1 ? `${item.count} new comments` : 'New comment'} on ${notificationLabel(item)}` : notificationLabel(item)}
+              </button>
+              {!comment && <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>}
+              <time dateTime={item.created_at} title={(comment ? 'Commented ' : 'Completed ') + date(item.created_at)}>{shortDate(item.created_at)}</time>
+            </article>
+          );
+        })
       ) : (
         <p className="muted">No finished requests yet.</p>
       )}
