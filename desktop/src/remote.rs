@@ -143,12 +143,12 @@ fn build(
         .with_permission_handler(|_| PermissionResponse::Deny)
         .with_download_started_handler(|_, _| false)
         .with_navigation_handler(move |raw| {
-            if !navigate(&navigation, &raw) {
-                return false;
-            }
+            let allowed = navigate(&navigation, &raw);
             #[cfg(target_os = "macos")]
-            let _ = pending.send(Load::Started);
-            true
+            if allowed {
+                let _ = pending.send(Load::Started);
+            }
+            allowed
         })
         .with_new_window_req_handler(move |raw, _| {
             if GENERATION.get() == generation && navigate(&popup, &raw) {
