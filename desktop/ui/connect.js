@@ -1,70 +1,130 @@
 const { invoke } = window.__TAURI_INTERNALS__;
-const address = document.querySelector('#address');
-const confirmed = document.querySelector('output');
-const statusLine = document.querySelector('#status');
-const change = document.querySelector('#change');
-const submit = document.querySelector('#submit');
-const heading = document.querySelector('h1');
+const $ = selector => document.querySelector(selector);
+const address = $('#address');
+const confirmed = $('output');
+const delays = [2, 5, 15, 30, 60];
+let entries = [];
+let current;
+let attempts = 0;
+let timer;
+
+function screen(selector, title) {
+  clearTimeout(timer);
+  $('#error').textContent = '';
+  $('h1').textContent = title;
+  for (const panel of document.querySelectorAll('form, section')) {
+    panel.hidden = !panel.matches(selector);
+  }
+}
 
 function edit() {
-  heading.textContent = 'Connect to Factory';
+  screen('form', 'Connect to Factory');
   address.hidden = false;
   confirmed.hidden = true;
-  change.hidden = true;
-  submit.disabled = false;
-  submit.textContent = 'Continue';
-  statusLine.textContent = '';
+  $('#hint').textContent = '';
+  $('#back').hidden = !entries.length;
+  $('#submit').textContent = 'Continue';
   address.select();
 }
 
-function displayOrigin(origin) {
-  address.hidden = true;
-  confirmed.value = origin;
-  confirmed.hidden = false;
-}
-
-async function connect() {
-  change.hidden = true;
-  submit.disabled = true;
-  submit.textContent = 'Connecting…';
-  statusLine.textContent = '';
-  try {
-    await invoke('connect', { address: confirmed.value });
-    edit();
-  } catch (error) {
-    heading.textContent = 'Could not connect';
-    statusLine.textContent = String(error);
-    change.hidden = false;
-    submit.disabled = false;
-    submit.textContent = 'Retry';
-  }
-}
-
-change.onclick = edit;
-document.querySelector('form').onsubmit = async (event) => {
+$('form').onsubmit = async event => {
   event.preventDefault();
-  if (submit.disabled) return;
-  if (!confirmed.hidden) return connect();
-  submit.disabled = true;
+  if (!confirmed.hidden) return selectServer(confirmed.value);
   const origin = await invoke('normalize', { address: address.value });
-  submit.disabled = false;
   if (!origin) {
-    statusLine.textContent = 'Enter a host or HTTPS address without a path or password.';
+    $('#hint').textContent = 'Enter a host or HTTPS address without a path or password.';
     address.focus();
     return;
   }
-  displayOrigin(origin);
-  change.hidden = false;
-  submit.textContent = 'Connect';
-  statusLine.textContent = origin.startsWith('http:')
+  address.hidden = true;
+  confirmed.value = origin;
+  confirmed.hidden = false;
+  $('#back').hidden = false;
+  $('#submit').textContent = 'Connect';
+  $('#hint').textContent = origin.startsWith('http:')
     ? 'Development only: HTTP is not encrypted.'
     : 'Check this address before you sign in.';
-  submit.focus();
+  $('#submit').focus();
 };
 
-invoke('last_server').then((origin) => {
-  if (!origin) return edit();
-  address.value = origin;
-  displayOrigin(origin);
+function row({ name, origin }) {
+  const item = document.createElement('li');
+  const open = document.createElement('button');
+  const url = document.createElement('small');
+  open.textContent = name;
+  url.textContent = origin;
+  open.append(url);
+  open.onclick = () => selectServer(origin);
+  const remove = document.createElement('button');
+  remove.textContent = 'Remove';
+  remove.setAttribute('aria-label', `Remove ${origin}`);
+  remove.onclick = async () => {
+    if (!window.confirm(`Remove ${origin} and delete its local sign-in data?`)) return;
+    try {
+      await invoke('remove_server', { address: origin });
+      if (!current) await switchServer();
+    } catch (error) {
+      $('#error').textContent = String(error);
+    }
+  };
+  item.append(open, remove);
+  return item;
+}
+
+async function switchServer(origin, startup = false) {
+  clearTimeout(timer);
+  current = null;
+  try {
+    entries = await invoke('saved_servers');
+    if (!entries.length) return edit();
+    if (startup || origin) return selectServer(origin || entries[0].origin);
+    screen('#servers', 'Saved servers');
+    $('ul').replaceChildren(...entries.map(row));
+  } catch (error) {
+    edit();
+    $('#error').textContent = String(error);
+  }
+}
+
+function selectServer(origin) {
+  current = origin;
+  attempts = 0;
+  $('strong').textContent = entries.find(entry => entry.origin === origin)?.name || new URL(origin).hostname;
+  $('#connection small').textContent = origin;
   connect();
-});
+}
+
+async function connect() {
+  screen('#connection', 'Connecting…');
+  $('#message').textContent = '';
+  $('#retry').disabled = $('#switch').disabled = true;
+  try {
+    await invoke('connect', { address: current });
+  } catch (error) {
+    offline(String(error));
+  }
+}
+
+function connected() {
+  // A page that immediately navigates to a failing URL must not restart the loop.
+  clearTimeout(timer);
+  timer = setTimeout(() => { attempts = 0; }, 60000);
+}
+
+function offline(error) {
+  if (!current) return;
+  screen('#connection', 'Server unavailable');
+  $('#retry').disabled = $('#switch').disabled = false;
+  $('#message').textContent = error || 'Check the address, network and server certificate.';
+  if (!error && attempts < delays.length) {
+    const seconds = delays[attempts++];
+    $('#message').textContent += ` Retrying in ${seconds}s.`;
+    timer = setTimeout(connect, seconds * 1000);
+  }
+}
+
+$('#back').onclick = () => confirmed.hidden ? switchServer() : edit();
+$('#add').onclick = () => { address.value = ''; edit(); };
+$('#switch').onclick = () => switchServer();
+$('#retry').onclick = () => selectServer(current);
+switchServer(null, true);

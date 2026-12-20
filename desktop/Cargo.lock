@@ -703,7 +703,11 @@ name = "factory-desktop"
 version = "0.1.0"
 dependencies = [
  "gtk",
+ "objc2",
  "open",
+ "serde",
+ "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "webkit2gtk",

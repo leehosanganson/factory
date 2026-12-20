@@ -6,14 +6,22 @@ Factory Desktop is a small Tauri 2 client for an existing Factory server. The se
 
 Enter the host or HTTPS address your team gave you, such as `factory.example.com` or `https://factory.example.com:8443/ui/`. Check the full address, then select **Connect**. Sign in on the server's own page with your password and, if required, your second factor. For single sign-on, use your browser instead.
 
-The app saves only the last confirmed origin (scheme, host and port) in the file `server` under its app config directory, named `com.leehosanganson.factory.desktop`. It opens that server on restart. If the initial connection fails, select **Retry** or **Change server**. A server must have a certificate that your system trusts. There is no option to accept an invalid certificate.
+The app reopens the last server you selected. If a dashboard page fails to load or takes longer than 20 seconds, choose **Retry** or **Switch server**. While the connection window is open, the app retries after 2, 5, 15, 30 and 60 seconds, then stops. Check your network and the server address. The system must trust the server certificate. There is no option to accept an invalid certificate.
 
-Closing a window hides it. Use the tray or menu bar icon to **Show Factory**, **Change server** or **Quit Factory**. Linux needs a desktop environment with AppIndicator support to show this menu. The dashboard uses a private webview: closing the window keeps the session alive, but changing servers or quitting discards the view. Expect to sign in again on restart.
+Closing a window hides it. Use the tray or menu bar icon to **Show Factory**, **Switch server** or **Quit Factory**. Linux needs a desktop environment with AppIndicator support to show this menu.
+
+## Saved servers
+
+Choose **Switch server** in the tray to open a saved server, or **Manage servers** to see the list. Select a server to connect, **Add server** to confirm another address, or **Remove** to delete an entry and its local browser data. Removing a server does not delete your account.
+
+The app stores confirmed origins (scheme, host and port), hostnames and last-used times in `servers.json` in its `com.leehosanganson.factory.desktop` config directory. It imports the previous `server` file on first use. The app does not copy passwords or tokens into this list.
+
+WebKit keeps cookies and site storage separate for each origin, even for two ports on the same host. Linux uses a directory per origin under `profiles` in the app config directory. macOS 14 and later use separate WebKit data stores. Sign-in can survive switching and restarting until you sign out or your session expires. Earlier macOS versions use a private view and lose the session when you switch servers or quit.
 
 ## Security boundaries
 
-- The bundled form has a restrictive content security policy and permission to normalize an address, read the last server and connect. The separate remote view uses Wry (Tauri's webview library) without a native command bridge, Tauri scripts or capabilities. It loads `/ui/` directly, not a bundled copy or a proxy.
-- Only the confirmed origin can open inside the dashboard. The same rule applies to redirects and new windows. Same-origin popups reuse the window. Other HTTP and HTTPS links go to the system browser. Unsupported schemes and links with embedded credentials are refused.
+- The bundled form has a restrictive content security policy and permission to normalize an address, list and remove saved servers and connect. The separate remote view uses Wry (Tauri's webview library) without a native command bridge, Tauri scripts or capabilities. It loads `/ui/` directly, not a bundled copy or a proxy.
+- Only the confirmed origin can open inside the dashboard. The same rule applies to redirects and new windows. Same-origin popups reuse the window. Other HTTP and HTTPS links go to the system browser. Unsupported schemes and links with embedded credentials are refused. The dashboard denies permission requests and downloads.
 - HTTP inside the app is for development only. Enter `http://localhost:PORT` or `http://127.0.0.1:PORT` explicitly. The form warns that the connection is not encrypted. Use HTTPS for real sign-in.
 
 ## Build and check
@@ -27,8 +35,8 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 make desktop-build
 ```
 
-Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses a disposable loopback server, follows a redirect and checks that the remote page has no native bridge.
+Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code on Linux and compiles and tests it on macOS, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses two disposable loopback servers. It checks migration, redirects, the absence of a native bridge, cookie isolation across ports, persistence after restart and recovery after a later HTTP 503 response.
 
 ## Not included
 
-This version does not implement multiple saved servers, invitation links, desktop single sign-on, Windows builds, signed releases, updates or native notifications. The tray keeps the process alive so a later background connection can receive notifications even when the window is closed. That connection must not depend on the dashboard staying visible or grant it native permissions.
+This version does not implement invitation links, desktop single sign-on, Windows builds, signed releases, updates or native notifications.

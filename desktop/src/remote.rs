@@ -1,29 +1,90 @@
 use crate::policy::{route, Route};
 use std::{
     cell::{Cell, RefCell},
-    sync::mpsc::Sender,
+    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
+    time::{Duration, Instant},
 };
-use tauri::{Url, Window};
+use tauri::{Manager, Url, Window};
 use wry::{NewWindowResponse, PageLoadEvent, PermissionResponse, WebView, WebViewBuilder};
 
-// WebKit objects belong to the UI thread. The dashboard uses Wry directly,
-// without Tauri's initialization scripts, protocol handlers or IPC bridge.
+// Only the UI thread owns WebKit objects. Ignore queued events from replaced views.
 thread_local! {
     static READY: Cell<bool> = const { Cell::new(false) };
+    static GENERATION: Cell<u64> = const { Cell::new(0) };
     static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) };
 }
 
 pub fn clear() {
+    GENERATION.set(GENERATION.get() + 1);
     READY.set(false);
-    VIEW.with_borrow_mut(|view| *view = None);
+    VIEW.take();
 }
 
 pub fn ready() -> bool {
     READY.get()
 }
 
-pub fn mark_ready() {
-    READY.set(true);
+enum Load {
+    Started,
+    Finished,
+    Failed,
+}
+
+pub fn load(window: Window, server: Url) {
+    clear();
+    let generation = GENERATION.get();
+    let (tx, rx) = mpsc::channel();
+    if build(&window, server, tx.clone(), generation).is_err() {
+        let _ = tx.send(Load::Failed);
+    }
+    tauri::async_runtime::spawn_blocking(move || monitor(window, generation, rx));
+}
+
+fn monitor(window: Window, generation: u64, events: Receiver<Load>) {
+    let mut started = Some(Instant::now());
+    loop {
+        let event = match started {
+            Some(time) => {
+                events.recv_timeout(Duration::from_secs(20).saturating_sub(time.elapsed()))
+            }
+            None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        let success = match event {
+            Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Load::Started) => {
+                started.get_or_insert_with(Instant::now);
+                continue;
+            }
+            Ok(Load::Finished) => true,
+            Ok(Load::Failed) | Err(RecvTimeoutError::Timeout) => false,
+        };
+        started = None;
+        let dashboard = window.clone();
+        let _ = window.run_on_main_thread(move || {
+            if generation != GENERATION.get() {
+                return;
+            }
+            let form = dashboard.get_webview_window("connect").unwrap();
+            if success {
+                READY.set(true);
+                let _ = form.eval("connected()");
+                if form.is_visible().unwrap_or(false) {
+                    let _ = form.hide();
+                    crate::show(&dashboard);
+                }
+            } else {
+                clear();
+                let _ = form.eval("offline()");
+                if dashboard.is_visible().unwrap_or(false) {
+                    let _ = dashboard.hide();
+                    crate::show(&dashboard.get_window("connect").unwrap());
+                }
+            }
+        });
+        if !success {
+            return;
+        }
+    }
 }
 
 fn navigate(server: &Url, raw: &str) -> bool {
@@ -37,30 +98,60 @@ fn navigate(server: &Url, raw: &str) -> bool {
     }
 }
 
-pub fn load(window: Window, server: Url, result: Sender<bool>) {
-    if build(window, server, result.clone()).is_err() {
-        let _ = result.send(false);
-    }
+#[cfg(target_os = "macos")]
+pub fn store_id(origin: &str) -> [u8; 16] {
+    crate::servers::profile_id(origin)[..16].try_into().unwrap()
 }
 
 fn build(
-    window: Window,
+    window: &Window,
     server: Url,
-    result: Sender<bool>,
+    result: Sender<Load>,
+    generation: u64,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let origin = server.origin().ascii_serialization();
+    #[cfg(target_os = "linux")]
+    let mut context = {
+        use std::os::unix::fs::DirBuilderExt;
+        let path = crate::servers::profile(&window.path().app_config_dir()?, &origin);
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&path)?;
+        wry::WebContext::new(Some(path))
+    };
+    #[cfg(target_os = "linux")]
+    let builder = WebViewBuilder::new_with_web_context(&mut context);
+    #[cfg(target_os = "macos")]
+    let builder = {
+        use wry::WebViewBuilderExtDarwin;
+        if objc2::available!(macos = 14.0) {
+            WebViewBuilder::new().with_data_store_identifier(store_id(&origin))
+        } else {
+            WebViewBuilder::new().with_incognito(true)
+        }
+    };
     let navigation = server.clone();
     let popup = server.clone();
     let committed = server.clone();
     let loaded = result.clone();
-    let builder = WebViewBuilder::new()
-        .with_incognito(true)
+    #[cfg(target_os = "macos")]
+    let pending = result.clone();
+    // Direct Wry: no Tauri scripts, protocol handlers or IPC bridge.
+    let builder = builder
         .with_devtools(false)
         .with_permission_handler(|_| PermissionResponse::Deny)
         .with_download_started_handler(|_, _| false)
-        .with_navigation_handler(move |raw| navigate(&navigation, &raw))
+        .with_navigation_handler(move |raw| {
+            let allowed = navigate(&navigation, &raw);
+            #[cfg(target_os = "macos")]
+            if allowed {
+                let _ = pending.send(Load::Started);
+            }
+            allowed
+        })
         .with_new_window_req_handler(move |raw, _| {
-            // Reuse this restricted view instead of creating an unrestricted child.
-            if navigate(&popup, &raw) {
+            if GENERATION.get() == generation && navigate(&popup, &raw) {
                 VIEW.with_borrow(|view| {
                     if let Some(view) = view {
                         let _ = view.load_url(&raw);
@@ -70,19 +161,20 @@ fn build(
             NewWindowResponse::Deny
         })
         .with_on_page_load_handler(move |event, raw| {
-            // On WebKit, Started means the main frame committed a response.
-            if matches!(event, PageLoadEvent::Started) {
-                let _ = loaded.send(route(&committed, &raw) == Route::Dashboard);
+            if route(&committed, &raw) != Route::Dashboard {
+                let _ = loaded.send(Load::Failed);
+            } else if matches!(event, PageLoadEvent::Finished) {
+                let _ = loaded.send(Load::Finished);
             }
         });
     #[cfg(target_os = "macos")]
-    let view = builder.build(&window)?;
+    let view = builder.build(window)?;
     #[cfg(target_os = "linux")]
     let view = {
         use gtk::prelude::{BoxExt, ContainerExt};
         use webkit2gtk::{
-            glib::prelude::Cast, PolicyDecisionExt, ResponsePolicyDecision,
-            ResponsePolicyDecisionExt, URIResponseExt, WebViewExt,
+            glib::prelude::Cast, LoadEvent, NetworkError, PolicyDecisionExt,
+            ResponsePolicyDecision, ResponsePolicyDecisionExt, URIResponseExt, WebViewExt,
         };
         use wry::{WebViewBuilderExtUnix, WebViewExtUnix};
         let container = window.default_vbox()?;
@@ -91,9 +183,17 @@ fn build(
             container.set_child_expand(&child, false);
         }
         let view = builder.build_gtk(&container)?;
+        let started = result.clone();
+        view.webview().connect_load_changed(move |_, event| {
+            if event == LoadEvent::Started {
+                let _ = started.send(Load::Started);
+            }
+        });
         let failed = result.clone();
-        view.webview().connect_load_failed(move |_, _, _, _| {
-            let _ = failed.send(false);
+        view.webview().connect_load_failed(move |_, _, _, error| {
+            if !error.matches(NetworkError::Cancelled) {
+                let _ = failed.send(Load::Failed);
+            }
             true
         });
         let response_origin = server.clone();
@@ -108,7 +208,7 @@ fn build(
                     })
                 {
                     decision.ignore();
-                    let _ = result.send(false);
+                    let _ = result.send(Load::Failed);
                     return true;
                 }
             }
@@ -121,11 +221,8 @@ fn build(
     } else {
         "Factory"
     };
-    window.set_title(&format!(
-        "{title} — {}",
-        server.origin().ascii_serialization()
-    ))?;
+    window.set_title(&format!("{title} — {origin}"))?;
     view.load_url(server.as_str())?;
-    VIEW.with_borrow_mut(|slot| *slot = Some(view));
+    VIEW.set(Some(view));
     Ok(())
 }
