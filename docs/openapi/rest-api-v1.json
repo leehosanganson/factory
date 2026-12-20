@@ -2082,9 +2082,10 @@
       },
       "GoalProgress": {
         "type": "object",
-        "required": ["total", "done", "in_progress", "needs_attention"],
+        "required": ["total", "todo", "done", "in_progress", "needs_attention"],
         "properties": {
           "total": { "type": "integer", "minimum": 0 },
+          "todo": { "type": "integer", "minimum": 0, "description": "Tickets with no Job yet. Not counted as in progress or done." },
           "done": { "type": "integer", "minimum": 0 },
           "in_progress": { "type": "integer", "minimum": 0, "description": "Includes requests awaiting the owner's answer." },
           "needs_attention": { "type": "integer", "minimum": 0 }
@@ -2096,7 +2097,7 @@
         "properties": {
           "id": { "type": "string" },
           "title": { "type": "string", "description": "Shown only for the caller's own requests; empty otherwise." },
-          "status": { "type": "string", "description": "Real status for the caller's own requests; in_progress for other people's requests awaiting an answer." },
+          "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ], "description": "Real status for the caller's own requests; in_progress for other people's requests awaiting an answer; todo for a ticket with no Job yet." },
           "outcome": { "type": "string", "enum": ["failed", "stopped"], "description": "Present when the latest Job failed or was canceled." },
           "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit authenticated owner completion action." },
           "stopping": { "type": "boolean", "description": "The caller's own requests only: a requested stop is still being applied." },

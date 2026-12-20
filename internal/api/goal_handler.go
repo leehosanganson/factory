@@ -42,9 +42,10 @@ func goalView(goal restjobs.Goal, caller restserver.Principal) goalResponse {
 
 // goalProgress counts a Goal's requests. Every viewer gets the same counts, and
 // a request awaiting the owner's answer counts as in progress, so the counts
-// never reveal a pending question.
+// never reveal a pending question. Todo counts tickets nobody has started yet.
 type goalProgress struct {
 	Total          int `json:"total"`
+	Todo           int `json:"todo"`
 	Done           int `json:"done"`
 	InProgress     int `json:"in_progress"`
 	NeedsAttention int `json:"needs_attention"`
@@ -54,6 +55,8 @@ func countGoalProgress(snapshots []restjobs.ThreadSnapshot) goalProgress {
 	progress := goalProgress{Total: len(snapshots)}
 	for _, snapshot := range snapshots {
 		switch teammateStatus(snapshot.Thread.Status) {
+		case restjobs.ThreadStatusTodo:
+			progress.Todo++
 		case restjobs.ThreadStatusDone:
 			progress.Done++
 		case restjobs.ThreadStatusNeedAttention:
