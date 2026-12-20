@@ -1,0 +1,23 @@
+.ticket-discussion { list-style: none; padding: 0; margin: 20px 0 0; font-size: .875rem; line-height: 1.5; }
+.ticket-discussion li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.ticket-discussion time { color: var(--muted); font-weight: 400; margin-left: auto; white-space: nowrap; }
+.discussion-byline, .ticket-discussion .discussion-event { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.discussion-byline { font-weight: 500; }
+.comment-avatar { display: grid; place-items: center; width: 24px; height: 24px; color: var(--accent); background: var(--accent-tint); border-radius: 50%; }
+.ticket-discussion .discussion-event { padding: 5px 0; color: var(--muted); text-transform: capitalize; }
+.discussion-event time { text-transform: none; }
+.discussion-event::before { content: ''; width: 6px; height: 6px; margin-inline: 9px; border-radius: 50%; background: var(--control-line); }
+.ticket-discussion .discussion-text { white-space: pre-wrap; margin: 6px 0 0; }
+.ticket-discussion .discussion-question { padding: 12px; border-radius: var(--radius); background: var(--warn-tint); }
+.discussion-question strong { color: var(--warn); font-weight: 500; }
+.comment-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+.comment-composer:focus-within { position: sticky; bottom: 0; z-index: 1; }
+.ticket-discussion .agent-face { display: none; }
+.ticket-discussion .ticket-agent { border-radius: 6px; background: var(--accent-tint); padding: 2px 7px; }
+.comment-composer textarea { min-height: 44px; max-height: 28dvh; font-size: .875rem; line-height: 1.5; }
+.comment-composer button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; font-size: .875rem; }
+.comment-composer p { margin: 0; grid-column: 1 / -1; }
+.request-peek:has(.comment-composer) { scroll-padding-bottom: 100px; }
+@media (max-width: 640px) {
+  .comment-composer textarea { font-size: 16px; }
+}

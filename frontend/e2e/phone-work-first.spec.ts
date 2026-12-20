@@ -356,7 +356,7 @@ test.describe('on a desktop', () => {
     await page.keyboard.press('Tab');
     await expect(tray.getByRole('button', { name: 'Send back' })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(review(page).getByLabel('Follow-up task')).toBeFocused();
+    await expect(review(page).getByPlaceholder('Add a comment')).toBeFocused();
     await page.keyboard.press('Escape');
     await request.hover();
     await tray.getByRole('button', { name: 'Set due date' }).click();

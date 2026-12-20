@@ -155,8 +155,7 @@ test.describe('undo on the requests board', () => {
     await setOwner(page, 'undo-plain', 'bob');
     await expect(toast(page)).toHaveCount(1);
     // Typing z in a field types it; nothing is undone.
-    await page.getByRole('dialog', { name: 'Request review' }).getByRole('button', { name: 'Send back', exact: true }).click();
-    const field = page.getByLabel('Follow-up task', { exact: true });
+    const field = page.getByPlaceholder('Add a comment');
     await field.click();
     await page.keyboard.press('z');
     await expect(field).toHaveValue('z');

@@ -72,7 +72,7 @@ func teammateGet(t *testing.T, handler *Handler, path string, principal restserv
 // none of the owner-only fields: reply, question, agent IDs, controls, progress or
 // specification. Only the public agent label is allowed on the Thread because
 // opening a detail replaces its board card.
-func TestTeammateSeesPullRequestAndChangesButNotOwnerFields(t *testing.T) {
+func TestTeammateCannotSeePullRequestChangesOrOwnerFields(t *testing.T) {
 	manager := newTestManager(t, managerConfig(4, 8, 8))
 	threadID := answeredTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
 	handler := newTestHandler(t, manager, nil)
@@ -82,12 +82,12 @@ func TestTeammateSeesPullRequestAndChangesButNotOwnerFields(t *testing.T) {
 		t.Fatalf("teammate status=%d body=%s", res.Code, res.Body.String())
 	}
 	body := res.Body.String()
-	for _, want := range []string{`"read_only":true`, `"pull_request":{"url":"` + teammateLink + `","number":21}`, `"changes":[{"path":"hello.txt"`, `"checks":[{"name":"tests","outcome":"passed"}]`} {
+	for _, want := range []string{`"read_only":true`, `"status":"succeeded"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("teammate view lacks %s: %s", want, body)
 		}
 	}
-	for _, hidden := range []string{"private reply", "private question", "awaiting_answer", "agent_name", "requested_agent", "failure_reason", "model", "service_label", `"task"`, "waiting", "submitted_by", "recorded_progress", "recovery_state", "download", "stopping", "cancellation", "specification", "private prompt", "worker", "provider", `"run"`, "openai", "OpenAI", "\"title\""} {
+	for _, hidden := range []string{"pull_request", teammateLink, "changes", "hello.txt", "verification", "private reply", "private question", "awaiting_answer", "agent_name", "requested_agent", "failure_reason", "model", "service_label", `"task"`, "waiting", "submitted_by", "recorded_progress", "recovery_state", "download", "stopping", "cancellation", "specification", "private prompt", "worker", "provider", `"run"`, "openai", "OpenAI", "\"title\""} {
 		if strings.Contains(body, hidden) {
 			t.Errorf("teammate view exposes %q: %s", hidden, body)
 		}

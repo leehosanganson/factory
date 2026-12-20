@@ -72,7 +72,7 @@ test('a finished request leads with download, then reply, checks, changes and th
   const asked = result.locator('.submitted-specification');
   await expect(asked.locator('summary')).toHaveText('What you asked');
   await expect(asked.locator('.specification-text')).toBeHidden();
-  const order = [download, ...["Agent's reply", 'How it was checked', 'What changed'].map(name => result.getByRole('heading', { name, exact: true })), asked, result.getByRole('button', { name: 'Save for reuse' }), result.getByLabel('Change goal'), result.locator('.technical-details')];
+  const order = [download, ...['How it was checked', 'What changed'].map(name => result.getByRole('heading', { name, exact: true })), asked, result.getByRole('button', { name: 'Save for reuse' }), result.getByLabel('Change goal'), result.locator('.technical-details'), result.locator('[data-kind=result]')];
   for (const item of order) await expect(item).toBeVisible();
   for (let i = 1; i < order.length; i++) expect(await top(order[i])).toBeGreaterThan(await top(order[i - 1]));
   await asked.locator('summary').click();
@@ -118,7 +118,7 @@ test('failure shows its safe reason and stopped work offers a restart', async ({
   await expect(page.locator('.thread-result .status')).toHaveText('Run failed');
   await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('The check failed.');
   await expect(page.locator('.decision-block').getByRole('button', { name: 'Start again' })).toBeVisible();
-  await expect(page.locator('.thread-job')).toContainText('The build broke.');
+  await expect(page.locator('[data-kind=result]')).toContainText('The build broke.');
   await expect(page.getByRole('button', { name: 'Send back', exact: true })).toBeVisible();
   const canceled = await page.context().newPage();
   await openThread(canceled, fixture, [attempt('canceled-once', { status: 'canceled', reply: 'Stopped by the owner.' })], 'need_attention');
@@ -208,8 +208,7 @@ for (const [status, label] of [['failed', 'failed'], ['canceled', 'stopped']] as
       await gate;
       await route.fulfill({ json: { job: { id: `start-again-${status}-next` }, replayed: false } });
     });
-    await page.getByRole('button', { name: 'Send back', exact: true }).click();
-    const followUp = page.getByLabel('Follow-up task', { exact: true });
+    const followUp = page.getByPlaceholder('Add a comment');
     await followUp.fill('My own draft stays put');
     const button = page.getByRole('button', { name: 'Start again', exact: true });
     await button.click();
@@ -257,7 +256,7 @@ test('a multi-attempt request still shows each attempt status', async ({ page })
   const jobs = page.locator('.thread-job');
   await expect(jobs).toHaveCount(2);
   await expect(page.locator('.request-context .status')).toHaveText('Run failed');
-  await expect(jobs.first()).toContainText('Second pass did not finish.');
+  await expect(page.locator('[data-kind=result]')).toHaveText([/First pass\./, /Second pass did not finish\./]);
   await expect(jobs.last()).toBeHidden();
   await page.getByText('Earlier attempts', { exact: true }).click();
   await expect(jobs.last().locator('.status')).toHaveText('Done');

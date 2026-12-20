@@ -215,7 +215,8 @@ test.describe('pull request state on results', () => {
       const rect = item.getBoundingClientRect();
       return Math.round(rect.y + rect.height / 2);
     }));
-    expect(centers).toHaveLength(4);
+    expect(centers).toHaveLength(3);
+    await expect(sheet.locator('.comment-composer').getByRole('button', { name: 'Send back' })).toBeVisible();
     expect(new Set(centers).size).toBe(1);
   });
 

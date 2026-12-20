@@ -66,8 +66,7 @@ test('the check button sends one follow-up with the fixed text and disables whil
   await openRequest(page, testInfo, { verification: { checks: [] } });
   await expect(page.locator('.check-headline')).toHaveText('Finished, but not checked: no tests or checks ran.');
   await expect(page.locator('.check-next')).toHaveText('What to do next: Read the changes under "What changed" below and confirm they do what you asked. If you are unsure, ask Factory to check this work.');
-  await page.getByRole('button', { name: 'Send back', exact: true }).click();
-  const followUp = page.getByLabel('Follow-up task', { exact: true });
+  const followUp = page.getByPlaceholder('Add a comment');
   await followUp.fill('My own draft stays put');
 
   let posts = 0;

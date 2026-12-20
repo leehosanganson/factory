@@ -1,4 +1,4 @@
-import { Fragment, useId, useRef, useState, type FormEvent, type ReactNode, type Ref } from 'react';
+import { Fragment, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, changeRequest, type PublishingProvider } from './change-request';
 import { TrustLine, type RunDetails } from './trust-line';
@@ -12,10 +12,9 @@ import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
 import { NotebookReview, notebookReviewWords } from './notebook-review';
 import { isNotebookRepository, notebookChecksSkippedLimitation } from './notebook-api';
-import { RepositoryField, repositoryLabel } from './repository-field';
-import { Markdown } from './markdown';
-import { AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
-import { loadAnswer, saveAnswer, saveFollowup } from './draft-storage';
+import { repositoryLabel } from './repository-field';
+import { Discussion, type DiscussionProps } from './discussion';
+import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';
 import { FolderResultLine, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
@@ -601,86 +600,11 @@ function WebsiteSteps() {
     </details>
   );
 }
-// AnswerBox shows the question the agent asked and sends the answer as a normal follow-up. The box clears only after the follow-up is accepted.
-function AnswerBox({ threadID, agent, question, busy, send }: { threadID: string; agent: string; question: string; busy: boolean; send: (text: string) => Promise<boolean> }) {
-  const [text, setText] = useState(() => loadAnswer(threadID));
-  // kept shows when the box opened with an answer typed earlier, for example before the review was closed.
-  const [kept] = useState(() => loadAnswer(threadID).trim() !== '');
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const answer = text.trim();
-    if (answer && (await send(answer))) {
-      setText('');
-      saveAnswer(threadID, '');
-    }
-  }
-  return (
-    <section className="answer-request" aria-labelledby="answer-request-title">
-      <h3 id="answer-request-title"><AgentChip name={agent}/> asks</h3>
-      <p className="answer-question">{question}</p>
-      <form className="answer-form" onSubmit={submit}>
-        <label className="visually-hidden" htmlFor="answer-request-text">Your answer</label>
-        <textarea
-          id="answer-request-text"
-          data-kept
-          placeholder="Write an answer to send it."
-          rows={3}
-          maxLength={262144}
-          required
-          value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            saveAnswer(threadID, event.target.value);
-          }}
-        />
-        {kept && text.trim() !== '' && <p className="draft-kept" role="note"><Icon name="save" />Draft kept</p>}
-        <button type="submit" disabled={busy || !text.trim()}>
-          <Icon name="reply" />Answer
-        </button>
-      </form>
-    </section>
-  );
-}
-const date = (value: string) => new Date(value).toLocaleString();
-// TeammateJobs shows a teammate's request: the pull request, What changed and the checks. It shows no reply, question, agent, progress or controls.
-function TeammateJobs({ jobs }: { jobs: Job[] }) {
-  return (
-    <>
-      <div className="teammate-callout" role="note">
-        <strong>Read only.</strong> A teammate made this request, so you can see its result but not change it.
-      </div>
-      {jobs.map((job, index) => (
-        <article className="thread-job teammate-job" data-status={job.status} key={job.id}>
-          <strong>{index === 0 ? 'First request' : `Follow-up request ${index}`}</strong>
-          <StatusChip status={jobStatus(job)} className="status"/>
-          {job.interrupted && <p className="interrupted-note">{interruptedWords}</p>}
-          <span className="job-meta">
-            Started {date(job.created_at)} · Updated {date(job.updated_at)}
-          </span>
-          {job.verification && (
-            <div className="safe-outcome">
-              <h3>How it was checked</h3>
-              <CheckHeadline job={job} />
-              {job.verification.checks?.map((check) => (
-                <Fragment key={check.name}>
-                  <p>{checkSentence(check, false)}</p>
-                  {check.detail && <p className="check-detail">{check.detail}</p>}
-                </Fragment>
-              ))}
-              <CheckCommands checks={job.verification.checks} />
-            </div>
-          )}
-          {job.folder_result && !isNotebookJob(job) && !isUnfinishedJob(job) && (
-            <FolderResultLine jobID={job.id} result={job.folder_result} operator={false} csrf="" refresh={() => undefined} />
-          )}
-          <ChangedFiles job={{ ...job, download: false }} teammate />
-        </article>
-      ))}
-    </>
-  );
-}
 
-type ReviewProps = {
+
+const date = (value: string) => new Date(value).toLocaleString();
+
+type ReviewProps = DiscussionProps & {
   limitationWords: Record<string, string>;
   thread: Thread;
   threadJobs: Job[];
@@ -698,10 +622,8 @@ type ReviewProps = {
   repeatOnSchedule: (repo: string, task: string) => void;
   cancel: (id: string) => Promise<void>;
   readStatus: (id: string) => Promise<string>;
-  sendFollowup: (input: { repository: string; task: string; agent?: string }, form?: HTMLFormElement, notice?: string) => Promise<boolean>;
-  appendThread: (event: FormEvent<HTMLFormElement>) => void;
+  sendFollowup: (input: { repository: string; task: string; agent?: string }, notice?: string) => Promise<boolean>;
   completeThread: () => void;
-  restoreFollowup: Ref<HTMLTextAreaElement>;
 };
 
 // The server supplies a safe, owner-only failure reason. Never derive one from a reply or diagnostics.
@@ -730,12 +652,12 @@ export function outcomeSentence(thread: Thread, job: Job | undefined, provider?:
 export function focusCardAction(heading: HTMLElement, action: CardAction) {
   const review = heading.closest('.thread-result');
   if (!review) return;
-  if (action === 'followup') review.querySelector<HTMLButtonElement>('[data-open-followup][aria-expanded="false"]')?.click();
+
   if (action === 'stop') review.querySelector<HTMLButtonElement>('[data-open-stop]')?.click();
   if (action === 'due') {
     review.querySelectorAll<HTMLDetailsElement>('.answer-options, .thread-meta-fold').forEach(details => { details.open = true; });
   }
-  const target = { answer: '#answer-request-text', due: '#thread-due-input', followup: '#thread-append-task', stop: '.stop-confirm' };
+  const target = { answer: '#thread-comment', due: '#thread-due-input', followup: '#thread-comment', stop: '.stop-confirm' };
   requestAnimationFrame(() => review.querySelector<HTMLElement>(target[action])?.focus());
 }
 
@@ -818,9 +740,10 @@ export function RequestReview(props: ReviewProps) {
           </span>
         )}
       </div>
-      {threadReadOnly ? <>{metadata}<TeammateJobs jobs={threadJobs} /></>
+      {threadReadOnly ? <><p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>{metadata}{latest?.interrupted && <article className="thread-job"><StatusChip status={jobStatus(latest)} className="status"/><p className="interrupted-note">{interruptedWords}</p></article>}</>
         : thread.status === 'todo' && !threadJobs.length ? <TodoTicket review={props} repository={threadRepository} details={metadata}/>
           : <OwnerReview {...props} threadRepository={threadRepository} answering={answering} details={metadata} />}
+      <Discussion {...props} />
     </div>
   );
 }
@@ -856,13 +779,8 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
     cancel,
     readStatus,
     firstRequestID,
-    appendThread,
-    restoreFollowup,
     completeThread,
   } = review;
-  const [open, setOpen] = useState(false);
-  // The thread's last explicit choice: the latest Job's requested agent, or Any available agent when it asked for none.
-  const threadAgent = threadJobs.at(-1)?.requested_agent ?? '';
   const canClose = session.role === 'operator' && !thread.completed_at;
   const closeHelp = job?.pull_request
     ? 'Closes this request in Factory. It does not approve or merge the ' + (session.provider === 'gitlab' ? 'merge request.' : 'pull request.')
@@ -897,22 +815,11 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
               busy={threadPending}
               cancel={cancel}
               readStatus={readStatus}
-              sendFollowup={(text, notice) => sendFollowup({ repository: threadRepository, task: text }, undefined, notice)}
+              sendFollowup={(text, notice) => sendFollowup({ repository: threadRepository, task: text }, notice)}
               refresh={() => inspectThread(thread.id)}
             />
           )}
-          {job.awaiting_answer && pendingAnswer && session.role === 'submitter' && (
-            <AnswerBox
-              key={'answer-' + job.id}
-              threadID={thread.id}
-              agent={job.agent || threadAgentLabel(session.agents, thread, job.agent_name || thread.agent || job.requested_agent) || 'Agent'}
-              question={job.awaiting_answer.question}
-              busy={threadPending}
-              send={(text) =>
-                sendFollowup({ repository: threadRepository, task: text }, undefined, 'Answer sent. The agent is working on it.')
-              }
-            />
-          )}
+
           {stoppedHere && <p className="check-next">{stoppedNextStep(!thread.completed_at, canStartAgain)}</p>}
           {job.status === 'succeeded' && !isNotebookJob(job) && <FolderAction key={'folder-' + job.id} job={job} review={review} />}
         </>
@@ -926,11 +833,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           />
         )}
         {job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer} />}
-        {!thread.completed_at && !pendingAnswer && (
-          <button type="button" className="secondary" data-open-followup aria-expanded={open} disabled={threadStopping} onClick={() => setOpen(!open)}>
-            <Icon name="reply" />Send back
-          </button>
-        )}
+
         {canClose && (
           <MenuButton label="More actions" className="close-options" menuClassName="close-options-menu">
             <button type="button" className="secondary" disabled={threadPending} onClick={() => {
@@ -942,46 +845,7 @@ function Decision({ review, job }: { review: OwnerProps; job?: Job }) {
           </MenuButton>
         )}
       </div>
-      {threadStopping && !open && <p className="muted">You can send new instructions once the request has stopped.</p>}
-      {open && !thread.completed_at && !pendingAnswer && (
-        <form key={`${thread.id}/${threadRepository}/${threadAgent}`} className="thread-form" onSubmit={appendThread}>
-          <RepositoryField
-            id="thread-append-repository"
-            label="Follow-up project"
-            repositories={session.repositories}
-            defaultValue={threadRepository}
-            disabled={threadStopping}
-          />
-          <AgentField id="thread-append-agent" agents={session.agents} defaultValue={threadAgent} disabled={threadStopping} />
-          <label htmlFor="thread-append-task">Follow-up task</label>
-          <textarea
-            id="thread-append-task"
-            name="task"
-            rows={3}
-            maxLength={262144}
-            required
-            disabled={threadStopping}
-            ref={restoreFollowup}
-            data-kept
-            onChange={(event) => {
-              saveFollowup(thread.id, event.currentTarget.value);
-            }}
-          />
-          {threadStopping && (
-            <p className="muted" id="followup-stopping-reason">
-              You can send new instructions once the request has stopped.
-            </p>
-          )}
-          <button
-            className="secondary"
-            type="submit"
-            disabled={threadPending || threadStopping}
-            aria-describedby={threadStopping ? 'followup-stopping-reason' : undefined}
-          >
-            Send instructions
-          </button>
-        </form>
-      )}
+      {threadStopping && <p className="muted">You can send new instructions once the request has stopped.</p>}
     </section>
   );
 }
@@ -1026,25 +890,9 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
           {progressLine(job) && <p className="muted">{progressLine(job)}</p>}
         </>
       )}
-      {job.reply && (
-        <div className="safe-outcome">
-          <h3>Agent's reply</h3>
-          <div className="task-reply">
-            <Markdown source={job.reply} shift={3} breaks />
-          </div>
-          {job.reply_truncated && <p className="muted">Reply truncated.</p>}
-        </div>
-      )}
+
       {!showNotebookReview && (earlier || job.status === 'succeeded' || isUnfinishedJob(job)) && <RequestTrustLine job={job} />}
-      {job.awaiting_answer && earlier && (
-        <section className="answer-request answered" aria-label="Answer sent">
-          <h3>Answer sent</h3>
-          <p className="answer-question">{job.awaiting_answer.question}</p>
-          <p>
-            You answered: <strong>{threadJobs[index + 1]?.specification?.task}</strong>
-          </p>
-        </section>
-      )}
+
       {job.verification && !isNotebookJob(job) && (
         <div className="safe-outcome">
           <h3>How it was checked</h3>
