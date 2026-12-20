@@ -87,6 +87,7 @@ func insertSQLiteThreadNotification(ctx context.Context, tx *sql.Tx, threadID st
 // An interrupted latest Job needs attention, and an interrupted earlier Job is
 // ignored, so the status follows the attempt the owner started after it.
 const sqliteThreadStatusSQL = `SELECT CASE
+		WHEN NOT EXISTS(SELECT 1 FROM factory_thread_jobs WHERE thread_id=?1) THEN 'todo'
 		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=?1 AND m.position=(SELECT MAX(position) FROM factory_thread_jobs WHERE thread_id=?1) AND j.status='running' AND j.id IN (SELECT value FROM json_each(?2))) THEN 'need_attention'
 		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=?1 AND j.status IN ('queued','running') AND NOT (j.status='running' AND j.id IN (SELECT value FROM json_each(?2)))) THEN 'in_progress'
 		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=?1 AND j.status NOT IN ('queued','running','succeeded','failed','canceled')) THEN 'need_attention'

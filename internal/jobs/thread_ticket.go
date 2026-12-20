@@ -1,0 +1,251 @@
+package restjobs
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Ticket is the input that creates a Thread without a run: a todo ticket with no Job.
+// Its first Job runs Task in Repository once an agent is assigned.
+type Ticket struct {
+	Repository string `json:"repository"`
+	Task       string `json:"task"`
+	// Owner is the person responsible; empty leaves the ticket unassigned.
+	Owner string `json:"owner,omitempty"`
+	// Sessions limits the Thread's Jobs to session-capable Workers, as AdmitSessionThreadAs does.
+	// Only the PostgreSQL store records it.
+	Sessions bool `json:"-"`
+}
+
+// AgentAssignment is the result of assigning an agent to a Thread. Job is the first Job
+// the assignment started, or nil when it only pinned or cleared the agent.
+type AgentAssignment struct {
+	Thread   ThreadSnapshot
+	Job      *Snapshot
+	Replayed bool
+}
+
+// sqliteNextSequenceSQL allocates the next SQLite queue position. Tickets take listing positions
+// from the same sequence, so a Job never shares a position with a ticket.
+const sqliteNextSequenceSQL = `SELECT MAX(COALESCE((SELECT MAX(queue_sequence) FROM factory_jobs),0),COALESCE((SELECT MAX(list_sequence) FROM factory_threads),0))+1`
+
+// ticketEnvelope is the stored idempotency record of a ticket. It decodes as an empty
+// Request, so replaying its key as a Thread with a run is an idempotency conflict.
+type ticketEnvelope struct {
+	Ticket *Ticket `json:"ticket"`
+}
+
+func normalizeTicket(key, principalID string, ticket Ticket, maxTaskBytes int) (string, string, Ticket, error) {
+	key, request, err := normalizeAdmission(key, Request{Repository: ticket.Repository, Task: ticket.Task}, maxTaskBytes)
+	if err != nil || validatePublicAdmissionKey(key) != nil {
+		return "", "", Ticket{}, ErrInvalidInput
+	}
+	principalID, err = normalizePrincipalID(principalID)
+	if err != nil {
+		return "", "", Ticket{}, err
+	}
+	normalized := Ticket{Repository: request.Repository, Task: request.Task, Sessions: ticket.Sessions}
+	if ticket.Owner != "" {
+		if normalized.Owner, err = normalizePrincipalID(ticket.Owner); err != nil {
+			return "", "", Ticket{}, err
+		}
+	}
+	return key, principalID, normalized, nil
+}
+
+func encodeTicket(ticket Ticket) (string, error) {
+	encoded, err := json.Marshal(ticketEnvelope{Ticket: &ticket})
+	if err != nil {
+		return "", ErrInvalidInput
+	}
+	return string(encoded), nil
+}
+
+// sameTicket reports whether a stored idempotency record holds the same ticket input.
+func sameTicket(raw string, ticket Ticket) bool {
+	var stored ticketEnvelope
+	if json.Unmarshal([]byte(raw), &stored) != nil || stored.Ticket == nil {
+		return false
+	}
+	return stored.Ticket.Repository == ticket.Repository && stored.Ticket.Task == ticket.Task && stored.Ticket.Owner == ticket.Owner
+}
+
+// normalizeAgentAssignment checks an assignment's actor, optional idempotency key and agent.
+func normalizeAgentAssignment(key, actorID, agent string) (string, string, error) {
+	actorID, err := normalizePrincipalID(actorID)
+	if err != nil {
+		return "", "", err
+	}
+	key = strings.TrimSpace(key)
+	if key != "" && (!validText(key, 1, maxKeyBytes, false) || validatePublicAdmissionKey(key) != nil) {
+		return "", "", ErrInvalidInput
+	}
+	if !ValidAgentName(agent) {
+		return "", "", ErrInvalidInput
+	}
+	return key, actorID, nil
+}
+
+// ticketRequest is the first Job a ticket runs once agent is assigned. AgentAutomatic
+// lets the Controller pick, as an empty request agent does.
+func ticketRequest(repository, task, agent string) Request {
+	if agent == AgentAutomatic {
+		agent = ""
+	}
+	return Request{Repository: repository, Task: task, Agent: agent}
+}
+
+// agentKeyRecord is a remembered agent assignment: the agent it set and the Job it started, if any.
+type agentKeyRecord struct {
+	agent string
+	jobID string
+}
+
+// retainedRecordsLocked counts the records the record cap bounds: retained Jobs and tickets with no Job.
+func (m *LocalManager) retainedRecordsLocked() int {
+	count := len(m.jobs)
+	for _, thread := range m.threads {
+		if len(thread.jobIDs) == 0 {
+			count++
+		}
+	}
+	return count
+}
+
+// CreateTicketAs creates a Thread with no Job. Its key shares the namespace of AdmitThreadAs,
+// so replaying a key with the other kind of request is an idempotency conflict.
+func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error) {
+	key, principalID, ticket, err := normalizeTicket(idempotencyKey, principalID, ticket, m.config.MaxTaskBytes)
+	if err != nil {
+		return ThreadSnapshot{}, false, err
+	}
+	ticket.Sessions = false
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return ThreadSnapshot{}, false, ErrManagerClosed
+	}
+	identity := idempotencyIdentity{principalID: principalID, key: key}
+	if threadID, ok := m.threadIdempotency[identity]; ok {
+		if thread := m.threads[threadID]; thread != nil {
+			if thread.ticket == nil || *thread.ticket != ticket {
+				return ThreadSnapshot{}, false, ErrIdempotencyConflict
+			}
+			return m.threadSnapshotLocked(thread), true, nil
+		}
+		delete(m.threadIdempotency, identity)
+	}
+	if m.retainedRecordsLocked() >= m.config.MaxRecords {
+		return ThreadSnapshot{}, false, ErrRegistryFull
+	}
+	threadID, err := newJobID()
+	if err != nil {
+		return ThreadSnapshot{}, false, fmt.Errorf("create thread ID: %w", err)
+	}
+	now := time.Now().UTC()
+	m.nextSequence++
+	input := ticket
+	thread := &threadRecord{id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, sequence: m.nextSequence, ticket: &input}
+	if ticket.Owner != "" {
+		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
+	}
+	m.threads[threadID] = thread
+	m.threadIdempotency[identity] = threadID
+	return m.threadSnapshotLocked(thread), false, nil
+}
+
+// AssignThreadAgentAs sets a Thread's agent. The actor rules are those of the owner label:
+// the submitter, the current owner, or an operator; anyone else, or a missing Thread, gets
+// ErrNotFound. On a Thread with no Job, a non-empty agent atomically admits the first Job,
+// submitted as the Thread's submitter, with the ticket's task. On a Thread with Jobs it only
+// pins the agent, and an empty agent never cancels a Job. A non-empty key replays the same
+// agent with the same answer and conflicts with another.
+func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error) {
+	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
+	if err != nil {
+		return AgentAssignment{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return AgentAssignment{}, ErrManagerClosed
+	}
+	thread := m.threads[id]
+	if thread == nil || !threadOwnerMayChange(actorID, operator, thread.submitter, thread.owner) {
+		return AgentAssignment{}, ErrNotFound
+	}
+	identity := threadJobIdentity{principalID: actorID, threadID: id, key: key}
+	if key != "" {
+		if record, ok := m.threadAgentKeys[identity]; ok {
+			if record.agent != agent {
+				return AgentAssignment{}, ErrIdempotencyConflict
+			}
+			result := AgentAssignment{Thread: m.threadSnapshotLocked(thread), Replayed: true}
+			if entry := m.jobs[record.jobID]; record.jobID != "" && entry != nil {
+				job := cloneSnapshot(entry.snapshot)
+				result.Job = &job
+			}
+			return result, nil
+		}
+	}
+	if thread.completedAt != nil {
+		return AgentAssignment{}, ErrThreadClosed
+	}
+	var started *Snapshot
+	if agent != "" && len(thread.jobIDs) == 0 {
+		job, err := m.admitTicketJobLocked(thread, agent)
+		if err != nil {
+			return AgentAssignment{}, err
+		}
+		started = &job
+	}
+	thread.agent = agent
+	if key != "" {
+		record := agentKeyRecord{agent: agent}
+		if started != nil {
+			record.jobID = started.ID
+		}
+		m.threadAgentKeys[identity] = record
+	}
+	return AgentAssignment{Thread: m.threadSnapshotLocked(thread), Job: started}, nil
+}
+
+// admitTicketJobLocked admits a ticket's first Job through the same queue, capacity and
+// history steps as AdmitThreadAs.
+func (m *LocalManager) admitTicketJobLocked(thread *threadRecord, agent string) (Snapshot, error) {
+	if len(m.queue) >= m.config.QueueCapacity {
+		return Snapshot{}, ErrQueueFull
+	}
+	jobID, err := newJobID()
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("create job ID: %w", err)
+	}
+	request := ticketRequest(thread.repository, thread.task, agent)
+	now := time.Now().UTC()
+	created := Snapshot{ID: jobID, Submitter: thread.submitter, Request: request, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
+	entry := &job{snapshot: created, sequence: m.nextSequence + 1, threadID: thread.id}
+	initialEvent := Event{Type: "queued", Message: "Job admitted"}
+	recordCharge := recordBytes(request, "", thread.submitter) + threadRecordOverheadBytes
+	if !m.makeThreadRoomLocked(recordCharge+eventBytes(initialEvent), nil) {
+		return Snapshot{}, ErrRegistryFull
+	}
+	entry.accountedBytes = recordCharge
+	m.registryBytes += recordCharge
+	m.nextSequence++
+	m.jobs[jobID] = entry
+	thread.initialJobID = jobID
+	thread.jobIDs = []string{jobID}
+	if !m.appendEventLocked(entry, initialEvent.Type, initialEvent.Message) {
+		delete(m.jobs, jobID)
+		thread.initialJobID = ""
+		thread.jobIDs = nil
+		m.registryBytes -= entry.accountedBytes
+		m.nextSequence--
+		return Snapshot{}, ErrRegistryFull
+	}
+	m.queue = append(m.queue, jobID)
+	m.signalLocked()
+	return cloneSnapshot(created), nil
+}

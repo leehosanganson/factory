@@ -38,6 +38,23 @@ type dashboardThreadResponse struct {
 	threadOwnerFields
 	// threadDueDateFields is the calendar due date, omitted while none is set.
 	threadDueDateFields
+	// Task is the ticket text of a Thread created without a run. Submitter only.
+	Task string `json:"task,omitempty"`
+	// AssignedAgent is the agent assigned to the Thread, "automatic", or omitted when none is.
+	// Others see the agent's friendly label instead of its name. Agent is the latest run's agent.
+	AssignedAgent string `json:"assigned_agent,omitempty"`
+}
+
+// setTicketFields adds the ticket text and assigned agent; only the submitter sees the text or the agent's name.
+func (h *Handler) setTicketFields(row *dashboardThreadResponse, task, agent string, mine bool) {
+	switch {
+	case mine:
+		row.Task, row.AssignedAgent = task, agent
+	case agent == restjobs.AgentAutomatic:
+		row.AssignedAgent = agent
+	default:
+		row.AssignedAgent = h.sharedAgentLabel(agent)
+	}
 }
 
 // threadCheckFields carries a finished Thread's check state without check details. Check is
@@ -80,9 +97,10 @@ type dashboardThreadJobResponse struct {
 }
 
 type dashboardThreadCreateResponse struct {
-	Thread   dashboardThreadResponse    `json:"thread"`
-	Job      dashboardThreadJobResponse `json:"job"`
-	Replayed bool                       `json:"replayed"`
+	Thread dashboardThreadResponse `json:"thread"`
+	// Job is null for a Thread created without a run.
+	Job      *dashboardThreadJobResponse `json:"job"`
+	Replayed bool                        `json:"replayed"`
 }
 
 // dashboardThreadDetailResponse carries either the redacted dashboardThreadJobResponse
@@ -233,6 +251,7 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 		row := dashboardThreadResponse{ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, Completed: thread.CompletedAt, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, ownerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate}}
 		mine := ownerID != "" && thread.Submitter == ownerID
 		h.setLatestJob(&row, thread, mine)
+		h.setTicketFields(&row, thread.Task, thread.Agent, mine)
 		if mine {
 			row.Project = thread.Repository
 			row.Title = thread.Title
@@ -278,7 +297,7 @@ func threadTitleFor(snapshot restjobs.ThreadSnapshot, ownerID string) string {
 	if ownerID == "" || snapshot.Thread.Submitter != ownerID {
 		return ""
 	}
-	return restjobs.ThreadTitle(snapshot.Jobs)
+	return restjobs.SnapshotTitle(snapshot)
 }
 
 func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title, callerID string) dashboardThreadResponse {
@@ -293,6 +312,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, title
 	summary := restjobs.SummarizeThread(snapshot)
 	mine := callerID != "" && summary.Submitter == callerID
 	h.setLatestJob(&row, summary, mine)
+	h.setTicketFields(&row, thread.Task, thread.Agent, mine)
 	if mine {
 		row.Project = summary.Repository
 	}

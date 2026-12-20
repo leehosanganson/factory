@@ -65,10 +65,18 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	m.nextSequence++
 	m.jobs[jobID] = entry
 	thread.jobIDs = append(thread.jobIDs, jobID)
+	// The first Job of a Thread created without a run becomes its initial Job.
+	first := thread.initialJobID == ""
+	if first {
+		thread.initialJobID = jobID
+	}
 	m.threadJobKeys[identity] = jobID
 	if !m.appendEventLocked(entry, initialEvent.Type, initialEvent.Message) {
 		delete(m.jobs, jobID)
 		thread.jobIDs = thread.jobIDs[:len(thread.jobIDs)-1]
+		if first {
+			thread.initialJobID = ""
+		}
 		delete(m.threadJobKeys, identity)
 		m.registryBytes -= entry.accountedBytes
 		m.nextSequence--
@@ -134,8 +142,8 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_jobs`).Scan(&retained); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("check SQLite retained-record capacity")
 	}
-	var completedAt sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT completed_at FROM factory_threads WHERE id=?`, threadID).Scan(&completedAt); err != nil {
+	var completedAt, initialJob sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT completed_at,initial_job_id FROM factory_threads WHERE id=?`, threadID).Scan(&completedAt, &initialJob); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("read SQLite Thread completion")
 	}
 	if completedAt.Valid {
@@ -154,10 +162,10 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate SQLite Thread member position")
 	}
 	var sequence int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(queue_sequence),0)+1 FROM factory_jobs`).Scan(&sequence); err != nil {
+	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate SQLite job queue position")
 	}
-	if position == 1 {
+	if position == 1 && initialJob.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("SQLite Thread has no initial membership")
 	}
 	jobID, err = newJobID()
@@ -175,6 +183,12 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,?,?)`, threadID, jobID, position, stamp); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread membership")
+	}
+	// The first Job of a Thread created without a run becomes its initial Job.
+	if position == 1 {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=? WHERE id=?`, jobID, threadID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread initial Job")
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_job_idempotency(principal_id,thread_id,key,job_id,request_json) VALUES(?,?,?,?,?)`, principalID, threadID, key, jobID, string(encoded)); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread member idempotency key")
@@ -214,7 +228,8 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 	}
 	var owner string
 	var completedAt sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,completed_at FROM factory_threads WHERE id=$1 FOR UPDATE`, threadID).Scan(&owner, &completedAt); errors.Is(err, sql.ErrNoRows) || err == nil && owner != principalID {
+	var initialJob sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,completed_at,initial_job_id FROM factory_threads WHERE id=$1 FOR UPDATE`, threadID).Scan(&owner, &completedAt, &initialJob); errors.Is(err, sql.ErrNoRows) || err == nil && owner != principalID {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("lock PostgreSQL Thread member admission")
@@ -267,7 +282,7 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position),0)+1 FROM factory_thread_jobs WHERE thread_id=$1`, threadID).Scan(&position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate PostgreSQL Thread member position")
 	}
-	if position <= 1 {
+	if position <= 1 && initialJob.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("PostgreSQL Thread has no initial membership")
 	}
 	jobID, err = newJobID()
@@ -287,6 +302,12 @@ func addThreadJobPostgres(ctx context.Context, db *sql.DB, config Config, thread
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread membership")
+	}
+	// The first Job of a Thread created without a run becomes its initial Job.
+	if position == 1 {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=$1 WHERE id=$2`, jobID, threadID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread initial Job")
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_job_idempotency(principal_id,thread_id,key,job_id,request_json) VALUES($1,$2,$3,$4,$5)`, principalID, threadID, key, jobID, string(encoded)); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread member idempotency key")
@@ -366,15 +387,15 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID s
 		}
 		jobs = append(jobs, job)
 	}
-	threadQuery := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,'') FROM factory_threads WHERE id=?`
+	threadQuery := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent FROM factory_threads WHERE id=?`
 	if postgres {
-		threadQuery = `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,'') FROM factory_threads WHERE id=$1`
+		threadQuery = `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent FROM factory_threads WHERE id=$1`
 	}
 	var thread Thread
 	if postgres {
 		var ownerAt sql.NullTime
 		var ownerBy sql.NullString
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &thread.CompletedAt, &thread.CompletedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate); errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &thread.CompletedAt, &thread.CompletedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent); errors.Is(err, sql.ErrNoRows) {
 			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
 		} else if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, errors.New("read Thread record")
@@ -386,7 +407,7 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID, principalID s
 	} else {
 		var createdAt string
 		var completedAt, completedBy, ownerBy, ownerAt sql.NullString
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate); errors.Is(err, sql.ErrNoRows) {
+		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent); errors.Is(err, sql.ErrNoRows) {
 			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
 		} else if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, errors.New("read SQLite Thread record")

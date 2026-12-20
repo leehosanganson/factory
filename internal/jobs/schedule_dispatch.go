@@ -461,7 +461,7 @@ func admitSQLiteScheduleJob(ctx context.Context, tx *sql.Tx, config Config, sche
 		return "", ErrQueueFull
 	}
 	var sequence int64
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(queue_sequence),0)+1 FROM factory_jobs`).Scan(&sequence); err != nil {
+	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
 		return "", errors.New("allocate SQLite schedule Job position")
 	}
 	id, err := newJobID()

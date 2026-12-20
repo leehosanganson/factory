@@ -17,7 +17,12 @@ const (
 	ThreadStatusInProgress    ThreadStatus = "in_progress"
 	ThreadStatusNeedsAnswer   ThreadStatus = "needs_answer"
 	ThreadStatusDone          ThreadStatus = "done"
+	// ThreadStatusTodo is a Thread with no Jobs yet: a ticket nobody has started.
+	ThreadStatusTodo ThreadStatus = "todo"
 )
+
+// AgentAutomatic is the Thread agent that lets the Controller pick the first ready agent.
+const AgentAutomatic = "automatic"
 
 // Thread is an ordered user-facing work context. Its status and updated time
 // are projections of its retained Jobs; completion is explicit lifecycle state.
@@ -38,6 +43,12 @@ type Thread struct {
 	OwnerChangedAt *time.Time `json:"owner_changed_at,omitempty"`
 	// DueDate is the calendar day the request should be done by, as YYYY-MM-DD with no time zone. Empty when none is set.
 	DueDate string `json:"due_date,omitempty"`
+	// Task is the ticket text of a Thread created without a run. It is empty for a Thread created with a run.
+	Task string `json:"task,omitempty"`
+	// Repository is the project alias of a Thread created without a run; its first Job runs there.
+	Repository string `json:"repository,omitempty"`
+	// Agent is the assigned agent: a configured agent name, AgentAutomatic, or empty when none is assigned.
+	Agent string `json:"agent,omitempty"`
 }
 
 // ThreadSnapshot is a defensive, ordered view of a Thread and its Jobs.
@@ -60,7 +71,10 @@ type ThreadSummary struct {
 	Owner string `json:"-"`
 	// DueDate is the calendar due date, YYYY-MM-DD; empty when none is set.
 	DueDate string `json:"-"`
-	Title   string `json:"-"`
+	// Task and Agent are the ticket text and the assigned agent; see Thread.
+	Task  string `json:"-"`
+	Agent string `json:"-"`
+	Title string `json:"-"`
 	// Repository is the project alias the Thread's first Job names.
 	Repository string `json:"-"`
 	// PublicTitle is the Title a non-owner may see; see ThreadPublicTitle.
@@ -160,6 +174,26 @@ func ThreadPublicTitle(jobs []Snapshot) string {
 	return title
 }
 
+// SnapshotTitle is ThreadTitle, or the ticket's title while the Thread has no Job.
+func SnapshotTitle(snapshot ThreadSnapshot) string {
+	if len(snapshot.Jobs) == 0 {
+		return TaskTitle(snapshot.Thread.Task)
+	}
+	return ThreadTitle(snapshot.Jobs)
+}
+
+// SnapshotPublicTitle is ThreadPublicTitle, applying the same rule to the ticket while the Thread has no Job.
+func SnapshotPublicTitle(snapshot ThreadSnapshot) string {
+	if len(snapshot.Jobs) == 0 {
+		title := TaskTitle(snapshot.Thread.Task)
+		if title == strings.TrimSpace(snapshot.Thread.Task) {
+			return ""
+		}
+		return title
+	}
+	return ThreadPublicTitle(snapshot.Jobs)
+}
+
 func ThreadTitle(jobs []Snapshot) string {
 	if len(jobs) == 0 {
 		return ""
@@ -212,6 +246,8 @@ type ThreadStore interface {
 	CompleteThreadAs(id, principalID string) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
 	AssignThreadDueDateAs(id, actorID string, operator bool, dueDate string) (ThreadSnapshot, error)
+	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
+	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string) (AgentAssignment, error)
 }
 
 // threadFilter narrows a Thread listing or lookup. A non-empty submitter keeps
@@ -252,6 +288,14 @@ type threadRecord struct {
 	ownerAt      *time.Time
 	dueDate      string
 	doneCycle    int64
+	// task, repository and agent are the ticket fields; see Thread.
+	task       string
+	repository string
+	agent      string
+	// sequence orders a Thread created without a run in listings; zero for a Thread created with one.
+	sequence uint64
+	// ticket is the input that created a Thread without a run, kept for idempotent replays.
+	ticket *Ticket
 }
 
 type threadJobIdentity struct {
@@ -305,15 +349,15 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 		if filter.submitter != "" && thread.submitter != filter.submitter {
 			continue
 		}
-		initial := m.jobs[thread.initialJobID]
-		if initial == nil || initial.sequence > snapshotSequence || beforeSequence != 0 && initial.sequence >= beforeSequence || !filter.matchesProject(initial.snapshot.Request.Repository) {
+		sequence, repository, ok := m.threadOrderLocked(thread)
+		if !ok || sequence > snapshotSequence || beforeSequence != 0 && sequence >= beforeSequence || !filter.matchesProject(repository) {
 			continue
 		}
 		entry := struct {
 			sequence uint64
 			thread   *threadRecord
-		}{initial.sequence, thread}
-		index := sort.Search(len(entries), func(i int) bool { return entries[i].sequence <= initial.sequence })
+		}{sequence, thread}
+		index := sort.Search(len(entries), func(i int) bool { return entries[i].sequence <= sequence })
 		if index >= limit+1 {
 			continue
 		}
@@ -341,6 +385,27 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	return page, nil
 }
 
+// threadOrderLocked returns the listing position and project of a Thread. A Thread created
+// without a run keeps the position it was created at; any other Thread takes its first Job's.
+func (m *LocalManager) threadOrderLocked(thread *threadRecord) (uint64, string, bool) {
+	if thread.sequence != 0 {
+		return thread.sequence, thread.repository, true
+	}
+	initial := m.jobs[thread.initialJobID]
+	if initial == nil {
+		return 0, "", false
+	}
+	return initial.sequence, initial.snapshot.Request.Repository, true
+}
+
+// ThreadRepository is the project alias of a Thread: its first Job's, or the ticket's while it has no Job.
+func ThreadRepository(snapshot ThreadSnapshot) string {
+	if len(snapshot.Jobs) > 0 {
+		return snapshot.Jobs[0].Request.Repository
+	}
+	return snapshot.Thread.Repository
+}
+
 // SummarizeThread is the listing summary of one Thread, so a detail read can show the same card fields as the list.
 func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSummary(snapshot) }
 
@@ -349,11 +414,10 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
-		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, Title: ThreadTitle(snapshot.Jobs), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
-		PublicTitle: ThreadPublicTitle(snapshot.Jobs),
+		Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
+		PublicTitle: SnapshotPublicTitle(snapshot), Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
 	if len(snapshot.Jobs) > 0 {
-		summary.Repository = snapshot.Jobs[0].Request.Repository
 		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
 		summary.LatestStatus = latest.Status
 		summary.LatestAgent = latest.ClaimedAgent
@@ -501,6 +565,8 @@ func (m *LocalManager) AdmitThreadAs(idempotencyKey, principalID string, request
 		thread := m.threads[threadID]
 		if thread == nil {
 			delete(m.threadIdempotency, identity)
+		} else if thread.ticket != nil {
+			return ThreadSnapshot{}, false, ErrIdempotencyConflict
 		} else {
 			if thread.initialJobID != "" {
 				if entry := m.jobs[thread.initialJobID]; entry == nil {
@@ -592,8 +658,8 @@ func (m *LocalManager) GetThreadForRepositories(id string, repositories []string
 	if thread == nil {
 		return ThreadSnapshot{}, ErrNotFound
 	}
-	initial := m.jobs[thread.initialJobID]
-	if initial == nil || !(threadFilter{projects: projectSet(repositories)}).matchesProject(initial.snapshot.Request.Repository) {
+	_, repository, ok := m.threadOrderLocked(thread)
+	if !ok || !(threadFilter{projects: projectSet(repositories)}).matchesProject(repository) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -633,8 +699,9 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 	result := ThreadSnapshot{
 		Thread: Thread{
 			ID: thread.id, Submitter: thread.submitter, CreatedAt: thread.createdAt,
-			UpdatedAt: thread.createdAt, JobIDs: append([]string(nil), thread.jobIDs...), CompletedBy: thread.completedBy,
+			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy,
 			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate,
+			Task: thread.task, Repository: thread.repository, Agent: thread.agent,
 		},
 		Jobs: make([]Snapshot, 0, len(thread.jobIDs)),
 	}
@@ -683,7 +750,9 @@ func DeriveThreadStatus(jobs []Snapshot, recoveryNeeded func(string) bool) Threa
 		}
 	}
 	switch {
-	case needsAttention || len(jobs) == 0:
+	case len(jobs) == 0:
+		return ThreadStatusTodo
+	case needsAttention:
 		return ThreadStatusNeedAttention
 	case inProgress:
 		return ThreadStatusInProgress

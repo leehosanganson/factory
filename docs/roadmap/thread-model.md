@@ -20,6 +20,18 @@ Done is not closure. The owner explicitly completes a Thread; completion does no
 
 Access must preserve user ownership: users see and manage their own Threads; operator permissions do not make a Thread a shared queue. Admission and member appends use idempotency so retries do not duplicate work. Exact route, role, pagination, and transaction semantics are in the current REST operations guide.
 
+## Tickets
+
+A ticket is a Thread created without a run. `POST /v1/threads` with `"start": false` creates a Thread with `task` (required, with the same size limits as a request), `repository`, and an optional `owner`, and admits no Job. The response has the usual shape with `job` set to null. `start` defaults to true. Naming a non-empty `agent` with `"start": false` is `invalid_request`, because assigning an agent is what starts the work.
+
+A Thread with no Jobs has the derived status `todo`. It is not completed, and the owner can still complete it. Once a Thread has a Job, its status is derived from its Jobs as before. Summaries and lists carry `task`, `agent`, and the `todo` status.
+
+A Thread's `agent` is a configured agent name, `automatic`, or empty when no agent is assigned. `owner` keeps its meaning: it names a person and is a label only.
+
+`PUT /v1/threads/{id}/agent` with `{"agent":"<name>|automatic|"}` sets the agent. The submitter, the current owner, or an operator may set it; anyone else gets 404. An unknown agent is 400 `invalid_request`, a known agent that is not ready is 409 `agent_not_ready`, and a completed Thread is 409 `thread_closed`. The `Idempotency-Key` header is optional: a replay with the same key and body returns the same answer with `replayed: true`, and the same key with a different body is 409 `idempotency_conflict`.
+
+On a `todo` Thread, setting an agent atomically admits the first Job with the ticket's task, as the Thread's submitter, through the same admission path as a Thread created with a run. Concurrent assignments start at most one Job. On a Thread that already has Jobs, it only pins the agent, and later follow-ups that name no agent use it. Setting `""` clears the agent and never cancels a Job. The response is `{thread, job, replayed}`, where `job` is the Job the assignment started, or null.
+
 ## Boundaries
 
 - Threads group work; Jobs remain the units of admission, assignment, execution, cancellation, and outcomes.

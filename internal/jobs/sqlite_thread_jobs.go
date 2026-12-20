@@ -40,7 +40,7 @@ func (s *SQLiteStore) GetThreadForRepositories(id string, repositories []string)
 	}
 	defer tx.Rollback()
 	var alias sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT json_extract(j.request_json,'$.repository') FROM factory_threads t JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=?`, id).Scan(&alias)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(j.request_json,'$.repository'),NULLIF(t.repository,'')) FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=?`, id).Scan(&alias)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
@@ -72,14 +72,15 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 	}
 	defer tx.Rollback()
 	if snapshotSequence == 0 {
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(queue_sequence),0) FROM factory_jobs`).Scan(&snapshotSequence); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT MAX(COALESCE((SELECT MAX(queue_sequence) FROM factory_jobs),0),COALESCE((SELECT MAX(list_sequence) FROM factory_threads),0))`).Scan(&snapshotSequence); err != nil {
 			return ThreadPage{}, errors.New("read SQLite Thread listing snapshot")
 		}
 	}
-	query := `SELECT t.id,j.queue_sequence FROM factory_threads t JOIN factory_jobs j ON j.id=t.initial_job_id WHERE j.queue_sequence<=?`
+	// A Thread created without a run keeps its own listing position; any other Thread takes its first Job's.
+	query := `SELECT t.id,COALESCE(t.list_sequence,j.queue_sequence) AS list_position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=?`
 	args := []any{snapshotSequence}
 	if beforeSequence != 0 {
-		query += ` AND j.queue_sequence<?`
+		query += ` AND COALESCE(t.list_sequence,j.queue_sequence)<?`
 		args = append(args, beforeSequence)
 	}
 	if filter.submitter != "" {
@@ -95,10 +96,10 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 				marks = append(marks, "?")
 				args = append(args, alias)
 			}
-			query += ` AND json_extract(j.request_json,'$.repository') IN (` + strings.Join(marks, ",") + `)`
+			query += ` AND COALESCE(json_extract(j.request_json,'$.repository'),NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`
 		}
 	}
-	query += ` ORDER BY j.queue_sequence DESC LIMIT ?`
+	query += ` ORDER BY list_position DESC LIMIT ?`
 	args = append(args, limit+1)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -153,7 +154,7 @@ func (s *SQLiteStore) AdmitThreadJobAs(threadID, key, principalID string, reques
 }
 
 func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,'') FROM factory_threads WHERE id=?`
+	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,COALESCE(due_date,''),task,repository,agent FROM factory_threads WHERE id=?`
 	args := []any{id}
 	if principalID != "" {
 		query += ` AND submitter=?`
@@ -162,7 +163,7 @@ func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, prin
 	var thread Thread
 	var createdAt string
 	var completedAt, completedBy, ownerBy, ownerAt sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, &thread.DueDate, &thread.Task, &thread.Repository, &thread.Agent); errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read SQLite Thread record")
