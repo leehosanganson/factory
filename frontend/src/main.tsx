@@ -1205,7 +1205,7 @@ function App() {
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || !session.repositories?.some(name => name !== practiceProject));
   if (current === 'workbench') return frame(
     <ThreadBoard
-      count={!initialLoad && (!boardError || boardThreads.length > 0) && `${boardThreads.length} ${boardThreads.length === 1 ? 'request' : 'requests'}`}
+      count={!initialLoad && (!boardError || boardThreads.length > 0) ? `${boardThreads.length} ${boardThreads.length === 1 ? 'request' : 'requests'}` : <span aria-hidden="true">{'\u00a0'}</span>}
       subtitle={!firstRun && factoryPromise}
       messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
       listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}

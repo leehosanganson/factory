@@ -160,3 +160,26 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(current).toHaveText('Notebooks');
   });
 }
+
+test('on a phone the Requests title keeps its place while loading, after an error and when empty', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route(threads, async route => {
+    calls++;
+    if (calls === 1) { await held; return route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'List unavailable.' } } }); }
+    return route.fulfill({ json: { threads: [] } });
+  });
+  await signIn(page);
+  const title = page.locator('[data-page="requests"] h1');
+  await expect(page.locator('[data-page="requests"] .loading-rows')).toBeAttached();
+  const loading = (await title.boundingBox())!.y;
+  release();
+  const error = page.locator('.list-error');
+  await expect(error).toBeVisible();
+  expect((await title.boundingBox())!.y).toBeCloseTo(loading, 0);
+  await error.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByText('No requests yet.', { exact: true })).toBeVisible();
+  expect((await title.boundingBox())!.y).toBeCloseTo(loading, 0);
+});
