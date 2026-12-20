@@ -669,7 +669,7 @@ test('signing out cancels a pending recovery count before entering the submitter
 
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Requests' })).toBeVisible();
   await route.fulfill({ json: { recovery_needed: 42 } });
   await expect(panel).toHaveCount(0);
 });
@@ -836,7 +836,7 @@ test('Thread owner sees a verified source edit and inbox notice after reload wit
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' })).toBeVisible();
   const submitterCookie = (await page.context().cookies(new URL(fixture.url).origin)).find((cookie) => cookie.name === 'factory_operator_session');
   expect(submitterCookie?.httpOnly).toBe(true);
   expect(submitterCookie?.secure).toBe(true);

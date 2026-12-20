@@ -9,7 +9,6 @@ export type ShellPage = [key: PageIcon, label: string, hash?: string];
 
 type Props = {
   pages: ShellPage[];
-  requests: number;
   unread: number;
   current: string;
   theme: ReactNode;
@@ -22,7 +21,7 @@ type Props = {
 
 export const phoneLayout = '(width < 941px)';
 
-function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer }: Omit<Props, 'requests' | 'unread' | 'pages' | 'onNewRequest' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
+function AccountMenu({ current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer }: Omit<Props, 'unread' | 'pages' | 'onNewRequest' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -84,7 +83,7 @@ function CommandMenu({ commands, close }: { commands: Command[]; close: () => vo
   </Sheet>;
 }
 
-export function AppShell({ pages, requests, unread, current, theme, passwordLogin, signInOff, onNewRequest, onSignOut, onSwitchTheme }: Props) {
+export function AppShell({ pages, unread, current, theme, passwordLogin, signInOff, onNewRequest, onSignOut, onSwitchTheme }: Props) {
   const [panel, setPanel] = useState<'commands' | 'help' | null>(null);
   const dismiss = () => setPanel(null);
   const showHelp = () => setPanel('help');
@@ -120,7 +119,7 @@ export function AppShell({ pages, requests, unread, current, theme, passwordLogi
   }, [phone]);
   const close = () => setOpen(false);
   function badge(key: PageIcon) {
-    const count = key === 'inbox' ? unread : key === 'workbench' ? requests : 0;
+    const count = key === 'inbox' ? unread : 0;
     return count > 0 && <span className="count-badge" aria-hidden="true" data-count={count} />;
   }
   const sidebar = (
@@ -133,7 +132,7 @@ export function AppShell({ pages, requests, unread, current, theme, passwordLogi
       <nav aria-label="Pages">
         {pages.map(([key, label, hash]) => (
           <a key={key} href={`#${hash ?? key}`} aria-current={current === key ? 'page' : undefined}
-            aria-description={key === 'inbox' && unread ? `${unread} unread` : key === 'workbench' && requests ? `${requests} loaded` : undefined} onClick={close}>
+            aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined} onClick={close}>
             <Icon name={key} />{label}{badge(key)}
           </a>
         ))}

@@ -296,6 +296,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
 
 test('on a desktop board scrolled down, a change made beside the board does not scroll the page to the toast', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 420 });
+  await page.route('**/ui/api/v1/notifications?limit=50', route => route.fulfill({ json: { notifications: [{ id: 1, thread_id: 'older', status: 'done', created_at: created }] } }));
   await mockOwners(page);
   await page.clock.install();
   await signIn(page);

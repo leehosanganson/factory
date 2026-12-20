@@ -18,6 +18,11 @@ const row = { id: 'article', title: 'Review the article', mine: true, project: '
 for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebooks', '**/ui/api/v1/folder/notebooks']]) {
   test(`${title} waits 300ms for static loading rows, then offers retry on failure`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    if (title === 'Requests') {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.route(notices, route => route.fulfill({ json: { notifications: [] } }));
+      await page.route('**/ui/api/v1/templates', route => route.fulfill({ json: { templates: [] } }));
+    }
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     let failed = false;
@@ -42,19 +47,68 @@ for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebo
       });
     })).toEqual(['hidden', 'visible']);
     await expect(rows.locator('span').first()).toHaveCSS('animation-name', 'none');
+    const extras = page.locator('.request-templates-panel, #inbox-title');
+    const scope = page.getByRole('group', { name: 'Which requests to show' });
+    const position = title === 'Requests' ? await scope.boundingBox() : null;
+    if (title === 'Requests') await expect(extras).toHaveCount(0);
     release();
     const error = page.locator('.list-error');
     await expect(error).toBeVisible();
-    if (title === 'Requests') await expect(page.locator('.all-clear')).toHaveCount(0);
+    if (title === 'Requests') {
+      await expect(page.locator('.all-clear')).toHaveCount(0);
+      await expect(extras).toHaveCount(0);
+      expect((await scope.boundingBox())!.y).toBe(position!.y);
+    }
     await error.getByRole('button', { name: 'Try again' }).click();
     await expect(error).toHaveCount(0);
     await expect(page.getByText(({ Requests: 'No requests yet.', Inbox: 'No finished requests yet.', Notebooks: 'No notebooks yet.' } as Record<string, string>)[title], { exact: true })).toBeVisible();
     if (title === 'Requests') {
+      await expect(extras).toHaveCount(0);
+      expect((await scope.boundingBox())!.y).toBe(position!.y);
       await page.locator('.empty-requests').getByRole('button', { name: 'New request' }).click();
       await expect(page.getByRole('dialog', { name: 'New request' }).getByLabel('Task', { exact: true })).toBeFocused();
     }
   });
 }
+
+test('Inbox remembers the highest seen notice after reload until a newer one arrives', async ({ page }) => {
+  const notifications = [7, 4].map(id => ({ id, thread_id: row.id, status: 'done', created_at: created }));
+  await page.route(threads, route => route.fulfill({ json: { threads: [row] } }));
+  await page.route(notices, route => route.fulfill({ json: { notifications } }));
+  await signIn(page);
+  const nav = page.getByRole('navigation', { name: 'Pages' });
+  const badge = nav.locator('.count-badge');
+  await expect(badge).toHaveAttribute('data-count', '2');
+  await nav.getByRole('link', { name: 'Inbox' }).click();
+  await expect(badge).toHaveCount(0);
+  await nav.getByRole('link', { name: 'Requests' }).click();
+  await expect(page.locator('#requests-title')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.notification-list article')).toHaveCount(2);
+  await expect(badge).toHaveCount(0);
+  notifications.unshift({ ...notifications[0], id: 8 });
+  await page.reload();
+  await expect(badge).toHaveAttribute('data-count', '1');
+});
+
+test('the last phone card scrolls fully above the bottom bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const cards = Array.from({ length: 10 }, (_, i) => ({ ...row, id: String(i) }));
+  await page.route(threads, route => route.fulfill({ json: { threads: cards } }));
+  await page.route(notices, route => route.fulfill({ json: { notifications: [] } }));
+  await page.route('**/ui/api/v1/templates', route => route.fulfill({ status: 404 }));
+  await signIn(page);
+  await expect(page.locator('.request-card')).toHaveCount(cards.length);
+  const last = page.locator('.request-card').last();
+  await expect(last).not.toBeInViewport();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(last).toBeInViewport({ ratio: 1 });
+  const card = (await last.boundingBox())!;
+  const bar = (await page.getByRole('navigation', { name: 'Quick navigation' }).boundingBox())!;
+  expect(card.y + card.height).toBeLessThan(bar.y);
+  await expect(page.locator('.request-templates-panel, #inbox-title')).toHaveCount(0);
+});
 
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`counts and helper text meet AA, and phone navigation tracks Inbox in ${colorScheme}`, async ({ page }) => {
@@ -62,7 +116,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await page.route(threads, route => route.fulfill({ json: { threads: [row] } }));
     await page.route(notices, route => route.fulfill({ json: { notifications: [{ id: 1, thread_id: row.id, status: 'done', created_at: created }] } }));
     await signIn(page);
-    await expect(page.locator('.sidebar .count-badge')).toHaveCount(2);
+    await expect(page.locator('.sidebar .count-badge')).toHaveCount(1);
+    await expect(page.locator('.sidebar').getByRole('link', { name: 'Inbox' })).toHaveAccessibleDescription('1 unread');
     await expect(page.locator('.lane-count').first()).toBeVisible();
     const ratios = await page.locator('.lane-count, .count-badge, .page-subtitle, .job-meta').evaluateAll(elements => {
       const luminance = (value: string) => value.match(/\d+/g)!.slice(0, 3).map(n => {

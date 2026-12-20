@@ -77,7 +77,7 @@ These eight request states are the only status words. `frontend/src/status.tsx` 
 - **Agents are avatars.** Show agents as rounded squares; a coloured ring shows an agent is working. People are circles with initials. Never a bare letter in a box.
 - **Counts are chips.** Numbers (checks, files, +lines −lines) are short chips with an icon or colour: green for additions and passes, red for removals and failures, in tabular numbers.
 - **Review screens are a short stack of iconed rows:** checks, files changed, where it ran (shield icon, "Sandboxed on your server"). One line each; tap a row for detail.
-- **Phone has a bottom bar:** Requests, Inbox, Notebooks, New and More (drawer). Show one title and a clear current page. Keep the bar out of the way of editing and review. The review actions include a labelled Send back button.
+- **Phone has a bottom bar:** Requests, Inbox, Notebooks, New and More (drawer). Show one title and a clear current page. Let the last card scroll above the bar. Keep the bar out of the way of editing and review. Show the unread count on Inbox, not a loaded count on Requests. The review actions include a labelled Send back button.
 
 ## 4. Colour
 

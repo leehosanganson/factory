@@ -48,7 +48,11 @@ export function useRequestTemplates(): { templates?: RequestTemplate[]; failed: 
       setPending(true);
       call<{ templates: RequestTemplate[] }>('', '')
         .then((value) => { if (active) { setTemplates(value.templates ?? []); setFailed(false); } })
-        .catch(() => { if (active) setFailed(true); })
+        .catch((error) => {
+          if (!active) return;
+          // A missing collection means this server does not offer saved requests.
+          setFailed(!(error instanceof RequestFailure && error.status === 404));
+        })
         .finally(() => { if (active) setPending(false); });
     };
     load();
@@ -249,13 +253,12 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
   useAnnounce(error, 'assertive');
   useAnnounce(failed && !templates && loadFailure);
   const count = templates?.length ?? 0;
-  if (!failed && !count) return null;
+  if (!count) return failed ? <p className="request-templates-panel muted" data-message="note">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={retry}>Try again</button></p> : null;
   return <details className="panel request-templates-panel">
     {/* Like the Done and Stopped rows, the closed group shows how many it holds, so it never reads as an empty heading. */}
     <summary><span className="templates-summary-title">Saved requests</span>{!failed && <span className="lane-count">{count}</span>}<Icon name="next"/></summary>
     {!failed && <p className="muted" data-message="note">{count} saved</p>}
     <p className="muted">Saved requests are wording you use again, such as “Update the opening hours on the contact page”. Start a new request from one in its project. Only the person who saved it, or an operator, can rename, edit or delete it.</p>
-    {failed && !templates && <p className="muted" data-message="note">{loadFailure} <button type="button" className="secondary" disabled={pending} onClick={retry}>Try again</button></p>}
     {notice && <p className="muted" data-message="note">{notice}</p>}
     {error && <p className="error" data-message="error">{error}</p>}
     {projects.map((project) => {

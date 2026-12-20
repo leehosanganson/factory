@@ -1,6 +1,6 @@
 import { changeRequest, ChangeRequestContext, useChangeRequest } from './change-request';
 import { Icon, IconButton, IconLink } from './icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -386,10 +386,22 @@ function App() {
       if (inboxRead.current === controller) inboxRead.current = null;
     }
   }, [session.csrf]);
-  // The API supplies completion IDs, not read receipts. Track visits for this signed-in tab only.
-  useEffect(() => {
-    if (route === 'inbox' && notifications) setLastSeen(previous => Math.max(previous, ...notifications.map(item => item.id)));
-  }, [route, notifications]);
+  // Completion IDs are ordered, but the API has no read receipts.
+  const seenKey = session.principal_id && 'factory.inbox.lastSeen.' + session.principal_id;
+  useLayoutEffect(() => {
+    if (!notifications) return;
+    const newest = route === 'inbox' ? Math.max(0, ...notifications.map(item => item.id)) : 0;
+    let seen = newest;
+    if (seenKey) {
+      try {
+        const value = Number(localStorage.getItem(seenKey));
+        const stored = Number.isSafeInteger(value) ? value : 0;
+        seen = Math.max(stored, newest);
+        if (newest > stored) localStorage.setItem(seenKey, String(newest));
+      } catch { /* Keep tracking this tab when browser storage is blocked. */ }
+    }
+    setLastSeen(previous => Math.max(previous, seen));
+  }, [route, notifications, seenKey]);
   const unread = notifications?.filter(item => item.id > lastSeen).length ?? 0;
   const [threadPending, setThreadPending] = useState(false);
   const threadMutationGeneration = useRef(0);
@@ -1112,7 +1124,6 @@ function App() {
       <div className="workbench">
         <AppShell
           pages={pages}
-          requests={threads.length}
           unread={unread}
           current={navPage}
           theme={<ThemeSwitch />}
@@ -1196,10 +1207,8 @@ function App() {
     <ThreadBoard
       count={!initialLoad && (!boardError || boardThreads.length > 0) && `${boardThreads.length} ${boardThreads.length === 1 ? 'request' : 'requests'}`}
       subtitle={!firstRun && factoryPromise}
-      messages={<>
-        {!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
-        {boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}
-      </>}
+      messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
+      listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}
       intro={session.role === 'operator' && <div className="setup-home">
         <SetupSummary needs={setupNeeds(session.execution_ready, session.repositories ?? [])} checking={session.execution_ready === undefined}/>
         {firstRun && firstRequest}
@@ -1270,8 +1279,8 @@ function App() {
       queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
       repositories={session.repositories}
     >
-      <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />
-      {session.role === 'submitter' && (
+      {!initialLoad && !boardError && <RequestTemplatesPanel csrf={session.csrf || ''} repositories={session.repositories} agents={session.agents} />}
+      {!initialLoad && !boardError && session.role === 'submitter' && !!notifications?.length && (
         <section className="panel threads-panel" aria-labelledby="inbox-title">
           <div className="section-heading">
             <h2 id="inbox-title">Inbox</h2>

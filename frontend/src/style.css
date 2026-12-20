@@ -110,7 +110,9 @@ input, progress { accent-color: var(--brand); }
   .sidebar .new-request { min-height: var(--button-height); }
   .selection-action { left: var(--sidebar-width); }
 }
+.workbench:has(.phone-bar) { --phone-bar-height: calc(64px + env(safe-area-inset-bottom)); }
 .phone-bar {
+  min-height: var(--phone-bar-height);
   position: fixed; inset: auto 0 0; z-index: 10; display: grid; grid-template-columns: 1.2fr 1fr 1.35fr .85fr .85fr;
   padding: 4px max(4px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left));
   background: var(--panel); border-top: 1px solid var(--line);
@@ -172,7 +174,8 @@ kbd { color: var(--ink-soft); padding: 2px 6px; border: 1px solid var(--line); b
 html:has(.menu-drawer[open]) { overflow: hidden; }
 .menu-drawer::backdrop { background: var(--scrim); }
 html:has(.phone-bar) { scroll-padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
-.workbench:has(.phone-bar) { padding-block: env(safe-area-inset-top) calc(64px + env(safe-area-inset-bottom)); }
+.workbench:has(.phone-bar) { padding-top: env(safe-area-inset-top); }
+.workbench:has(.phone-bar) main { padding-bottom: var(--phone-bar-height); }
 body:has(dialog[open], .request-peek, .thread-review, .review-screen, .selection-action, .is-sheet, .page-editor:focus-within, input:focus, textarea:focus, [contenteditable]:focus) .phone-bar { visibility: hidden; }
 @media (width < 941px) {
   .workbench .writing-page .page-format { bottom: calc(72px + env(safe-area-inset-bottom)); }
@@ -212,6 +215,7 @@ body:has(dialog[open], .request-peek, .thread-review, .review-screen, .selection
   /* A long title wraps to a second line rather than losing its end. */
   .page-head h1 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   /* The count keeps its own line under the title, so the header keeps one height whatever the tools show; a help button stays beside the title. */
+  [data-page="requests"] .page-title { min-height: 48px; align-content: center; }
   .page-count { flex-basis: 100%; }
   .page-count:has(> button) { flex-basis: auto; }
   .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
@@ -374,7 +378,7 @@ button.secondary:disabled { box-shadow: none; }
 .workbench [data-lane="done"] .lane-heading::before { background: var(--muted); }
 .workbench .lane-count, .count-badge {
   display: inline-grid; place-items: center; min-width: 22px; padding: 1px 5px; border-radius: var(--radius);
-  background: var(--hover); color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums;
+  background: light-dark(var(--line), var(--hover)); color: var(--ink-soft); font-size: .875rem; font-weight: 500; font-variant-numeric: tabular-nums;
 }
 .request-composer { width: min(540px, 94vw); max-height: 94dvh; padding: 16px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
 .request-composer::backdrop { background: var(--scrim); }
@@ -568,7 +572,7 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .panel p a { color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 .workbench .panel p a { color: var(--accent); }
 .workbench .layout { gap: var(--space-4); }
-.workbench .layout ~ .panel, .workbench .threads-panel:has(#inbox-title) { margin-top: var(--space-4); }
+.workbench .layout ~ .panel { margin-top: var(--space-4); }
 .workbench .threads-panel:has(#inbox-title) { padding: var(--space-4) 0; }
 .workbench .schedule-form { max-width: none; }
 .job-id { overflow-wrap: anywhere; }
@@ -582,7 +586,7 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .list-error { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--bad); }
 .loading-rows { display: grid; gap: 8px; grid-column: 1 / -1; }
 .loading-rows span { display: flex; gap: 12px; align-items: center; height: 44px; border-bottom: 1px solid var(--line); }
-.loading-rows span::before, .loading-rows span::after { content: ''; width: 20px; height: 20px; border-radius: var(--radius); background: var(--hover); }
+.loading-rows span::before, .loading-rows span::after { content: ''; width: 20px; height: 20px; border-radius: var(--radius); background: light-dark(var(--hover), var(--control-line)); }
 .loading-rows span::after { width: min(62%, 30rem); height: 12px; }
 .loading-rows span:nth-child(2)::after { width: min(46%, 24rem); }
 .session-opening, .loading-rows { visibility: hidden; animation: session-opening-reveal 0s linear 300ms forwards; }
@@ -805,7 +809,7 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .template-start { display: grid; gap: 6px; }
 .template-start select, .template-start .muted { min-width: 0; }
 .template-start select { min-height: var(--button-height); width: 100%; }
-.request-templates-panel { margin-top: 20px; padding-inline: 0; }
+.request-templates-panel { padding: 0; }
 .request-templates-panel > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-weight: 500; font-size: .875rem; }
 .request-templates-panel > summary > svg:last-child { margin-left: auto; transition: transform .15s; }
 .request-templates-panel[open] > summary > svg:last-child { transform: rotate(90deg); }
@@ -1980,9 +1984,12 @@ textarea::-webkit-resizer { background: transparent; }
   .request-peek, .menu-drawer[open] { animation: slide-in 180ms var(--ease); }
   .menu-drawer { --slide-x: -100%; }
   @media (width < 941px) {
-    .request-peek, .assignee-sheet[open], .request-composer[open], .live-suggest-pop.is-sheet { animation: sheet-in 180ms var(--ease); }
+    /* A fractional transform can shrink measured 44px targets during the slide. */
+    .request-peek { height: 100%; animation: peek-in 180ms var(--ease); }
+    .assignee-sheet[open], .request-composer[open], .live-suggest-pop.is-sheet { animation: sheet-in 180ms var(--ease); }
   }
 }
 @keyframes surface-in { from { opacity: 0; } }
 @keyframes slide-in { from { translate: var(--slide-x, 100%) 0; } }
+@keyframes peek-in { from { top: 100%; } }
 @keyframes sheet-in { from { translate: 0 100%; } }

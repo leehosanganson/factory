@@ -49,12 +49,12 @@ async function mockRequests(page: Page, existing: object[] = [], refusals = 0) {
   return posted;
 }
 
-async function signIn(page: Page, token: string, heading = 'Requests') {
+async function signIn(page: Page, token: string) {
   const { url } = await fixture();
   await page.goto(url);
   await page.getByLabel('Access token').fill(token);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Requests', exact: true })).toBeVisible();
 }
 
 const offer = (page: Page) => page.getByRole('region', { name: offerName, exact: true });
@@ -266,7 +266,7 @@ test('a teammate is never offered a first request', async ({ page }) => {
   const { submitterToken } = await fixture();
   await mockAISetup(page, { ready: true, repositories: ['local'] });
   await mockRequests(page);
-  await signIn(page, submitterToken, 'Inbox');
+  await signIn(page, submitterToken);
   await expect(page.locator('#new-request')).toBeVisible();
   await expect(page.getByRole('button', { name: sendButton, exact: true })).toHaveCount(0);
   await expect(offer(page)).toHaveCount(0);
