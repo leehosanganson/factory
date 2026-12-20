@@ -316,13 +316,13 @@ func (h *Handler) sendBrowserPushTo(ctx context.Context, push *browserPush, sub 
 	}
 	pending := make([]restjobs.ThreadNotification, 0, alertBatch)
 	for i := len(entries) - 1; i >= 0; i-- {
-		if entry := entries[i]; entry.ID > after && len(pending) < alertBatch {
+		if entry := entries[i]; entry.PendingAfter(after) && len(pending) < alertBatch {
 			pending = append(pending, entry)
 		}
 	}
 	endpoint := sub.Subscription.Endpoint
 	for _, entry := range pending {
-		message := h.alertForThread(sub.Owner, entry.ThreadID, pageLink(sub.Origin), entry.NeedsAnswer, true)
+		message := h.notificationAlert(sub.Owner, entry, pageLink(sub.Origin), true)
 		sendErr := push.deliver(ctx, sub.Subscription, pushPayload{Title: message.Title, Body: message.Body, URL: message.Link, Tag: entry.ThreadID})
 		push.mu.Lock()
 		i := push.findLocked(endpoint)

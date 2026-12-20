@@ -77,7 +77,7 @@ type ThreadPagination = { page: Omit<ThreadPage, 'threads'>; extended?: boolean;
 type ThreadRead = { thread: Thread; order: number };
 type ThreadReadMode = 'reset' | 'older' | 'quiet';
 const threadListTimeoutMs = 10_000;
-type Notification = { id: number; thread_id: string; status: string; created_at: string };
+type Notification = { id: number; thread_id: string; status: string; count?: number; created_at: string };
 type WorkerSession = { id: string; principal_id: string; status: string; created_at: string; retired_at: string | null; heartbeat_at: string | null };
 type WorkerSessionPage = { sessions?: WorkerSession[]; has_more?: boolean; next_created_at?: string; next_id?: string };
 type ApiError = Error & { code?: string; status?: number };
@@ -1166,10 +1166,15 @@ function App() {
         notifications.map((item) => (
           <article className="thread-row" key={item.id}>
             <button className="thread-select" type="button" title={item.thread_id} onClick={() => selectThread(item.thread_id)}>
-              {notificationLabel(item)}
+              {item.status === 'comment' ? <span className="comment-notice">
+                <Icon name="bubble" />
+                <span>{item.count && item.count > 1 ? `${item.count} new comments` : 'New comment'} on {notificationLabel(item)}</span>
+              </span> : notificationLabel(item)}
             </button>
-            <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>
-            <span className="job-meta">Completed {date(item.created_at)}</span>
+            {item.status === 'comment' ? <time className="muted" dateTime={item.created_at}>{date(item.created_at)}</time> : <>
+              <StatusChip status={requestStatus(threads.find((row) => row.id === item.thread_id) ?? item)} className="status"/>
+              <span className="job-meta">Completed {date(item.created_at)}</span>
+            </>}
           </article>
         ))
       ) : (

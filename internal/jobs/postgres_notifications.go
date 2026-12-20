@@ -22,7 +22,7 @@ func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, princ
 	if err := validateNotificationPage(ctx, before, limit); err != nil {
 		return NotificationPage{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,thread_id,status,created_at FROM factory_thread_notifications WHERE owner=$1 AND ($2=0 OR id<$2) ORDER BY id DESC LIMIT $3`, principalID, before, limit+1)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,thread_id,status,count,first_id,created_at FROM factory_thread_notifications WHERE owner=$1 AND ($2=0 OR id<$2) ORDER BY id DESC LIMIT $3`, principalID, before, limit+1)
 	if err != nil {
 		return NotificationPage{}, errors.New("read PostgreSQL notification inbox")
 	}
@@ -30,7 +30,7 @@ func (s *PostgresStore) ListNotificationsForPrincipal(ctx context.Context, princ
 	page := NotificationPage{Notifications: make([]ThreadNotification, 0, limit)}
 	for rows.Next() {
 		var item ThreadNotification
-		if err := rows.Scan(&item.ID, &item.ThreadID, &item.Status, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.ThreadID, &item.Status, &item.Count, &item.FirstID, &item.CreatedAt); err != nil {
 			return NotificationPage{}, errors.New("read PostgreSQL notification inbox")
 		}
 		if len(page.Notifications) == limit {

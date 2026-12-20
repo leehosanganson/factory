@@ -71,6 +71,23 @@ for (const [title, path] of [['Requests', threads], ['Inbox', notices], ['Notebo
   });
 }
 
+test('Inbox counts grouped comments once and opens the request discussion', async ({ page }) => {
+  const notification = { id: 7, thread_id: row.id, status: 'comment', count: 2, created_at: created };
+  await page.route(threads, route => route.fulfill({ json: { threads: [row] } }));
+  await page.route(notices, route => route.fulfill({ json: { notifications: [notification] } }));
+  await page.route('**/threads/article', route => route.fulfill({ json: { thread: row, jobs: [] } }));
+  await page.route('**/threads/article/entries?*', route => route.fulfill({ json: { entries: [
+    { id: 'note', author: 'Alice', author_kind: 'person', kind: 'comment', body: 'Check the introduction', created_at: created, delivery: 'none' },
+  ], has_more: false } }));
+  await signIn(page);
+  const inbox = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: 'Inbox' });
+  await expect(inbox).toHaveAccessibleDescription('1 unread');
+  await inbox.click();
+  await expect(inbox).toHaveAccessibleDescription('');
+  await page.getByRole('button', { name: '2 new comments on Review the article' }).click();
+  await expect(page.getByText('Check the introduction')).toBeVisible();
+});
+
 test('Inbox remembers the highest seen notice after reload until a newer one arrives', async ({ page }) => {
   const notifications = [7, 4].map(id => ({ id, thread_id: row.id, status: 'done', created_at: created }));
   await page.route(threads, route => route.fulfill({ json: { threads: [row] } }));

@@ -461,6 +461,13 @@ func (h *Handler) newestNotification(ctx context.Context, owner string) (int64, 
 	return page.Notifications[0].ID, nil
 }
 
+func (h *Handler) notificationAlert(owner string, entry restjobs.ThreadNotification, link string, named bool) alertMessage {
+	if entry.Status == restjobs.NotificationComment {
+		return alertMessage{Title: "New comment on a request", Body: "Open Factory to read the discussion.", Link: link}
+	}
+	return h.alertForThread(owner, entry.ThreadID, link, entry.NeedsAnswer, named)
+}
+
 // alertForThread words a message about one finished request. Only the owner's
 // own request is described, so the title is theirs to see. Without named, the
 // message says only what happened: no request title and no notebook name in the link.
@@ -589,12 +596,12 @@ func (h *Handler) SendPhoneAlerts(ctx context.Context) error {
 	}
 	pending := make([]restjobs.ThreadNotification, 0, alertBatch)
 	for i := len(page.Notifications) - 1; i >= 0; i-- {
-		if entry := page.Notifications[i]; entry.ID > target.After && len(pending) < alertBatch {
+		if entry := page.Notifications[i]; entry.PendingAfter(target.After) && len(pending) < alertBatch {
 			pending = append(pending, entry)
 		}
 	}
 	for _, entry := range pending {
-		sendErr := alerts.send(ctx, target.URL, h.alertForThread(target.Owner, entry.ThreadID, phoneLink(target.Origin), entry.NeedsAnswer, !publicAlertRelay(target.URL)))
+		sendErr := alerts.send(ctx, target.URL, h.notificationAlert(target.Owner, entry, phoneLink(target.Origin), !publicAlertRelay(target.URL)))
 		alerts.mu.Lock()
 		if alerts.target == nil || alerts.target.URL != target.URL || alerts.target.SavedAt != target.SavedAt {
 			alerts.mu.Unlock()

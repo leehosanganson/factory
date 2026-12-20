@@ -8,6 +8,7 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 func TestCommentPermissionsAndTimeline(t *testing.T) {
@@ -93,6 +94,28 @@ func TestCommentPermissionsAndTimeline(t *testing.T) {
 	get("dana", "", 404)
 	post("dana", "outsider", answer, 404)
 }
+func TestCommentNoticeWithholdsTeammateTitleAndBody(t *testing.T) {
+	h, manager := ticketHandler(t)
+	id := finishedTeammateThread(t, manager, "alice", "widget", "secret request", restjobs.StatusSucceeded)
+	if _, err := manager.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/threads/" + id
+	response := keyedRequest(h, "POST", path+"/comments", `{"body":"private comment"}`, namedPrincipalToken("alice"), "answer")
+	if response.Code != 200 || !strings.Contains(response.Body.String(), "started_job_id") {
+		t.Fatalf("comment: %s", response.Body)
+	}
+	inbox := keyedRequest(h, "GET", "/v1/notifications", "", namedPrincipalToken("bob"), "")
+	body := inbox.Body.String()
+	if inbox.Code != 200 || !strings.Contains(body, id) || !strings.Contains(body, `"status":"comment"`) || strings.Contains(body, "secret request") || strings.Contains(body, "private comment") || strings.Contains(body, "title") {
+		t.Fatalf("unexpected notice: %s", body)
+	}
+	detail := teammateGet(t, h, path, restserver.Principal{ID: "bob", Role: "submitter"})
+	if detail.Code != 200 || strings.Contains(detail.Body.String(), "secret request") {
+		t.Fatalf("unexpected detail: %s", detail.Body)
+	}
+}
+
 func TestCommentRateLimit(t *testing.T) {
 	h, _ := ticketHandler(t)
 	ticket := createTicket(t, h, "todo", `{"repository":"widget","task":"test","start":false}`)

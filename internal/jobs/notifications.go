@@ -11,15 +11,21 @@ const (
 	MaxNotificationListLimit     = 100
 )
 
-// ThreadNotification is a safe inbox entry created when a Thread first becomes
-// Done, or first needs the person's answer, in one notification cycle. It
-// contains no job request, task payload, or agent question.
+// ThreadNotification never carries a task, question, title or comment body.
+// Status identifies the notice, not necessarily the Thread's current state.
 type ThreadNotification struct {
 	ID          int64        `json:"id"`
 	ThreadID    string       `json:"thread_id"`
 	Status      ThreadStatus `json:"status"`
 	NeedsAnswer bool         `json:"needs_answer,omitempty"`
+	Count       int          `json:"count,omitempty"`
+	FirstID     int64        `json:"-"` // Original cursor of a grouped notice for push and phone delivery.
 	CreatedAt   time.Time    `json:"created_at"`
+}
+
+// PendingAfter reports whether a subscription has not yet seen this group.
+func (n ThreadNotification) PendingAfter(after int64) bool {
+	return n.ID > after && (n.FirstID == 0 || n.FirstID > after)
 }
 
 // threadNotifies reports whether a Thread status starts a notification.
@@ -28,8 +34,8 @@ func threadNotifies(status ThreadStatus) bool {
 }
 
 // notificationFor builds the inbox entry for a notifiable Thread status.
-func notificationFor(threadID string, status ThreadStatus, id int64, now time.Time) ThreadNotification {
-	return ThreadNotification{ID: id, ThreadID: threadID, Status: status, NeedsAnswer: status == ThreadStatusNeedsAnswer, CreatedAt: now}
+func notificationFor(threadID string, status ThreadStatus, now time.Time) ThreadNotification {
+	return ThreadNotification{ThreadID: threadID, Status: status, NeedsAnswer: status == ThreadStatusNeedsAnswer, CreatedAt: now}
 }
 
 // NotificationPage is ordered newest-first. NextCursor is supplied as the
@@ -99,10 +105,14 @@ func (m *LocalManager) addThreadNotificationLocked(thread *threadRecord, status 
 		return
 	}
 	thread.doneCycle++
+	m.appendNotificationLocked(thread.submitter, notificationFor(thread.id, status, now))
+}
+
+func (m *LocalManager) appendNotificationLocked(owner string, notice ThreadNotification) {
 	m.nextNotificationID++
+	notice.ID = m.nextNotificationID
 	m.notifications = append(m.notifications, memoryNotification{
-		owner:              thread.submitter,
-		ThreadNotification: notificationFor(thread.id, status, m.nextNotificationID, now),
+		owner: owner, ThreadNotification: notice,
 	})
 	if len(m.notifications) > m.config.MaxRecords {
 		copy(m.notifications, m.notifications[len(m.notifications)-m.config.MaxRecords:])
