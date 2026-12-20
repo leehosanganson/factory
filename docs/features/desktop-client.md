@@ -35,7 +35,7 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 make desktop-build
 ```
 
-Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses two disposable loopback servers. It checks migration, redirects, the absence of a native bridge, cookie isolation across ports, persistence after restart and recovery after a later HTTP 503 response.
+Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code on Linux and compiles and tests it on macOS, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses two disposable loopback servers. It checks migration, redirects, the absence of a native bridge, cookie isolation across ports, persistence after restart and recovery after a later HTTP 503 response.
 
 ## Not included
 
