@@ -20,7 +20,7 @@ jobs:
       - name: Install WebKit, tray and packaging dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf xvfb xauth xdotool
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev patchelf xvfb xauth xdotool dunst openbox wmctrl
           rustup update stable --no-self-update
           rustup default stable
           rustup component add clippy rustfmt
@@ -36,6 +36,7 @@ jobs:
         run: dbus-run-session -- xvfb-run -a node smoke.mjs target/release/factory-desktop
         env:
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+          TEST_NOTIFICATIONS: '1'
       - name: Keep unsigned test bundles
         uses: actions/upload-artifact@v4
         with:

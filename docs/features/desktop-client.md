@@ -10,6 +10,16 @@ The app reopens the last server you selected. If a dashboard page fails to load 
 
 Closing a window hides it. Use the tray or menu bar icon to **Show Factory**, **Switch server** or **Quit Factory**. Linux needs a desktop environment with AppIndicator support to show this menu.
 
+## Desktop notifications
+
+When you confirm a new server, **Notify me when a request needs me or is finished** is checked by default. Clear it before connecting if you do not want alerts. Saved servers keep their own settings. Change the active server's setting with **Notifications** in the tray menu. While you are signed in, the active server can alert you when a request finishes or needs your answer. This works with the window open or closed to the tray. **Quit Factory** stops alerts.
+
+Check **Start at login** to reconnect to your last server in the tray without opening a window when you sign in to your computer. This setting applies to the whole app and starts off. Launch Factory normally or choose **Show Factory** to see the window. On Linux, the login entry records the AppImage path. If you move or rename the file, turn **Start at login** off and back on from the new location.
+
+Factory checks the newest 100 inbox entries every 15 seconds. After network or server errors, including expired sign-ins, it waits 15, 30, 60, 120 and then 300 seconds between attempts. A successful read restores the 15-second interval. The first check sets the starting point, so the app does not replay old alerts on launch or reconnection. Several updates in one check share a banner. Click it to show the dashboard and open the newest request. Banner visibility and click support depend on your desktop's notification settings and service. If notifications are blocked, Factory does not override that choice.
+
+The tray label (where supported) and the macOS Dock show the number of unseen updates, up to **99+**. Focus the request board or open an alert to clear it. Switching servers or turning notifications off clears the count and disables earlier alerts' links.
+
 ## Invitations and desktop links
 
 Paste the whole invitation link (`https://factory.example.com/ui/invite#<token>`) into **Server address or invitation link** and select **Continue**. Check the hostname and port against the address your team gave you, then select **Open invitation**. The server's invitation page opens in that server's profile. If the page fails to load, open the original invitation again. Retrying a connection opens the dashboard without the invitation.
@@ -25,13 +35,14 @@ Use an HTTPS origin without credentials, path or query. The origin may be percen
 
 Choose **Switch server** in the tray to open a saved server, or **Manage servers** to see the list. Select a server to connect, **Add server** to confirm another address, or **Remove** to delete an entry and its local browser data. Removing a server does not delete your account.
 
-The app stores confirmed origins (scheme, host and port), hostnames and last-used times in `servers.json` in its `com.leehosanganson.factory.desktop` config directory. It imports the previous `server` file on first use. The app does not copy passwords or tokens into this list.
+The app stores confirmed origins (scheme, host and port), hostnames, notification preferences and last-used times in `servers.json` in its `com.leehosanganson.factory.desktop` config directory. It imports the previous `server` file on first use. The app does not copy passwords or tokens into this list.
 
 WebKit keeps cookies and site storage separate for each origin, even for two ports on the same host. Linux uses a directory per origin under `profiles` in the app config directory. macOS 14 and later use separate WebKit data stores. Sign-in can survive switching and restarting until you sign out or your session expires. Earlier macOS versions use a private view and lose the session when you switch servers or quit.
 
 ## Security boundaries
 
 - The bundled form has a restrictive content security policy and permission to normalize an address, list and remove saved servers and connect. The separate remote view uses Wry (Tauri's webview library) without a native command bridge, Tauri scripts or capabilities. It loads `/ui/` or `/ui/invite` directly, not a bundled copy or a proxy.
+- Browser push and native notifications are separate. Wry cannot grant web notification permission on both platforms. Instead, a native timer asks the top-level WebKit page to read the same signed-in inbox that feeds browser push. This keeps the session cookie in WebKit and avoids depending on hidden page timers. The page gets no native commands. The app accepts only bounded lists of known statuses and same-origin request links. The app supplies the banner text, not the website, so request titles and questions stay out of notifications.
 - Only the confirmed origin can open inside the dashboard. The same rule applies to redirects and new windows. Same-origin popups reuse the window. Other HTTP and HTTPS links go to the system browser. Unsupported schemes and links with embedded credentials are refused. The dashboard denies permission requests and downloads.
 - HTTP inside the app is for development only. Enter `http://localhost:PORT` or `http://127.0.0.1:PORT` explicitly. The form warns that the connection is not encrypted. Use HTTPS for real sign-in.
 
@@ -46,8 +57,8 @@ cargo run --locked --manifest-path desktop/Cargo.toml
 make desktop-build
 ```
 
-Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code on Linux and compiles and tests it on macOS, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js, xdotool and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses two disposable loopback servers. It checks migration, redirects, the absence of a native bridge, cookie isolation across ports, persistence after restart, recovery after a later HTTP 503 response and invitation confirmation on first and subsequent launches.
+Find bundles under `desktop/target/release/bundle/`: AppImage and deb on Linux, unsigned app and dmg on macOS. The [desktop workflow](../../.github/workflows/desktop.yml) checks the Rust code on Linux and compiles and tests it on macOS, builds Linux test artifacts and runs a headless smoke test. It does not publish releases. To repeat the smoke test on Linux with Node.js, xdotool and Xvfb installed, run `cd desktop && dbus-run-session -- xvfb-run -a node smoke.mjs target/debug/factory-desktop` after a debug build. The test uses two disposable loopback servers. It checks migration, redirects, the absence of a native bridge, cookie isolation across ports, persistence after restart, recovery after a later HTTP 503 response and invitation confirmation on first and subsequent launches. With Openbox, wmctrl and Dunst installed, set `TEST_NOTIFICATIONS=1` for the smoke test to close the window, check native delivery and activate the notification to reopen the request.
 
 ## Not included
 
-This version does not implement desktop single sign-on, Windows builds, signed releases, updates or native notifications.
+This version does not implement desktop single sign-on, Windows builds, signed releases or updates.

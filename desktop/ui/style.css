@@ -34,14 +34,16 @@ main { width: min(380px, 86vw); padding: 24px 0; }
 svg { display: block; color: var(--accent); }
 h1 { margin: 12px 0 20px; letter-spacing: -.03em; font-size: 24px; font-weight: 600; }
 label, strong { font-weight: 600; }
-input, output, button, ul {
+#address, output, button, ul {
   border: 1px solid var(--line);
   border-radius: 6px;
   color: inherit;
   font: inherit;
   background: var(--panel);
 }
-input, output { width: 100%; margin-top: 6px; padding: 10px 12px; }
+#notify:not([hidden]) { display: flex; gap: 8px; margin-bottom: 20px; cursor: pointer; font-weight: 400; }
+#notify input { margin: 3px 0 0; align-self: start; accent-color: var(--accent); }
+#address, output { width: 100%; margin-top: 6px; padding: 10px 12px; }
 output:not([hidden]), small { display: block; }
 small { font-size: 13px; color: var(--muted); font-weight: 400; }
 p { margin: 12px 0 24px; color: var(--muted); }
