@@ -307,7 +307,7 @@ func (h *Handler) ServeAsDashboardOperator(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if h.config.DashboardOperatorID == "" || r.URL.EscapedPath() != r.URL.Path || isThreadsPath(r.URL.Path) && r.URL.RawQuery != "" && r.URL.Path != "/v1/threads" && !strings.HasSuffix(r.URL.Path, "/entries") || !dashboardRoute(r.URL.Path, r.Method) {
+	if h.config.DashboardOperatorID == "" || r.URL.EscapedPath() != r.URL.Path || isThreadsPath(r.URL.Path) && r.URL.RawQuery != "" && r.URL.Path != "/v1/threads" && !IsEntriesPath(r.URL.Path) || !dashboardRoute(r.URL.Path, r.Method) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}

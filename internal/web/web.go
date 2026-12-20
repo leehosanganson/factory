@@ -442,7 +442,7 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 		queryAllowed = restapi.NotebookRouteQueryAllowed(apiPath, r.Method, query)
 	}
 	if strings.HasPrefix(r.URL.Path, "/ui/api/v1/threads/") && r.URL.RawQuery != "" {
-		queryAllowed = r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/entries")
+		queryAllowed = r.Method == http.MethodGet && restapi.IsEntriesPath(strings.TrimPrefix(r.URL.Path, "/ui/api"))
 	}
 	if r.URL.EscapedPath() != r.URL.Path || queryErr != nil || !queryAllowed {
 		http.NotFound(w, r)

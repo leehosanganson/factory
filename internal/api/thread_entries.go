@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +16,13 @@ import (
 // DiscussionRoute keeps the REST and browser allowlists in sync.
 func DiscussionRoute(parts []string, method string) bool {
 	return len(parts) == 2 && parts[0] != "" && (parts[1] == "entries" && method == http.MethodGet || parts[1] == "comments" && method == http.MethodPost)
+}
+
+// IsEntriesPath reports whether path is /v1/threads/{id}/entries, the only Thread
+// sub-route that accepts a query string.
+func IsEntriesPath(path string) bool {
+	parts := strings.Split(strings.TrimPrefix(path, "/v1/threads/"), "/")
+	return strings.HasPrefix(path, "/v1/threads/") && DiscussionRoute(parts, http.MethodGet)
 }
 
 type commentLimiter struct {

@@ -118,3 +118,17 @@ func TestTimelineStableTies(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyTheEntriesRouteAcceptsAQuery(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/v1/threads/thr_1/entries":   true,
+		"/v1/threads/entries":         false,
+		"/v1/threads/thr_1/comments":  false,
+		"/v1/threads/thr_1/x/entries": false,
+		"/v1/threads//entries":        false,
+	} {
+		if got := IsEntriesPath(path); got != want {
+			t.Errorf("IsEntriesPath(%q) = %v, want %v", path, got, want)
+		}
+	}
+}
