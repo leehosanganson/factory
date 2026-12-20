@@ -12,6 +12,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["tray-icon", "unstable"] }
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = "2"
+percent-encoding = "2"
 open = "5"
 wry = "0.58"
 serde = { version = "1", features = ["derive"] }

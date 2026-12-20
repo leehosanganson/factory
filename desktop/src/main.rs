@@ -1,3 +1,4 @@
+mod links;
 mod policy;
 mod remote;
 mod servers;
@@ -9,9 +10,21 @@ use tauri::{
     AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowBuilder, WindowEvent,
 };
 
-#[tauri::command]
-fn normalize(address: String) -> Option<String> {
-    policy::server(&address).map(|url| url.origin().ascii_serialization())
+fn argument(args: &[String]) -> Option<links::Link> {
+    match args {
+        [_, raw] => links::deep(raw),
+        _ => None,
+    }
+}
+
+fn incoming(app: &AppHandle, link: links::Link) {
+    links::PENDING.lock().unwrap().replace(link);
+    if let Some(form) = app.get_webview_window("connect") {
+        let _ = app.get_window("dashboard").unwrap().hide();
+        remote::clear();
+        show(&app.get_window("connect").unwrap());
+        let _ = form.eval("window.receiveLink?.()");
+    }
 }
 
 fn registry(app: &AppHandle) -> Result<Servers, &'static str> {
@@ -79,7 +92,7 @@ async fn remove_server(app: AppHandle, address: String) -> Result<(), &'static s
 }
 
 #[tauri::command]
-fn connect(app: AppHandle, address: String) -> Result<(), &'static str> {
+fn connect(app: AppHandle, address: String, id: Option<u64>) -> Result<(), &'static str> {
     let _guard = PROFILE_CHANGE
         .try_lock()
         .map_err(|_| "Profile removal in progress. Retry shortly.")?;
@@ -96,11 +109,20 @@ fn connect(app: AppHandle, address: String) -> Result<(), &'static str> {
         return Err("Connection paused.");
     }
     let mut servers = registry(&app)?;
+    let token = match id {
+        Some(id) => links::PENDING.lock().unwrap().take(id, &address)?,
+        None if servers.contains(&address)
+            && links::PENDING.lock().unwrap().preview().is_none() =>
+        {
+            None
+        }
+        None => return Err("Confirm the full server address."),
+    };
     servers
         .remember(&address)
         .map_err(|_| "Could not remember this server.")?;
     update_menu(&app, &servers.entries).map_err(|_| "Could not update the tray.")?;
-    remote::load(app.get_window("dashboard").unwrap(), url);
+    remote::load(app.get_window("dashboard").unwrap(), url, token);
     Ok(())
 }
 
@@ -122,9 +144,30 @@ fn switch(app: &AppHandle, origin: Option<&str>) {
 }
 
 fn main() {
+    // Use the deep-link plugin's bundle registration, but consume OS deliveries
+    // directly: its runtime caches the last URL and broadcasts it to webviews.
+    if let Some(link) = argument(&std::env::args().collect::<Vec<_>>()) {
+        links::PENDING.lock().unwrap().replace(link);
+    }
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            let handle = app.clone();
+            let link = argument(&args);
+            let _ = app.run_on_main_thread(move || {
+                if let Some(link) = link {
+                    incoming(&handle, link);
+                } else if let Some(window) = handle.get_window(if remote::ready() {
+                    "dashboard"
+                } else {
+                    "connect"
+                }) {
+                    show(&window);
+                }
+            });
+        }))
         .invoke_handler(tauri::generate_handler![
-            normalize,
+            links::normalize,
+            links::cancel,
             saved_servers,
             remove_server,
             connect
@@ -180,6 +223,16 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("could not start Factory Desktop");
+        .build(tauri::generate_context!())
+        .expect("could not start Factory Desktop")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                if let [url] = urls.as_slice() {
+                    if let Some(link) = links::deep(url.as_str()) {
+                        incoming(_app, link);
+                    }
+                }
+            }
+        });
 }
